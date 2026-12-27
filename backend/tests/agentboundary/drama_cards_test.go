@@ -296,10 +296,18 @@ func testShippedSceneCards(t *testing.T, custom int) {
 	}
 	left, right := uuid.MustParse(nodes[0].(map[string]any)["node_id"].(string)), uuid.MustParse(nodes[2].(map[string]any)["node_id"].(string))
 	originalLeft, originalRight := readConfig(left), readConfig(right)
+	secondNode := func() canvasdomain.Node {
+		t.Helper()
+		state, err := ownerStore.LoadYjs(t.Context(), actor, doc.ID)
+		require.NoError(t, err)
+		return episodeNode(t, state, second)
+	}
+	presentation := secondNode().Config.Editor
+	require.NotNil(t, presentation)
+	require.NotNil(t, presentation.Parameters)
+	require.NotEmpty(t, presentation.Parameters.Values["storyboard"])
 	authorEdit := func(text string) {
-		op := canvasfixture.Field(second, []string{"config", "text_content"}, map[string]string{"text": text})
-		present := true
-		op.ExpectedExists, op.Expected = &present, readConfig(second)
+		op := editorField(t, secondNode(), "text_content", map[string]string{"text": text})
 		_, err := edit.Edit(t.Context(), actor, doc.ID, uuid.NewString(), canvasfixture.EditInput{Operations: []canvasdomain.Operation{op}})
 		require.NoError(t, err)
 	}
@@ -313,6 +321,7 @@ func testShippedSceneCards(t *testing.T, custom int) {
 	config := string(readConfig(second))
 	require.Contains(t, config, "近景")
 	require.Contains(t, config, "别忘了这张票")
+	require.Equal(t, presentation, secondNode().Config.Editor)
 	require.JSONEq(t, string(originalLeft), string(readConfig(left)))
 	require.JSONEq(t, string(originalRight), string(readConfig(right)))
 	authorEdit("景别：全景\n对白：别忘了这张票。")

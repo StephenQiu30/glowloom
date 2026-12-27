@@ -147,13 +147,17 @@ export function ConversationSkillPicker({
                             ? " · " + skill.version
                             : ""}
                         </span>
-                        <span className="shrink-0 rounded bg-muted px-1 text-[10px] text-muted-foreground">
-                          {methodSource(skill)}
+                        {(showSearch || !skill.builtin_name) && (
+                          <span className="shrink-0 rounded bg-muted px-1 text-[10px] text-muted-foreground">
+                            {methodSource(skill)}
+                          </span>
+                        )}
+                      </span>
+                      {(showSearch || !skill.enabled) && (
+                        <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+                          {!skill.enabled ? "当前不可用" : skill.description}
                         </span>
-                      </span>
-                      <span className="mt-0.5 block truncate text-xs text-muted-foreground">
-                        {!skill.enabled ? "当前不可用" : skill.description}
-                      </span>
+                      )}
                     </span>
                   </CommandItem>
                 );

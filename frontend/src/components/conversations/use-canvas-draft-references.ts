@@ -125,6 +125,31 @@ export function useCanvasDraftReferences(
     error,
     invalidID: invalid?.id,
     task: state.task,
+    editShot(id: string, field: ShotField) {
+      const node = index.get(id);
+      if (
+        !node?.textNode ||
+        !isShot(node) ||
+        !canvas.synced ||
+        error ||
+        state.task ||
+        (node.shotFields && !node.shotFields.includes(field)) ||
+        !canvas.revision ||
+        !canvas.commitSeq ||
+        nodes.some((n) => n.id !== id)
+      )
+        return;
+      set({
+        ...state,
+        pinned: [node],
+        task: field,
+        production: {
+          canvasID: canvas.canvasID,
+          revision: canvas.revision,
+          commitSeq: canvas.commitSeq,
+        },
+      });
+    },
     updatePins(hasDraft: boolean) {
       if (state.task) return;
       if (!hasDraft) {
@@ -151,6 +176,9 @@ export function useCanvasDraftReferences(
         task &&
         (error ||
           !nodes.length ||
+          (task !== "produce" &&
+            task !== "review" &&
+            nodes.some((n) => n.shotFields && !n.shotFields.includes(task))) ||
           (task === "produce" ? !canProduce : task !== "review" && !shot))
       )
         return;

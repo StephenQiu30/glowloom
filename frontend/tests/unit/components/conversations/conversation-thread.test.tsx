@@ -6,6 +6,7 @@ import {
   within,
 } from "@testing-library/react";
 import { mergeRun } from "@/components/conversations/conversation-state";
+import { emptyPromptDraft } from "@/components/generation/prompt-document";
 import type { ConversationController } from "@/components/conversations/use-conversation";
 
 import { afterEach, expect, it, jest } from "@jest/globals";
@@ -92,6 +93,130 @@ function controller() {
     refresh: mockFn(),
   } as unknown as ConversationController;
 }
+it.each([1, 2])(
+  "编剧结果有 %i 场时，选场后先核对原文再填入草稿，单场省略编号",
+  (count) => {
+    const c = controller();
+    const hash = "b".repeat(64);
+    c.skills = [
+      {
+        builtin_name: "short-drama-write",
+        name: "短剧剧本写作",
+        enabled: true,
+        resource_hash: hash,
+      },
+      {
+        builtin_name: "short-drama-storyboard",
+        name: "镜头拆分",
+        enabled: true,
+        resource_hash: "c".repeat(64),
+      },
+    ] as API.SkillVersion[];
+    c.draft = emptyPromptDraft();
+    const change = mockFn();
+    c.changeDraft = change;
+    c.canvasMentions = {
+      canvasID: "canvas",
+      revision: "3",
+      commitSeq: "5",
+      synced: true,
+      nodes: [],
+    };
+    const run = c.runMap.old;
+    run.snapshot.state.status = "completed";
+    const script =
+      "# EP001 归途\n\n## EP001-SC001 外 · 渡口 · 夜\n\n灯灭了。" +
+      (count === 2
+        ? "\n\n## EP001-SC002 内 · 渔船 · 夜\n\n阿青：等你回来。"
+        : "");
+    run.messages[0].content = script;
+    const thread = () => (
+      <ConversationThread conversation={c} projectID="project" writable />
+    );
+    const view = render(thread());
+    expect(screen.queryByRole("button", { name: /拆分镜/ })).toBeNull();
+    run.snapshot.events = [
+      {
+        event_type: "skill.applied",
+        payload: { phase: "instructions", skill_digest: hash },
+      },
+    ] as NonNullable<API.RunSnapshot["events"]>;
+    view.rerender(thread());
+    expect(screen.getByText("归途")).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: /拆分镜/ })).toHaveLength(
+      count,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "第 " + count + " 场拆分镜" }),
+    );
+    expect(c.quoteMessage).toHaveBeenCalledWith("old", "message");
+    expect(change).not.toHaveBeenCalled();
+    c.quote = {
+      identity: "session",
+      ref: { run_id: "old", message_id: "different" },
+      text: script,
+    };
+    view.rerender(thread());
+    expect(change).not.toHaveBeenCalled();
+    c.quote = {
+      identity: "session",
+      ref: { run_id: "old", message_id: "message" },
+      text: script,
+    };
+    view.rerender(thread());
+    expect(change).toHaveBeenCalledTimes(1);
+    const inserted = JSON.stringify(change.mock.calls[0]);
+    expect(inserted).toContain(
+      count === 2 ? "EP001-SC002" : "把这场戏拆成分镜。",
+    );
+    expect(inserted).not.toMatch(/EP001-SC001|等你回来/);
+    expect(c.command).not.toHaveBeenCalled();
+  },
+);
+
+it("镜头定位紧随创作摘要，失去分镜标记的节点仅能定位", () => {
+  const c = controller();
+  c.canStartSubmission = false;
+  c.runMap.old.snapshot.state.status = "completed";
+  c.runMap.old.lastCanvasScene = {
+    canvasId: "canvas",
+    createdNodeIds: ["node"],
+    createdCount: 1,
+    storyboard: [{ id: "node", shotID: "shot", title: "归船" }],
+  };
+  const node = { id: "node", title: "归船", textNode: true };
+  c.canvasMentions = {
+    canvasID: "canvas",
+    revision: "3",
+    commitSeq: "4",
+    synced: true,
+    nodes: [{ ...node, shotNumber: 1 }],
+  };
+  const focus = mockFn();
+  const thread = () => (
+    <ConversationThread
+      conversation={c}
+      projectID="project"
+      writable
+      onOpenCanvasScene={focus}
+    />
+  );
+  const view = render(thread());
+  const article = screen.getByText("原来的回复").closest("article")!;
+  const menu = screen.getByRole("navigation", { name: "本轮分镜" });
+  expect(article.contains(menu)).toBe(true);
+  expect(menu.nextElementSibling?.tagName).toBe("FOOTER");
+  expect(
+    within(menu).getByRole("button", { name: "调整第 1 镜" }),
+  ).toBeTruthy();
+  c.canvasMentions = { ...c.canvasMentions, nodes: [node] };
+  view.rerender(thread());
+  expect(screen.queryByRole("button", { name: "调整第 1 镜" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /定位第 1 镜/ }));
+  expect(focus).toHaveBeenCalledWith(
+    expect.objectContaining({ focusNodeId: "node" }),
+  );
+});
 it("shows only the changed-source notice even if a hidden run still has cached text", () => {
   const c = controller();
   const run = c.runMap.old!;
@@ -1379,55 +1504,63 @@ it("shows a known rolled-back approval without suggesting blind replay", () => {
   expect(screen.queryByText("原任务提交结果待核对")).toBeNull();
 });
 
-it("preserves in-flight selections when the studio response commits and appends only an explicit answer", () => {
-  const c = controller(),
-    run = c.runMap.old!;
-  const change = mockFn();
-  Object.assign(c, {
-    changeDraft: change,
-    draft: { document: { content: [] }, references: [] },
-  });
-  const prefix =
-    '请选一个线索\n```studio-ui\n{"component":"Choice","label":"线索","options":["雨伞","车票"]}\n';
-  run.snapshot.state.status = "running";
-  run.messages = [];
-  run.streaming = {
-    reasoningActive: false,
-    activeTools: [],
-    activeDelegations: [],
-    messages: [{ id: "m", blocks: [prefix + '{"com'] }],
-  };
-  const view = () => (
-    <ConversationThread drama writable projectID="project" conversation={c} />
-  );
-  const { rerender } = render(view());
-  expect(screen.queryByText(/studio-ui|component/)).toBeNull();
-  fireEvent.click(screen.getByText("车票"));
-  expect(change).not.toHaveBeenCalled();
-  const text =
-    prefix + '{"component":"Text","label":"地点"}\n```\n等待你的选择';
-  run.messages = [
-    {
-      ...controller().runMap.old!.messages[0]!,
-      message_id: "m",
-      content: text,
-    },
-  ];
-  run.snapshot.state.status = "completed";
-  rerender(view());
-  expect(screen.getByText("车票").getAttribute("aria-pressed")).toBe("true");
-  const apply = screen.getByRole("button", { name: "放入草稿" });
-  expect(apply.hasAttribute("disabled")).toBe(true);
-  fireEvent.change(screen.getByLabelText("地点"), {
-    target: { value: "钟楼" },
-  });
-  fireEvent.click(apply);
-  expect(change).toHaveBeenCalledTimes(1);
-  expect(JSON.stringify(change.mock.calls)).toContain(
-    "线索：车票\\n地点：钟楼",
-  );
-  expect(screen.getByText("等待你的选择")).toBeTruthy();
-});
+it.each([false, true])(
+  "preserves in-flight choices when a response commits and appends only an explicit answer with studio %s",
+  (drama) => {
+    const c = controller(),
+      run = c.runMap.old!;
+    const change = mockFn();
+    Object.assign(c, {
+      changeDraft: change,
+      draft: { document: { content: [] }, references: [] },
+    });
+    const prefix =
+      '请选一个线索\n```studio-ui\n{"component":"Choice","label":"线索","options":["雨伞","车票"]}\n';
+    run.snapshot.state.status = "running";
+    run.messages = [];
+    run.streaming = {
+      reasoningActive: false,
+      activeTools: [],
+      activeDelegations: [],
+      messages: [{ id: "m", blocks: [prefix + '{"com'] }],
+    };
+    const view = () => (
+      <ConversationThread
+        drama={drama}
+        writable
+        projectID="project"
+        conversation={c}
+      />
+    );
+    const { rerender } = render(view());
+    expect(screen.queryByText(/studio-ui|component/)).toBeNull();
+    fireEvent.click(screen.getByText("车票"));
+    expect(change).not.toHaveBeenCalled();
+    const text =
+      prefix + '{"component":"Text","label":"地点"}\n```\n等待你的选择';
+    run.messages = [
+      {
+        ...controller().runMap.old!.messages[0]!,
+        message_id: "m",
+        content: text,
+      },
+    ];
+    run.snapshot.state.status = "completed";
+    rerender(view());
+    expect(screen.getByText("车票").getAttribute("aria-pressed")).toBe("true");
+    const apply = screen.getByRole("button", { name: "放入草稿" });
+    expect(apply.hasAttribute("disabled")).toBe(true);
+    fireEvent.change(screen.getByLabelText("地点"), {
+      target: { value: "钟楼" },
+    });
+    fireEvent.click(apply);
+    expect(change).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(change.mock.calls)).toContain(
+      "线索：车票\\n地点：钟楼",
+    );
+    expect(screen.getByText("等待你的选择")).toBeTruthy();
+  },
+);
 
 it("uses model-defined branches and omits answers hidden after a choice changes", () => {
   const c = controller(),

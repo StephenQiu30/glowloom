@@ -67,7 +67,7 @@ func serveAgentAPI(t *testing.T, env nodeEnvironment, scope domain.Scope, bounda
 	publicRouter := gin.New()
 	group := publicRouter.Group("/api")
 	configure(group)
-	agenthttp.NewPublicHandler(boundary.Store, boundary.Store, client).WithTurnarounds(boundary).WithConversationInputs(quotedFixture{fixtureInputs{scope: scope}, client}).WithCanvasAccess(boundary.CheckCanvas).WithPrivateCanvas(boundary.CreatePersonalCanvas).WithControlStatus(boundary.Store).Register(group)
+	agenthttp.NewPublicHandler(boundary.Store, boundary.Store, client).WithTurnarounds(boundary).WithShotFields(boundary.ShotFieldDecision).WithShotDrafts(boundary).WithConversationInputs(quotedFixture{fixtureInputs{scope: scope}, client}).WithCanvasAccess(boundary.CheckCanvas).WithPrivateCanvas(boundary.CreatePersonalCanvas).WithControlStatus(boundary.Store).Register(group)
 	agenthttp.RegisterSkillManagement(group, boundary.Store, client.ListBuiltinSkills)
 	for _, register := range routes {
 		register(group)

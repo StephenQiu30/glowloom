@@ -226,19 +226,42 @@ func draftNodeID(command uuid.UUID, position int) uuid.UUID {
 func draftCardOperations(cards []draftCard, existing []canvasdomain.Node, command uuid.UUID) []canvasdomain.Operation {
 	frames := make([]canvasBox, len(cards))
 	operations := make([]canvasdomain.Operation, 0, len(cards))
+	shots, position := 0, 0
+	for _, card := range cards {
+		if card.Kind == "shot" {
+			shots++
+		}
+	}
 	for index, card := range cards {
 		text := strings.TrimSpace(card.Text)
+		config := canvasdomain.NodeConfig{Text: &text}
 		if card.Kind == "shot" {
 			text = shotCardText(text)
+			position++
+			// The collaborative document is the only copy of the script. This
+			// presentation hint does not grant access to a shot or its media.
+			view, _ := json.Marshal(map[string]any{
+				"version": 1, "board": command, "position": position, "count": shots,
+			})
+			config.Editor = &canvasdomain.EditorConfig{
+				SchemaVersion: 1,
+				Parameters: &canvasdomain.EditorParameters{
+					Mode: "MANUAL", Values: map[string]json.RawMessage{"storyboard": view},
+				},
+			}
 		}
 		frames[index].w, frames[index].h = newCardSize(canvasdomain.NodeTypeText, text)
+		if card.Kind == "shot" {
+			frames[index].w = max(360, frames[index].w)
+			frames[index].h = storyboardHeight(text)
+		}
 		operations = append(operations, canvasdomain.Operation{
 			Type: canvasdomain.OperationCreateNode,
 			Node: &canvasdomain.Node{
 				ID:       draftNodeID(command, index),
 				Title:    draftCardLabels[card.Kind] + " · " + strings.TrimSpace(card.Title),
 				NodeType: canvasdomain.NodeTypeText, NodeAction: canvasdomain.NodeActionResource,
-				Config: canvasdomain.NodeConfig{Text: &text},
+				Config: config,
 			},
 		})
 	}
@@ -250,4 +273,37 @@ func draftCardOperations(cards []draftCard, existing []canvasdomain.Node, comman
 		n.Width, n.Height = &frame.w, &frame.h
 	}
 	return operations
+}
+
+// The compact view has a single header. Prompt and source details expand
+// inside the node, so their length should not space out the whole grid.
+func storyboardHeight(text string) float64 {
+	lines, details := 0, false
+	for _, line := range strings.Split(text, "\n") {
+		label, body, found := strings.Cut(line, "：")
+		if !found {
+			label, body, found = strings.Cut(line, ":")
+		}
+		if !found {
+			body = line
+		} else {
+			switch label {
+			case "运镜", "景别", "时长":
+				continue
+			case "首帧提示词", "视频提示词", "原文", "原文出处":
+				details = true
+				continue
+			case "对白":
+				if body == "无" || body == "无对白" || body == "待补充" {
+					continue
+				}
+			}
+		}
+		lines += (utf8.RuneCountInString(body) + 18) / 19
+	}
+	h := 108 + 24*lines
+	if details {
+		h += 40
+	}
+	return float64(min(400, max(200, h)))
 }

@@ -415,6 +415,23 @@ it("新建画布和画布助手推荐相同的五个可用技能，更多技能�
   expect(c.send).not.toHaveBeenCalled();
 });
 
+it("输入分镜指令后不再叠加推荐技能，清空输入后恢复", () => {
+  const c = setup({ settings: { skills: [] } });
+  const renderHome = () => (
+    <ConversationWorkspace {...props} embedded independent createCanvas />
+  );
+  const view = render(renderHome());
+  expect(screen.getByRole("group", { name: "推荐技能" })).toBeTruthy();
+  c.draft.document.content = [
+    { type: "paragraph", content: [{ type: "text", text: "/分镜" }] },
+  ];
+  view.rerender(renderHome());
+  expect(screen.queryByRole("group", { name: "推荐技能" })).toBeNull();
+  c.draft = emptyPromptDraft();
+  view.rerender(renderHome());
+  expect(screen.getByRole("group", { name: "推荐技能" })).toBeTruthy();
+});
+
 it("首页 Agent 只显示当前项目可用的版本化技能，点击只选择技能", () => {
   const c = setup({
     skills: [

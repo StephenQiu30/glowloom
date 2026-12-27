@@ -1,6 +1,12 @@
 import type {Logger} from 'pino';
 import {
   permitsCanvasWrite,
+  dialogueLength,
+  requestedFraming,
+  requestedShotCount,
+  requestedShotDialogue,
+  requestsStoryboard,
+  storyboardDiscussion,
   type TurnLimit,
 } from '../tool-calling/media-turn.policy.js';
 import {CitationVerifierService} from '../context/citation-verifier.service.js';
@@ -35,6 +41,7 @@ export async function prepareDelivery(
   loadTarget: () => Promise<CanvasTarget | undefined>,
   limit?: TurnLimit,
   flowOutput?: DomainSnapshot['contract']['output'],
+  authorGoal?: string,
 ) {
   const selectionRequired = domain?.contract.scope === 'canvas-selection';
   if (!!manifest.canvas_selection !== selectionRequired)
@@ -82,6 +89,37 @@ export async function prepareDelivery(
     domain || flowOutput
       ? new Set(cardOutput?.kinds ?? [])
       : selectedDraftKinds(manifest, packages);
+  // Selecting a method can also mean asking about it, editing a prompt
+  // or comparing approaches. Those turns have no new shot destination.
+  const namedShots = !output && draftKinds.size === 1 && draftKinds.has('shot');
+  if (
+    namedShots &&
+    authorGoal &&
+    (storyboardDiscussion(authorGoal) ||
+      (!requestsStoryboard(authorGoal) &&
+        /(?:首帧|尾帧|视频)提示词/u.test(authorGoal)))
+  )
+    draftKinds.clear();
+  const shotGoal = namedShots && draftKinds.size ? authorGoal : undefined;
+  const requestedShots = shotGoal ? requestedShotCount(shotGoal) : undefined;
+  const requiredDialogue = shotGoal ? requestedShotDialogue(shotGoal) : [];
+  const words =
+    output?.type === 'shot-field' &&
+    manifest.shot_field === 'dialogue' &&
+    authorGoal
+      ? dialogueLength(authorGoal)
+      : undefined;
+  const framing =
+    output?.type === 'shot-field' &&
+    manifest.shot_field === 'framing' &&
+    authorGoal
+      ? requestedFraming(authorGoal)
+      : undefined;
+  if (requestedShots && requestedShots > 100)
+    throw new DomainError(
+      'domain_contract_mismatch',
+      '一次最多拆成 100 镜，请分段创作。',
+    );
   const draftTarget =
     !manifest.workflow && draftKinds.size ? await loadTarget() : undefined;
   if (cardOutput && !draftTarget)
@@ -106,10 +144,17 @@ export async function prepareDelivery(
     output,
     draftTarget,
     draftKinds,
+    requestedShots,
+    requiredDialogue,
+    words,
+    framing,
     instructions: draftTarget
       ? draftInstructions(draftKinds) +
+        (requestedShots ? '\n本轮恰好交付 ' + requestedShots + ' 镜。' : '') +
         (count !== undefined
-          ? `\n只交付 ${String(count)} 张分镜，按原文顺序排列。`
+          ? '\n只交付 ' +
+            String(count) +
+            ' 张分镜，按原文顺序排列。每镜必须填写 image_prompt 和 video_prompt。'
           : '')
       : undefined,
     storyboard:
@@ -185,7 +230,16 @@ interface ReplyOptions extends DeliveryOptions {
 
 export async function deliverReply(
   assistantText: string,
-  {output, draftKinds, draftTarget, confirmed}: Delivery,
+  {
+    output,
+    draftKinds,
+    draftTarget,
+    requestedShots,
+    requiredDialogue,
+    words,
+    framing,
+    confirmed,
+  }: Delivery,
   {
     runId,
     tools,
@@ -266,6 +320,34 @@ export async function deliverReply(
     }
   }
   if (shotChange) {
+    if (
+      words &&
+      !Array.isArray(shotChange) &&
+      shotChange.field === 'dialogue'
+    ) {
+      const spoken = assistantText
+        .trim()
+        .replace(/^[^：:\n。！？]{1,22}[：:]/u, '');
+      const count = spoken.match(/[\p{L}\p{N}]/gu)?.length ?? 0;
+      if (
+        !count ||
+        (words.maximum ? count > words.count : count !== words.count)
+      )
+        throw new DomainError(
+          'domain_contract_mismatch',
+          '建议未满足对白字数要求，请重试。',
+        );
+    }
+    if (
+      framing &&
+      !Array.isArray(shotChange) &&
+      shotChange.field === 'framing' &&
+      assistantText.trim() !== framing
+    )
+      throw new DomainError(
+        'domain_contract_mismatch',
+        '建议与指定的景别不一致，请重试。',
+      );
     const target = await loadCanvasId();
     if (!target)
       throw new DomainError(
@@ -322,10 +404,45 @@ export async function deliverReply(
   }
   let delivery: Record<string, unknown> | undefined;
   if (draftTarget) {
-    const result = checkedDraft ?? parseDraftResult(assistantText, draftKinds);
+    const storyboard = draftKinds.size === 1 && draftKinds.has('shot');
+    const result =
+      checkedDraft ??
+      parseDraftResult(
+        assistantText,
+        draftKinds,
+        storyboard && !output && !confirmed ? 'storyboard' : undefined,
+      );
     if (result) {
       assistantText = result.reply;
       if (result.cards.length) {
+        if (requestedShots && result.cards.length !== requestedShots)
+          throw new DomainError(
+            'domain_contract_mismatch',
+            '镜头数量与要求不符，未写入画布。请重试。',
+          );
+        for (const {position, text, repeated} of requiredDialogue ?? []) {
+          const line = result.cards[position - 1]?.text
+            .split('\n')
+            .find(value => value.startsWith('对白：'))
+            ?.slice(3)
+            .trim();
+          if (!line?.includes(text))
+            throw new DomainError(
+              'domain_contract_mismatch',
+              '第 ' + position + ' 镜没有保留指定对白，未写入画布。请重试。',
+            );
+          // Small models sometimes copy a numbered line into every shot.
+          // Only clear an exact whole-field duplicate, never a different
+          // speaker, a longer line, a sign, or a repeat the author requested.
+          if (!repeated && line === text)
+            for (const [i, card] of result.cards.entries()) {
+              if (i + 1 === position) continue;
+              card.text = card.text
+                .split('\n')
+                .map(value => (value === '对白：' + text ? '对白：无' : value))
+                .join('\n');
+            }
+        }
         if (!output) await tools.authorize();
         signal.throwIfAborted();
         const write =
@@ -340,17 +457,33 @@ export async function deliverReply(
             source,
           ));
         if (
-          output?.type === 'canvas-cards' &&
+          (output?.type === 'canvas-cards' || storyboard) &&
           (write.status === 'pending' ||
             !write.nodes?.length ||
-            !write.content_revision)
+            !write.content_revision ||
+            (storyboard &&
+              (write.nodes.length !== result.cards.length ||
+                new Set(write.nodes.map(node => node.node_id)).size !==
+                  write.nodes.length ||
+                new Set(write.nodes.map(node => node.shot_id)).size !==
+                  write.nodes.length ||
+                write.nodes.some(
+                  (node, i) =>
+                    node.kind !== 'shot' ||
+                    !node.shot_id ||
+                    !node.title.trim() ||
+                    (write.status === 'written' &&
+                      node.title !== result.cards[i]?.title) ||
+                    node.position !== i,
+                ))))
         )
           throw new DomainError(
             'domain_dependency_unavailable',
             '尚未取得画布节点回执，可从原任务重试。',
           );
         delivery = {...write, canvas_id: draftTarget.canvas_id};
-        if (write.status === 'written') assistantText += '\n\n草稿已写入画布。';
+        if (write.status === 'written' && !storyboard)
+          assistantText += '\n\n草稿已写入画布。';
         if (write.status === 'pending') {
           assistantText += '\n\n画布写入结果待确认，可在此轮重试。';
           assistantText += result.cards
@@ -365,6 +498,11 @@ export async function deliverReply(
         status: 'unstructured',
         canvas_id: draftTarget.canvas_id,
       };
+      if (storyboard)
+        throw new DomainError(
+          'domain_contract_mismatch',
+          '分镜格式不完整，未写入画布。请重试。',
+        );
       assistantText += '\n\n未收到可写入画布的结构化草稿。';
     }
   }

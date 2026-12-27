@@ -53,6 +53,32 @@ function createContext(
 }
 
 describe('ReasoningModule, ContextModule & ToolCallingModule', () => {
+  it('keeps the draft contract after the selected method and before project rules', async () => {
+    const skill = (
+      await new FsSkillProvider(
+        ['resources/skills'],
+        'builtin',
+        new SkillParserService(),
+      ).list()
+    ).find(pkg => pkg.name === 'short-drama-storyboard');
+    expect(skill).toBeDefined();
+    const context = createContext(async () => [skill!], [skill!], true);
+    const turn = await context.assemble(
+      '拆成两镜',
+      '拆成两镜',
+      await context.load(),
+      [],
+    );
+    const system = turn.context.systemPrompt;
+    expect(system).toContain(skill!.instructions.trim());
+    expect(system.indexOf('ONLY_PRODUCER_DELIVERY')).toBeGreaterThan(
+      system.indexOf(skill!.instructions.trim()),
+    );
+    expect(system.indexOf('SHARED_PROJECT_RULE')).toBeGreaterThan(
+      system.indexOf('ONLY_PRODUCER_DELIVERY'),
+    );
+    expect(turn.sharedInstructions).not.toContain('ONLY_PRODUCER_DELIVERY');
+  });
   it('keeps the router and executable inventory on the same authorized digest', async () => {
     const [pin] = await new FsSkillProvider(
       ['resources/skills'],

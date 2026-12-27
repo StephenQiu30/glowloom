@@ -197,6 +197,7 @@ interface View {
   modelCatalogLoading: boolean;
   modelCatalogError: string;
   skills: API.SkillVersion[];
+  skillsLoadedAt?: number;
   skillsLoading: boolean;
   skillCatalogError: boolean;
   activeRunID: string | null;
@@ -313,6 +314,28 @@ function requireRun(value: API.RunSnapshot, sid: string) {
   )
     throw new Error("conversation_contract_unavailable");
   return value;
+}
+
+const handoffKey = "glowloom.canvas.admission";
+function saveSceneHandoff(scope: string) {
+  try {
+    sessionStorage.setItem(
+      handoffKey,
+      JSON.stringify({ scope, expires: Date.now() + 60000 }),
+    );
+  } catch {
+    /* Without storage the canvas still opens at its saved viewport. */
+  }
+}
+function consumeSceneHandoff(scope: string) {
+  try {
+    const value = JSON.parse(sessionStorage.getItem(handoffKey) ?? "null");
+    if (value?.scope !== scope) return false;
+    sessionStorage.removeItem(handoffKey);
+    return value.expires > Date.now();
+  } catch {
+    return false;
+  }
 }
 
 export function useConversation({
@@ -619,12 +642,20 @@ export function useConversation({
     const last = sceneCursor.current;
     if (last?.scope !== scope) {
       sceneCursor.current = { scope, scene: key };
+      // A fast result can beat routing from the home composer. Follow that
+      // one admission once without jumping to old work on a later reload.
+      if (
+        canvasID &&
+        consumeSceneHandoff(scope) &&
+        scene?.canvasId === canvasID
+      )
+        showCanvasScene(scene);
       return;
     }
     if (!scene || last.scene === key) return;
     sceneCursor.current = { scope, scene: key };
     showCanvasScene(scene);
-  }, [enabled, activeRun, state.denied, ownerKey, projectID]);
+  }, [enabled, activeRun, state.denied, ownerKey, projectID, canvasID]);
   const stopping =
     state.control?.current_decision?.root_run_id === state.activeRunID &&
     state.control.current_decision.action === "stop" &&
@@ -1204,13 +1235,16 @@ export function useConversation({
       isCurrent,
     ).then(
       (skills) => {
-        if (isCurrent())
+        if (isCurrent()) {
+          const loaded = Date.now();
           patch((old) => ({
             ...old,
             skills: Array.isArray(skills) ? skills : [],
+            skillsLoadedAt: loaded,
             skillsLoading: false,
             skillCatalogError: !Array.isArray(skills),
           }));
+        }
       },
       () => {
         if (isCurrent())
@@ -1269,6 +1303,8 @@ export function useConversation({
         }
         if (
           event.event.startsWith("run.input.") ||
+          event.event === "skill.applied" ||
+          event.event === "skill.activated" ||
           event.event === "context.usage" ||
           event.event === "web.sources"
         ) {
@@ -1406,6 +1442,13 @@ export function useConversation({
     projectID,
     sessionID: state.sessionID,
     run: activeRun?.snapshot,
+    pendingRunID:
+      enabled &&
+      !createCanvas &&
+      !state.denied &&
+      state.connection !== "offline"
+        ? state.activeRunID
+        : undefined,
     refreshKey,
     onSnapshot: applyRun,
     onEvent: receiveEvent,
@@ -1465,6 +1508,7 @@ export function useConversation({
     // The destination loads the new canvas history and run. Requests from
     // the outgoing composer would race its own cleanup during navigation.
     const openingCanvas = createCanvas && command.body.canvas_id && onAccepted;
+    if (openingCanvas) saveSceneHandoff(scope);
     if (!openingCanvas) memory?.changed();
     const acceptedEvidence = command.body.manifest?.project_evidence;
     if (acceptedEvidence)
@@ -2218,7 +2262,17 @@ export function useConversation({
     modelCatalogLoading: state.modelCatalogLoading,
     modelCatalogError: state.modelCatalogError,
     ownedSkills: state.skills.filter((skill) => skill.owned),
-    refreshSkillCatalog: () => setSkillRefreshKey((key) => key + 1),
+    refreshSkillCatalog: (onOpen = false) => {
+      if (
+        onOpen &&
+        (state.skillsLoading ||
+          (!state.skillCatalogError &&
+            state.skillsLoadedAt &&
+            Date.now() - state.skillsLoadedAt < 30000))
+      )
+        return;
+      setSkillRefreshKey((key) => key + 1);
+    },
     retryModelCatalog: () => setModelRefreshKey((key) => key + 1),
     model,
     autoMode,

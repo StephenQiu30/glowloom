@@ -558,12 +558,62 @@ export function mergeMessages(
   );
 }
 export interface ConversationCanvasSceneSync {
+  frameAll?: boolean;
+  storyboard?: { id: string; shotID: string; title: string }[];
   ui?: ReturnType<typeof readSceneSurface>;
   focusRequest?: string;
   canvasId: string;
   focusNodeId?: string;
   createdNodeIds: string[];
   createdCount: number;
+}
+// Only a committed delivery can address a live shot. Never infer a target
+// from assistant prose or a similarly named text node.
+export function readStoryboardDelivery(
+  value: unknown,
+): ConversationCanvasSceneSync | undefined {
+  if (
+    !record(value) ||
+    !isProjectID(value.canvas_id) ||
+    (value.status !== "written" && value.status !== "reused") ||
+    typeof value.content_revision !== "string" ||
+    !/^[1-9]\d*$/.test(value.content_revision) ||
+    !Array.isArray(value.nodes) ||
+    !value.nodes.length ||
+    value.nodes.length > 100
+  )
+    return;
+  const ids = new Set<string>();
+  const shots = new Set<string>();
+  const storyboard = [];
+  for (const entry of value.nodes) {
+    if (
+      !record(entry) ||
+      entry.kind !== "shot" ||
+      entry.position !== storyboard.length ||
+      !isProjectID(entry.node_id) ||
+      !isProjectID(entry.shot_id) ||
+      typeof entry.title !== "string" ||
+      !entry.title.trim() ||
+      ids.has(entry.node_id) ||
+      shots.has(entry.shot_id)
+    )
+      return;
+    ids.add(entry.node_id);
+    shots.add(entry.shot_id);
+    storyboard.push({
+      id: entry.node_id,
+      shotID: entry.shot_id,
+      title: entry.title,
+    });
+  }
+  return {
+    canvasId: value.canvas_id,
+    focusNodeId: storyboard[0].id,
+    createdCount: storyboard.length,
+    createdNodeIds: [...ids],
+    storyboard,
+  };
 }
 export function readCanvasSceneApplied(
   data: Record<string, unknown>,
@@ -673,10 +723,20 @@ export function applyStreamingEvent(
       const messages = [...base.messages];
       const i = messages.findIndex((item) => item.id === id);
       const blocks = [...(messages[i]?.blocks ?? [])];
-      const prefix = blocks[index] ?? "";
-      // Offsets refer to the visible UTF-16 block. Never splice a replay or a
-      // gap into the answer. A reconnect gets the final committed message.
-      if (prefix.length !== offset) return base;
+      let prefix = blocks[index] ?? "";
+      // A new tab or route can subscribe after offset zero. Recover only
+      // a complete public UTF-16 prefix extending the exact same block.
+      if (prefix.length !== offset) {
+        if (
+          offset < prefix.length ||
+          offset > 1024 ||
+          typeof data.prefix !== "string" ||
+          data.prefix.length !== offset ||
+          !data.prefix.startsWith(prefix)
+        )
+          return base;
+        prefix = data.prefix;
+      }
       blocks[index] = prefix + delta;
       messages[i < 0 ? messages.length : i] = { ...messages[i], id, blocks };
       return { ...endReasoning(base, id), messages };
@@ -1111,6 +1171,9 @@ export function mergeRun(
         event_type === "run.failed" ||
         event_type === "run.cancelled"
       ) {
+        if (event_type === "run.completed")
+          lastCanvasScene =
+            readStoryboardDelivery(payload.canvas_draft) ?? lastCanvasScene;
         const snapshot = readTaskPlan(
           event_type === "plan.created" ? payload : payload.task_plan,
         );

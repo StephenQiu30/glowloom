@@ -29,6 +29,7 @@ export type NodeContentRendererProps = {
     document?: RichTextDocument,
   ) => void;
   onStopEditing: () => void;
+  onStartEditing?: () => void;
   mentionReferences: CanvasResourceReference[];
   onRetry?: (node: CanvasNodeData) => void;
   onToggleBatch?: () => void;

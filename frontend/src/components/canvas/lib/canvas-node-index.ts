@@ -4,6 +4,8 @@ import {
 } from "@/components/canvas-editor/search/canvas-node-search-state";
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas";
 import type { CanvasMentionSource } from "@/components/generation/reference-source";
+import { editableShotFields } from "@/components/conversations/shot-fields";
+import { shotPresentation } from "@/components/canvas-editor/nodes/shot-presentation";
 
 type Rows = readonly { id?: string }[];
 type NodeIndex = {
@@ -73,13 +75,29 @@ export function canvasNodeDirectory(nodes: readonly CanvasNodeData[]) {
   const index = indexFor(nodes);
   if (!index.mentions) {
     const names = canvasDisplayNames(nodes);
-    index.mentions = nodes.map((node) => ({
-      id: node.id,
-      textNode: node.type === "text",
-      kind: canvasNodeTypeLabel(node.type, node),
-      title: names.get(node.id)!,
-      version: node.serviceData?.content_version,
-    }));
+    index.mentions = nodes.map((node) => {
+      const shot = shotPresentation(node);
+      return {
+        id: node.id,
+        textNode: node.type === "text",
+        ...(shot
+          ? {
+              shotNumber: shot.position,
+              shotFields: editableShotFields(
+                node.metadata?.texts?.find(
+                  (text) => text.id === node.metadata?.primaryTextId,
+                )?.content ||
+                  node.metadata?.texts?.[0]?.content ||
+                  node.metadata?.content ||
+                  "",
+              ),
+            }
+          : {}),
+        kind: shot ? "分镜" : canvasNodeTypeLabel(node.type, node),
+        title: names.get(node.id)!,
+        version: node.serviceData?.content_version,
+      };
+    });
   }
   return {
     mentions: index.mentions,

@@ -231,6 +231,8 @@ export class PiCatalogService {
         headers,
         body: JSON.stringify(payload),
       });
+      // This non-streaming probe observes response headers only. A model
+      // token (and for embeddings, any text at all) is not measured here.
       const latencyMs = Date.now() - started;
       const text = await resp.text();
       if (!resp.ok) {
@@ -245,7 +247,6 @@ export class PiCatalogService {
         ok: true,
         status_code: resp.status,
         latency_ms: latencyMs,
-        ttft_ms: latencyMs,
         preview: `连通正常 · HTTP ${resp.status} (${latencyMs}ms)`,
       };
     } catch (err) {

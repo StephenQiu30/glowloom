@@ -165,7 +165,7 @@ function Surface({
     );
   return (
     <div
-      className="my-3 grid min-w-0 grid-cols-1 gap-4 rounded-2xl border bg-card p-4 wrap-anywhere text-card-foreground"
+      className="my-3 grid min-w-0 grid-cols-1 gap-3 wrap-anywhere"
       aria-busy={part.status === "loading"}
     >
       <GenerativeUIRender spec={{ root }} components={controls} />

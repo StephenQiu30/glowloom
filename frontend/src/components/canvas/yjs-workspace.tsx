@@ -1410,9 +1410,10 @@ function CollaborativeEditor({
                   base: initialNodeID,
                   nodeID: scene.focusNodeId,
                   focusRequest: scene.focusRequest,
-                  createdNodeIDs: scene.focusRequest
-                    ? undefined
-                    : scene.createdNodeIds,
+                  createdNodeIDs:
+                    scene.focusRequest && !scene.frameAll
+                      ? undefined
+                      : scene.createdNodeIds,
                 };
                 setLatestScene(target);
                 if (!followPaused || scene.focusRequest) setSceneFocus(target);

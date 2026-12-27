@@ -134,6 +134,7 @@ type Props = {
   parts?: ActivityPart[];
   previous?: boolean;
   decisions?: string[];
+  appliedSkills?: string[];
   hasAction?: boolean;
 };
 
@@ -152,6 +153,7 @@ export function ConversationActivity({
   parts = [],
   previous = false,
   decisions = [],
+  appliedSkills = [],
   hasAction,
 }: Props) {
   const [open, setOpen] = useState(false);
@@ -166,6 +168,12 @@ export function ConversationActivity({
   const steps = !previous ? taskPlan?.steps : undefined;
   const plan = !previous ? state.plan : undefined;
   const entries: RunActivityEntry[] = [];
+  if (appliedSkills.length)
+    entries.push({
+      id: "applied-skills",
+      kind: "tool",
+      content: "已加载技能 · " + appliedSkills.join("、"),
+    });
   const items = steps?.length ? steps : (plan ?? []);
   const completed = items.filter((step) => step.status === "completed").length;
   const count = items.length;
@@ -351,8 +359,9 @@ export function ConversationActivity({
     else if (delegates.length)
       title = (roleLabels[delegates[0]!.role] ?? "专业任务") + "处理中";
     else if (current) title = current.title;
-    else if (thinking) title = "思考中";
     else if (episode && state.status === "running") title = "正在制作分镜";
+    else if (appliedSkills.length === 1) title = "正在使用" + appliedSkills[0];
+    else if (thinking) title = "思考中";
   }
   // The action card itself is the waiting state. Keep failures visible even
   // when the user has never expanded the disclosure.

@@ -97,7 +97,19 @@ func editorField(t *testing.T, node graph.Node, name string, value any) graph.Op
 	t.Helper()
 	op := canvasfixture.Field(node.ID, []string{"config", name}, value)
 	present := true
-	raw, err := json.Marshal(node.Config)
+	observed := node.Config
+	if name == "text_content" {
+		// The editor compares the full text group. Presentation parameters
+		// belong to config.editor and must survive a concurrent text edit.
+		observed = graph.NodeConfig{
+			Text: observed.Text, Format: observed.Format, FormatVersion: observed.FormatVersion,
+			Composer: observed.Composer, RichText: observed.RichText,
+		}
+		if observed.Text != nil && observed.Format == "" {
+			observed.Format, observed.FormatVersion = "plain", 1
+		}
+	}
+	raw, err := json.Marshal(observed)
 	require.NoError(t, err)
 	op.ExpectedExists, op.Expected = &present, raw
 	return op

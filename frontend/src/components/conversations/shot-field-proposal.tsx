@@ -8,15 +8,7 @@ import { Button } from "@/components/ui/button";
 import { isProjectID } from "@/components/projects/project";
 import { RequestError } from "@/lib/request";
 
-export function ShotFieldProposal({
-  snapshot,
-  projectID,
-  writable,
-}: {
-  snapshot: Pick<API.RunSnapshot, "events" | "root_run_id" | "session_id">;
-  projectID: string;
-  writable: boolean;
-}) {
+export function readShotProposals(snapshot: Pick<API.RunSnapshot, "events">) {
   const payload = snapshot.events?.findLast(
     (e) => e.event_type === "run.completed",
   )?.payload;
@@ -45,8 +37,23 @@ export function ShotFieldProposal({
     new Set(proposals.map((p) => p?.change.shot_id)).size !== list.length
   )
     return null;
+  return proposals.filter((p): p is NonNullable<typeof p> => !!p);
+}
+
+export function ShotFieldProposal({
+  snapshot,
+  projectID,
+  writable,
+  locate,
+}: {
+  snapshot: Pick<API.RunSnapshot, "events" | "root_run_id" | "session_id">;
+  projectID: string;
+  writable: boolean;
+  locate?: (id: string) => void;
+}) {
+  const proposals = readShotProposals(snapshot);
+  if (!proposals) return null;
   return proposals.map((proposal, index) => {
-    if (!proposal) return null;
     const { change, id } = proposal;
     const params = {
       pid: projectID,
@@ -59,7 +66,8 @@ export function ShotFieldProposal({
         key={id}
         params={params}
         writable={writable}
-        ordinal={group ? index + 1 : undefined}
+        ordinal={proposals.length > 1 ? index + 1 : undefined}
+        locate={locate ? () => locate(change.node_id) : undefined}
         label={shotFields[change.field]}
         linked={proposal.linked}
         before={change.before}
@@ -152,6 +160,7 @@ function Decision({
   before,
   after,
   href,
+  locate,
 }: {
   ordinal?: number;
   params: API.getAgentShotFieldParams;
@@ -161,6 +170,7 @@ function Decision({
   before: string;
   after: string;
   href: string;
+  locate?: () => void;
 }) {
   const state = useSWR(
     ["agent-shot-field", params.pid, params.sid, params.rid, params.proposal],
@@ -200,16 +210,16 @@ function Decision({
       aria-label={
         ordinal ? "选中第 " + ordinal + " 项修改建议" : "单镜修改建议"
       }
-      className="my-2 grid gap-2 rounded-md border p-3"
+      className="my-2 grid min-w-0 gap-2 text-sm wrap-anywhere"
     >
       <p className="font-medium">
         {ordinal && "选中第 " + ordinal + " 项 · "}
         {label}修改建议
       </p>
-      <dl className="grid gap-1 text-sm">
-        <dt className="text-muted-foreground">原{label}</dt>
-        <dd>{before}</dd>
-        <dt className="text-muted-foreground">建议{label}</dt>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5">
+        <dt className="text-muted-foreground">原文</dt>
+        <dd className="text-muted-foreground">{before}</dd>
+        <dt className="text-muted-foreground">建议</dt>
         <dd>{after}</dd>
       </dl>
       {linked && (
@@ -218,9 +228,6 @@ function Decision({
         </Link>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        <Button asChild variant="ghost" size="sm">
-          <Link href={href}>定位原镜头</Link>
-        </Button>
         {state.data?.status === "pending" && writable && (
           <>
             <Button
@@ -232,7 +239,7 @@ function Decision({
             </Button>
             <Button
               size="sm"
-              variant="outline"
+              variant="ghost"
               disabled={busy || !!state.error}
               onClick={() => void decide("discarded")}
             >
@@ -241,12 +248,32 @@ function Decision({
           </>
         )}
         {state.data?.status === "adopted" && (
-          <span role="status">
-            已采用 · 画布修订 {state.data.content_revision}
+          <span role="status" title={`画布修订 ${state.data.content_revision}`}>
+            已采用
           </span>
         )}
         {state.data?.status === "discarded" && (
           <span role="status">已放弃</span>
+        )}
+        {locate ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="ml-auto text-muted-foreground"
+            onClick={locate}
+          >
+            定位原镜头
+          </Button>
+        ) : (
+          <Button
+            asChild
+            variant="ghost"
+            size="sm"
+            className="ml-auto text-muted-foreground"
+          >
+            <Link href={href}>定位原镜头</Link>
+          </Button>
         )}
         {state.error || error ? (
           <Button

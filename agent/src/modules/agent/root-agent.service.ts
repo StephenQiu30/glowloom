@@ -441,6 +441,7 @@ export class RootAgent {
         : {}),
       recordDelegation,
       includeSkillInventory: false,
+      preloadedSkills: explicitlySelected && !assignment,
       maxSteps: 8,
       maxTotalTurns: 20,
       maxExpertSteps: 6,

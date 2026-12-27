@@ -11,6 +11,32 @@ import {
 
 import { expect, it } from "@jest/globals";
 
+it("切入画布或短暂断线后仅用同一公开文本块的完整前缀恢复，拒绝错位、回退与委派草稿", () => {
+  const event = "assistant.text.delta";
+  const first = { message_id: "a", content_index: 0, offset: 0, delta: "🌠" };
+  const recovered = { ...first, offset: 3, prefix: "🌠雾", delta: "起" };
+  const missing = applyStreamingEvent(undefined, event, recovered);
+  expect(missing?.messages[0]?.blocks[0]).toBe("🌠雾起");
+  const partial = applyStreamingEvent(undefined, event, first);
+  const state = applyStreamingEvent(partial, event, recovered);
+  expect(state?.messages).toEqual(missing?.messages);
+  for (const invalid of [
+    recovered,
+    first,
+    { ...recovered, offset: 5, prefix: "🌠雾" },
+    { ...recovered, offset: 5, prefix: "🌠雾落了" },
+    { ...recovered, offset: 5, prefix: "🌠雾起了", delegation_id: "worker" },
+    { ...recovered, offset: 1025, prefix: "🌠雾起" + "云".repeat(1021) },
+  ])
+    expect(applyStreamingEvent(state, event, invalid)).toBe(state);
+  const next = applyStreamingEvent(state, event, {
+    ...first,
+    offset: 4,
+    delta: "。",
+  });
+  expect(next?.messages[0]?.blocks[0]).toBe("🌠雾起。");
+});
+
 it("选择领域专家时固定目录摘要，切换回普通技能时保留其组合能力", () => {
   const a = { skill_id: "a", version: "1", resource_hash: "aa" };
   const b = { skill_id: "b", version: "1", resource_hash: "bb" };

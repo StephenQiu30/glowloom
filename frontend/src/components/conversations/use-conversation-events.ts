@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useEffectEvent } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 import { getAgentRun, subscribeAgentEvents } from "@/api/agent";
 import { useRefreshCreditWallet } from "@/components/billing/use-credit-wallet";
 import { sseAdapter, type ServerEvent } from "@/lib/request";
@@ -10,6 +10,7 @@ export function useConversationEvents({
   projectID,
   sessionID,
   run,
+  pendingRunID,
   refreshKey,
   onSnapshot,
   onEvent,
@@ -19,6 +20,7 @@ export function useConversationEvents({
   projectID: string;
   sessionID: string | null;
   run: API.RunSnapshot | undefined;
+  pendingRunID?: string | null;
   refreshKey: number;
   onSnapshot: (snapshot: API.RunSnapshot) => void;
   onEvent: (event: ServerEvent) => void;
@@ -29,18 +31,20 @@ export function useConversationEvents({
   const receiveSnapshot = useEffectEvent(onSnapshot),
     receiveEvent = useEffectEvent(onEvent),
     connection = useEffectEvent(onConnection);
-  const rid = run?.root_run_id;
+  const rid = run?.root_run_id ?? pendingRunID;
+  // The first text deltas are transient. Connect as soon as we have an
+  // admission receipt, in parallel with the authorized snapshot request.
+  const ready = useRef<((snapshot: API.RunSnapshot) => void) | null>(null);
   useEffect(() => {
     const snapshot = current();
     if (
       !sessionID ||
       !rid ||
-      !snapshot ||
-      terminalStatuses.has(snapshot.state.status)
+      (snapshot && terminalStatuses.has(snapshot.state.status))
     )
       return;
     const controller = new AbortController();
-    let cursor = snapshot.snapshot_cursor,
+    let cursor = snapshot?.snapshot_cursor ?? "0:0",
       failures = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const seen = new Set<string>();
@@ -63,7 +67,7 @@ export function useConversationEvents({
       }
       return done;
     }
-    const receive = (event: ServerEvent) => {
+    const dispatch = (event: ServerEvent) => {
       const isEphemeral = event.id.startsWith("ephemeral:");
       if (
         controller.signal.aborted ||
@@ -73,7 +77,10 @@ export function useConversationEvents({
         return;
       seen.add(event.id);
       if (seen.size > 10000) seen.delete(seen.values().next().value!);
-      if (!isEphemeral) cursor = event.id;
+      if (!isEphemeral) {
+        if (compareCursor(event.id, cursor) <= 0) return;
+        cursor = event.id;
+      }
       receiveEvent(event);
       if (
         !isEphemeral &&
@@ -121,6 +128,37 @@ export function useConversationEvents({
           });
       }
     };
+    let awaitingSnapshot = !snapshot;
+    const early: ServerEvent[] = [];
+    const receive = (event: ServerEvent) => {
+      if (controller.signal.aborted) return;
+      if (!awaitingSnapshot) return dispatch(event);
+      // Bound memory even if a snapshot stalls. A gap is recovered from
+      // the authoritative snapshot, never by presenting a partial suffix.
+      if (early.length < 512) early.push(event);
+      else if (!event.id.startsWith("ephemeral:")) {
+        const i = early.findLastIndex((item) =>
+          item.id.startsWith("ephemeral:"),
+        );
+        if (i >= 0) {
+          early.splice(i, 1);
+          early.push(event);
+        }
+      }
+    };
+    ready.current = (initial) => {
+      if (!awaitingSnapshot || initial.root_run_id !== rid) return;
+      awaitingSnapshot = false;
+      if (terminalStatuses.has(initial.state.status)) {
+        early.length = 0;
+        controller.abort();
+        return;
+      }
+      if (compareCursor(initial.snapshot_cursor, cursor) > 0)
+        cursor = initial.snapshot_cursor;
+      for (const event of early) dispatch(event);
+      early.length = 0;
+    };
     const connect = async () => {
       if (controller.signal.aborted) return;
       try {
@@ -161,8 +199,13 @@ export function useConversationEvents({
     };
     void connect();
     return () => {
+      ready.current = null;
+      early.length = 0;
       controller.abort();
       if (timer) clearTimeout(timer);
     };
   }, [identity, projectID, sessionID, rid, refreshKey]);
+  useEffect(() => {
+    if (run) ready.current?.(run);
+  }, [run]);
 }

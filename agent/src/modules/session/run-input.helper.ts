@@ -8,7 +8,14 @@ import {
 import {readSkillContext} from '../mcp/skill-context.helper.js';
 import {runIdentifier} from '../../infrastructure/identity/run-identifier.helper.js';
 import {openPinnedEvidence} from '../context/run-evidence.store.js';
-import {permitsCanvasWrite} from '../tool-calling/media-turn.policy.js';
+import {
+  permitsCanvasWrite,
+  dialogueLength,
+  requestsCreativeChoice,
+  requestsDirectChoice,
+  requestsDirectWriting,
+  singleChoiceSize,
+} from '../tool-calling/media-turn.policy.js';
 import type {RunTools} from '../mcp/run-tools.service.js';
 import {
   DomainError,
@@ -28,6 +35,30 @@ import {mediaPlanningContext} from './media-planning.helper.js';
 import type {StartRunInput} from './session.types.js';
 
 type TurnInput = Pick<StartRunInput, 'goal' | 'input' | 'manifest'>;
+
+export function canAnswerFromTurn(
+  authorGoal: string,
+  {input, manifest}: TurnInput,
+) {
+  return (
+    !manifest.studio_context &&
+    !manifest.canvas_reference_only &&
+    !manifest.canvas_selection &&
+    !manifest.project_evidence &&
+    !manifest.script_excerpt &&
+    !manifest.script_episode &&
+    !manifest.pipeline_id &&
+    !manifest.shot_field &&
+    !input?.quote &&
+    !input?.references_unavailable &&
+    // reference_images is model capacity. Only frozen pins are attachments.
+    ![input?.media_pins, input?.storyboard_targets].some(
+      value => Array.isArray(value) && value.length > 0,
+    ) &&
+    ((!manifest.canvas_references && requestsDirectWriting(authorGoal)) ||
+      requestsDirectChoice(authorGoal))
+  );
+}
 
 // The editor marks a reference-only turn before canvas atoms become @labels.
 // This hint can only narrow permissions. Never infer it by parsing a title.
@@ -148,13 +179,29 @@ export async function prepareRunInput(
       'domain_contract_mismatch',
       '请选择 1 到 20 个不同分镜。',
     );
+  const author =
+    typeof input.input?.plain_text === 'string'
+      ? input.input.plain_text
+      : input.goal;
+  const words =
+    field === 'dialogue' && changes?.length === 1
+      ? dialogueLength(author)
+      : undefined;
   const instructions =
     field && changes && changes.length > 1
       ? '\n每镜只改' +
         shotFieldLabels[field] +
         '，只返回 {"changes":[{"node_id":"原节点编号","after":"单行新值"}]}，每个所选 node_id 恰好一次。等待创作者逐项采用。'
       : field
-        ? '\n只返回新' + shotFieldLabels[field] + '的单行文字，等待创作者采用。'
+        ? '\n只返回新' +
+          shotFieldLabels[field] +
+          '的单行文字，等待创作者采用。' +
+          (words
+            ? '\n' +
+              (words.maximum ? '最多' : '恰好') +
+              words.count +
+              '个字，只数对白正文，不计说话人、标点和空格。先核对字数，只输出符合要求的新对白。'
+            : '')
         : '';
   const storyboardTargets = input.input?.storyboard_targets;
   let userGoal =
@@ -233,23 +280,53 @@ export async function prepareRunInput(
         referenceData(referenced);
   }
   const studio = domain?.studioContext;
+  const creativeChoice =
+    !producing &&
+    !characterSheet &&
+    !tools.single &&
+    !tools.mediaRead &&
+    !input.manifest.canvas_reference_only &&
+    !input.manifest.builtin_skills &&
+    !input.manifest.skill_names &&
+    !input.manifest.pipeline_id &&
+    !(Array.isArray(input.manifest.skills) && input.manifest.skills.length) &&
+    (!tools.limit || tools.limit === 'draft') &&
+    requestsCreativeChoice(author, !!input.manifest.studio_context);
+  let directChoice = false;
   if (
-    input.manifest.studio_context &&
+    (input.manifest.studio_context || creativeChoice) &&
     !domain &&
     !graph &&
     !field &&
     !cardOutput &&
     !(Array.isArray(storyboardTargets) && storyboardTargets.length)
   ) {
-    userGoal +=
-      '\n\n短剧助手回答要求：优先直接回答本轮问题，遵循用户指定的格式和篇幅。需要项目事实时先读取有权限的剧本或素材，无法读取就说明缺少什么，不编造原文、引用或任务结果。建议与已完成的操作要分开，只有收到成功回执才能声称已写入或生成。多段回复使用简短 Markdown 标题、列表和加粗，简短问题直接作答。不要暴露内部 ID 或工具参数。';
+    if (input.manifest.studio_context)
+      userGoal +=
+        '\n\n短剧助手回答要求：优先直接回答本轮问题，遵循用户指定的格式和篇幅。需要项目事实时先读取有权限的剧本或素材，无法读取就说明缺少什么，不编造原文、引用或任务结果。建议与已完成的操作要分开，只有收到成功回执才能声称已写入或生成。多段回复使用简短 Markdown 标题、列表和加粗，简短问题直接作答。不要暴露内部 ID 或工具参数。';
     // Do not compete with an actionable media request by suggesting a
     // preference form. The approval card must come from the frozen quote.
-    if (
-      !tools.linkCanvasImage &&
-      tools.limit !== 'canvas-draft' &&
-      tools.limit !== 'canvas-patch'
-    )
+    const count =
+      creativeChoice && !tools.linkCanvasImage && singleChoiceSize(author);
+    if (count) {
+      directChoice = true;
+      userGoal += [
+        '',
+        '本轮只需一个单选问题。每个选项直接写能接上原稿的具体创作内容，让作者看看就能选。不要把“方案一”、泛泛的风格标签或规则说明当作答案。',
+        `只输出以下三行，将问题与选项换成本轮所需的内容。恰好给出${count}个选项，选项互不相同。不得附加字段、解释或其他控件。`,
+        '```studio-ui',
+        JSON.stringify({
+          component: 'Choice',
+          label: '选择一个方向',
+          options: Array.from(
+            {length: count},
+            (_, i) => '不同的具体创意' + (i + 1),
+          ),
+        }),
+        '```',
+        '选项只用于创作偏好，不能授权、执行操作或收集秘密。',
+      ].join('\n');
+    } else if (creativeChoice && !tools.linkCanvasImage)
       userGoal += [
         '',
         '当用户要求可交互界面，或下一步需要用户选择方案、比较方向、补充参数时，直接根据本轮内容设计交互卡。普通问答和明确要求纯文本、剧本或其他交付格式时不要附卡。',
@@ -295,7 +372,7 @@ export async function prepareRunInput(
       '\n\n直接调用一次 canvas_create_scene，传入 title 和 text。用户请你创作时，将要点扩写成符合所需篇幅的完整正文，保留指定细节，不添加冲突设定。视觉描述写清镜头能看到的动作、光线和材质。仅在用户明确给出要保存的原文时逐字保留原文和标点。标题不放入正文。不要输出表单，不报价，不生成媒体。';
   } else if (tools.limit === 'canvas-draft') {
     userGoal += '\n\n本轮只处理指定的文字草稿。不得报价或发起媒体制作。';
-  } else if (mediaPlanning) userGoal += '\n\n' + mediaPlanning;
+  } else if (mediaPlanning && !directChoice) userGoal += '\n\n' + mediaPlanning;
   if (tools.single) {
     userGoal +=
       tools.limit !== 'media-only'

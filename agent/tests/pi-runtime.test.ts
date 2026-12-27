@@ -856,6 +856,76 @@ describe('Pi creative runtime with a local HTTP provider', () => {
     expect(requests[1]?.messages.at(-1)?.content).toContain('FIXTURE-CHECK');
   });
 
+  it('offers pinned reference paths without asking to activate a method already in the producer instructions', async () => {
+    const skill = (
+      await new SkillRegistry([
+        resourceDirectory('tests/fixtures/skills'),
+      ]).discover()
+    ).find(({name}) => name === 'fixture-review')!;
+    const stage = createScopedPiProducer({
+      streamFactory: makeStreamFactory(),
+      prompts,
+      stageOnly: true,
+      producerInstructions: skill.instructions,
+      workspace: await skillWorkspace([skill]),
+    });
+    const requests = gateway((_body, turn) =>
+      turn === 1
+        ? {
+            name: 'skill_read',
+            args: {skillName: skill.name, path: 'references/check.md'},
+          }
+        : '完成',
+    );
+    const onSkillReferenceRead = mockFn(async () => {});
+    const result = await stage.generate('核查', {
+      ...defaultOptions,
+      preloadedSkills: true,
+      onSkillReferenceRead,
+    });
+    expect(result.text).toBe('完成');
+    const offered = requests[0]?.tools?.map(item => item.function);
+    expect(offered?.map(item => item.name)).toEqual(['skill_read']);
+    expect(offered?.[0]?.parameters).toMatchObject({
+      properties: {
+        skillName: {enum: [skill.name]},
+        path: {enum: expect.arrayContaining(['references/check.md'])},
+      },
+    });
+    expect(onSkillReferenceRead.mock.calls).toEqual([
+      [skill.name, 'references/check.md'],
+    ]);
+    expect(requests[1]?.messages.at(-1)?.content).toContain('FIXTURE-CHECK');
+  });
+
+  it.each(['skill_activate', 'skill_read'])(
+    'bounds repeated identical %s calls',
+    async name => {
+      const skill = (
+        await new SkillRegistry([
+          resourceDirectory('tests/fixtures/skills'),
+        ]).discover()
+      ).find(({name}) => name === 'fixture-review')!;
+      const stage = createScopedPiProducer({
+        streamFactory: makeStreamFactory(),
+        prompts,
+        stageOnly: true,
+        workspace: await skillWorkspace([skill]),
+      });
+      const requests = gateway(() => ({
+        name,
+        args:
+          name === 'skill_activate'
+            ? {name: skill.name}
+            : {skillName: skill.name, path: 'references/check.md'},
+      }));
+      await expect(stage.generate('核查', defaultOptions)).rejects.toThrow(
+        /no_progress/,
+      );
+      expect(requests.length).toBeLessThan(defaultOptions.maxSteps);
+    },
+  );
+
   it('emits a receipt only after the runtime activates a Skill from its pinned workspace', async () => {
     const skill = (
       await new SkillRegistry([

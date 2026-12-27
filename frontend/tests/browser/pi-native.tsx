@@ -11,6 +11,7 @@ import { CanvasMediaContext } from "@/components/canvas-editor/lib/canvas-media-
 import CanvasPage from "@/components/canvas-editor/editor/canvas-editor";
 import type { ConversationCanvasSceneSync } from "@/components/conversations/conversation-state";
 import { CanvasConversationPanel } from "@/components/canvas/assistant/canvas-conversation-panel";
+import { canvasNodeDirectory } from "@/components/canvas/lib/canvas-node-index";
 import {
   CANVAS_MIN_STAGE_WIDTH,
   CONVERSATION_INSET,
@@ -106,9 +107,10 @@ function BrowserCanvas({ canvasID }: { canvasID: string }) {
                   projectId: projectID,
                   initialState: view.document,
                   initialNodeID: scene?.focusNodeId,
-                  createdNodeIDs: scene?.focusRequest
-                    ? undefined
-                    : scene?.createdNodeIds,
+                  createdNodeIDs:
+                    scene?.focusRequest && !scene.frameAll
+                      ? undefined
+                      : scene?.createdNodeIds,
                   focusRequest: scene?.focusRequest,
                   viewStateKey: canvasID,
                   toolbar: () => null,
@@ -133,6 +135,13 @@ function BrowserCanvas({ canvasID }: { canvasID: string }) {
             canvasID={canvasID}
             scopeID={scopeID}
             initialSession={params.get("agent_session")!}
+            canvasMentions={{
+              canvasID,
+              revision: client.contentRevision ?? "",
+              commitSeq: client.commitSeq,
+              synced: view.connected && !view.migration && !view.dirty,
+              nodes: canvasNodeDirectory(view.document?.nodes ?? []).mentions,
+            }}
             contextIDs={[]}
             writable
             open={open}
@@ -151,8 +160,8 @@ function BrowserCanvas({ canvasID }: { canvasID: string }) {
 }
 
 const canvasID = params.get("canvas_id");
-// This fixture injects SessionContext. Activate draft recovery using the
-// current local session before the home composer accepts any input.
+// The fixture provides SessionContext directly. Obtain the same server-backed
+// page lease as the normal session provider before testing the home editor.
 if (!canvasID)
   await branchJournal.activateAccount(
     actorID,

@@ -86,6 +86,7 @@ import {
 import type { RichTextDocument } from "../runtime/components/editor/types/rich-text.ts";
 import { getNodeSpec } from "../constants/canvas.ts";
 import { NODE_SELECTION_BLUE as selectionBlue } from "./canvas-node-batch-frame.tsx";
+import { shotHeading, shotPresentation } from "./shot-presentation.ts";
 import { NodeContent } from "./canvas-node-content.tsx";
 import { ImageInfoBar } from "./canvas-node-image-content.tsx";
 import { ResizeHandles } from "./canvas-node-resize-handles.tsx";
@@ -339,13 +340,18 @@ export const CanvasNode = React.memo(function CanvasNode({
       (kind) => data.serviceData?.config?.cinema_kit?.[kind] !== undefined,
     );
   const drama = dramaData(data);
+  const shot = shotPresentation(data);
+  const title = displayName || data.title || "未命名节点";
+  const heading = shot && !isEditingContent ? shotHeading(data, title) : title;
   const NodeIcon = drama
     ? { character: UserRound, scene: ImageIcon, board: Clapperboard }[
         drama.kind
       ]
     : cinemaKind
       ? cinemaIcons[cinemaKind]
-      : null;
+      : shot
+        ? Clapperboard
+        : null;
   const transparentBg = Boolean(definition?.transparentBackground);
   const isActive = isConnectionTarget || isSelected || isFocusRelated;
   const framed =
@@ -645,6 +651,7 @@ export const CanvasNode = React.memo(function CanvasNode({
                     variant="ghost"
                     type="button"
                     className="canvas-node-title min-w-0 justify-start px-0"
+                    aria-label={heading === title ? undefined : title}
                     title="双击或按 Enter 修改节点名称"
                     onKeyDown={(event) => {
                       if (
@@ -665,9 +672,7 @@ export const CanvasNode = React.memo(function CanvasNode({
                     ) : (
                       (definition?.icon ?? <FileText />)
                     )}
-                    <span className="truncate">
-                      {displayName || data.title || "未命名节点"}
-                    </span>
+                    <span className="truncate">{heading}</span>
                   </Button>
                 )}
                 <CanvasColorTagMarks tags={data.metadata?.colorTags} />
@@ -835,6 +840,14 @@ export const CanvasNode = React.memo(function CanvasNode({
                     pluginContext={pluginContext}
                     mentionReferences={mentionReferences}
                     onContentChange={onContentChange}
+                    onStartEditing={
+                      !readOnly && !referenceSelectionState
+                        ? () => {
+                            onPanelClose?.(data.id);
+                            setIsEditingContent(true);
+                          }
+                        : undefined
+                    }
                     onStopEditing={() => {
                       setIsEditingContent(false);
                       if (

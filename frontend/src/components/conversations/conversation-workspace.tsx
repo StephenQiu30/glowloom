@@ -150,6 +150,7 @@ export function ConversationWorkspace({
   textReference,
   useReplyLabel,
   embedded = false,
+  preparingScope = false,
   panel = false,
   panelEmptyMessage,
   panelWelcome,
@@ -194,6 +195,7 @@ export function ConversationWorkspace({
   textReference?: DraftTextReference;
   useReplyLabel?: string;
   embedded?: boolean;
+  preparingScope?: boolean;
   panel?: boolean | "canvas";
   panelEmptyMessage?: string | null;
   panelWelcome?: (choose: ChoosePrompt) => ReactNode;
@@ -298,8 +300,18 @@ export function ConversationWorkspace({
       ? c.skills.filter(isVersionedSkill).filter((skill) => skill.enabled)
       : [];
   const homeEntry = homeGeneration || canvasStart;
+  // The home draft belongs to the signed-in creator, space and entry.
+  // Resolving that space's independent project must not destroy the live
+  // editor, its IME composition or the slash menu. Run state is still scoped
+  // by the full project and session identity above.
+  const composerIdentity =
+    homeEntry && independent && options.onDraftChange
+      ? `${options.ownerKey}/home/${canvasStart ? "canvas" : "conversation"}`
+      : identity;
   const suggestedSkills =
-    !hasMessages && (homeEntry || panel === "canvas" || options.generationKind)
+    !hasMessages &&
+    !hasDraft &&
+    (homeEntry || panel === "canvas" || options.generationKind)
       ? choices.slice(
           0,
           canvasStart || panel === "canvas" ? 5 : homeGeneration ? 6 : 4,
@@ -557,7 +569,7 @@ export function ConversationWorkspace({
       {retrySkills && (
         <EmptyStateSuggestion
           disabled={c.active || c.phase !== "idle"}
-          onClick={c.refreshSkillCatalog}
+          onClick={() => c.refreshSkillCatalog()}
         >
           技能加载失败，点击重试
         </EmptyStateSuggestion>
@@ -915,7 +927,7 @@ export function ConversationWorkspace({
         ) : (
           (alternateComposer?.(projectActions, settingsTriggerId) ?? (
             <RunInputComposer
-              key={identity}
+              key={composerIdentity}
               enabled={authorized && !waiting}
               onRestore={() => composer.current?.focusPrompt()}
               conversation={c}
@@ -953,14 +965,15 @@ export function ConversationWorkspace({
                 </div>
               ) : (
                 <ConversationComposer
+                  preparingScope={preparingScope}
                   drama={!!options.studioContext}
                   recoveryInNotice={Boolean(panel && !retryHistory)}
-                  key={identity}
+                  key={composerIdentity}
                   ref={composer}
                   initialSkillsOpen={initialSkillsOpen}
                   initialPreferencesOpen={initialPreferencesOpen}
                   conversation={c}
-                  contextKey={identity}
+                  contextKey={composerIdentity}
                   projectID={options.projectID}
                   authorized={authorized}
                   onChooseProject={onChooseProject}

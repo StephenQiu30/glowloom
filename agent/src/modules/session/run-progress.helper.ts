@@ -6,6 +6,26 @@ import {
 } from '../reasoning/reasoning-sanitizer.service.js';
 import type {RunEventBus} from './session-event-bus.service.js';
 
+type PublicTextBlock = {
+  messageId: string;
+  filter: InlineThinkingFilter;
+  index: number;
+  offset: number;
+  prefix: string;
+  nextPrefix: number;
+};
+
+function publicBlock(messageId: string, index: number): PublicTextBlock {
+  return {
+    messageId,
+    filter: new InlineThinkingFilter(),
+    index,
+    offset: 0,
+    prefix: '',
+    nextPrefix: 1,
+  };
+}
+
 // Ephemeral updates never advance the durable sequence or publish expert drafts.
 export function createRunProgress(
   runId: string,
@@ -34,10 +54,7 @@ export function createRunProgress(
   const thinking = new Set<string>();
   // The native event stays in memory. An explicit projection prevents
   // partial arguments, raw thinking, private expert text and images leaving Pi.
-  const blocks = new Map<
-    string,
-    {filter: InlineThinkingFilter; index: number; offset: number}
-  >();
+  const blocks = new Map<string, PublicTextBlock>();
   const onEvent: ObserveAgent = (event, source) => {
     const {role, attempt, messageId, delegationId, visible} = source;
     const identity = {
@@ -104,31 +121,40 @@ export function createRunProgress(
       blocks.delete(attempt);
       return;
     }
-    const sendText = (
-      block: {index: number; offset: number},
-      delta: string,
-    ) => {
+    const sendText = (block: PublicTextBlock, delta: string) => {
       if (!delta) return;
+      // A canvas navigation can miss offset zero. Re-send only already
+      // filtered public text at growing intervals, with bounded overhead.
+      const prefix =
+        !delegationId && block.offset >= block.nextPrefix ? block.prefix : '';
+      if (prefix)
+        block.nextPrefix =
+          block.offset + Math.max(6, Math.ceil(block.offset / 5));
       publishEphemeralEvent('assistant.text.delta', {
         ...identity,
         content_index: block.index,
         offset: block.offset,
+        ...(prefix ? {prefix} : {}),
         delta,
       });
       block.offset += delta.length;
+      block.prefix =
+        !delegationId && block.offset <= 1024 ? block.prefix + delta : '';
     };
     if (event.type === 'message_update') {
       const part = event.assistantMessageEvent;
       if (!visible || part.type !== 'text_delta') return;
-      const block = blocks.get(attempt) ?? {
-        filter: new InlineThinkingFilter(),
-        index: part.contentIndex,
-        offset: 0,
-      };
+      const previous = blocks.get(attempt);
+      const block =
+        previous?.messageId === messageId
+          ? previous
+          : publicBlock(messageId, part.contentIndex);
       if (part.contentIndex < block.index) return;
       if (part.contentIndex !== block.index) {
         block.index = part.contentIndex;
         block.offset = 0;
+        block.prefix = '';
+        block.nextPrefix = 1;
       }
       blocks.set(attempt, block);
       sendText(block, block.filter.push(part.delta));
@@ -139,7 +165,7 @@ export function createRunProgress(
     ) {
       const block = blocks.get(attempt);
       if (
-        block &&
+        block?.messageId === messageId &&
         event.message.stopReason !== 'aborted' &&
         event.message.stopReason !== 'error'
       )

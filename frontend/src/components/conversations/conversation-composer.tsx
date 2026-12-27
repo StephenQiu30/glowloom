@@ -1,9 +1,5 @@
 "use client";
 
-import {
-  EmptyStateSuggestions,
-  EmptyStateSuggestion,
-} from "@/components/ui/assistant-ui/elements/empty-state";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -34,8 +30,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { cn } from "cn";
-import { readableReply } from "./studio-ui";
-import { MarkdownContent } from "@/components/canvas-editor/runtime/components/editor/markdown-content.tsx";
+import { ReplyQuote } from "./conversation-reply";
 import { ContextRing } from "./context-ring";
 import { CanvasReferenceChips } from "./canvas-reference-chips";
 import {
@@ -62,6 +57,8 @@ import {
   type CatalogSkill,
 } from "./conversation-skill-picker";
 import { FlowEditor } from "./creation-flow-editor";
+import { matchSkills } from "./skill-search";
+import { prepareCanvasMentions } from "./canvas-mentions";
 import { SkillPublisher } from "./skill-publisher";
 import { ConversationMediaSettings } from "./conversation-media-settings";
 import { Button } from "@/components/ui/button";
@@ -104,6 +101,7 @@ export function ConversationComposer({
   contextKey,
   projectID,
   authorized,
+  preparingScope = false,
   onChooseProject,
   headerActions,
   projectControl,
@@ -124,6 +122,7 @@ export function ConversationComposer({
   contextKey: string;
   projectID: string;
   authorized: boolean;
+  preparingScope?: boolean;
   onChooseProject: () => void;
   headerActions?: ReactNode;
   projectControl?: ReactNode;
@@ -150,15 +149,8 @@ export function ConversationComposer({
   const [previewSide, setPreviewSide] = useState<"left" | "right">();
   const skillCommandStart = useRef<number | null>(null);
   const [inlineSearch, setInlineSearch] = useState(false);
-  const skillQuery = skillSearch.trim().toLowerCase();
   const skills = c.skills.filter(isVersionedSkill);
-  const matchingSkills = skills.filter(
-    (skill) =>
-      !skillQuery ||
-      skill.name?.toLowerCase().includes(skillQuery) ||
-      skill.builtin_name?.toLowerCase().includes(skillQuery) ||
-      skill.description?.toLowerCase().includes(skillQuery),
-  );
+  const matchingSkills = matchSkills(skills, skillSearch);
   const selectableSkills = matchingSkills.filter(
     (skill) =>
       skill.enabled ||
@@ -209,7 +201,7 @@ export function ConversationComposer({
       },
       openSkills() {
         setSkillsOpen(true);
-        refreshSkillCatalog();
+        refreshSkillCatalog(true);
       },
     }),
     [session, refreshSkillCatalog],
@@ -239,7 +231,8 @@ export function ConversationComposer({
     submitting = c.phase === "submitting";
   const needsRecovery = unknown && !c.active;
   const promptText = draftText(c.draft).trim();
-  const shortcutOnly = promptText === "@" || promptText === "/";
+  const skillPending = inlineSearch && skillsOpen;
+  const shortcutOnly = skillPending || promptText === "@" || promptText === "/";
   const hasInput =
     !!promptText ||
     c.draft.references.length > 0 ||
@@ -262,7 +255,7 @@ export function ConversationComposer({
     setSkillSearch("");
     setHighlight("");
     setSkillsOpen(true);
-    c.refreshSkillCatalog();
+    c.refreshSkillCatalog(true);
   }
   function selectMethod(skill: CatalogSkill) {
     const selected = c.settings.skills.some((pin) =>
@@ -334,29 +327,34 @@ export function ConversationComposer({
     : unknown
       ? submitting
       : authorized
-        ? !c.canSend
-        : !hasInput || shortcutOnly;
+        ? !c.canSend || skillPending
+        : preparingScope || !hasInput || shortcutOnly;
   const canvasStart = compactEntry === "landing";
   const canvasComposer = panel === "canvas" || canvasStart;
   const homeEntry = homeGeneration && !standalone;
   const modelVersion = c.model?.current_version?.id ?? null;
-  const estimateDraft = useMemo(
-    () => ({ ...c.draft, mode: "text_to_text", modelVersion }),
-    [c.draft, modelVersion],
-  );
+  // The text estimator accepts resolved labels, never editor atoms or the
+  // pinned canvas contents. Keep references and undo history in the editor.
+  const estimateInput = useMemo(() => {
+    const { input, error } = prepareCanvasMentions(c.draft, c.canvasMentions);
+    return { draft: { ...input, mode: "text_to_text", modelVersion }, error };
+  }, [c.draft, c.canvasMentions, modelVersion]);
   const showEstimate = Boolean(
     authorized &&
     projectID &&
     modelVersion &&
     !drama &&
+    c.phase === "idle" &&
     !c.active &&
+    !estimateInput.error &&
+    !c.canvasMentionError &&
     !c.modelCatalogLoading &&
     hasInput &&
     !shortcutOnly,
   );
   const creditPreview = useGenerationCredits({
     projectID,
-    draft: estimateDraft,
+    draft: estimateInput.draft,
     enabled: showEstimate,
     regenerate: true,
   });
@@ -580,46 +578,6 @@ export function ConversationComposer({
   );
   return (
     <>
-      {drama &&
-        authorized &&
-        session &&
-        !hasInput &&
-        !c.active &&
-        !c.settings.skills.length &&
-        c.phase === "idle" &&
-        !c.unresolved.length && (
-          <EmptyStateSuggestions
-            role="group"
-            aria-label="短剧助手快捷提问"
-            className="mb-2 justify-start px-3"
-          >
-            {[
-              [
-                "剧本资产拆解",
-                "请根据当前剧本，按角色、场景、道具列出制作清单，并标明出现的集数。先展示清单，不写入画布。",
-              ],
-              ["制作进度", "我们上次做到哪里了？"],
-              [
-                "连戏审查",
-                "请检查跨集连戏，核对角色造型、道具和时间线，只给出有原文依据的建议。",
-              ],
-              [
-                "诊断剧本",
-                "请阅读当前剧本，指出最影响剧情的两个问题，引用对应原文，给出具体改写建议。",
-              ],
-            ].map(([title, prompt], index) => (
-              <EmptyStateSuggestion
-                key={title}
-                index={index}
-                onClick={() =>
-                  session.editor.chain().focus().insertContent(prompt!).run()
-                }
-              >
-                {title}
-              </EmptyStateSuggestion>
-            ))}
-          </EmptyStateSuggestions>
-        )}
       <ComposerBar
         role="group"
         ref={anchor}
@@ -646,12 +604,7 @@ export function ConversationComposer({
                 {c.quotePending ? (
                   <span role="status">正在读取引用…</span>
                 ) : (
-                  c.quote && (
-                    <MarkdownContent
-                      value={drama ? readableReply(c.quote.text) : c.quote.text}
-                      plainText
-                    />
-                  )
+                  c.quote && <ReplyQuote text={c.quote.text} drama={drama} />
                 )}
               </p>
             </div>
@@ -851,6 +804,7 @@ export function ConversationComposer({
                 );
               }}
               onRequestSubmit={() => {
+                if (skillPending || preparingScope) return;
                 if (!authorized && !disabled && (canvasStart || homeEntry))
                   onChooseProject();
                 else if (c.canSend) void c.send();
@@ -893,7 +847,7 @@ export function ConversationComposer({
                 onOpenChange={(open) => {
                   if (open) {
                     setSkillsOpen(true);
-                    c.refreshSkillCatalog();
+                    c.refreshSkillCatalog(true);
                   } else resetSkillMenu();
                 }}
               >
@@ -959,13 +913,13 @@ export function ConversationComposer({
                     active={activeSkill}
                     onHighlight={(skill) => setHighlight(skillOptionKey(skill))}
                     onSelect={selectMethod}
-                    loading={c.skillsLoading}
+                    loading={preparingScope || c.skillsLoading}
                     error={c.skillCatalogError}
-                    onRetry={c.refreshSkillCatalog}
+                    onRetry={() => c.refreshSkillCatalog()}
                     search={skillSearch}
                     onSearch={setSkillSearch}
                     showSearch={!inlineSearch}
-                    previewSide={previewSide}
+                    previewSide={inlineSearch ? undefined : previewSide}
                   />
                   {panel === "canvas" &&
                     !inlineSearch &&

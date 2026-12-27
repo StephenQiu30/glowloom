@@ -146,8 +146,14 @@ export function CanvasReferenceChips({
                         </DropdownMenuItem>
                       )}
                       {references.shot &&
-                        (Object.keys(shotFields) as ShotField[]).map(
-                          (field) => (
+                        (Object.keys(shotFields) as ShotField[])
+                          .filter((field) =>
+                            references.nodes.every(
+                              (n) =>
+                                !n.shotFields || n.shotFields.includes(field),
+                            ),
+                          )
+                          .map((field) => (
                             <DropdownMenuItem
                               key={field}
                               disabled={!!references.error}
@@ -155,8 +161,7 @@ export function CanvasReferenceChips({
                             >
                               修改分镜{shotFields[field]}
                             </DropdownMenuItem>
-                          ),
-                        )}
+                          ))}
                     </>
                   )}
                   <DropdownMenuItem onSelect={() => references.remove(node.id)}>

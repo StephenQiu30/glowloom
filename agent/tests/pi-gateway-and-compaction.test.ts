@@ -164,6 +164,61 @@ function publicEvents() {
 }
 
 describe('Pi runtime completeness, gateway adapter, and context compaction', () => {
+  it('repairs delayed subscriptions with bounded, filtered prefixes scoped to a single public message block', () => {
+    const {onEvent, frames} = publicEvents();
+    const message = assistantMessage(piModelFromKey('test-model'));
+    const push = (
+      delta: string,
+      contentIndex = 0,
+      messageId = 'a',
+      visible = true,
+    ) =>
+      onEvent(
+        {
+          type: 'message_update',
+          message,
+          assistantMessageEvent: {
+            type: 'text_delta',
+            contentIndex,
+            delta,
+            partial: message,
+          },
+        },
+        {role: 'producer', attempt: 'same', messageId, visible},
+      );
+    push('private draft', 0, 'private', false);
+    push('🌫️<think>do not');
+    push(' show</think>雾');
+    for (let i = 0; i < 2200; i++) push('海');
+    expect(JSON.stringify(frames)).not.toMatch(
+      /private draft|do not|show|think>/u,
+    );
+    const copy = frames.filter(frame => typeof frame.data.prefix === 'string');
+    expect(copy.length).toBeGreaterThan(2);
+    let size = 0;
+    for (const {data} of copy) {
+      const prefix = String(data.prefix);
+      expect(prefix.length).toBe(data.offset);
+      expect(prefix.length).toBeLessThanOrEqual(1024);
+      expect(('🌫️雾' + '海'.repeat(2200)).startsWith(prefix)).toBe(true);
+      size += prefix.length;
+    }
+    expect(size).toBeLessThan(6500);
+    push('新块', 1);
+    expect(frames.at(-1)?.data).toMatchObject({
+      content_index: 1,
+      offset: 0,
+      delta: '新块',
+    });
+    expect(frames.at(-1)?.data).not.toHaveProperty('prefix');
+    push('新消息', 0, 'b');
+    expect(frames.at(-1)?.data).toMatchObject({
+      message_id: 'b',
+      content_index: 0,
+      offset: 0,
+      delta: '新消息',
+    });
+  });
   it('keeps the public thinking interval open until the next real boundary and isolates parallel attempts', () => {
     const {onEvent, frames} = publicEvents();
     const message = assistantMessage(piModelFromKey('test-model'));

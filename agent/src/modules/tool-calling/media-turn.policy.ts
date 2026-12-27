@@ -1,3 +1,4 @@
+import {positiveNumber} from './quantity.helper.js';
 import {z} from 'zod';
 import {isBillableTool} from './billable-tool.policy.js';
 
@@ -11,7 +12,225 @@ export function permitsCanvasWrite(limit?: TurnLimit) {
 }
 
 function unquotedGoal(goal: string) {
-  return goal.replace(/“[^”]*”|「[^」]*」|『[^』]*』|"[^"]*"|`[^`]*`/gu, '');
+  return goal.replace(
+    /“[^”]*”|‘[^’]*’|「[^」]*」|『[^』]*』|"[^"]*"|'[^']*'|`[^`]*`/gu,
+    '',
+  );
+}
+
+function plainTextRequest(text: string) {
+  return /纯文本|纯文字|文字回复|(?:只|仅)(?:要|需|用|给我|发|给|写|输出|回复|返回)?(?:文字|文本|正文)|markdown/iu.test(
+    text,
+  );
+}
+
+// Suppress tool definitions only when the creator's own request can be
+// satisfied from this conversation. Ambiguous work keeps the normal tools.
+export function requestsDirectWriting(goal: string) {
+  const text = unquotedGoal(goal).replace(/\s+/gu, '');
+  const task = text.replace(
+    /(?:不必|不用|不要|无需|无须|不需要)(?:创建|新建|读取|访问|写入|使用|调用)(?:任何|新的?)?(?:节点|画布|项目|工具)(?:或(?:创建|新建|读取|访问|写入|使用|调用)(?:节点|画布|项目|工具))?/gu,
+    '',
+  );
+  if (
+    !/(?:写|创作|润色|翻译|改编)/u.test(task) ||
+    /[@/?？]|项目|画布|节点|剧本|分镜|第.{1,5}集|原文|事实|依据|参考|引用|资料|附件|链接|素材|工作室|查|联网|上网|搜索|调研|从网上|最新|专家|委派|技能|助理|工具|选项|让我选|表单|交互|记住|偏好|保存|发布|导出|生成图|生成视频|上次的|mcp|skill|agent|web/iu.test(
+      task,
+    ) ||
+    requestsMedia(goal) ||
+    requestsStoryboard(goal) ||
+    requestsCreativeChoice(goal)
+  )
+    return false;
+  return (
+    plainTextRequest(task) ||
+    /^(?:请|帮我|给我|麻烦|直接|试着|再)*(?:写|创作|编写)(?:一|个|篇|段|首).{0,70}(?:故事|短篇|散文|诗|小说|独白|童话)[。！!]*$/u.test(
+      task,
+    )
+  );
+}
+
+export function requestsCreativeChoice(goal: string, studio = false) {
+  const text = unquotedGoal(goal).replace(/\s+/gu, '');
+  return (
+    !requestsMedia(goal) &&
+    !requestsStoryboard(goal) &&
+    !plainTextRequest(text) &&
+    !/(?:不要|不用|禁止|只给文字|代码|原文|台词[：:]|支付|授权|审批|扣费)/u.test(
+      text,
+    ) &&
+    (studio ||
+      /(?:让我选|供我选|我来选|我想选|可选方案|提供选项|给我选项|(?:可交互|交互式?)(?:表单|界面|选项|控件|组件)|单选题|多选题)/u.test(
+        text,
+      ))
+  );
+}
+
+// Only specialize an explicit single choice. Leave compound forms, ranges,
+// multiple selections and ambiguous counts to the full set of controls.
+export function singleChoiceSize(goal: string) {
+  const text = unquotedGoal(goal).replace(/\s+/gu, '');
+  if (
+    !/让我选|供我选|我来选|我想选|单选/u.test(text) ||
+    /多选|表单|滑块|滑杆|范围|输入框|分别|每[个道题项]|至少|最多|左右|[至到~-][一二两三四五六七八九十\d]/u.test(
+      text.replace(/每个选项/gu, ''),
+    )
+  )
+    return;
+  const counts = [
+    ...text.matchAll(
+      /([一二两三四五六七八九十百\d]+)(?:个|种|版|套|条|项)(?!字|人|角色|镜头|分镜)/gu,
+    ),
+  ]
+    .map(match => positiveNumber(match[1]!))
+    .filter(value => value !== 1);
+  const size = counts[0];
+  return counts.length === 1 && size && size >= 2 && size <= 8
+    ? size
+    : undefined;
+}
+
+// For a self-contained preference question the host can resolve a pinned
+// shot itself. Don't send business tool schemas to the model for that choice.
+export function requestsDirectChoice(goal: string) {
+  const text = unquotedGoal(goal).replace(/\s+/gu, '');
+  return (
+    /开头|结尾|方向|基调|色调|动作|构图|情绪|氛围|对白|台词|风格|走向|视角|创意/u.test(
+      text,
+    ) &&
+    !/查|联网|上网|搜索|资料|依据|调研|项目|剧本|素材|附件|链接|最新|专家|委派|技能|工具|模型|记住|设置|制作|报价|估价|任务|保存|写入|添加|发布|导出|改成|创建|工作流|mcp|agent|skill|web/iu.test(
+      text,
+    ) &&
+    requestsCreativeChoice(goal) &&
+    !!singleChoiceSize(goal)
+  );
+}
+
+function storyboardGoal(goal: string) {
+  return unquotedGoal(goal)
+    .replace(/\s+/gu, '')
+    .replace(/拆(?:分|解)(?:成|为)/gu, '拆成')
+    .replace(/(?:改编|改写|转换?|做|写)(?:成|为)/gu, '生成');
+}
+
+export function storyboardDiscussion(goal: string) {
+  const text = storyboardGoal(goal);
+  return (
+    !permitsCanvasWrite(turnLimit(goal)) ||
+    requestsMedia(goal) ||
+    plainTextRequest(text) ||
+    /(?:不|别|无需|禁止).{0,12}(?:画布|节点)/u.test(text) ||
+    /(?:他|她|对方|有人)(?:说|让|要|请|建议)[^。！?？；]{0,12}(?:拆|生成|创作|制作|设计|写|做)/u.test(
+      text,
+    ) ||
+    /(?:不要|不用|不想|不许|不必|没让|没有让|别[把将让给再帮为]|勿|无需|禁止)[^。！？；!?;]{0,64}(?:拆|生成|创作|制作|设计|写|做|上画布)/u.test(
+      text,
+    ) ||
+    /(?:不|别)(?:要|必|用|需|许|再|直接|自动|帮我|给我|现在|先)*(?:拆|生成|创作|制作|设计|写|做|上画布)/u.test(
+      text,
+    ) ||
+    /[?？]|如何|怎么|怎样|为什么|能否|可否|能不能|如果|假如|是否|建议|讨论|介绍|分析|评价|示例|讲解|解释|打分|检查|修改|替换|续写|改成|禁止|不用|不需|先不|暂不|别再|仅在|只在|只要文本|仅文字|纯文本|分镜图|分镜前|分镜后|分镜的/u.test(
+      text,
+    )
+  );
+}
+
+// A command can narrow an already authorized canvas turn to its frozen
+// storyboard skill. Quoted scripts, questions and follow-up edits cannot.
+export function requestsStoryboard(goal: string) {
+  if (storyboardDiscussion(goal)) return false;
+  const text = storyboardGoal(goal);
+  if (/^(?:剧本|原文|台词|对白)[：:]|不要/u.test(text)) return false;
+  return /(?:拆(?:解|出|成|为)?|生成|创作|制作|设计|写出?|做)(?:(?:[一二两三四五六七八九十百几\d]+(?:个|组|份|张|镜|段)?)?(?:分镜(?:脚本|表|头脚本)?|镜头表?)|[一二两三四五六七八九十百几\d]+镜)(?=$|[，,。：:！!；;]|并|放|按|用|每|写|共|总)/u.test(
+    text,
+  );
+}
+
+// Only an unambiguous total is a delivery constraint. An ordinal, a range
+// or quoted material does not set how many nodes the author requested.
+export function requestedShotCount(goal: string) {
+  const text = storyboardGoal(goal);
+  if (
+    /(?:每[场集段]|左右|大约|大概|至少|最多|不超过|以上|以下|备选|分别)/u.test(
+      text,
+    )
+  )
+    return;
+  const matches = [
+    ...text.matchAll(
+      /(?:^|[，,。：:！!；;]|拆(?:解|出|成|为)?|生成|创作|制作|设计|写出?|做|总共|共计?|总计|需要|给我)([一二两三四五六七八九十百\d]+)(?:个)?(?:分镜(?:头)?|镜头|镜)(?=$|[，,。：:！!；;]|分镜|并|表|脚本|按|用|每)/gu,
+    ),
+  ];
+  if (matches.length !== 1) return;
+  const count = matches[0]![1]!;
+  const n = count === '一百' ? 100 : positiveNumber(count);
+  if (n > 0 && Number.isSafeInteger(n)) return n;
+}
+
+// Only a single, unambiguous instruction constrains a dialogue edit. The
+// quoted text is material, and character names are not spoken content.
+export function dialogueLength(goal: string) {
+  const text = unquotedGoal(goal).replace(/\s+/gu, '');
+  if (
+    /不要|别用|不用|禁止|不必|至少|以上|左右|大概|大约|约(?=用|[一二两三四五六七八九十\d])|或|还是|分别|[?？]|含标点/u.test(
+      text,
+    )
+  )
+    return;
+  const limits = [
+    ...text.matchAll(
+      /(最多|至多|不超过|恰好|正好|改为|改成|写成|换成|用|限定|限制在|控制在)?([一二两三四五六七八九十\d]+)个?字(以内|之内)?/gu,
+    ),
+  ];
+  const match = limits[0];
+  if (limits.length !== 1 || !match || (!match[1] && !match[3])) return;
+  const count = positiveNumber(match[2]!);
+  if (count < 1 || count > 500) return;
+  return {
+    count,
+    maximum:
+      !!match[3] || /最多|至多|不超过|限制在|控制在/u.test(match[1] ?? ''),
+  };
+}
+
+// An explicit single framing edit is verifiable. Free-form camera notes,
+// compound changes, alternatives and other fields stay open to the author.
+export function requestedFraming(goal: string) {
+  const text = unquotedGoal(goal).replace(/\s+/gu, '');
+  if (/不要|别改|不想|不用|不必|禁止|勿|或者|分别|[?？]/u.test(text)) return;
+  const matches = [
+    ...text.matchAll(
+      /(?:^|(?:改|换|调|调整|设|替换)(?:成|为)|景别为)(大远景|远景|大全景|全景|中全景|中景|中近景|近景|特写|大特写)(?=$|[，,。!！;；])/gu,
+    ),
+  ];
+  return matches.length === 1 ? matches[0]?.[1] : undefined;
+}
+
+// Pin only explicit, numbered lines from the author's own words. Quoted
+// signs, background text and indirect descriptions are not dialogue locks.
+export function requestedShotDialogue(goal: string) {
+  const lines: {position: number; text: string; repeated?: true}[] = [];
+  const repeated =
+    /重复|反复|同一句|回声|呼应|贯穿|齐声|一齐说|再说|都说|各说|每镜|每个镜头|都要|全程/u.test(
+      unquotedGoal(goal),
+    );
+  const pattern =
+    /(?:^|[，,。!！?？;；\n])\s*第\s*([一二两三四五六七八九十百\d]{1,4})\s*(?:个)?(?:分镜|镜头|镜)\s*[，,：:]?\s*(?:(?:必须|请|要)?(?:保留原话|保留原句|原话|台词|对白)|(?:他|她|[\p{Script=Han}]{1,8})?(?:说|说道|低语|喊道))\s*[：:]?\s*(?:“([^”\n]+)”|「([^」\n]+)」|"([^"\n]+)")/gu;
+  for (const match of goal.matchAll(pattern)) {
+    const prefix = match[0].split(/[“「"]/u, 1)[0]!;
+    if (/[不未别没禁改换]|例如|假设|不要/u.test(prefix)) continue;
+    const position = match[1] === '一百' ? 100 : positiveNumber(match[1]!);
+    const text = (match[2] ?? match[3] ?? match[4])?.trim();
+    if (text && position > 0 && position <= 100)
+      lines.push({
+        position,
+        text,
+        ...(repeated || goal.indexOf(text) !== goal.lastIndexOf(text)
+          ? {repeated: true}
+          : {}),
+      });
+  }
+  return lines;
 }
 
 // A length hint can guide writing but must never prevent verbatim storage.

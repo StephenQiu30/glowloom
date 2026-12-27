@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { memo, useEffect, useState, type ReactNode } from "react";
 import { Check, Copy, Ellipsis, Quote } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
@@ -11,11 +11,34 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu";
-import { MarkdownContent } from "@/components/canvas-editor/runtime/components/editor/markdown-content.tsx";
 import { StudioReply } from "./studio-reply";
 import { readableReply } from "./studio-ui";
+import { readScreenplay } from "./screenplay-reply";
+import { MarkdownContent } from "@/components/canvas-editor/runtime/components/editor/markdown-content.tsx";
 
 const iconClass = "max-md:size-11 pointer-coarse:size-11";
+
+export const ReplyQuote = memo(function ReplyQuote({
+  text,
+  drama,
+}: {
+  text: string;
+  drama?: boolean;
+}) {
+  const script = readScreenplay(text);
+  if (script)
+    return (
+      <span>
+        {script.title} ·{" "}
+        {script.scenes.length === 1
+          ? script.scenes[0].name
+          : script.scenes.length + " 场"}
+      </span>
+    );
+  return (
+    <MarkdownContent value={drama ? readableReply(text) : text} plainText />
+  );
+});
 
 type Actions = {
   onQuote?: (trigger: HTMLButtonElement) => void;
@@ -137,37 +160,33 @@ function ReplyActions({ text, actions }: { text: string; actions: Actions }) {
 // transition. Only committed public messages get copy, quote and write actions.
 export function ConversationReply({
   text,
-  drama,
   live,
   apply,
   actions,
+  body,
+  children,
 }: {
   text: string;
-  drama: boolean;
   live: boolean;
   apply?: (value: string) => void;
   actions?: Actions;
+  body?: ReactNode;
+  children?: ReactNode;
 }) {
   const className =
     "min-w-0 text-[15px] leading-[1.7] wrap-anywhere [&_a]:underline [&_a]:underline-offset-2 [&_li]:my-1 [&_p]:my-2 [&_pre]:max-w-full [&_pre]:overflow-x-auto [&>:first-child]:mt-0 [&>:last-child]:mb-0";
   return (
     <article className="min-w-0" aria-busy={live || undefined}>
-      {drama ? (
+      {body ?? (
         <StudioReply
           text={text}
           live={live}
           className={className}
           apply={apply}
         />
-      ) : (
-        <MarkdownContent value={text} className={className} />
       )}
-      {actions && (
-        <ReplyActions
-          text={drama ? readableReply(text) : text}
-          actions={actions}
-        />
-      )}
+      {children}
+      {actions && <ReplyActions text={readableReply(text)} actions={actions} />}
     </article>
   );
 }

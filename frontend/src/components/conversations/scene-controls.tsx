@@ -7,7 +7,6 @@ import {
   type ComponentRenderProps,
 } from "@json-render/react";
 import type { Spec } from "@json-render/core";
-import { TaskCard } from "@/components/ui/assistant-ui/elements/task-card";
 import { Button } from "@/components/ui/button";
 import type { ConversationCanvasSceneSync } from "./conversation-state";
 import type {
@@ -32,21 +31,32 @@ const registry = {
   Receipt: ({
     element: { props },
     children,
-  }: ComponentRenderProps<{ label: string; notice: string }>) => (
-    <TaskCard
-      state="done"
-      label={props.label}
-      actions={
-        <div className="grid gap-1">
-          {children}
-          {props.notice && (
-            <span className="text-xs text-muted-foreground">
-              {props.notice}
-            </span>
-          )}
-        </div>
-      }
-    />
+    emit,
+  }: ComponentRenderProps<{
+    label: string;
+    notice: string;
+    overview: boolean;
+  }>) => (
+    <div className="grid min-w-0 gap-1">
+      <div className="flex items-center justify-between text-xs text-muted-foreground">
+        <span>{props.label}</span>
+        {props.overview && (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="text-xs"
+            onClick={() => emit("view")}
+          >
+            在画布中查看
+          </Button>
+        )}
+      </div>
+      {children}
+      {props.notice && (
+        <span className="text-xs text-muted-foreground">{props.notice}</span>
+      )}
+    </div>
   ),
   Node: ({
     element: { props },
@@ -71,7 +81,7 @@ const registry = {
     return (
       <Button
         type="button"
-        variant={props.label === "定位" ? "ghost" : "secondary"}
+        variant="ghost"
         size="sm"
         aria-label={props.label + " " + node.title}
         onClick={() => emit("press")}
@@ -115,13 +125,27 @@ export function SceneControls({
       : canvas.synced
         ? "画布已变更，请核对后重新引用节点"
         : "正在同步画布…";
+  const overview =
+    !!focus &&
+    change.kind === "create" &&
+    surface.items.length > 1 &&
+    nodes.every(Boolean) &&
+    surface.items.every((item) => item.actions.includes("focus"));
   const spec: Spec = {
     root: "receipt",
     elements: {
-      receipt: { type: "Receipt", props: { label, notice }, children: keys },
+      receipt: {
+        type: "Receipt",
+        props: { label, notice, overview },
+        children: keys,
+        ...(overview ? { on: { view: { action: "overview" } } } : {}),
+      },
     },
   };
   const handlers: Record<string, () => void> = {};
+  if (overview && focus)
+    handlers.overview = () =>
+      focus({ ...scene, focusRequest: crypto.randomUUID(), frameAll: true });
   surface.items.forEach((item, index) => {
     const key = keys[index]!;
     const node = nodes[index];

@@ -16,6 +16,7 @@ import {
 
 const icons: Record<string, LucideIcon> = {
   文本: Type,
+  分镜: Clapperboard,
   图片: ImageIcon,
   视频: SquarePlay,
   音频: AudioLines,

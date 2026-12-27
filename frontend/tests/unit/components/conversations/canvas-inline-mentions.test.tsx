@@ -19,6 +19,7 @@ import { ReferenceControls } from "@/components/generation/reference-controls";
 import { CanvasReferenceChips } from "@/components/conversations/canvas-reference-chips";
 import { useCanvasDraftReferences } from "@/components/conversations/use-canvas-draft-references";
 import { prepareCanvasMentions } from "@/components/conversations/canvas-mentions";
+import type { CanvasMentionContext } from "@/components/generation/reference-source";
 
 const canvas = {
   canvasID: "room",
@@ -36,7 +37,11 @@ afterEach(() => {
   cleanup();
   editor?.destroy();
 });
-function setup(ids: string[], selectedSkill = "") {
+function setup(
+  ids: string[],
+  selectedSkill = "",
+  source: CanvasMentionContext = canvas,
+) {
   editor = new Editor(
     composerEditorOptions({
       contextKey: "conversation/canvas",
@@ -53,7 +58,7 @@ function setup(ids: string[], selectedSkill = "") {
     const references = useCanvasDraftReferences(
       "owner",
       selection,
-      canvas,
+      source,
       {},
     )!;
     return (
@@ -73,7 +78,7 @@ function setup(ids: string[], selectedSkill = "") {
           draft={draft}
           authorized
           extraCanvasNodes={references.nodes}
-          canvasMentions={canvas}
+          canvasMentions={source}
           projectID="project"
           compact
           home
@@ -133,6 +138,42 @@ it("在编辑器首行展示当前节点，切换选区不改正文和撤销历�
   select([]);
   expect(line.textContent).toBe("保留正文");
   expect(editor.getText()).toBe("保留正文");
+});
+it("分镜分类依据节点元数据，引用只固定选中的节点与版本", async () => {
+  const shot = {
+    id: "b",
+    title: "守塔人",
+    kind: "文本",
+    version: "2",
+    textNode: true,
+    shotNumber: 2,
+  };
+  const context = {
+    ...canvas,
+    nodes: [
+      ...canvas.nodes,
+      { id: "other", title: "分镜 · 同名普通文本", kind: "文本", version: "1" },
+      shot,
+    ],
+  };
+  const { session } = setup([], "", context);
+  act(() => {
+    editor.commands.insertContent("@");
+  });
+  const menu = await screen.findByLabelText("引用候选");
+  fireEvent.click(within(menu).getByRole("option", { name: "分镜" }));
+  const group = await screen.findByRole("dialog", { name: "分镜引用候选" });
+  expect(within(group).getAllByRole("option")).toHaveLength(1);
+  fireEvent.click(within(group).getByRole("option", { name: /守塔人/ }));
+  await waitFor(() => expect(screen.queryByLabelText("引用候选")).toBeNull());
+  const draft = session.snapshot().draft;
+  expect(prepareCanvasMentions(draft, context).pin?.node_ids).toEqual(["b"]);
+  expect(
+    prepareCanvasMentions(draft, {
+      ...context,
+      nodes: [{ ...shot, version: "3" }],
+    }).error,
+  ).toContain("已变化");
 });
 it("正文可再次 @ 同一节点，区分类型和节点，提交时只固定一次身份", async () => {
   const { session, select } = setup(["v"]);

@@ -71,6 +71,45 @@ it('does not reuse a failed read or make admission and reauthorization wait for 
   expect(calls).toBe(3);
 });
 
+it('preserves ordered directory precedence, exclusions and fault isolation across parallel reads', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'glowloom-read-order-'));
+  const fallback = path.join(root, '.second');
+  const names = Array.from(
+    {length: 17},
+    (_, i) => 'draft-' + String(i + 1).padStart(2, '0'),
+  );
+  try {
+    await mkdir(fallback);
+    for (const name of [...names].reverse()) {
+      const dir = path.join(root, name);
+      await mkdir(dir);
+      await writeFile(
+        path.join(dir, 'SKILL.md'),
+        name === 'draft-09' ? 'invalid' : body(name),
+      );
+    }
+    await mkdir(path.join(fallback, 'draft-07'));
+    await writeFile(
+      path.join(fallback, 'draft-07', 'SKILL.md'),
+      body('draft-07', 'Last directory wins'),
+    );
+    const provider = new FsSkillProvider(
+      [root, fallback],
+      'builtin',
+      new SkillParserService(),
+    );
+    const packages = await provider.list('project', new Set(['draft-03']));
+    expect(packages.map(p => p.name)).toEqual(
+      names.filter(name => !['draft-03', 'draft-09'].includes(name)),
+    );
+    expect(packages.find(p => p.name === 'draft-07')?.description).toBe(
+      'Last directory wins',
+    );
+  } finally {
+    await rm(root, {recursive: true, force: true});
+  }
+});
+
 it('reads only unshadowed files and picks up fallback edits without caching package contents', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'glowloom-catalog-'));
   try {

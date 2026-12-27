@@ -82,40 +82,52 @@ export class FsSkillProvider implements SkillProvider {
         continue;
       }
 
-      for (const entry of entries.sort((a, b) =>
-        a.name.localeCompare(b.name),
-      )) {
-        if (entry.name.startsWith('.') || excludedNames?.has(entry.name))
-          continue;
-        if (entry.isSymbolicLink()) {
-          this.logger?.warn(
-            {skill: entry.name, dir: root},
-            'Ignoring symlinked Skill directory',
-          );
-          continue;
+      const ordered = entries.sort((a, b) => a.name.localeCompare(b.name));
+      // Never cache visibility or skip reading a changed file. A small pool
+      // overlaps package reads while the merge keeps directory precedence.
+      const loaded: (DynamicSkillPackage | undefined)[] = [];
+      let cursor = 0;
+      const scanNext = async () => {
+        while (cursor < ordered.length) {
+          const index = cursor++;
+          const entry = ordered[index]!;
+          if (entry.name.startsWith('.') || excludedNames?.has(entry.name))
+            continue;
+          if (entry.isSymbolicLink()) {
+            this.logger?.warn(
+              {skill: entry.name, dir: root},
+              'Ignoring symlinked Skill directory',
+            );
+            continue;
+          }
+          if (!entry.isDirectory()) continue;
+          const skillDir = path.join(root, entry.name);
+          try {
+            const files = await readDirectoryFiles(skillDir);
+            if (!files.has('SKILL.md')) continue;
+            const pkg = this.parser.parsePackage(
+              entry.name,
+              files,
+              this.sourceKind,
+            );
+            loaded[index] = pkg;
+          } catch (error: unknown) {
+            this.logger?.warn(
+              {
+                skill: entry.name,
+                dir: root,
+                err: error instanceof Error ? error.message : String(error),
+              },
+              'Malformed Skill package skipped (fault isolated)',
+            );
+          }
         }
-        if (!entry.isDirectory()) continue;
-        const skillDir = path.join(root, entry.name);
-        try {
-          const files = await readDirectoryFiles(skillDir);
-          if (!files.has('SKILL.md')) continue;
-          const pkg = this.parser.parsePackage(
-            entry.name,
-            files,
-            this.sourceKind,
-          );
-          packages.set(pkg.name, pkg);
-        } catch (error: unknown) {
-          this.logger?.warn(
-            {
-              skill: entry.name,
-              dir: root,
-              err: error instanceof Error ? error.message : String(error),
-            },
-            'Malformed Skill package skipped (fault isolated)',
-          );
-        }
-      }
+      };
+      const concurrency = this.sourceKind === 'builtin' ? 6 : 1;
+      await Promise.all(
+        Array.from({length: Math.min(ordered.length, concurrency)}, scanNext),
+      );
+      for (const pkg of loaded) if (pkg) packages.set(pkg.name, pkg);
     }
     return [...packages.values()];
   }

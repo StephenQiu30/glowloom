@@ -516,7 +516,6 @@ func (h *HTTPHandler) smokeTestRoute(c *gin.Context) {
 		OK:         true,
 		StatusCode: http.StatusOK,
 		LatencyMS:  latencyMS,
-		TTFTMS:     latencyMS,
 		ModelCount: len(models),
 		Preview:    preview,
 	})

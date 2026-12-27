@@ -149,7 +149,7 @@ export class RunContext {
     } = this.options;
     const [rawHistory, discoveredSkills] = await Promise.all([
       domain || this.options.project.invalidationRequested ? [] : loadHistory(),
-      explicitlySelected
+      explicitlySelected || !packages.length
         ? []
         : dynamicSkills.discover(identity.projectId).catch(() => []),
     ]);
@@ -315,10 +315,15 @@ export class RunContext {
       recentHistory,
     };
     const shared = this.options.assembler.assemble(common);
+    // A selected authoring method can describe its own file format. Put the
+    // host's draft format after it only for the producer, never its reviewers.
+    const draftMethod = draftInstructions && skillInstructions?.trim();
     const context = baseInstructions
       ? this.options.assembler.assemble({
           ...common,
-          systemInstructions: baseInstructions,
+          ...(draftMethod
+            ? {activeSkillInstructions: draftMethod + '\n\n' + baseInstructions}
+            : {systemInstructions: baseInstructions}),
         })
       : shared;
     this.lastManifest = context.manifest;

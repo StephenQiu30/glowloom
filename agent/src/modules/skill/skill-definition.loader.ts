@@ -435,7 +435,17 @@ export function createSkillTools(
   skills: SkillWorkspaceHandle,
   onActivated?: (name: string) => Promise<void>,
   onReferenceRead?: (name: string, path: string) => Promise<void>,
+  available: readonly SkillSummary[] = [],
 ): Record<string, unknown> {
+  // Mirror the pinned workspace, never the global catalog. The handles
+  // below still verify the exact package and file independently.
+  const names = available.map(skill => skill.name);
+  const skillName = {
+    type: 'string',
+    description: 'Exact Skill name',
+    ...(names.length && names.length <= 64 ? {enum: names} : {}),
+  };
+  const paths = available.length === 1 ? available[0]!.files : [];
   return {
     skill_activate: {
       description:
@@ -443,7 +453,7 @@ export function createSkillTools(
       inputSchema: {
         type: 'object',
         properties: {
-          name: {type: 'string', description: 'Exact Skill name'},
+          name: skillName,
         },
         required: ['name'],
         additionalProperties: false,
@@ -470,10 +480,15 @@ export function createSkillTools(
       inputSchema: {
         type: 'object',
         properties: {
-          skillName: {type: 'string', description: 'Exact Skill name'},
+          skillName,
           path: {
             type: 'string',
             description: 'Relative path inside the Skill package',
+            ...(paths.length &&
+            paths.length <= 32 &&
+            paths.join('').length <= 1600
+              ? {enum: paths}
+              : {}),
           },
         },
         required: ['skillName', 'path'],

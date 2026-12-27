@@ -682,6 +682,12 @@ export class AgentRuntimeHttpController {
     request.raw.once('close', cleanup);
     reply.raw.once('close', cleanup);
 
+    // writeHead alone is buffered until the first write. With no replay
+    // the first heartbeat competes with the gateway's 15 s header timeout.
+    // A comment opens the authorized stream without inventing a run event.
+    if (!snapshot.terminal && !snapshot.events.length)
+      reply.raw.write(': connected\n\n');
+
     let terminal = snapshot.terminal;
     const durableBuffered = buffered.filter(e => e.seq > 0);
     const ephemeralBuffered = buffered.filter(e => e.seq === 0);

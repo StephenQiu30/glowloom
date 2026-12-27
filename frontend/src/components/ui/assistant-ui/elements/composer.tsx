@@ -13,6 +13,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "cn";
+import { Spinner } from "@/components/ui/spinner";
 import {
   field,
   ghostButton,
@@ -176,6 +177,7 @@ export function ComposerSend({
   streaming: boolean;
   idle: boolean;
 }) {
+  const busy = props["aria-busy"] === true || props["aria-busy"] === "true";
   return (
     <button
       type="button"
@@ -190,16 +192,26 @@ export function ComposerSend({
       )}
       {...props}
     >
-      <ArrowUpIcon
-        className={cn(iconSwap, "size-4", streaming ? iconSwapOut : iconSwapIn)}
-      />
-      <SquareIcon
-        className={cn(
-          iconSwap,
-          "size-3 fill-current",
-          streaming ? iconSwapIn : iconSwapOut,
-        )}
-      />
+      {busy ? (
+        <Spinner aria-hidden="true" className="motion-reduce:animate-none" />
+      ) : (
+        <>
+          <ArrowUpIcon
+            className={cn(
+              iconSwap,
+              "size-4",
+              streaming ? iconSwapOut : iconSwapIn,
+            )}
+          />
+          <SquareIcon
+            className={cn(
+              iconSwap,
+              "size-3 fill-current",
+              streaming ? iconSwapIn : iconSwapOut,
+            )}
+          />
+        </>
+      )}
     </button>
   );
 }

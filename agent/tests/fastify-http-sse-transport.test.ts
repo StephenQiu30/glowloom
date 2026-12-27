@@ -207,6 +207,48 @@ function createStubApplication(): {
 }
 
 describe('Native Fastify 5 HTTP + SSE Transport', () => {
+  it('opens an authorized idle stream without waiting for generation or a heartbeat', async () => {
+    const token = 't'.repeat(40);
+    const {service, emit} = createStubApplication();
+    service.listRunEventsAfter = async () => ({events: [], terminal: false});
+    const app = await NestFactory.create<NestFastifyApplication>(
+      AppModule.register({
+        service,
+        serviceToken: token,
+        healthState: {draining: false},
+      }),
+      new FastifyAdapter({logger: false}),
+      {logger: false},
+    );
+    const run = randomUUID();
+    await app.listen(0, '127.0.0.1');
+    try {
+      const response = await fetch(
+        `${await app.getUrl()}/internal/agent/runs/${run}/events?actor_id=${randomUUID()}&project_id=${randomUUID()}`,
+        {
+          signal: AbortSignal.timeout(2500),
+          headers: {
+            authorization: `Bearer ${token}`,
+            'x-agent-audience': 'agent',
+            'last-event-id': '1:0',
+          },
+        },
+      );
+      expect(response.status).toBe(200);
+      emit(run, {
+        id: '2:0',
+        seq: 2,
+        runId: run,
+        event: 'run.completed',
+        data: {status: 'completed'},
+      });
+      const text = await response.text();
+      expect(text).toContain('event: run.completed');
+      expect(text.match(/^event:/gm)).toHaveLength(1);
+    } finally {
+      await app.close();
+    }
+  }, 12000);
   it('enforces ServiceAuthGuard and serves sessions, runs, live inputs, and SSE replay with Last-Event-ID', async () => {
     const token = 't'.repeat(40);
     const {service} = createStubApplication();

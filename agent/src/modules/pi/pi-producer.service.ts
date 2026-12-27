@@ -94,6 +94,8 @@ export interface GenerateOptions {
   maxInputTokens?: number;
   streaming?: boolean;
   includeSkillInventory?: boolean;
+  /** The host has already supplied this turn's pinned instructions. */
+  preloadedSkills?: boolean;
   runBudget?: RunLoopBudget;
   requireCanvasScene?: boolean;
   linkCanvasImage?: boolean;
@@ -196,6 +198,7 @@ export function createScopedPiProducer(
                 workspaceSkills,
                 options.onSkillActivated,
                 options.onSkillReferenceRead,
+                skillList,
               ),
             )
           : [];
@@ -210,6 +213,7 @@ export function createScopedPiProducer(
           .filter(([name, tool]) => isRepeatableLookup(name, tool))
           .map(([name]) => name),
       );
+      for (const tool of resources) readNames.add(tool.name);
 
       function businessToolsForRole(role: PiAgentRole) {
         return toolPolicy.filterTools(businessTools, {
@@ -269,7 +273,11 @@ export function createScopedPiProducer(
           },
           delivery,
         );
-        const available = [...tools, ...resources, ...experts];
+        const offered =
+          options.preloadedSkills && role === 'producer'
+            ? resources.filter(tool => tool.name !== 'skill_activate')
+            : resources;
+        const available = [...tools, ...offered, ...experts];
         let scoped = available;
         function applySkill(skill: (typeof skillList)[number]) {
           delivery.activate(skill);

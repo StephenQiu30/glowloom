@@ -13,6 +13,7 @@ import type { createCanvasAssistantAdoption } from "./canvas-assistant-adoption"
 import { useMediaDestination } from "./use-media-destination";
 import { CanvasConversationMenu } from "./canvas-conversation-menu";
 import { useConversationWindow } from "./canvas-conversation-window";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { ConversationResizeHandle } from "@/components/conversations/conversation-resize-handle";
 import {
   ConversationWorkspace,
@@ -62,6 +63,7 @@ export function CanvasConversationPanel({
   const workspace = useRef<ConversationWorkspaceHandle>(null);
   const panel = useRef<HTMLElement>(null);
   const windowState = useConversationWindow(panel, onWidthChange);
+  const mobile = useIsMobile();
   const [session, setSession] = useState<string | null | undefined>(
     initialSession,
   );
@@ -287,7 +289,14 @@ export function CanvasConversationPanel({
               onSessionTitleChange={setSessionTitle}
               onAccepted={(id) => setSession(id)}
               onCanvasSceneApplied={onCanvasSceneApplied}
-              onOpenCanvasScene={onCanvasSceneApplied}
+              onOpenCanvasScene={
+                onCanvasSceneApplied &&
+                ((scene) => {
+                  onCanvasSceneApplied(scene);
+                  // Only an explicit jump may dismiss a full-width conversation.
+                  if (mobile && scene.focusRequest) onClose();
+                })
+              }
               ownerKey={`${actorID}/${scopeID}`}
               projectID={projectID}
               canvasID={canvasID}

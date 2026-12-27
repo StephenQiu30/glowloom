@@ -83,6 +83,8 @@ export function modelInputs(
 /** Canvas geometry stays with its owner; only non-secret source identities cross this boundary. */
 export type CanvasMentionSource = {
   textNode?: boolean;
+  shotNumber?: number;
+  shotFields?: readonly string[];
   id: string;
   title: string;
   kind?: string;

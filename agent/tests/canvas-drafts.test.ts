@@ -317,9 +317,149 @@ it('validates required card counts before writing and only reports completed Can
   const advice = await deliverReply('以下是建议', restricted, options);
   expect(advice.assistantText).toBe('以下是建议');
   expect(execute).not.toHaveBeenCalled();
+  const framing = await prepareDelivery(
+    {canvas_selection: {}, shot_field: 'framing'},
+    [],
+    {
+      ...domain,
+      contract: {
+        ...domain.contract,
+        scope: 'canvas-selection',
+        output: {type: 'shot-field', description: '景别'},
+      },
+    },
+    async () => target,
+    undefined,
+    undefined,
+    '只改第二镜的景别为近景，返回单行新值。',
+  );
+  const change = {
+    field: 'framing' as const,
+    before: '全景',
+    node_id: randomUUID(),
+    shot_id: randomUUID(),
+  };
+  const proposal = {
+    status: 'pending',
+    id: randomUUID(),
+    change: {...change, canvas_id: target.canvas_id, after: '近景'},
+  };
+  const propose = mockFn().mockResolvedValue({
+    content: [
+      {
+        type: 'text',
+        text: JSON.stringify({status: 'completed', result: proposal}),
+      },
+    ],
+  });
+  const edit = {
+    ...options,
+    tools: {
+      ...options.tools,
+      discoveredTools: {
+        canvas_shot_field_propose: {...toolSchema, execute: propose},
+      },
+    },
+    shotChange: change,
+    loadCanvasId: async () => target.canvas_id,
+  };
+  for (const after of ['近景，我留下。', '特写', '景别：近景'])
+    await expect(deliverReply(after, framing, edit)).rejects.toMatchObject({
+      code: 'domain_contract_mismatch',
+    });
+  expect(propose).not.toHaveBeenCalled();
+  await expect(deliverReply('近景', framing, edit)).resolves.toMatchObject({
+    details: {shot_field_proposal: proposal},
+  });
+  expect(propose).toHaveBeenCalledTimes(1);
+  const dialogue = await prepareDelivery(
+    {canvas_selection: {}, shot_field: 'dialogue'},
+    [],
+    {
+      ...domain,
+      contract: {
+        ...domain.contract,
+        scope: 'canvas-selection',
+        output: {type: 'shot-field', description: '对白'},
+      },
+    },
+    async () => target,
+    undefined,
+    undefined,
+    '用四个字重写这句对白，更克制。仅返回新对白。',
+  );
+  const editWords = {
+    ...edit,
+    shotChange: {
+      ...change,
+      field: 'dialogue' as const,
+      before: '阿青：等你回来。',
+    },
+  };
+  for (const invalid of ['阿青：待你归。', '待你归。', '明天等你归。'])
+    await expect(
+      deliverReply(invalid, dialogue, editWords),
+    ).rejects.toMatchObject({code: 'domain_contract_mismatch'});
+  expect(propose).toHaveBeenCalledTimes(1);
+  const exact = {
+    ...proposal,
+    change: {
+      ...editWords.shotChange,
+      canvas_id: target.canvas_id,
+      after: '阿青：等你归来。',
+    },
+  };
+  propose.mockResolvedValueOnce({
+    content: [
+      {
+        type: 'text',
+        text: JSON.stringify({status: 'completed', result: exact}),
+      },
+    ],
+  });
+  await expect(
+    deliverReply(exact.change.after, dialogue, editWords),
+  ).resolves.toMatchObject({details: {shot_field_proposal: exact}});
+  expect(propose).toHaveBeenCalledTimes(2);
   const body =
     '画面描述：月台\n景别：中景\n对白：再见\n首帧提示词：车站\n视频提示词：递出车票';
   const item = {kind: 'shot', title: '镜一', text: body};
+  const named = {name: 'short-drama-storyboard', digest: 'd'.repeat(64)};
+  const selected = await prepareDelivery(
+    {builtin_skills: [named]},
+    [
+      named as import('../src/modules/skill/skill-definition.loader.js').PinnedSkill,
+    ],
+    undefined,
+    async () => target,
+    undefined,
+    undefined,
+    '拆成两镜。第二镜她说“该走了。”',
+  );
+  const shot = {
+    kind: 'shot',
+    title: '雾中',
+    framing: '远景',
+    movement: '推近',
+    duration_seconds: 3,
+    description: '雾散。',
+    dialogue: '无',
+  };
+  for (const cards of [
+    [shot],
+    [item, item],
+    [shot, item],
+    [shot, {...shot, title: '车站', description: '小夏拉起箱子。'}],
+    [
+      {...shot, dialogue: '该走了。'},
+      {...shot, title: '远方', dialogue: '该走了吧。'},
+    ],
+  ]) {
+    await expect(
+      deliverReply(JSON.stringify({reply: '已生成', cards}), selected, options),
+    ).rejects.toMatchObject({code: 'domain_contract_mismatch'});
+  }
+  expect(execute).not.toHaveBeenCalled();
   for (const cards of [
     [item],
     [item, {...item, text: '只有文字'}],
@@ -370,6 +510,50 @@ it('validates required card counts before writing and only reports completed Can
   expect(result.assistantText).toContain('草稿已写入画布');
   expect(execute).toHaveBeenCalledTimes(2);
   expect(execute.mock.calls[0]).toEqual(execute.mock.calls[1]);
+  for (const [request, first] of [
+    ['拆成两镜。第二镜她说“该走了。”', '无'],
+    ['拆成两镜，两镜说同一句。第二镜她说“该走了。”', '该走了。'],
+    ['拆成两镜。第一镜她说“该走了。”第二镜她说“该走了。”', '该走了。'],
+  ] as const) {
+    const binding = await prepareDelivery(
+      {builtin_skills: [named]},
+      [
+        named as import('../src/modules/skill/skill-definition.loader.js').PinnedSkill,
+      ],
+      undefined,
+      async () => target,
+      undefined,
+      undefined,
+      request,
+    );
+    const cards = [
+      {...shot, dialogue: '该走了。'},
+      {...shot, title: '车站', description: '拉起箱子。', dialogue: '该走了。'},
+    ];
+    execute.mockResolvedValueOnce(
+      receipt({
+        content_revision: '3',
+        nodes: cards.map((value, position) => ({
+          node_id: randomUUID(),
+          shot_id: randomUUID(),
+          kind: value.kind,
+          title: value.title,
+          position,
+        })),
+      }),
+    );
+    await deliverReply(
+      JSON.stringify({reply: '两镜', cards}),
+      binding,
+      options,
+    );
+    expect(execute.mock.calls.at(-1)?.[0]).toMatchObject({
+      cards: [
+        {text: expect.stringContaining('对白：' + first)},
+        {text: expect.stringContaining('对白：该走了。')},
+      ],
+    });
+  }
 });
 
 it('orders field suggestions by the original selection and rejects the entire invalid response', () => {

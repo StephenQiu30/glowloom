@@ -403,7 +403,7 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
             <div>
               {type === "agent" ? (
                 <ConversationWorkspace
-                  key={`${inputKey}/${independent?.id ?? "unscoped"}`}
+                  key={inputKey}
                   ownerKey={subjectScope}
                   projectID={independent?.id ?? ""}
                   enabled={!!session && !!space?.writable && !!independent}
@@ -412,6 +412,9 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
                   onDraftChange={inputRecovery.change}
                   embedded
                   createCanvas={mode === "canvas"}
+                  preparingScope={
+                    !!session && !!space && !independent && scope.isLoading
+                  }
                   homeGeneration={mode === "generate"}
                   onChooseProject={prepare}
                   onAccepted={(sid, canvasID) => {

@@ -1,4 +1,6 @@
+import { shotPresentation } from "./shot-presentation.ts";
 import type React from "react";
+import { StoryboardShot } from "./storyboard-shot.tsx";
 import { ChevronRight, Star } from "lucide-react";
 import { cn } from "cn";
 import { useBoundReferences } from "@/components/canvas/hooks/use-bound-references";
@@ -29,6 +31,7 @@ export function TextContent({
   mentionReferences,
   batchExpanded,
   onContentChange,
+  onStartEditing,
   onStopEditing,
   onToggleBatch,
   onSetBatchPrimary,
@@ -49,6 +52,16 @@ export function TextContent({
   const paddingClass = isBatchRoot ? "px-6 pb-5 pt-14" : "px-6 py-5";
 
   const boundReferences = useBoundReferences(node);
+  const shot = !isBatchRoot && !isEditingContent && shotPresentation(node);
+  if (shot && content)
+    return (
+      <StoryboardShot
+        key={node.id}
+        view={shot}
+        content={content}
+        onEdit={readOnly ? undefined : onStartEditing}
+      />
+    );
   return (
     <BatchFrame batchCount={batchCount} batchExpanded={batchExpanded}>
       {batchExpanded

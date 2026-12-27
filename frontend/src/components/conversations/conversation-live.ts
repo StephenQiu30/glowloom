@@ -1,5 +1,56 @@
 import type { ConversationStreamingState } from "./conversation-state";
 
+// A shot list already names the actions in order. Hide only verbatim
+// restatements, retaining any direction, timing or narrative explanation.
+export function repeatsShotTitles(
+  reply: string,
+  shots?: readonly { title: string }[],
+) {
+  if (!shots?.length) return false;
+  const compact = (text: string) => text.replace(/[，,。\s]/gu, "");
+  const line = compact(reply);
+  const titles = shots.map((shot) => compact(shot.title));
+  return (
+    line === titles.join("") ||
+    line === "先" + titles.join("再") ||
+    line === "先发生" + titles.join("再发生")
+  );
+}
+
+// A chosen method isn't evidence of execution. Only resolve public runtime
+// events against the exact version available in this workspace.
+export function appliedSkills(
+  events: readonly { event_type: string; payload: unknown }[] | undefined,
+  catalog: readonly API.SkillVersion[],
+) {
+  const methods = new Map<string, API.SkillVersion & { name: string }>();
+  for (const { event_type, payload } of events ?? []) {
+    if (event_type !== "skill.applied" && event_type !== "skill.activated")
+      continue;
+    if (!payload || typeof payload !== "object" || !("skill_digest" in payload))
+      continue;
+    if (
+      event_type === "skill.applied" &&
+      (!("phase" in payload) || payload.phase !== "instructions")
+    )
+      continue;
+    const digest = payload.skill_digest;
+    if (typeof digest !== "string" || !/^[a-f0-9]{64}$/.test(digest)) continue;
+    const matched = catalog.find((s) => s.resource_hash === digest);
+    if (matched?.name) methods.set(digest, { ...matched, name: matched.name });
+  }
+  return [...methods.values()];
+}
+
+export function appliedSkillLabels(
+  events: Parameters<typeof appliedSkills>[0],
+  catalog: readonly API.SkillVersion[],
+) {
+  return [
+    ...new Set(appliedSkills(events, catalog).map((skill) => skill.name)),
+  ];
+}
+
 const notices: Record<API.InteractionAnswer["action"], string> = {
   provide_input: "已补充信息",
   edit: "已调整计划",

@@ -42,6 +42,16 @@ import (
 // The only model is a loopback provider. The UI creates its own private canvas,
 // session and runs. No browser interception of commands, tools, SSE or snapshots.
 func TestPiNativeBrowser(t *testing.T) {
+	runPiBrowser(t, "")
+}
+
+func TestStoryboardBrowser(t *testing.T) {
+	for _, mode := range []string{"automatic", "slash"} {
+		t.Run(mode, func(t *testing.T) { runPiBrowser(t, mode) })
+	}
+}
+
+func runPiBrowser(t *testing.T, storyboard string) {
 	env := boundaryEnvironment(t)
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
@@ -100,6 +110,9 @@ func TestPiNativeBrowser(t *testing.T) {
 		messages, _ := json.Marshal(in.Messages)
 		contains := func(text string) bool { return strings.Contains(string(messages), text) }
 		t.Logf("provider request %d (%d messages)", step, len(in.Messages))
+		if storyboard != "" {
+			return storyboardReply(step, contains)
+		}
 		switch step {
 		case 1:
 			if !contains("灯塔") {
@@ -181,7 +194,7 @@ func TestPiNativeBrowser(t *testing.T) {
 	})
 	var sockets *canvaslive.Handler
 	canvasDB, lifecycle := serveCanvasMCP(t, env, boundary, scope, func(uuid.UUID) {
-		if calls.Load() != 2 {
+		if storyboard != "" || calls.Load() != 2 {
 			return
 		}
 		select {
@@ -236,6 +249,7 @@ func TestPiNativeBrowser(t *testing.T) {
 	require.NoError(t, listener.Close())
 	command := exec.CommandContext(t.Context(), "node", "tests/browser/pi-native.mjs", strings.Split(base, "/api/")[0], scope.ProjectID.String(), scope.ActorID.String(), scope.ScopeID.String(), model.ID.String())
 	command.Dir = "../../../frontend"
+	command.Args = append(command.Args, storyboard)
 	command.Env = append(os.Environ(), "NO_PROXY=127.0.0.1,localhost", "PI_BROWSER_URL="+origin, "PI_QA_ACCESS="+login.AccessToken, "PI_QA_CSRF="+login.CSRFToken, "PI_QA_SESSION="+actor.SessionID.String())
 	output, err := command.CombinedOutput()
 	t.Log(string(output))
@@ -247,6 +261,28 @@ func TestPiNativeBrowser(t *testing.T) {
 	require.NotEqual(t, uuid.Nil, bound.CanvasID)
 	require.NotEqual(t, bound.CanvasID, id)
 	require.NoError(t, boundary.CheckCanvas(t.Context(), actor, container.ID, id))
+	if storyboard != "" {
+		expectedCalls := int32(2)
+		if storyboard == "slash" {
+			expectedCalls++ // Follow up on exactly one referenced shot.
+		}
+		require.Equal(t, expectedCalls, calls.Load())
+		var nodes []struct {
+			ID     uuid.UUID
+			Config json.RawMessage
+		}
+		require.NoError(t, canvasDB.Table("canvas.node").Select("id, config").Where("document_id = ? AND NOT is_delete", id).Find(&nodes).Error)
+		require.Len(t, nodes, 2)
+		updated := 0
+		for _, n := range nodes {
+			require.Contains(t, string(n.Config), "storyboard")
+			if strings.Contains(string(n.Config), "我在这里等你。") {
+				updated++
+			}
+		}
+		require.Equal(t, 1, updated)
+		return
+	}
 	var revision, count int
 	require.NoError(t, canvasDB.Raw("SELECT revision FROM canvas.document WHERE id=?", id).Row().Scan(&revision))
 	require.Equal(t, int(editedRevision.Load())+1, revision)
@@ -269,4 +305,33 @@ func TestPiNativeBrowser(t *testing.T) {
 		require.NoError(t, env.db.Raw("SELECT count(*) FROM agent.service_run_events e JOIN agent.service_runs r ON r.id=e.run_id JOIN agent.service_sessions s ON s.id=r.session_id WHERE s.project_id=? AND e.event_type=?", scope.ProjectID, kind).Row().Scan(&count))
 		require.Equal(t, want, count, kind)
 	}
+}
+
+// Reject a menu-only selection. The provider must receive both the pinned
+// method's actual instructions and the structured output contract.
+func storyboardReply(step int32, contains func(string) bool) (domain.CallResult, error) {
+	switch step {
+	case 1:
+		for _, part := range []string{"灯塔夜航", "短剧分镜与首尾帧提示词", "duration_seconds"} {
+			if !contains(part) {
+				return domain.CallResult{}, fmt.Errorf("missing storyboard context %s", part)
+			}
+		}
+		return piReply(`{"reply":"用一远一近交代归航与等待。","cards":[{"kind":"shot","title":"雾中灯塔","framing":"远景","movement":"缓慢横移","duration_seconds":3,"description":"灯塔照亮了退潮的礁石。","dialogue":"无","image_prompt":"海雾里的一束光"},{"kind":"shot","title":"守塔人","framing":"近景","movement":"推近","duration_seconds":2,"description":"守塔人把灯移到窗前。","dialogue":"你回来了。"}]}`), nil
+	case 2:
+		if !contains("你回来了。") || !contains("每个目标只改指定字段") {
+			return domain.CallResult{}, fmt.Errorf("missing selected shot or scoped field skill")
+		}
+		return piReply("我在这里等你。"), nil
+	case 3:
+		for _, part := range []string{"我在这里等你。", "两个结尾让我选", "studio-ui"} {
+			if !contains(part) {
+				return domain.CallResult{}, fmt.Errorf("missing updated reference or interactive contract %s", part)
+			}
+		}
+		return piReply("灯还亮着。\n\n```studio-ui\n" +
+			`{"component":"Choice","label":"结尾","options":["留一盏灯","熄灯出门"]}` +
+			"\n```"), nil
+	}
+	return domain.CallResult{}, fmt.Errorf("unexpected storyboard request %d", step)
 }

@@ -130,3 +130,94 @@ it("断流补读仍在运行时不刷新余额，离开后忽略迟到的结算"
   expect(refreshWallet).not.toHaveBeenCalled();
   expect(onSnapshot).toHaveBeenCalledTimes(1);
 });
+
+it("并行订阅已受理的任务，首个快照验证之前缓冲正文，接入时不重连", () => {
+  const onEvent = jest.fn();
+  const stream = Promise.withResolvers<void>();
+  subscribe.mockReturnValue(stream.promise);
+  const { rerender, unmount } = renderHook(
+    ({ run }: { run: API.RunSnapshot | undefined }) =>
+      useConversationEvents({
+        identity: "current",
+        projectID: "project",
+        sessionID: "session",
+        run,
+        pendingRunID: "run",
+        refreshKey: 0,
+        onSnapshot: jest.fn(),
+        onConnection: jest.fn(),
+        onEvent,
+      }),
+    { initialProps: { run: undefined as API.RunSnapshot | undefined } },
+  );
+  expect(subscribe).toHaveBeenCalledTimes(1);
+  const { adapter, signal } = subscribe.mock.calls[0]![1];
+  const first = {
+    id: "ephemeral:1",
+    event: "assistant.text.delta",
+    data: { root_run_id: "run", offset: 0, delta: "潮" },
+  };
+  act(() => {
+    adapter(first);
+    adapter(first);
+  });
+  expect(onEvent).not.toHaveBeenCalled();
+  rerender({
+    run: {
+      root_run_id: "run",
+      state: { status: "running" },
+      snapshot_cursor: "1:0",
+    } as API.RunSnapshot,
+  });
+  expect(onEvent).toHaveBeenCalledTimes(1);
+  expect(onEvent).toHaveBeenCalledWith(first);
+  expect(subscribe).toHaveBeenCalledTimes(1);
+  unmount();
+  expect(signal.aborted).toBe(true);
+});
+it("切换会话或初始快照已结束时丢弃早到的临时事件", () => {
+  const onEvent = jest.fn();
+  subscribe.mockReturnValue(new Promise(() => {}));
+  const { rerender } = renderHook(
+    ({ rid, done }) =>
+      useConversationEvents({
+        identity: rid,
+        projectID: "project",
+        sessionID: rid,
+        pendingRunID: rid,
+        run: done
+          ? ({
+              root_run_id: rid,
+              state: { status: "completed" },
+              snapshot_cursor: "3:1",
+            } as API.RunSnapshot)
+          : undefined,
+        refreshKey: 0,
+        onSnapshot: jest.fn(),
+        onConnection: jest.fn(),
+        onEvent,
+      }),
+    { initialProps: { rid: "a", done: false } },
+  );
+  const old = subscribe.mock.calls[0]![1];
+  act(() =>
+    old.adapter({
+      id: "ephemeral:1",
+      event: "assistant.text.delta",
+      data: { root_run_id: "a" },
+    }),
+  );
+  rerender({ rid: "b", done: false });
+  expect(old.signal.aborted).toBe(true);
+  const next = subscribe.mock.calls[1]![1];
+  act(() =>
+    next.adapter({
+      id: "ephemeral:2",
+      event: "assistant.text.delta",
+      data: { root_run_id: "b" },
+    }),
+  );
+  rerender({ rid: "b", done: true });
+  expect(next.signal.aborted).toBe(true);
+  expect(onEvent).not.toHaveBeenCalled();
+});

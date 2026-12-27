@@ -40,6 +40,46 @@ function controller(active = false) {
     stop: mockFn(),
   } as unknown as ConversationController;
 }
+it("费用预估只用已核对的引用标签，编辑器保留画布节点，失效引用不报价", () => {
+  const value = controller();
+  value.model = { current_version: { id: "version" } } as NonNullable<
+    ConversationController["model"]
+  >;
+  value.canvasMentions = {
+    canvasID: "canvas",
+    revision: "1",
+    commitSeq: "1",
+    synced: true,
+    nodes: [{ id: "shot", title: "守塔人" }],
+  };
+  const atom = {
+    type: "canvasNode" as const,
+    attrs: { canvasID: "canvas", nodeID: "shot", title: "守塔人" },
+  };
+  value.draft.document.content = [{ type: "paragraph", content: [atom] }];
+  const composer = () => (
+    <ConversationComposer
+      conversation={value}
+      contextKey="canvas"
+      panel="canvas"
+      projectID="project"
+      authorized
+      onChooseProject={() => {}}
+    />
+  );
+  const view = render(composer());
+  expect(screen.getByLabelText("正在估算积分")).toBeTruthy();
+  expect(value.draft.document.content[0].content?.[0]).toBe(atom);
+  value.phase = "submitting";
+  view.rerender(composer());
+  expect(screen.queryByLabelText("正在估算积分")).toBeNull();
+  value.phase = "idle";
+  view.rerender(composer());
+  expect(screen.getByLabelText("正在估算积分")).toBeTruthy();
+  value.canvasMentions = { ...value.canvasMentions, nodes: [] };
+  view.rerender(composer());
+  expect(screen.queryByLabelText("正在估算积分")).toBeNull();
+});
 it("工作室已在提示栏提供恢复操作时不在输入框重复显示", () => {
   const value = controller();
   value.phase = "unknown";
@@ -105,6 +145,33 @@ it("shows a blocking reason in a canvas draft without adding instructions to the
   expect(value.send).not.toHaveBeenCalled();
 });
 
+it.each([
+  ["", "归途 · 内 · 车站 · 雨夜"],
+  ["\n## EP001-SC002 外 · 渡口 · 夜\n渡船靠岸。", "归途 · 2 场"],
+])("剧本引用只在预览中收起格式和正文 %s", (more, label) => {
+  const value = controller();
+  const text =
+    "# EP001 归途\n## EP001-SC001 内 · 车站 · 雨夜\n合起红伞。" + more;
+  value.quote = {
+    identity: "test",
+    ref: { run_id: "run", message_id: "message" },
+    text,
+  };
+  render(
+    <ConversationComposer
+      conversation={value}
+      contextKey="test"
+      projectID="project"
+      authorized
+      onChooseProject={() => {}}
+    />,
+  );
+  expect(screen.getByText(label)).toBeTruthy();
+  expect(screen.queryByText(/EP001|合起红伞/u)).toBeNull();
+  expect(value.quote.text).toBe(text);
+  expect(value.send).not.toHaveBeenCalled();
+});
+
 it("引用预览使用分镜正文，不显示 Markdown 标记或空行，也不修改原始引用", () => {
   const value = controller();
   const text =
@@ -150,6 +217,24 @@ it("submits from the keyboard only when sending is eligible", () => {
   ).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "模拟键盘提交" }));
   expect(value.send).toHaveBeenCalledTimes(1);
+});
+it("shows an immediate busy indicator while waiting for the run receipt", () => {
+  const value = controller();
+  value.phase = "submitting";
+  value.canSend = false;
+  render(
+    <ConversationComposer
+      conversation={value}
+      contextKey="test"
+      projectID="project"
+      authorized
+      onChooseProject={() => {}}
+    />,
+  );
+  const pending = screen.getByRole("button", { name: "正在发送" });
+  expect(pending.hasAttribute("disabled")).toBe(true);
+  expect(pending.querySelector('[data-slot="spinner"]')).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "停止" })).toBeNull();
 });
 it("never interprets an editing shortcut as stopping the current run", () => {
   const value = controller(true);

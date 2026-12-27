@@ -7,11 +7,15 @@ import {
 } from "./conversation-filter";
 import type { DirectReuse } from "./conversation-direct-composer";
 import { WebSources } from "./web-sources";
-import { ConversationReply } from "./conversation-reply";
+import { ConversationReply, ReplyQuote } from "./conversation-reply";
 import { readCanvasAdmission, useCanvasQuoteReview } from "./canvas-approval";
-import { readableReply } from "./studio-ui";
 import { conversationTurn } from "./conversation-turn";
-import { pendingInteraction } from "./conversation-live";
+import {
+  appliedSkills,
+  pendingInteraction,
+  repeatsShotTitles,
+} from "./conversation-live";
+import { readScreenplay, ScreenplayReply } from "./screenplay-reply";
 import { appendConversationDraft } from "./run-input-composer";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import Link from "next/link";
@@ -21,7 +25,7 @@ import { SceneTimelineAction } from "./scene-timeline-action";
 import { TurnaroundCandidate, TurnaroundResults } from "./turnaround-candidate";
 import { AssetDraftAction } from "./asset-draft-action";
 import { ShotDraftActions } from "./shot-video-action";
-import { ShotFieldProposal } from "./shot-field-proposal";
+import { readShotProposals, ShotFieldProposal } from "./shot-field-proposal";
 import {
   Fragment,
   useCallback,
@@ -31,6 +35,7 @@ import {
   useState,
 } from "react";
 import { SceneControls, continueSceneDraft } from "./scene-controls";
+import { StoryboardReply } from "./storyboard-reply";
 import { LayoutGrid, RefreshCw } from "lucide-react";
 import {
   Card,
@@ -57,7 +62,6 @@ import {
   MessageScrollerProvider,
   MessageScrollerViewport,
 } from "@/components/ui/message-scroller";
-import { MarkdownContent } from "@/components/canvas-editor/runtime/components/editor/markdown-content.tsx";
 import { ProjectMediaPreview } from "@/components/media/project-media";
 import { TaskDetail } from "@/components/generation/task-detail";
 import { formatCreditMicros } from "@/components/billing/credit-amount";
@@ -113,6 +117,8 @@ function failureNotice(code: unknown) {
       return evidenceChangedMessage;
   }
 }
+
+type SceneQuote = { id?: string; source: string };
 
 export function ConversationThread({
   conversation: c,
@@ -210,6 +216,7 @@ export function ConversationThread({
     trigger: HTMLButtonElement;
     run: string;
     message: string;
+    scene?: SceneQuote;
   } | null>(null);
   function insertDraft(text: string) {
     appendConversationDraft(c, text);
@@ -219,11 +226,26 @@ export function ConversationThread({
     trigger: HTMLButtonElement,
     run: string,
     message: string,
+    scene?: SceneQuote,
   ) {
-    pendingQuote.current = { trigger, run, message };
+    pendingQuote.current = { trigger, run, message, scene };
     void c.quoteMessage(run, message);
   }
   const focusQuote = useEffectEvent(() => onFocusComposer?.());
+  const prepareScene = useEffectEvent((scene: SceneQuote) => {
+    if (
+      !writable ||
+      !canEditDraft ||
+      !c.canStartSubmission ||
+      c.quote?.text.trim() !== scene.source.trim() ||
+      c.draft.references.length ||
+      c.draft.document.content.some((p) => p.content?.length)
+    )
+      return;
+    insertDraft(
+      scene.id ? `把引用剧本中的 ${scene.id} 拆成分镜。` : "把这场戏拆成分镜。",
+    );
+  });
   useEffect(() => {
     const pending = pendingQuote.current;
     if (!pending || !c.quote) return;
@@ -233,6 +255,7 @@ export function ConversationThread({
     )
       return;
     pendingQuote.current = null;
+    if (pending.scene) return prepareScene(pending.scene);
     if (document.activeElement === pending.trigger) focusQuote();
   }, [c.quote]);
   return (
@@ -508,6 +531,56 @@ export function ConversationThread({
                     )
                   : undefined);
               const completed = state.status === "completed";
+              const methods = appliedSkills(s.events, c.skills ?? []);
+              const screenplay =
+                !!c.canvasMentions &&
+                completed &&
+                !s.history_incomplete &&
+                !completedPayload?.truncated &&
+                methods.some(
+                  (method) => method.builtin_name === "short-drama-write",
+                );
+              const shotChanges = completed ? readShotProposals(s) : null;
+              const changedCanvas = shotChanges?.[0]?.change.canvas_id;
+              const changedNode =
+                shotChanges?.length === 1 &&
+                c.canvasMentions?.canvasID === changedCanvas
+                  ? c.canvasMentions?.nodes.find(
+                      (node) => node.id === shotChanges[0].change.node_id,
+                    )
+                  : undefined;
+              const localBoard =
+                !!canvasScene?.storyboard &&
+                !!onOpenCanvasScene &&
+                c.canvasMentions?.canvasID === canvasScene.canvasId;
+              const boardReply =
+                localBoard &&
+                canvasScene &&
+                c.canvasMentions &&
+                onOpenCanvasScene ? (
+                  <StoryboardReply
+                    scene={canvasScene}
+                    canvas={c.canvasMentions}
+                    projectID={projectID}
+                    sessionID={s.session_id}
+                    runID={s.root_run_id}
+                    focus={onOpenCanvasScene}
+                    writable={writable}
+                    selected={c.canvasDraft?.nodes.map((n) => n.id)}
+                    edit={
+                      writable &&
+                      c.canStartSubmission &&
+                      c.phase === "idle" &&
+                      !c.canvasDraft?.task &&
+                      !c.canvasDraft?.error &&
+                      !c.draft.references.length &&
+                      !c.draft.document.content.some((p) => p.content?.length)
+                        ? c.canvasDraft?.editShot
+                        : undefined
+                    }
+                    onFocusComposer={onFocusComposer}
+                  />
+                ) : null;
               const noOutput =
                 completed &&
                 !hasReply &&
@@ -583,7 +656,11 @@ export function ConversationThread({
                           复用流程 · {previousFlow.length} 步
                         </Button>
                       ) : null}
-                      {skillLabels.length > 0 ? (
+                      {changedNode ? (
+                        <p className="mb-1 truncate text-xs text-muted-foreground">
+                          {changedNode.title}
+                        </p>
+                      ) : skillLabels.length > 0 ? (
                         <p className="mb-2 inline-flex items-center rounded-md bg-background/60 px-2 py-0.5 text-xs text-muted-foreground">
                           技能 · {skillLabels.join("、")}
                         </p>
@@ -629,13 +706,9 @@ export function ConversationThread({
                       ) : null}
                       {s.input?.quote ? (
                         <blockquote className="mt-2 line-clamp-3 border-l-2 pl-2 text-xs text-muted-foreground">
-                          <MarkdownContent
-                            value={
-                              drama
-                                ? readableReply(s.input.quote.text ?? "")
-                                : (s.input.quote.text ?? "")
-                            }
-                            plainText
+                          <ReplyQuote
+                            text={s.input.quote.text ?? ""}
+                            drama={drama}
                           />
                         </blockquote>
                       ) : null}
@@ -700,13 +773,9 @@ export function ConversationThread({
                           ))}
                         </div>
                       )}
-                      <ShotFieldProposal
-                        snapshot={s}
-                        projectID={projectID}
-                        writable={writable}
-                      />
                       <DraftDeliveryLinks
                         owner={c.ownerKey}
+                        hasStoryboard={localBoard}
                         snapshot={s}
                         writable={writable}
                         projectID={projectID}
@@ -734,6 +803,15 @@ export function ConversationThread({
                             <ConversationActivity
                               key={"activity/" + item.id}
                               parts={item.parts}
+                              appliedSkills={
+                                item.current
+                                  ? [
+                                      ...new Set(
+                                        methods.map((skill) => skill.name),
+                                      ),
+                                    ]
+                                  : undefined
+                              }
                               previous={!item.current}
                               announce={latest}
                               state={state}
@@ -788,12 +866,20 @@ export function ConversationThread({
                             <ConversationReply
                               key={"reply-" + item.id}
                               text={item.text}
-                              drama={drama}
                               live={!!streaming}
                             />
                           );
                         const { message, index } = item;
                         const last = index === messages.length - 1;
+                        if (
+                          last &&
+                          shotChanges &&
+                          (message.text ===
+                            "已准备单镜修改建议，等待你采用。" ||
+                            message.text ===
+                              `已准备 ${shotChanges.length} 项分镜修改建议，等待你逐项采用。`)
+                        )
+                          return null;
                         const allowDraft =
                           writable &&
                           latest &&
@@ -801,15 +887,66 @@ export function ConversationThread({
                           c.canStartSubmission &&
                           !s.history_incomplete &&
                           !completedPayload?.truncated;
+                        const script =
+                          last && screenplay
+                            ? readScreenplay(message.text)
+                            : undefined;
+                        const canSplit =
+                          script &&
+                          allowDraft &&
+                          canEditDraft &&
+                          c.canvasMentions?.synced &&
+                          !c.quote &&
+                          !c.quotePending &&
+                          !c.settings?.skills?.length &&
+                          !c.canvasDraft?.task &&
+                          !c.canvasDraft?.nodes.length &&
+                          !c.draft.references.length &&
+                          !c.draft.document.content.some(
+                            (p) => p.content?.length,
+                          ) &&
+                          c.skills.some(
+                            (skill) =>
+                              skill.enabled !== false &&
+                              skill.builtin_name === "short-drama-storyboard",
+                          );
                         return (
                           <ConversationReply
                             key={"reply-" + message.id}
                             text={message.text}
-                            drama={drama}
                             live={false}
-                            apply={
-                              drama && allowDraft ? insertDraft : undefined
+                            body={
+                              last &&
+                              boardReply &&
+                              repeatsShotTitles(
+                                message.text,
+                                canvasScene?.storyboard,
+                              )
+                                ? false
+                                : script && (
+                                    <ScreenplayReply
+                                      script={script}
+                                      split={
+                                        canSplit
+                                          ? (button, id) =>
+                                              quoteReply(
+                                                button,
+                                                s.root_run_id,
+                                                message.id,
+                                                {
+                                                  id:
+                                                    script.scenes.length > 1
+                                                      ? id
+                                                      : undefined,
+                                                  source: message.text,
+                                                },
+                                              )
+                                          : undefined
+                                      }
+                                    />
+                                  )
                             }
+                            apply={allowDraft ? insertDraft : undefined}
                             actions={{
                               onQuote: canEditDraft
                                 ? (button) =>
@@ -841,9 +978,32 @@ export function ConversationThread({
                                 last &&
                                 terminalStatuses.has(state.status),
                             }}
-                          />
+                          >
+                            {last && boardReply}
+                          </ConversationReply>
                         );
                       })}
+                      {shotChanges && (
+                        <ShotFieldProposal
+                          snapshot={s}
+                          projectID={projectID}
+                          writable={writable}
+                          locate={
+                            changedCanvas &&
+                            changedCanvas === c.canvasMentions?.canvasID &&
+                            onOpenCanvasScene
+                              ? (id) =>
+                                  onOpenCanvasScene({
+                                    canvasId: changedCanvas,
+                                    focusNodeId: id,
+                                    focusRequest: crypto.randomUUID(),
+                                    createdNodeIds: [],
+                                    createdCount: 0,
+                                  })
+                              : undefined
+                          }
+                        />
+                      )}
                       <ConversationResults
                         projectID={projectID}
                         messages={run.messages}
@@ -912,6 +1072,7 @@ export function ConversationThread({
                           执行恢复已暂停，请核对原任务记录后再继续。
                         </p>
                       )}
+                      {!messages.length && boardReply}
                       {canvasScene?.ui &&
                       c.canvasMentions?.canvasID === canvasScene.canvasId ? (
                         <SceneControls
@@ -945,6 +1106,7 @@ export function ConversationThread({
                         />
                       ) : (
                         canvasScene &&
+                        !canvasScene.storyboard &&
                         canvasScene.createdCount > 0 && (
                           <Card size="sm">
                             <CardContent className="flex flex-wrap items-center justify-between gap-2">
@@ -1100,7 +1262,9 @@ function DraftDeliveryLinks({
   snapshot,
   writable,
   projectID,
+  hasStoryboard,
 }: {
+  hasStoryboard: boolean;
   owner: string;
   snapshot: Pick<API.RunSnapshot, "events" | "root_run_id" | "session_id">;
   writable: boolean;
@@ -1142,6 +1306,8 @@ function DraftDeliveryLinks({
         : `/short-drama/${projectID}?${new URLSearchParams({ tab: "script", version: source.version_id, lineage: source.lineage_id, source: source.source_id, start: String(source.start), end: String(source.end) })}`
       : undefined;
   if (!nodes.length) return null;
+  if (hasStoryboard && !sourceHref && !isProjectID(delivery.brief_id))
+    return null;
   return (
     <nav aria-label="本轮画布草稿" className="flex flex-wrap gap-2">
       {sourceHref && (
@@ -1151,49 +1317,50 @@ function DraftDeliveryLinks({
           </Link>
         </Button>
       )}
-      {nodes.map((node) => (
-        <span key={node.node_id} className="inline-flex items-center gap-1">
-          <Button asChild size="sm" variant="outline">
-            <Link
-              href={`/canvas?${new URLSearchParams({ canvas_id: delivery.canvas_id, node_id: node.node_id })}`}
-            >
-              {node.title}
-            </Link>
-          </Button>
-          {writable &&
-            isProjectID(projectID) &&
-            (node.kind === "character" ||
-              node.kind === "scene" ||
-              node.kind === "prop") && (
-              <AssetDraftAction
-                owner={owner}
-                key={snapshot.root_run_id + "-" + node.node_id}
-                params={{
-                  pid: projectID,
-                  sid: snapshot.session_id,
-                  rid: snapshot.root_run_id,
-                  node: node.node_id,
-                }}
-                canvasID={delivery.canvas_id}
-                title={node.title}
-                kind={node.kind === "scene" ? "location" : node.kind}
-              />
-            )}
-          {writable &&
-            node.kind === "shot" &&
-            (node.shot_id === undefined || isProjectID(node.shot_id)) && (
-              <ShotDraftActions
-                projectID={projectID}
-                sessionID={snapshot.session_id}
-                runID={snapshot.root_run_id}
-                canvasID={delivery.canvas_id}
-                nodeID={node.node_id}
-                shotID={node.shot_id}
-                title={node.title}
-              />
-            )}
-        </span>
-      ))}
+      {!hasStoryboard &&
+        nodes.map((node) => (
+          <span key={node.node_id} className="inline-flex items-center gap-1">
+            <Button asChild size="sm" variant="outline">
+              <Link
+                href={`/canvas?${new URLSearchParams({ canvas_id: delivery.canvas_id, node_id: node.node_id })}`}
+              >
+                {node.title}
+              </Link>
+            </Button>
+            {writable &&
+              isProjectID(projectID) &&
+              (node.kind === "character" ||
+                node.kind === "scene" ||
+                node.kind === "prop") && (
+                <AssetDraftAction
+                  owner={owner}
+                  key={snapshot.root_run_id + "-" + node.node_id}
+                  params={{
+                    pid: projectID,
+                    sid: snapshot.session_id,
+                    rid: snapshot.root_run_id,
+                    node: node.node_id,
+                  }}
+                  canvasID={delivery.canvas_id}
+                  title={node.title}
+                  kind={node.kind === "scene" ? "location" : node.kind}
+                />
+              )}
+            {writable &&
+              node.kind === "shot" &&
+              (node.shot_id === undefined || isProjectID(node.shot_id)) && (
+                <ShotDraftActions
+                  projectID={projectID}
+                  sessionID={snapshot.session_id}
+                  runID={snapshot.root_run_id}
+                  canvasID={delivery.canvas_id}
+                  nodeID={node.node_id}
+                  shotID={node.shot_id}
+                  title={node.title}
+                />
+              )}
+          </span>
+        ))}
       {writable &&
         (sourceHref || isProjectID(delivery.brief_id)) &&
         nodes.length === 3 &&

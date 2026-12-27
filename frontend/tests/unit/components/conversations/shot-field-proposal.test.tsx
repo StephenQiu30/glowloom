@@ -70,10 +70,10 @@ it("采用响应丢失后，读取原决定恢复完成状态，重开保留相�
   });
   const page = show();
   fireEvent.click(await screen.findByRole("button", { name: "采用修改" }));
-  expect(await screen.findByText("已采用 · 画布修订 12")).toBeTruthy();
+  expect((await screen.findByText("已采用")).title).toBe("画布修订 12");
   page.unmount();
   show();
-  expect(await screen.findByText("已采用 · 画布修订 12")).toBeTruthy();
+  expect((await screen.findByText("已采用")).title).toBe("画布修订 12");
   expect(api.decideAgentShotField).toHaveBeenCalledTimes(1);
 });
 it("同字段冲突时保留建议并允许放弃", async () => {
@@ -132,7 +132,7 @@ it("四镜各自定位与决定，采用第三项不会改变其他三项", asyn
     "node_id=" + items[2].change.node_id,
   );
   fireEvent.click(screen.getAllByRole("button", { name: "采用修改" })[2]);
-  expect(await screen.findByText("已采用 · 画布修订 24")).toBeTruthy();
+  expect((await screen.findByText("已采用")).title).toBe("画布修订 24");
   expect(screen.getAllByRole("button", { name: "采用修改" })).toHaveLength(3);
   expect(api.decideAgentShotField).toHaveBeenCalledTimes(1);
   expect(api.decideAgentShotField).toHaveBeenCalledWith(

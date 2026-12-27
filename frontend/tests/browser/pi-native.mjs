@@ -3,7 +3,7 @@ import path from "node:path";
 import { createServer } from "vite";
 import { chromium } from "playwright";
 
-const [, , origin, pid, actor, scope, modelVersion] = process.argv;
+const [, , origin, pid, actor, scope, modelVersion, storyboard] = process.argv;
 Object.assign(process.env, {
   PI_BROWSER_ORIGIN: origin,
   PI_BROWSER_PROJECT: pid,
@@ -41,6 +41,7 @@ try {
   ]);
   const page = await context.newPage();
   page.setDefaultTimeout(12000);
+  page.setDefaultNavigationTimeout(45000);
   const errors = [];
   page.on("pageerror", (e) => {
     errors.push(e.message);
@@ -123,7 +124,7 @@ try {
       path: path.join(process.env.PI_SCREENSHOTS, name + ".png"),
       animations: "disabled",
     };
-    if (name !== "pi-canvas" && (await node.count()))
+    if (!storyboard && name !== "pi-canvas" && (await node.count()))
       await node.screenshot(options);
     else await page.screenshot(options);
   };
@@ -153,15 +154,38 @@ try {
     target.waitForResponse(
       (res) => res.url().endsWith("/inputs") && res.status() === 202,
     );
-  try {
-    await page.goto(vite.resolvedUrls.local[0]);
+  async function exercise() {
+    // Wait for the actual entry control while Vite transforms the canvas graph.
+    await page.goto(vite.resolvedUrls.local[0], { waitUntil: "commit" });
     await page
       .getByRole("radio", { name: "生成", exact: true })
-      .waitFor({ timeout: 24000 });
+      .waitFor({ timeout: 90000 });
     await page.getByRole("radio", { name: "画布", exact: true }).click();
     await page
       .getByRole("textbox", { name: "对话创作输入" })
       .waitFor({ timeout: 20000 });
+    if (storyboard) {
+      const { verifyStoryboard } = await import("./storyboard.mjs");
+      await verifyStoryboard({
+        page,
+        storyboard,
+        connectedCanvas,
+        button,
+        enter,
+        capture,
+      });
+      assert.deepEqual(errors, []);
+      assert.equal(
+        routes.filter((r) => r.method === "POST" && r.route.endsWith("/runs"))
+          .length,
+        storyboard === "slash" ? 3 : 2,
+      );
+      assert.deepEqual(
+        routes.filter((r) => r.status >= 400),
+        [],
+      );
+      return;
+    }
     await capture("pi-home");
     await button("使用技能快捷入口").click();
     const skill = page.getByText("画布可视化编排", { exact: true });
@@ -334,6 +358,9 @@ try {
     console.log(
       "Verified private canvas creation, Pi steer, follow-up, tools, restored transcript, continuation, and stop.",
     );
+  }
+  try {
+    await exercise();
   } catch (error) {
     await capture("pi-failure").catch(() => {});
     console.error(

@@ -4,6 +4,7 @@ import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   AudioLines,
   ChevronRight,
+  Clapperboard,
   Box,
   Type,
   ImageIcon,
@@ -56,6 +57,7 @@ const allCategories = [
 const canvasCategories = [
   ...allCategories,
   { kind: "document", label: "文本", icon: Type },
+  { kind: "storyboard", label: "分镜", icon: Clapperboard },
   { kind: "director", label: "3D 导演台", icon: Box },
 ] as const;
 type Category = (typeof canvasCategories)[number]["kind"];
@@ -126,7 +128,13 @@ export function ReferenceMentionMenu({
       return Array.isArray(types) && types.includes(kind);
     });
   });
-  const categories = canvasPrompt ? canvasCategories : permittedCategories;
+  const categories = canvasPrompt
+    ? canvasCategories.filter(
+        (entry) =>
+          entry.kind !== "storyboard" ||
+          canvasNodes.some((node) => node.shotNumber),
+      )
+    : permittedCategories;
   const [category, setCategory] = useState<Category | null>(null);
   const [column, setColumn] = useState<"categories" | "items">("categories");
   const [narrow, setNarrow] = useState(false);
@@ -228,13 +236,23 @@ export function ReferenceMentionMenu({
       category === "director"
         ? "导演台"
         : canvasCategories.find(({ kind }) => kind === category)?.label;
-    const matching = canvasNodes.filter(
-      (node) =>
-        (!category ||
-          node.kind === requested ||
-          (category === "document" && node.kind === "便签")) &&
-        (matches(node.title) || (!!node.kind && matches(node.kind))),
-    );
+    const matching = canvasNodes.filter((node) => {
+      const kind = node.shotNumber ? "分镜" : node.kind;
+      if (
+        category &&
+        kind !== requested &&
+        !(category === "document" && kind === "便签")
+      )
+        return false;
+      return (
+        matches(node.title) ||
+        (!!kind && matches(kind)) ||
+        (!!node.shotNumber &&
+          matches(
+            `第${node.shotNumber}镜 镜头${String(node.shotNumber).padStart(2, "0")}`,
+          ))
+      );
+    });
     if (!matching.length) return null;
     if (selectedNodes?.length) {
       const selected = new Map(
@@ -271,8 +289,16 @@ export function ReferenceMentionMenu({
               aria-hidden
               className="grid size-7 shrink-0 place-items-center rounded-md bg-foreground/10 text-muted-foreground"
             >
-              <CanvasMentionIcon kind={node.kind} />
+              <CanvasMentionIcon kind={node.shotNumber ? "分镜" : node.kind} />
             </span>
+            {node.shotNumber && (
+              <span
+                aria-hidden
+                className="text-xs text-muted-foreground tabular-nums"
+              >
+                {String(node.shotNumber).padStart(2, "0")}
+              </span>
+            )}
             <span className="truncate">{node.title}</span>
           </CommandItem>
         ))}
