@@ -2,7 +2,6 @@ import {
   act,
   cleanup,
   fireEvent,
-  render,
   screen,
   waitFor,
 } from "@testing-library/react";
@@ -72,6 +71,8 @@ jest.doMock("@/components/subjects/unified-source-picker", () => ({
   ),
 }));
 
+const { render, findFeedback } =
+  require("../../../feedback") as typeof import("../../../feedback");
 const { UnifiedSubjectEditor } =
   require("@/components/subjects/unified-editor") as typeof import("@/components/subjects/unified-editor");
 const { RequestError, setCreationScope } =
@@ -186,7 +187,9 @@ it("同revision和version的回读事实不一致不能报告保存成功", asyn
   fireEvent.click(screen.getByRole("button", { name: "保存" }));
   await screen.findByRole("button", { name: "重试原保存" });
   expect(done).not.toHaveBeenCalled();
-  expect(screen.getByRole("alert").textContent).toContain("结果尚未确认");
+  expect((await findFeedback("结果尚未确认")).textContent).toContain(
+    "结果尚未确认",
+  );
 });
 it("写入已接受但回读失败，重试只核对已保存的版本", async () => {
   const saved = { ...initial, revision: 2 };

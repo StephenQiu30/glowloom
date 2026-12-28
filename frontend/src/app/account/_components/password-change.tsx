@@ -5,7 +5,7 @@ import { Eye, EyeOff } from "lucide-react";
 import { changePassword, getSession } from "@/api/identity";
 import { authErrorMessage, requireSession } from "@/components/auth/contracts";
 import { useSession } from "@/components/auth/session";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { Button } from "@/components/ui/button";
 import {
   Field,
@@ -165,9 +165,7 @@ export function PasswordChange({
         验证当前密码后更新登录密码。保存后其他设备上的登录会话将自动退出。
       </p>
       {error ? (
-        <Alert role="alert" variant="destructive">
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
+        <FeedbackToast message={error} onDismiss={() => setError("")} />
       ) : null}
       <FieldGroup>
         <Field data-disabled={pending}>

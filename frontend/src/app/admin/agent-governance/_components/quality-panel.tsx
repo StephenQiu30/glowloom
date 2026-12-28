@@ -8,6 +8,7 @@ import {
   getProjectParsingQuality,
 } from "@/api/agentGovernance";
 import { AdminHeading } from "@/components/governance/admin-layout";
+import { toast } from "@/components/feedback/notification";
 import { Metric, Panel } from "@/components/insights/shared";
 import { isProjectID } from "@/components/projects/project";
 import { Button } from "@/components/ui/button";
@@ -26,7 +27,6 @@ const failures: Record<string, string> = {
 };
 export function QualityPanel() {
   const [pid, setProject] = useState("");
-  const [invalid, setInvalid] = useState(false);
   const { data, error, mutate } = useSWR(pid ? ["quality", pid] : null, () =>
     getProjectParsingQuality({ pid }),
   );
@@ -42,9 +42,13 @@ export function QualityPanel() {
         onSubmit={(event) => {
           event.preventDefault();
           const next = value(new FormData(event.currentTarget), "project");
-          setInvalid(!isProjectID(next));
+          if (!isProjectID(next)) {
+            toast.error("请填写有效的项目 ID");
+            setProject("");
+            return;
+          }
           if (next === pid) void mutate();
-          setProject(isProjectID(next) ? next : "");
+          setProject(next);
         }}
       >
         <TextField
@@ -53,17 +57,11 @@ export function QualityPanel() {
           autoComplete="off"
           required
           onChange={() => {
-            setInvalid(false);
             setProject("");
           }}
         />
         <Button type="submit">查看项目</Button>
       </form>
-      {invalid && (
-        <p role="alert" className="text-sm text-destructive">
-          请填写有效的项目 ID
-        </p>
-      )}
       {pid &&
         (error ||
         !data ||

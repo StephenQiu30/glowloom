@@ -27,6 +27,7 @@ import {
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { ContentState } from "@/components/layout/content-state";
 import { DirectoryTools } from "@/components/directory/directory-tools";
+import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { AccountGovernanceLists } from "./account-governance-lists";
 import {
   Confirmation,
@@ -459,7 +460,12 @@ function UserAdministration() {
                 }}
               />
             </Toolbar>
-            {filterError && <p role="alert">{filterError}</p>}
+            {filterError && (
+              <FeedbackToast
+                message={filterError}
+                onDismiss={() => setFilterError("")}
+              />
+            )}
           </form>
         }
       >

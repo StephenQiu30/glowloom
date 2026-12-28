@@ -37,6 +37,7 @@ import {
 } from "@/components/ui/item";
 import { AdminHeading } from "@/components/governance/admin-layout";
 import { toast } from "@/components/feedback/notification";
+import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { NotificationSelect } from "./notification-filters";
 import {
   requireAnnouncement,
@@ -230,25 +231,28 @@ export function AnnouncementEditor({
   const content = (
     <>
       {error ? (
-        <Alert variant={conflict ? "default" : "destructive"}>
-          <AlertTitle>{error}</AlertTitle>
-          {conflict ? (
-            <Button
-              variant="outline"
-              onClick={() =>
-                dialog
-                  ? void dialog.onClose(true)
-                  : router.push(
-                      announcement
-                        ? `/admin/notifications/${announcement.id}`
-                        : "/admin/notifications",
-                    )
-              }
-            >
-              {dialog ? "返回列表并刷新" : "重新读取"}
-            </Button>
-          ) : null}
-        </Alert>
+        <FeedbackToast
+          message={error}
+          tone={conflict ? "warning" : "error"}
+          action={
+            conflict
+              ? {
+                  label: dialog ? "返回列表并刷新" : "重新读取",
+                  onClick: () =>
+                    dialog
+                      ? void dialog.onClose(true)
+                      : router.push(
+                          announcement
+                            ? `/admin/notifications/${announcement.id}`
+                            : "/admin/notifications",
+                        ),
+                }
+              : undefined
+          }
+          onDismiss={() => {
+            if (!conflict) setError("");
+          }}
+        />
       ) : null}
       <div className="grid min-w-0 items-start gap-8 lg:grid-cols-2">
         <form

@@ -1,10 +1,4 @@
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { ThemeProvider } from "next-themes";
 
 import { afterEach, expect, it, jest } from "@jest/globals";
@@ -36,6 +30,8 @@ jest.doMock("@/components/auth/session", () => ({
   useOptionalSession: () => null,
 }));
 
+const { render, findFeedback } =
+  require("../../../../feedback") as typeof import("../../../../feedback");
 const { TooltipProvider } =
   require("@/components/ui/tooltip") as typeof import("@/components/ui/tooltip");
 const { CanvasTopBar } =
@@ -254,7 +250,7 @@ it("在原位编辑缩放并保留键盘焦点，指针按钮直接切换模式"
   await waitFor(() => expect(document.activeElement).toBe(input));
   fireEvent.change(input, { target: { value: "abc" } });
   fireEvent.keyDown(input, { key: "Enter" });
-  expect(screen.getByRole("alert").textContent).toContain("有效");
+  expect((await findFeedback("有效")).textContent).toContain("有效");
   expect(zoom).not.toHaveBeenCalled();
   fireEvent.change(input, { target: { value: "138%" } });
   fireEvent.keyDown(input, { key: "Enter" });

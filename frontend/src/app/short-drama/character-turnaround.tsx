@@ -22,6 +22,7 @@ import {
   NativeSelectOption,
 } from "@/components/ui/native-select";
 import { RequestError } from "@/lib/request";
+import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { useScriptWrite } from "./use-script-write";
 
 export type SheetIntent = {
@@ -185,11 +186,7 @@ export function CharacterTurnaround({
             )}
           </>
         )}
-        {request.error && (
-          <p role="alert" className="text-sm text-destructive">
-            {request.error}
-          </p>
-        )}
+        {request.error && <FeedbackToast message={request.error} />}
         <DialogFooter>
           {request.unknown ? (
             <Button onClick={() => void request.submit()}>重试原操作</Button>

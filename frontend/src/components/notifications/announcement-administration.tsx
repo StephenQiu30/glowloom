@@ -37,6 +37,7 @@ import {
   CollapsibleContent,
 } from "@/components/ui/collapsible";
 import { toast } from "@/components/feedback/notification";
+import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { RequestError } from "@/lib/request";
 import {
   requireAnnouncement,
@@ -176,22 +177,26 @@ export function AnnouncementAdministration({ id }: { id: string }) {
         ) : null}
       </AdminHeading>
       {error ? (
-        <Alert variant="destructive">
-          <AlertTitle>{error}</AlertTitle>
-          {conflict ? (
-            <Button
-              variant="outline"
-              onClick={() => {
-                void detail.mutate().then(() => {
-                  setConflict(false);
-                  setError("");
-                });
-              }}
-            >
-              重新读取
-            </Button>
-          ) : null}
-        </Alert>
+        <FeedbackToast
+          message={error}
+          tone={conflict ? "warning" : "error"}
+          action={
+            conflict
+              ? {
+                  label: "重新读取",
+                  onClick: () => {
+                    void detail.mutate().then(() => {
+                      setConflict(false);
+                      setError("");
+                    });
+                  },
+                }
+              : undefined
+          }
+          onDismiss={() => {
+            if (!conflict) setError("");
+          }}
+        />
       ) : null}
       <div className="flex items-center justify-between gap-4">
         <Badge variant="secondary">{announcementStatus(value.status)}</Badge>

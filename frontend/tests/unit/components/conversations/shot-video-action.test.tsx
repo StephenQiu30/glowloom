@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, expect, it, jest } from "@jest/globals";
 import { mockFn } from "../../../test-mocks";
 
@@ -8,6 +8,8 @@ jest.doMock("@/api/agent", () => ({
   prepareAgentShotVideo: prepare,
   prepareAgentShotImage: prepareImage,
 }));
+const { render, findFeedback } =
+  require("../../../feedback") as typeof import("../../../feedback");
 const { ShotDraftActions } =
   require("@/components/conversations/shot-video-action") as typeof import("@/components/conversations/shot-video-action");
 const props = {
@@ -37,7 +39,7 @@ it("准备分镜草稿时只提交原运行与选中节点，并按已核对的�
   render(<ShotDraftActions {...props} />);
   const action = screen.getByRole("button", { name: "准备「递票」视频草稿" });
   fireEvent.click(action);
-  await screen.findByRole("alert");
+  await findFeedback();
   expect(screen.queryByRole("link")).toBeNull();
   fireEvent.click(action);
   const open = await screen.findByRole("link", {
@@ -71,7 +73,7 @@ it("首帧只打开与原镜头匹配的图片草稿，视频操作保持独立"
   render(<ShotDraftActions {...props} />);
   const action = screen.getByRole("button", { name: "准备「递票」首帧草稿" });
   fireEvent.click(action);
-  await screen.findByRole("alert");
+  await findFeedback();
   expect(screen.queryByRole("link")).toBeNull();
   fireEvent.click(action);
   expect(

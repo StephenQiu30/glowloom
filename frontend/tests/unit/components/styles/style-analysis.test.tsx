@@ -1,11 +1,5 @@
 import { useState } from "react";
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-} from "@testing-library/react";
+import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 
 import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
 
@@ -82,6 +76,8 @@ jest.doMock("next/dynamic", () => ({
       .ConversationWorkspace,
 }));
 
+const { render, findFeedback } =
+  require("../../../feedback") as typeof import("../../../feedback");
 const { createStyleAnalysisDraft, StyleAnalysisDialog } =
   require("@/components/styles/style-analysis-dialog") as typeof import("@/components/styles/style-analysis-dialog");
 const { validatePromptDraft } =
@@ -160,7 +156,7 @@ it.each([
     />,
   );
   await act(async () => jest.advanceTimersByTimeAsync(0));
-  expect(screen.getByRole("alert").textContent).toContain(message);
+  expect((await findFeedback(message)).textContent).toContain(message);
   expect(screen.queryByText(/风格已不存在/)).toBeNull();
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "重试原复制" }));
@@ -248,13 +244,9 @@ it("isolates analysis edits from the page conversation draft", async () => {
       />
     </ConversationProvider>,
   );
-  fireEvent.click(
-    screen.getByRole("button", { name: "保留原页面草稿", hidden: true }),
-  );
+  fireEvent.click(screen.getByText("保留原页面草稿"));
   fireEvent.click(await screen.findByRole("button", { name: "编辑分析输入" }));
-  fireEvent.click(
-    screen.getByRole("button", { name: "读取原页面草稿", hidden: true }),
-  );
+  fireEvent.click(screen.getByText("读取原页面草稿"));
   expect(screen.getByLabelText("原页面草稿").textContent).toBe("outer");
 });
 it("refuses an overlong analysis reply without adopting or truncating it", async () => {

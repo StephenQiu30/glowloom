@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, jest } from "@jest/globals";
 import { mockFn, resetTestMocks } from "../../../test-mocks";
 const api = {
@@ -12,6 +12,8 @@ const api = {
 const library = { listMediaLibrary: mockFn() };
 jest.doMock("@/api/projectKnowledge", () => api);
 jest.doMock("@/api/media", () => library);
+const { render, findFeedback } =
+  require("../../../feedback") as typeof import("../../../feedback");
 const { ProjectKnowledgeDialog } =
   require("@/components/conversations/project-knowledge-dialog") as typeof import("@/components/conversations/project-knowledge-dialog");
 const source = {
@@ -170,7 +172,7 @@ it("来源管理使用素材条目的版本登记，发布时固定候选版本"
       }),
     ),
   );
-  await screen.findByText("已纳入处理。");
+  await findFeedback("已纳入处理。");
   fireEvent.click(screen.getByRole("button", { name: "发布" }));
   await waitFor(() =>
     expect(api.publishProjectKnowledgeSource).toHaveBeenCalledWith(

@@ -20,7 +20,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import {
   PersonalLibraryPicker,
   PersonalMediaPreview,
@@ -426,9 +426,7 @@ function StyleEditor({
             </FieldGroup>
           </div>
           {error ? (
-            <Alert variant="destructive">
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
+            <FeedbackToast message={error} onDismiss={() => setError("")} />
           ) : null}
           {unknown ? (
             <p role="status">

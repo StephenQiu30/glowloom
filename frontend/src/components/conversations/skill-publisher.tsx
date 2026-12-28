@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { installAgentSkill, publishAgentSkill } from "@/api/agent";
+import { toast } from "@/components/feedback/notification";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -68,19 +69,16 @@ export function SkillPublisher({
 }) {
   const [page, setPage] = useState<Page>({ view: "list" });
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState("");
   const attempt = useRef<{ key: string; id: string } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const mine = skills.filter((s) => s.owned && isVersionedSkill(s));
   const switchPage = (next: Page) => {
     setPage(next);
-    setNotice("");
   };
   const back = () => switchPage({ view: "list" });
   async function save(fields: FormData) {
     if (busy || page.view === "list") return;
     setBusy(true);
-    setNotice("");
     try {
       if (page.view === "edit") {
         const data = await methodInput(
@@ -106,7 +104,7 @@ export function SkillPublisher({
       }
       attempt.current = null;
       back();
-      setNotice(
+      toast.success(
         page.view === "edit"
           ? "已保存为私有版本。"
           : page.audience === "withdrawn"
@@ -115,7 +113,7 @@ export function SkillPublisher({
       );
       refresh();
     } catch (reason) {
-      setNotice(
+      toast.error(
         reason instanceof MethodInputError
           ? reason.message
           : "操作未完成，请核对权限、版本和附件后重试。",
@@ -356,11 +354,6 @@ export function SkillPublisher({
               </Button>
             </DialogFooter>
           </form>
-        )}
-        {notice && (
-          <p role="status" className="text-sm">
-            {notice}
-          </p>
         )}
       </DialogContent>
     </Dialog>

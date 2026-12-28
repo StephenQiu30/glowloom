@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import type { ImagePin } from "./product-form";
 import { useProductCommand } from "./product";
 import { readErrorMessage } from "@/lib/read-error";
+import { FeedbackToast } from "@/components/feedback/feedback-toast";
 
 export function ProductShare({
   pid,
@@ -163,9 +164,7 @@ export function ProductShare({
       ))}
       {revoke(brief.id, "撤回此版本")}
       {(grants.error || error) && (
-        <p role="alert" className="text-destructive">
-          {error || readErrorMessage(grants.error)}
-        </p>
+        <FeedbackToast message={error || readErrorMessage(grants.error)} />
       )}
     </div>
   );

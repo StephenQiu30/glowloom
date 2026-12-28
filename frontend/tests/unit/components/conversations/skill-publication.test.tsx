@@ -1,10 +1,4 @@
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, jest } from "@jest/globals";
 import { mockFn, resetTestMocks } from "../../../test-mocks";
 import {
@@ -19,6 +13,8 @@ jest.doMock("@/api/agent", () => ({
   installAgentSkill: install,
   publishAgentSkill: publish,
 }));
+const { render, findFeedback } =
+  require("../../../feedback") as typeof import("../../../feedback");
 const { SkillPublisher } =
   require("@/components/conversations/skill-publisher") as typeof import("@/components/conversations/skill-publisher");
 afterEach(() => {
@@ -97,10 +93,10 @@ it("keeps a new method private and retries a lost response with the same request
     fireEvent.change(screen.getByLabelText(label), { target: { value } });
   }
   click("保存私有版本");
-  await screen.findByText(/操作未完成/);
+  await findFeedback("操作未完成");
   expect(screen.queryByText("server internals")).toBeNull();
   click("保存私有版本");
-  await screen.findByText(/已保存为私有版本/);
+  await findFeedback("已保存为私有版本");
   expect(install).toHaveBeenCalledTimes(2);
   expect(install.mock.calls[0][1]).toEqual(install.mock.calls[1][1]);
   expect(publish).not.toHaveBeenCalled();

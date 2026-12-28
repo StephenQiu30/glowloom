@@ -9,7 +9,7 @@ import {
 } from "@/components/governance/table-filters";
 import { SelectionBar } from "@/components/governance/admin-layout";
 import { RequestError } from "@/lib/request";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { ItemContent, ItemGroup } from "@/components/ui/item";
 import {
   AlertDialog,
@@ -282,9 +282,7 @@ export function AiServiceTable<Row extends AiServiceTableRow>({
               </AlertDialogDescription>
             </AlertDialogHeader>
             {error && (
-              <Alert variant="destructive">
-                <AlertDescription>{error}</AlertDescription>
-              </Alert>
+              <FeedbackToast message={error} onDismiss={() => setError("")} />
             )}
             <AlertDialogFooter>
               <AlertDialogCancel disabled={deleting}>取消</AlertDialogCancel>

@@ -30,7 +30,7 @@ import {
   InputGroupAddon,
   InputGroupInput,
 } from "@/components/ui/input-group";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ContentState } from "@/components/layout/content-state";
 import { PersonalMediaPreview } from "@/components/media/personal-reference-picker";
@@ -319,9 +319,7 @@ function ScopedStyleLibrary({
             />
           </InputGroup>
           {error ? (
-            <Alert variant="destructive">
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
+            <FeedbackToast message={error} onDismiss={() => setError("")} />
           ) : null}
           {deletion ? (
             <Button

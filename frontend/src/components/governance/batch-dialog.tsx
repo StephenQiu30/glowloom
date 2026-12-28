@@ -5,7 +5,6 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "cn";
@@ -240,13 +239,7 @@ export function BatchDialog<T extends { id?: string }>({
               }
             />
           ) : null}
-          {batch.error && compact ? (
-            <FeedbackToast message={batch.error} />
-          ) : batch.error ? (
-            <Alert variant="destructive">
-              <AlertDescription>{batch.error}</AlertDescription>
-            </Alert>
-          ) : null}
+          {batch.error ? <FeedbackToast message={batch.error} /> : null}
           {canSubmit ? (
             <form
               id={id}

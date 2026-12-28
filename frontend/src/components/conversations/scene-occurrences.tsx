@@ -12,6 +12,7 @@ import { OptionSelect } from "@/components/ui/option-select";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { readErrorMessage } from "@/lib/read-error";
+import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { EpisodeLineConfirmation } from "./episode-line-confirmation";
 import { SceneReview } from "./scene-review";
 import {
@@ -150,11 +151,7 @@ function Overview({ pid, writable, open, reload }: Props & Actions) {
                   替换已采用版本。旧版出场记录退出当前查询，已有分镜保留，需重新核对。
                 </Label>
               )}
-              {submit.failure && (
-                <p role="alert" className="text-sm text-destructive">
-                  {submit.failure}
-                </p>
-              )}
+              {submit.failure && <FeedbackToast message={submit.failure} />}
               <Button
                 className="justify-self-end"
                 size="sm"

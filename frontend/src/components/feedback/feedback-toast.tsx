@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import type { Action, ToastT } from "sonner";
 import { toast } from "./notification";
 
 export function FeedbackToast({
   message,
+  description,
   tone = "error",
   action,
   cancel,
@@ -14,6 +15,7 @@ export function FeedbackToast({
   onDismiss,
 }: {
   message: string;
+  description?: ReactNode;
   tone?: "error" | "info" | "success" | "warning" | "loading";
   action?: Action;
   cancel?: Action;
@@ -37,6 +39,7 @@ export function FeedbackToast({
     if (!message) return;
     toast[tone](message, {
       id,
+      description,
       onDismiss: (toast) => latestDismiss.current?.(toast),
       onAutoClose: (toast) => latestDismiss.current?.(toast),
       cancel: cancelLabel
@@ -55,6 +58,6 @@ export function FeedbackToast({
     return () => {
       toast.dismiss(id);
     };
-  }, [id, message, tone, label, cancelLabel, attempt]);
+  }, [id, message, description, tone, label, cancelLabel, attempt]);
   return null;
 }

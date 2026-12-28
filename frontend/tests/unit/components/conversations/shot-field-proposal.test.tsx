@@ -1,10 +1,4 @@
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { SWRConfig } from "swr";
 import { afterEach, expect, it, jest } from "@jest/globals";
 import { mockFn, resetTestMocks } from "../../../test-mocks";
@@ -13,6 +7,8 @@ const api = (() => ({
   decideAgentShotField: mockFn(),
 }))();
 jest.doMock("@/api/agent", () => api);
+const { render, findFeedback } =
+  require("../../../feedback") as typeof import("../../../feedback");
 const { ShotFieldProposal } =
   require("@/components/conversations/shot-field-proposal") as typeof import("@/components/conversations/shot-field-proposal");
 const { RequestError } =
@@ -86,7 +82,7 @@ it("同字段冲突时保留建议并允许放弃", async () => {
     .mockResolvedValueOnce({ proposal_id: id, status: "discarded" });
   show();
   fireEvent.click(await screen.findByRole("button", { name: "采用修改" }));
-  expect(await screen.findByRole("alert")).toBeTruthy();
+  expect(await findFeedback()).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "放弃建议" }));
   await waitFor(() => expect(screen.getByText("已放弃")).toBeTruthy());
 });
@@ -154,7 +150,9 @@ it("同组存在重复目标、画布不一致或异常内容时不显示部分�
       i === 3 ? { ...entry, change: { ...entry.change, ...invalid } } : entry,
     );
     const page = show(group(altered));
-    expect(page.container.childElementCount).toBe(0);
+    expect(
+      page.container.querySelectorAll(':scope > :not([aria-label^="通知"])'),
+    ).toHaveLength(0);
     page.unmount();
   }
   expect(api.getAgentShotField).not.toHaveBeenCalled();

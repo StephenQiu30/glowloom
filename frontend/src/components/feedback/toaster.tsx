@@ -1,5 +1,6 @@
 "use client";
 
+import { cn } from "cn";
 import type { ComponentProps, CSSProperties } from "react";
 import { useEffect } from "react";
 import { useTheme } from "next-themes";
@@ -74,7 +75,33 @@ export function Toaster({
       }
       toastOptions={{
         ...toastOptions,
-        classNames: { toast: "cn-toast", ...toastOptions?.classNames },
+        classNames: {
+          ...toastOptions?.classNames,
+          toast: cn(
+            "cn-toast group/toast font-sans! has-[[data-description]]:items-start!",
+            toastOptions?.classNames?.toast,
+          ),
+          icon: cn(
+            "group-has-[[data-description]]/toast:mt-0.5",
+            toastOptions?.classNames?.icon,
+          ),
+          title: cn(
+            "text-sm! leading-snug! font-medium!",
+            toastOptions?.classNames?.title,
+          ),
+          description: cn(
+            "text-xs! leading-relaxed! text-muted-foreground!",
+            toastOptions?.classNames?.description,
+          ),
+          actionButton: cn(
+            "bg-primary! text-primary-foreground!",
+            toastOptions?.classNames?.actionButton,
+          ),
+          cancelButton: cn(
+            "bg-muted! text-muted-foreground!",
+            toastOptions?.classNames?.cancelButton,
+          ),
+        },
         closeButtonAriaLabel: "关闭提示",
       }}
       {...props}

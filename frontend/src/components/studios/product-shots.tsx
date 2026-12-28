@@ -8,6 +8,7 @@ import { OptionSelect } from "@/components/ui/option-select";
 import { isProjectID } from "@/components/projects/project";
 import { RequestError } from "@/lib/request";
 import { readErrorMessage } from "@/lib/read-error";
+import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { briefLabel, replacements, useBriefs } from "./product";
 
 export function ProductShots({
@@ -137,9 +138,7 @@ export function ProductShots({
         );
       })}
       {error && (
-        <p role="alert" className="text-destructive">
-          {error}
-        </p>
+        <FeedbackToast message={error} onDismiss={() => setError("")} />
       )}
     </section>
   );

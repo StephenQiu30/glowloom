@@ -361,12 +361,10 @@ export function DirectorGallery({
     opening.nodeID === nodeID &&
     context.isCurrent();
   const [selectionShot, setSelectionShot] = useState(shotKey);
-  const [added, setAdded] = useState(0);
   const [selection, setSelection] = useState<string[]>([]),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   function choose(items: string[]) {
-    setAdded(0);
     setSelection(items);
   }
   if (selectionShot !== shotKey) {
@@ -515,7 +513,7 @@ export function DirectorGallery({
           signal,
         );
         signal.throwIfAborted();
-        setAdded(chosen.length);
+        toast.success(`已添加 ${chosen.length} 项素材到画布`);
         setSelection([]);
       } else
         for (const image of chosen) {
@@ -610,7 +608,6 @@ export function DirectorGallery({
       onOpenChange={(open) => {
         if (!open) closeGallery();
         else if (context.isCurrent()) {
-          setAdded(0);
           setBusy(false);
           setError("");
           setOpening({
@@ -673,11 +670,6 @@ export function DirectorGallery({
               添加到画布
             </Button>
           </div>
-          {added > 0 && !chosen.length && !error && (
-            <p role="status" className="text-xs text-muted-foreground">
-              已添加 {added} 项素材到画布
-            </p>
-          )}
           {error && <FeedbackToast message={error} />}
           <div className="grid max-h-[65vh] grid-cols-2 gap-4 overflow-auto">
             {images.map((image) => (

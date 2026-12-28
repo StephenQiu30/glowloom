@@ -31,7 +31,7 @@ import {
 } from "@/components/ui/dialog";
 
 import { Button } from "@/components/ui/button";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { ContentState } from "@/components/layout/content-state";
 import { RequestError } from "@/lib/request";
 import { type StyleDetail } from "./style-api";
@@ -258,9 +258,7 @@ function Analysis({
           </div>
         ) : null}
         {error ? (
-          <Alert variant="destructive">
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
+          <FeedbackToast message={error} onDismiss={() => setError("")} />
         ) : null}
         {ready && !pending && !prepared && error ? (
           <Button

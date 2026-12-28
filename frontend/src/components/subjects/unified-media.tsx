@@ -18,6 +18,7 @@ import { previewLibraryMediaAsset } from "@/api/media";
 import { getSubjectMedia, previewSubjectSource } from "@/api/subjects";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
+import { toast } from "@/components/feedback/notification";
 import { useRequestContextOwner } from "@/hooks/use-request-context-owner";
 import { requirePreview } from "@/components/media/library";
 import type { SelectedSubjectMedia } from "./unified-contracts";
@@ -156,7 +157,6 @@ export function SubjectVideo({
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [fullscreen, setFullscreen] = useState(false);
-  const [message, setMessage] = useState("");
   const bind = playback?.ref;
   const attach = useCallback(
     (element: HTMLVideoElement | null) => {
@@ -179,12 +179,11 @@ export function SubjectVideo({
     const player = video.current;
     if (!player || (hover && (!player.muted || !player.paused))) return;
     hovering.current = hover;
-    setMessage("");
     try {
       await player.play();
     } catch {
       if (!hover && video.current === player)
-        setMessage("视频暂时无法播放，请重试");
+        toast.error("视频暂时无法播放，请重试");
     }
   }
   function toggle() {
@@ -198,7 +197,7 @@ export function SubjectVideo({
       if (fullscreen) await document.exitFullscreen();
       else await container.current?.requestFullscreen();
     } catch {
-      setMessage("当前浏览器无法切换全屏");
+      toast.error("当前浏览器无法切换全屏");
     }
   }
   return (
@@ -288,7 +287,6 @@ export function SubjectVideo({
           }}
         />
       </div>
-      {message && <span role="status">{message}</span>}
     </div>
   );
 }

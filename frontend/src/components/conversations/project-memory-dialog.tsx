@@ -19,6 +19,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { toast } from "@/components/feedback/notification";
 import { readErrorMessage } from "@/lib/read-error";
 import { RequestError } from "@/lib/request";
 
@@ -43,7 +44,6 @@ export function ProjectMemoryDialog({
     revision: 0,
   });
   const [historyKey, setHistoryKey] = useState("");
-  const [feedback, setFeedback] = useState("");
   const [saving, setSaving] = useState(false);
   const busy = useRef(false);
   const attempt = useRef<{ input: string; id: string } | null>(null);
@@ -89,7 +89,6 @@ export function ProjectMemoryDialog({
       attempt.current = { input: identity, id: crypto.randomUUID() };
     busy.current = true;
     setSaving(true);
-    setFeedback("");
     try {
       const result = await publishProjectMemory(
         { pid: projectID, key: encodeURIComponent(key) },
@@ -102,11 +101,11 @@ export function ProjectMemoryDialog({
         },
       );
       if (!result.revision) {
-        setFeedback("确认结果暂不可读，请重试同一次操作。");
+        toast.warning("确认结果暂不可读，请重试同一次操作。");
         return;
       }
       attempt.current = null;
-      setFeedback(
+      toast.success(
         withdraw
           ? "已撤回约定。"
           : shotID
@@ -121,12 +120,12 @@ export function ProjectMemoryDialog({
       if (cause instanceof RequestError && cause.code === "revision_conflict") {
         void mutate();
         setHistoryKey(key);
-        setFeedback("约定已变更。请查看最新修订，再选择要更正的版本。");
+        toast.error("约定已变更。请查看最新修订，再选择要更正的版本。");
       } else if (
         cause instanceof RequestError &&
         cause.code === "project_memory_limit"
       ) {
-        setFeedback(
+        toast.error(
           shotID
             ? "此镜头已有 12 条有效约定，请先撤回一条。"
             : "项目已有 24 条有效约定，请先撤回一条。",
@@ -135,10 +134,10 @@ export function ProjectMemoryDialog({
         cause instanceof RequestError &&
         cause.code === "state_conflict"
       ) {
-        setFeedback("项目当前为只读状态。");
+        toast.error("项目当前为只读状态。");
         void mutate();
       } else {
-        setFeedback(readErrorMessage(cause));
+        toast.error(readErrorMessage(cause));
       }
     } finally {
       busy.current = false;
@@ -153,7 +152,6 @@ export function ProjectMemoryDialog({
       statement: item.statement ?? "",
       revision: item.revision,
     });
-    setFeedback("");
   }
 
   return (
@@ -327,7 +325,6 @@ export function ProjectMemoryDialog({
             </div>
           </form>
         )}
-        {feedback && <p role="status">{feedback}</p>}
       </DialogContent>
     </Dialog>
   );

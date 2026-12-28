@@ -13,6 +13,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { ContentState } from "@/components/layout/content-state";
 import { PageLoading } from "@/components/layout/loading-state";
 import { FeedbackAlert } from "@/components/feedback/feedback-alert";
+import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { RequestError } from "@/lib/request";
 import {
@@ -122,9 +123,7 @@ export function NotificationInbox() {
             <ReadAllButton />
           </div>
         )}
-        {center?.readAllError && (
-          <FeedbackAlert tone="error" title="标记已读失败" />
-        )}
+        {center?.readAllError && <FeedbackToast message="标记已读失败" />}
         <TabsContent value={category} className="flex min-h-0 flex-1 flex-col">
           <ScrollArea
             className="min-h-0 flex-1"

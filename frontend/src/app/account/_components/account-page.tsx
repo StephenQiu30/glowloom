@@ -415,12 +415,17 @@ export function Settings({
       )}
       <div className="flex flex-col gap-5">
         {error ? (
-          <Alert role="alert">
-            <AlertDescription>{error}</AlertDescription>
-            <Button variant="ghost" disabled={pending} onClick={refresh}>
-              重新加载
-            </Button>
-          </Alert>
+          <FeedbackToast
+            message={error}
+            tone="error"
+            action={{
+              label: "重新加载",
+              onClick: () => {
+                if (!pending) refresh();
+              },
+            }}
+            onDismiss={() => setError("")}
+          />
         ) : null}
         {notice ? <FeedbackToast message={notice} tone="info" /> : null}
         {tab === "home" ? (

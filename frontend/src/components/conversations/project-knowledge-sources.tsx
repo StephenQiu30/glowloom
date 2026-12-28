@@ -12,6 +12,7 @@ import {
 import { OptionSelect } from "@/components/ui/option-select";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
+import { toast } from "@/components/feedback/notification";
 import { readErrorMessage } from "@/lib/read-error";
 import { RequestError } from "@/lib/request";
 const states: Record<string, string> = {
@@ -33,8 +34,7 @@ export function ProjectKnowledgeSources({
   const [page, setPage] = useState(1),
     [cursors, setCursors] = useState<string[]>([]),
     [assetID, setAssetID] = useState("");
-  const [feedback, setFeedback] = useState(""),
-    [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(false);
   const lock = useRef(false),
     attempt = useRef<{ body: string; key: string } | null>(null);
   const cursor = cursors.at(-1);
@@ -93,7 +93,6 @@ export function ProjectKnowledgeSources({
     };
     lock.current = true;
     setBusy(true);
-    setFeedback("");
     try {
       if (action === "register" && asset?.id && asset.revision)
         await registerProjectKnowledgeSource(
@@ -119,7 +118,7 @@ export function ProjectKnowledgeSources({
           await retryProjectKnowledgeSource(p, body, opts);
       } else return;
       attempt.current = null;
-      setFeedback(
+      toast.success(
         {
           register: "已纳入处理。",
           publish: "已发布。",
@@ -129,7 +128,7 @@ export function ProjectKnowledgeSources({
       );
       await sources.mutate();
     } catch (e) {
-      setFeedback(readErrorMessage(e));
+      toast.error(readErrorMessage(e));
       if (e instanceof RequestError && e.status === 409) {
         void sources.mutate();
         void assets.mutate();
@@ -272,7 +271,6 @@ export function ProjectKnowledgeSources({
           </Button>
         )}
       </div>
-      {feedback && <p role="status">{feedback}</p>}
     </div>
   );
 }

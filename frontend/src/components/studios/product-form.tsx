@@ -11,6 +11,7 @@ import {
   FieldLegend,
 } from "@/components/ui/field";
 import { ProjectTakePicker } from "@/components/assets/project-take-picker";
+import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { validBrief, useProductCommand } from "./product";
 
 export type ImagePin = { image_id: string; image_revision: number };
@@ -151,11 +152,7 @@ export function ProductForm({
             }
           />
         </div>
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
+        {error && <FeedbackToast message={error} />}
         <div className="flex flex-wrap gap-2">
           <Button type="submit" size="sm" disabled={!image || busy}>
             保存版本

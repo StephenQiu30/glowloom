@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, expect, it, jest } from "@jest/globals";
 import { mockFn } from "../../../test-mocks";
 const read = mockFn(),
@@ -7,6 +7,8 @@ jest.doMock("@/api/agent", () => ({
   getAgentSceneTimeline: read,
   createAgentSceneTimeline: create,
 }));
+const { render, findFeedback } =
+  require("../../../feedback") as typeof import("../../../feedback");
 const { SceneTimelineAction } =
   require("@/components/conversations/scene-timeline-action") as typeof import("@/components/conversations/scene-timeline-action");
 const id = (n: number) =>
@@ -81,7 +83,7 @@ it("拒绝镜序错位的回执，提交失败后重新读取采用状态", asyn
   create.mockRejectedValueOnce(new Error("conflict"));
   render(<SceneTimelineAction {...props} />);
   fireEvent.click(screen.getByRole("button", { name: "核对三镜素材" }));
-  await screen.findByRole("alert");
+  await findFeedback();
   expect(screen.queryByRole("button", { name: "创建本场时间线" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "核对三镜素材" }));
   fireEvent.click(

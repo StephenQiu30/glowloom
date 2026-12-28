@@ -10,6 +10,7 @@ import { OptionSelect } from "@/components/ui/option-select";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { readErrorMessage } from "@/lib/read-error";
+import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { lineTypes, choices } from "./scene-review-state";
 import { useSceneReviewWrite } from "./use-scene-review-write";
 
@@ -117,11 +118,7 @@ function Classify({
           确认重新分场，已有分镜保留，受影响的场次需复核。
         </Label>
       )}
-      {submit.failure && (
-        <p role="alert" className="text-sm text-destructive">
-          {submit.failure}
-        </p>
-      )}
+      {submit.failure && <FeedbackToast message={submit.failure} />}
       <div className="flex justify-end">
         <Button
           size="sm"

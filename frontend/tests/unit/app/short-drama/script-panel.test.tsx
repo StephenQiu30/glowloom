@@ -2,7 +2,6 @@ import {
   act,
   cleanup,
   fireEvent,
-  render,
   screen,
   waitFor,
 } from "@testing-library/react";
@@ -35,6 +34,8 @@ jest.doMock("@/api/script", () => ({
 
 jest.doMock("@/api/media", () => ({ uploadMediaAsset: api.upload }));
 
+const { render } =
+  require("../../../feedback") as typeof import("../../../feedback");
 const { ScriptPanel } =
   require("@/app/short-drama/script-panel") as typeof import("@/app/short-drama/script-panel");
 const { ScriptEpisodeReader } =

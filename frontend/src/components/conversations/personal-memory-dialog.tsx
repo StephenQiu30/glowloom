@@ -20,6 +20,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { toast } from "@/components/feedback/notification";
 import { readErrorMessage } from "@/lib/read-error";
 import { RequestError } from "@/lib/request";
 
@@ -57,7 +58,6 @@ export function PersonalMemoryDialog({
   const [editing, setEditing] = useState<API.AgentMemoryPreference>();
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState("");
   const busy = useRef(false);
 
   const { data, error, mutate } = useSWR(
@@ -85,7 +85,6 @@ export function PersonalMemoryDialog({
     if (busy.current || !canSubmit) return;
     busy.current = true;
     setSaving(true);
-    setFeedback("");
     try {
       const target =
         editing?.scope === scope && editing.pref_key === trimmedKey
@@ -107,10 +106,10 @@ export function PersonalMemoryDialog({
       setEditing(undefined);
       setPrefKey("");
       setPrefValue("");
-      setFeedback("已保存个人偏好，将在下一轮对话中生效。");
+      toast.success("已保存个人偏好，将在下一轮对话中生效。");
       void mutate();
     } catch (cause) {
-      setFeedback(
+      toast.error(
         cause instanceof RequestError && cause.status === 409
           ? "偏好已变更，请从列表选择最新条目后操作。"
           : readErrorMessage(cause),
@@ -126,7 +125,6 @@ export function PersonalMemoryDialog({
     if (busy.current || !item.id || !item.updated_at) return;
     busy.current = true;
     setDeletingId(item.id);
-    setFeedback("");
     try {
       const result = await deleteAgentMemoryPreference({
         pid: projectID,
@@ -140,10 +138,10 @@ export function PersonalMemoryDialog({
         setPrefKey("");
         setPrefValue("");
       }
-      setFeedback(`已遗忘偏好「${item.pref_key ?? ""}」。`);
+      toast.success(`已遗忘偏好「${item.pref_key ?? ""}」。`);
       void mutate();
     } catch (cause) {
-      setFeedback(
+      toast.error(
         cause instanceof RequestError && cause.status === 409
           ? "偏好已变更，请从列表选择最新条目后操作。"
           : readErrorMessage(cause),
@@ -160,7 +158,6 @@ export function PersonalMemoryDialog({
     setScope(item.scope === "actor" ? "actor" : "project");
     setPrefKey(item.pref_key ?? "");
     setPrefValue(item.pref_value ?? "");
-    setFeedback("");
   }
 
   function renderList(
@@ -370,12 +367,6 @@ export function PersonalMemoryDialog({
               )}
             </div>
           </form>
-        )}
-
-        {feedback && (
-          <p role="status" className="text-sm text-muted-foreground">
-            {feedback}
-          </p>
         )}
       </DialogContent>
     </Dialog>

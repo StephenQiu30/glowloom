@@ -2,7 +2,6 @@ import {
   act,
   cleanup,
   fireEvent,
-  render,
   screen,
   waitFor,
 } from "@testing-library/react";
@@ -68,6 +67,8 @@ jest.doMock("@/components/styles/style-analysis-dialog", () => ({
   ),
 }));
 
+const { render, findFeedback } =
+  require("../../../feedback") as typeof import("../../../feedback");
 const { StyleLibraryPopover } =
   require("@/components/styles/style-library-popover") as typeof import("@/components/styles/style-library-popover");
 const { StyleEditorDialog } =
@@ -125,7 +126,7 @@ it("leaves the selected draft unchanged if detail cannot be read", async () => {
   fireEvent.click(screen.getByRole("button", { name: "选择风格" }));
   api.read.mockRejectedValue(new RequestError("not_found", 404));
   fireEvent.click(await screen.findByRole("button", { name: "选择水墨" }));
-  await screen.findByRole("alert");
+  await findFeedback();
   expect(change).not.toHaveBeenCalled();
 });
 it("clears style only through the explicit no-style control", async () => {

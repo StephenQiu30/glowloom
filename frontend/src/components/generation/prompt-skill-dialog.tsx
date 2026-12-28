@@ -8,6 +8,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { ConversationProvider } from "@/components/conversations/conversation-context";
+import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { ConversationWorkspace } from "@/components/conversations/conversation-workspace";
 import {
   emptyPromptDraft,
@@ -73,9 +74,7 @@ export function PromptSkillDialog({
           选择技能并补充要求，可将回复用作提示词。
         </DialogDescription>
         {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
+          <FeedbackToast message={error} onDismiss={() => setError("")} />
         )}
         <div className="flex min-h-0 flex-1 flex-col">
           <ConversationProvider>

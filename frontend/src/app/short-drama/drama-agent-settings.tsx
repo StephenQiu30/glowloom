@@ -19,6 +19,7 @@ import { IconAction } from "@/components/ui/icon-action";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Switch } from "@/components/ui/switch";
+import { toast } from "@/components/feedback/notification";
 import { readErrorMessage } from "@/lib/read-error";
 
 export function DramaAgentSettings({ actorID }: { actorID: string }) {
@@ -51,13 +52,11 @@ function ReminderSettings({ actorID }: { actorID: string }) {
   );
   const inFlight = useRef(false);
   const [saving, setSaving] = useState(false);
-  const [feedback, setFeedback] = useState("");
   const [threshold, setThreshold] = useState<string>();
   async function save(patch: Partial<API.ReminderSettingsUpdate>) {
     if (!data || inFlight.current) return;
     inFlight.current = true;
     setSaving(true);
-    setFeedback("");
     try {
       const result = await saveAgentReminderSettings({
         reference_video: data.reference_video ?? false,
@@ -69,7 +68,7 @@ function ReminderSettings({ actorID }: { actorID: string }) {
       });
       await mutate(result, false);
     } catch (cause) {
-      setFeedback(readErrorMessage(cause));
+      toast.error(readErrorMessage(cause));
       await mutate();
     } finally {
       setThreshold(undefined);
@@ -81,7 +80,7 @@ function ReminderSettings({ actorID }: { actorID: string }) {
     if (threshold === undefined || saving) return;
     const value = Number(threshold);
     if (!/^\d+$/.test(threshold) || value < 1 || value > 2147483647) {
-      setFeedback("积分提醒阈值须为有效的正整数。");
+      toast.error("积分提醒阈值须为有效的正整数。");
       return;
     }
     if (value !== data?.credit_threshold)
@@ -157,11 +156,6 @@ function ReminderSettings({ actorID }: { actorID: string }) {
               <FieldLabel htmlFor={noReminder}>消耗积分前不提醒</FieldLabel>
             </Field>
           </RadioGroup>
-          {feedback && (
-            <p role="alert" className="text-destructive">
-              {feedback}
-            </p>
-          )}
         </>
       )}
     </Card>

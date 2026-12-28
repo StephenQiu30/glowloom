@@ -89,8 +89,7 @@ export function SaveForm({
   save: (data: FormData) => Promise<unknown>;
   done: () => void;
 }) {
-  const [busy, setBusy] = useState(false),
-    [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
   const flight = useRef(false);
   return (
     <form
@@ -101,13 +100,12 @@ export function SaveForm({
         const data = new FormData(e.currentTarget);
         flight.current = true;
         setBusy(true);
-        setError("");
         try {
           await save(data);
           toast.success("已保存");
           done();
         } catch (cause) {
-          setError(
+          toast.error(
             cause instanceof InputProblem
               ? cause.message
               : cause instanceof RequestError && cause.status === 409
@@ -125,11 +123,6 @@ export function SaveForm({
       <FieldSet className="grid min-w-0 gap-4" disabled={busy}>
         {children}
       </FieldSet>
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
       <Button type="submit" disabled={busy} className="justify-self-end">
         {submitLabel}
       </Button>

@@ -33,6 +33,7 @@ import {
   EmptyMedia,
 } from "@/components/ui/empty";
 import { Button } from "@/components/ui/button";
+import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import {
@@ -563,7 +564,9 @@ export function CanvasLayerEditor({
                 <EmptyContent>{addMenu}</EmptyContent>
               </Empty>
             )}
-            {error && !editing && <p role="alert">{error}</p>}
+            {error && !editing && (
+              <FeedbackToast message={error} onDismiss={() => setError("")} />
+            )}
           </Card>
         </PopoverAnchor>
         <PopoverContent
@@ -839,7 +842,9 @@ export function CanvasLayerEditor({
             </div>
             <div className="layer-annotation-tools" ref={setToolbar} />
             {options}
-            {error && <p role="alert">{error}</p>}
+            {error && (
+              <FeedbackToast message={error} onDismiss={() => setError("")} />
+            )}
           </DialogContent>
         </Dialog>
       )}
@@ -901,7 +906,9 @@ export function CanvasLayerEditor({
               />
               我有使用权限，且无待授权真人内容。
             </Label>
-            {error && <p role="alert">{error}</p>}
+            {error && (
+              <FeedbackToast message={error} onDismiss={() => setError("")} />
+            )}
             <Button
               disabled={!confirmed || busy}
               onClick={() => void run(uploadSelected)}

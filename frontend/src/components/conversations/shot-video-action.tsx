@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import { prepareAgentShotImage, prepareAgentShotVideo } from "@/api/agent";
 import { isProjectID } from "@/components/projects/project";
 import { Button } from "@/components/ui/button";
+import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { readErrorMessage } from "@/lib/read-error";
 
 interface ShotProps {
@@ -108,9 +109,7 @@ function ShotDraftAction({
         {busy ? "正在准备…" : `准备${name}`}
       </Button>
       {error && (
-        <span role="alert" className="text-sm text-destructive">
-          {error}
-        </span>
+        <FeedbackToast message={error} onDismiss={() => setError("")} />
       )}
     </>
   );

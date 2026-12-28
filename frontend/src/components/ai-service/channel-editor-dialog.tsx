@@ -26,7 +26,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { RequestError } from "@/lib/request";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "cn";
 import {
@@ -769,14 +769,17 @@ export function ChannelEditorDialog({
               )}
 
               {failure && (
-                <Alert variant="destructive">
-                  <AlertDescription>{failure}</AlertDescription>
-                </Alert>
+                <FeedbackToast
+                  message={failure}
+                  onDismiss={() => setFailure("")}
+                />
               )}
               {!failure && fetchNotice && (
-                <Alert role="status">
-                  <AlertDescription>{fetchNotice}</AlertDescription>
-                </Alert>
+                <FeedbackToast
+                  message={fetchNotice}
+                  tone="info"
+                  onDismiss={() => setFetchNotice("")}
+                />
               )}
 
               {/* Collapsible Advanced Settings */}

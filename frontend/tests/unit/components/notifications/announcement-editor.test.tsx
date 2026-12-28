@@ -1,7 +1,6 @@
 import {
   cleanup,
   fireEvent,
-  render,
   screen,
   waitFor,
   within,
@@ -38,6 +37,8 @@ jest.doMock("@/components/auth/session", () => ({
 
 jest.doMock("@/api/identity", () => ({ platformTeams: mockFn() }));
 
+const { render, findFeedback } =
+  require("../../../feedback") as typeof import("../../../feedback");
 const { AnnouncementList } =
   require("@/components/notifications/announcement-list") as typeof import("@/components/notifications/announcement-list");
 const { AnnouncementEditor } =
@@ -147,7 +148,7 @@ it("发布失败后重试复用保存和发布命令，不创建第二条公告"
     target: { value: "今晚维护" },
   });
   fireEvent.click(screen.getByRole("button", { name: "发布" }));
-  await screen.findByRole("alert");
+  await findFeedback();
   fireEvent.click(screen.getByRole("button", { name: "发布" }));
   await waitFor(() => expect(router.push).toHaveBeenCalled());
   expect(api.createPlatformNotification).toHaveBeenCalledTimes(1);
@@ -168,7 +169,7 @@ it("保存结果未知时保留原内容和命令，先恢复原保存再发布"
     target: { value: "今晚维护" },
   });
   fireEvent.click(screen.getByRole("button", { name: "发布" }));
-  await screen.findByRole("alert");
+  await findFeedback();
   expect(
     (screen.getByLabelText("标题") as HTMLInputElement).matches(":disabled"),
   ).toBe(true);

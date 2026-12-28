@@ -1,12 +1,7 @@
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { AiServiceTable } from "@/components/ai-service/admin-table";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { findFeedback, render } from "../../../feedback";
 
 import { afterEach, expect, it } from "@jest/globals";
 
@@ -134,7 +129,7 @@ it("places bulk actions in the top toolbar and sends the confirmed IDs in a sing
     screen.getByRole("alertdialog", { name: "删除选中的 2 个渠道？" }),
   ).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "确认删除" }));
-  expect(await screen.findByRole("alert")).toBeTruthy();
+  expect(await findFeedback()).toBeTruthy();
   expect(onDelete).toHaveBeenCalledTimes(1);
   expect(onDelete).toHaveBeenCalledWith(["route-0", "route-1"]);
   fireEvent.click(screen.getByRole("button", { name: "确认删除" }));

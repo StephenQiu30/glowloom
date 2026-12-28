@@ -16,6 +16,7 @@ import {
   adoptAgentEpisodeTake,
 } from "@/api/agent";
 import { ContentState } from "@/components/layout/content-state";
+import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import styles from "./project-workspace.module.css";
 import type { Project } from "@/components/projects/project";
 import { ShotGeneration } from "./shot-generation";
@@ -579,16 +580,19 @@ function EpisodeCard({
 
 function WriteError({ write }: { write: ReturnType<typeof useScriptWrite> }) {
   return write.error ? (
-    <Alert>
-      <AlertDescription>
-        {write.error}{" "}
-        {write.unknown && (
-          <Button onClick={() => void write.submit()} disabled={write.pending}>
-            重试原操作
-          </Button>
-        )}
-      </AlertDescription>
-    </Alert>
+    <FeedbackToast
+      message={write.error}
+      action={
+        write.unknown
+          ? {
+              label: "重试原操作",
+              onClick: () => {
+                if (!write.pending) void write.submit();
+              },
+            }
+          : undefined
+      }
+    />
   ) : null;
 }
 

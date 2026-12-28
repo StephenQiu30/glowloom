@@ -22,6 +22,7 @@ import {
   setAgentEpisodeProduction,
 } from "@/api/agent";
 import { RequestError } from "@/lib/request";
+import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import type { useScriptWrite } from "./use-script-write";
 
 export async function generateScripts(
@@ -163,7 +164,7 @@ export function AddEpisode({
           />
           我有权使用该剧本
         </Label>
-        {write.error && <p role="alert">{write.error}</p>}
+        {write.error && <FeedbackToast message={write.error} />}
         <DialogFooter>
           <Button
             variant="secondary"

@@ -1,11 +1,6 @@
 import { afterEach, expect, it, jest } from "@jest/globals";
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-} from "@testing-library/react";
+import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import { findFeedback, render } from "../../../feedback";
 import { mockFn } from "../../../test-mocks";
 import {
   newProductionBoard,
@@ -139,7 +134,7 @@ it("写入后若确认超时，仅重读已写入的工程并核对来源，不�
   const { change, waitForSavedSnapshot, onOpen, read } = setup();
   waitForSavedSnapshot.mockRejectedValueOnce(new Error("保存尚未确认"));
   start();
-  expect(await screen.findByText("保存尚未确认")).toBeTruthy();
+  expect(await findFeedback("保存尚未确认")).toBeTruthy();
   expect(change).toHaveBeenCalledTimes(1);
   expect(onOpen).not.toHaveBeenCalled();
   const target = read().nodes!.filter((node) => node.node_type === "timeline");
@@ -168,7 +163,7 @@ it("等待素材期间切换画布，或关闭整个分镜阶段，都不得落�
     return { asset };
   });
   start();
-  expect(await screen.findByText(/画布已切换/)).toBeTruthy();
+  expect(await findFeedback("画布已切换")).toBeTruthy();
   expect(change).not.toHaveBeenCalled();
   getDocumentEpoch.mockReturnValue("epoch");
   start();

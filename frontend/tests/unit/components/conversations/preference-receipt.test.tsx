@@ -1,10 +1,4 @@
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { SWRConfig } from "swr";
 import { afterEach, expect, it, jest } from "@jest/globals";
 import { mockFn, resetTestMocks } from "../../../test-mocks";
@@ -14,6 +8,8 @@ const api = {
   deleteAgentMemoryPreference: mockFn(),
 };
 jest.doMock("@/api/agent", () => api);
+const { render, findFeedback } =
+  require("../../../feedback") as typeof import("../../../feedback");
 const { PreferenceReceipt } =
   require("@/components/conversations/preference-receipt") as typeof import("@/components/conversations/preference-receipt");
 const { PersonalMemoryDialog } =
@@ -97,7 +93,7 @@ it("偏好面板按编辑时的原 ID 和修订提交，添加新键不能覆盖
       },
     ),
   );
-  await screen.findByText(/已保存个人偏好/);
+  await findFeedback("已保存个人偏好");
   fireEvent.change(screen.getByLabelText(/偏好主题/), {
     target: { value: "对白" },
   });

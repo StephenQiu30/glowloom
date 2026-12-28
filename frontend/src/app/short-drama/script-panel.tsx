@@ -4,6 +4,7 @@ import styles from "./project-workspace.module.css";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { PageSizeSelect } from "@/components/ui/page-size-select";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { FieldError } from "@/components/ui/field";
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -511,28 +512,22 @@ export function ScriptPanel({
       </DropdownMenu>
     );
   const writeFeedback = write.error && (
-    <Alert role="alert">
-      <AlertDescription>
-        {write.error}
-        {write.unknown ? (
-          <Button
-            type="button"
-            disabled={write.pending}
-            onClick={() => void write.submit()}
-          >
-            重试原操作
-          </Button>
-        ) : (
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => void onChange()}
-          >
-            刷新剧本版本
-          </Button>
-        )}
-      </AlertDescription>
-    </Alert>
+    <FeedbackToast
+      message={write.error}
+      action={
+        write.unknown
+          ? {
+              label: "重试原操作",
+              onClick: () => {
+                if (!write.pending) void write.submit();
+              },
+            }
+          : {
+              label: "刷新剧本版本",
+              onClick: () => void onChange(),
+            }
+      }
+    />
   );
   return (
     <div

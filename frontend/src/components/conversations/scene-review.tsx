@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { OptionSelect } from "@/components/ui/option-select";
 import { Textarea } from "@/components/ui/textarea";
 import { readErrorMessage } from "@/lib/read-error";
+import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import {
   choices,
   labelOf,
@@ -516,11 +517,7 @@ function ReviewBody({
               已核 {checked.length}/{lines.length} 行
             </span>
           </div>
-          {submit.failure && (
-            <p className="text-sm text-destructive" role="alert">
-              {submit.failure}
-            </p>
-          )}
+          {submit.failure && <FeedbackToast message={submit.failure} />}
           <div className="flex flex-wrap justify-end gap-2">
             {submit.retry ? (
               <Button

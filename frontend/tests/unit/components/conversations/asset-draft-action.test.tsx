@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, expect, it, jest } from "@jest/globals";
 import { mockFn } from "../../../test-mocks";
 const preview = mockFn(),
@@ -9,6 +9,8 @@ jest.doMock("@/api/agent", () => ({
   adoptAgentAssetDraft: adopt,
 }));
 jest.doMock("@/api/bible", () => ({ listBibleEntries: list }));
+const { render, findFeedback } =
+  require("../../../feedback") as typeof import("../../../feedback");
 const { AssetDraftAction } =
   require("@/components/conversations/asset-draft-action") as typeof import("@/components/conversations/asset-draft-action");
 const id = (n: number) => "10000000-0000-4000-8000-00000000000" + n;
@@ -83,7 +85,7 @@ it("新建只作用于这一张卡，错位回执不能认领", async () => {
   adopt.mockResolvedValue({ ...saved, node_id: id(9) });
   open();
   fireEvent.click(await screen.findByRole("button", { name: "新建并确认" }));
-  await screen.findByRole("alert");
+  await findFeedback();
   expect(adopt).toHaveBeenCalledWith(params, {
     digest: card.digest,
     expected_revision: 0,

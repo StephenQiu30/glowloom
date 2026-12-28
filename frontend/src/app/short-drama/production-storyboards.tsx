@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import {
   EpisodeTile,
   type EpisodeTileData,
@@ -408,9 +409,7 @@ export function ProductionStoryboards(props: Props) {
                 )}
               </FieldGroup>
               {error && (
-                <Alert variant="destructive">
-                  <AlertDescription>{error}</AlertDescription>
-                </Alert>
+                <FeedbackToast message={error} onDismiss={() => setError("")} />
               )}
               <DialogFooter>
                 <Button

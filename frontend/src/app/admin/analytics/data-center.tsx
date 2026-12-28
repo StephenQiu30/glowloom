@@ -34,6 +34,7 @@ import { useInsightRead } from "@/components/insights/use-insight-read";
 import { Loading, useInsightIdentity } from "@/components/insights/shared";
 import { HeaderLinks } from "@/components/layout/header-navigation";
 import { PageLayout } from "@/components/layout/page-layout";
+import { toast } from "@/components/feedback/notification";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { Input } from "@/components/ui/input";
@@ -363,7 +364,6 @@ function BusinessReport({ admin }: { admin: boolean }) {
   const identity = useInsightIdentity();
   const router = useRouter();
   const [action, setAction] = useState("");
-  const [notice, setNotice] = useState("");
   const [share, setShare] = useState("");
   const [taskTab, setTaskTab] = useState("usage");
   const [usageFilters, setUsageFilters] = useState({ search: "", kind: "" });
@@ -431,7 +431,6 @@ function BusinessReport({ admin }: { admin: boolean }) {
   async function save(purpose: string) {
     if (!r?.criteria || !r.generation) return;
     setAction(purpose);
-    setNotice("");
     setShare("");
     try {
       const ref = await saveDataCenterView({
@@ -451,7 +450,7 @@ function BusinessReport({ admin }: { admin: boolean }) {
         a.download = file.filename ?? "analytics.csv";
         a.click();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
-        setNotice("已导出 " + (file.count ?? 0) + " 条凭据。");
+        toast.success(`已导出 ${file.count ?? 0} 条凭据。`);
       } else {
         const url = new URL(paths.overview, window.location.origin);
         url.searchParams.set("ref", ref.id);
@@ -463,13 +462,13 @@ function BusinessReport({ admin }: { admin: boolean }) {
         setShare(url.toString());
         try {
           await navigator.clipboard.writeText(url.toString());
-          setNotice("视图链接已复制。");
+          toast.success("视图链接已复制。");
         } catch {
-          setNotice("可从下方复制视图链接。");
+          toast.info("可从下方复制视图链接。");
         }
       }
     } catch (e) {
-      setNotice(issue(e));
+      toast.error(issue(e));
     } finally {
       setAction("");
     }
@@ -597,7 +596,6 @@ function BusinessReport({ admin }: { admin: boolean }) {
           </Alert>
         ) : (
           <>
-            {notice && <p role="status">{notice}</p>}
             {share && (
               <Input
                 readOnly

@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
 import { readErrorMessage } from "@/lib/read-error";
+import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { RequestError } from "@/lib/request";
 
 const requestLabels = {
@@ -378,9 +379,7 @@ export function RunInteractionCard({
         />
       )}
       {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
+        <FeedbackToast message={error} onDismiss={() => setError("")} />
       )}
     </ApprovalCard>
   );

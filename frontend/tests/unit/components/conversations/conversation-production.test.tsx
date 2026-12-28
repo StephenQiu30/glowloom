@@ -25,7 +25,7 @@ jest.doMock("@/api/mediaExports", () => api);
 
 jest.doMock("file-saver", () => files);
 
-const { render } =
+const { render, findFeedback } =
   require("../../../feedback") as typeof import("../../../feedback");
 const { ConversationProduction } =
   require("@/components/conversations/conversation-production") as typeof import("@/components/conversations/conversation-production");
@@ -129,7 +129,7 @@ it("requires the actual matching preview and explicit human confirmation, replay
   fireEvent.loadedData(player);
   fireEvent.click(screen.getByRole("checkbox", { name: "已检查成片" }));
   fireEvent.click(confirm);
-  await screen.findByRole("alert");
+  await findFeedback();
   fireEvent.click(confirm);
   await screen.findByRole("button", { name: "下载成片" });
   expect(api.reviewMediaExport).toHaveBeenCalledTimes(2);
@@ -150,7 +150,7 @@ it("rejects another timeline's job and a changed preview without approving or do
   api.previewMediaExport.mockResolvedValue({ ...preview(), revision: 99 });
   mount();
   fireEvent.click(await screen.findByRole("button", { name: "预览成片" }));
-  await screen.findByRole("alert");
+  await findFeedback();
   expect(screen.queryByLabelText("成片预览")).toBeNull();
   expect(api.reviewMediaExport).not.toHaveBeenCalled();
   expect(api.downloadMediaExport).not.toHaveBeenCalled();
@@ -178,7 +178,7 @@ it("verifies reviewed download bytes before saving the file", async () => {
     (await screen.findAllByRole("button", { name: "下载成片" }))[0]!,
   );
   await waitFor(() => expect(api.downloadMediaExport).toHaveBeenCalledTimes(1));
-  await screen.findByRole("alert");
+  await findFeedback();
   expect(files.saveAs).not.toHaveBeenCalled();
   expect(api.reviewMediaExport).not.toHaveBeenCalled();
 });
@@ -210,7 +210,7 @@ it("requires a fresh inspection and review intent after the original export adva
   fireEvent.loadedData(await screen.findByLabelText("成片预览"));
   fireEvent.click(screen.getByRole("checkbox", { name: "已检查成片" }));
   fireEvent.click(screen.getByRole("button", { name: "确认成片" }));
-  await screen.findByRole("alert");
+  await findFeedback();
   current = { ...job(), revision: 5, sha256: "b".repeat(64) };
   api.previewMediaExport.mockResolvedValue({
     ...preview(),

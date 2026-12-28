@@ -24,6 +24,7 @@ import {
   NativeSelectOption,
 } from "@/components/ui/native-select";
 import { readErrorMessage } from "@/lib/read-error";
+import { FeedbackToast } from "@/components/feedback/feedback-toast";
 
 type CandidateProps = {
   owner?: string;
@@ -200,9 +201,7 @@ export function AssetDraftAction(props: CandidateProps) {
           </div>
         )}
         {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
+          <FeedbackToast message={error} onDismiss={() => setError("")} />
         )}
         {busy && !item && <span role="status">正在读取设定…</span>}
         <DialogFooter>

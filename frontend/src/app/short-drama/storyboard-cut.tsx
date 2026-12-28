@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Clapperboard } from "lucide-react";
 import { getMediaPreview } from "@/api/media";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -247,11 +247,10 @@ export function StoryboardCut({ scene, board, selection, onOpen }: CutProps) {
           })}
         </div>
         {(error || chosen.length > 50) && (
-          <Alert variant="destructive">
-            <AlertDescription>
-              {chosen.length > 50 ? "一次最多选择 50 个片段" : error}
-            </AlertDescription>
-          </Alert>
+          <FeedbackToast
+            message={chosen.length > 50 ? "一次最多选择 50 个片段" : error}
+            onDismiss={() => setError("")}
+          />
         )}
         <DialogFooter>
           <Button

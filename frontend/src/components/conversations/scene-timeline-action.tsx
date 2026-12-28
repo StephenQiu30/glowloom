@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import { createAgentSceneTimeline, getAgentSceneTimeline } from "@/api/agent";
 import { isProjectID } from "@/components/projects/project";
 import { Button } from "@/components/ui/button";
+import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { ProductShots } from "@/components/studios/product-shots";
 import { RequestError } from "@/lib/request";
 import { readErrorMessage } from "@/lib/read-error";
@@ -131,9 +132,7 @@ export function SceneTimelineAction({
         </>
       )}
       {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
+        <FeedbackToast message={error} onDismiss={() => setError("")} />
       )}
     </section>
   );

@@ -1,5 +1,5 @@
 "use client";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { FeedbackToast } from "@/components/feedback/feedback-toast";
 
 import { useEffect, useRef, useState } from "react";
 import useSWR from "swr";
@@ -374,11 +374,10 @@ function DeliveryFile({
         )}
       </div>
       {(query.error || error) && (
-        <Alert role="alert">
-          <AlertDescription>
-            {error || readErrorMessage(query.error)}
-          </AlertDescription>
-        </Alert>
+        <FeedbackToast
+          message={error || readErrorMessage(query.error)}
+          onDismiss={() => setError("")}
+        />
       )}
     </div>
   );

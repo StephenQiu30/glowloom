@@ -14,6 +14,7 @@ import { listScriptSources } from "@/api/script";
 import { ListPagination } from "@/components/layout/list-pagination";
 import type { PageSize } from "@/lib/pagination";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { ContentState } from "@/components/layout/content-state";
 import { episodeAssets, readDefinitions } from "./library-episode";
 import { LibraryExport, saveOriginal } from "./library-export";
@@ -834,16 +835,19 @@ export function ProductionAssets({
   }
 
   const writeFeedback = write.error && (
-    <Alert role="alert">
-      <AlertDescription>
-        {write.error}
-        {write.unknown && (
-          <Button disabled={write.pending} onClick={() => void write.submit()}>
-            重试原操作
-          </Button>
-        )}
-      </AlertDescription>
-    </Alert>
+    <FeedbackToast
+      message={write.error}
+      action={
+        write.unknown
+          ? {
+              label: "重试原操作",
+              onClick: () => {
+                if (!write.pending) void write.submit();
+              },
+            }
+          : undefined
+      }
+    />
   );
 
   return (
@@ -1574,9 +1578,10 @@ export function ProductionAssets({
         />
       )}
       {tab === "character" && roleUploadError && (
-        <Alert role="alert">
-          <AlertDescription>{roleUploadError}</AlertDescription>
-        </Alert>
+        <FeedbackToast
+          message={roleUploadError}
+          onDismiss={() => setRoleUploadError("")}
+        />
       )}
       {!removing && writeFeedback}
       {removing && (

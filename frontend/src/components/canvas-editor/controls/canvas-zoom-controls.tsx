@@ -6,6 +6,7 @@ import {
   CanvasToolbarGroup,
 } from "./canvas-toolbar-primitives.tsx";
 import { Button } from "@/components/ui/button";
+import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { Input } from "@/components/ui/input";
 import {
   Popover,
@@ -246,9 +247,7 @@ export const CanvasZoomControls = memo(function CanvasZoomControls({
         >
           <PopoverTitle className="sr-only">缩放</PopoverTitle>
           {error && (
-            <p role="alert" className="px-2 text-xs text-destructive">
-              {error}
-            </p>
+            <FeedbackToast message={error} onDismiss={() => setError("")} />
           )}
           {actions.map(({ label, shortcut, run }) => (
             <Button

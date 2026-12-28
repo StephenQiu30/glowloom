@@ -41,7 +41,7 @@ jest.doMock("@/components/auth/session", () => ({
   revokeSession: mockFn(),
 }));
 
-const { render: renderWithFeedback } =
+const { render: renderWithFeedback, findFeedback } =
   require("../../../../feedback") as typeof import("../../../../feedback");
 function render(ui: React.ReactNode) {
   return renderWithFeedback(ui, {
@@ -143,7 +143,7 @@ it("profile conflict preserves unsaved intent and offers reload", async () => {
   const name = await screen.findByLabelText("显示名");
   fireEvent.change(name, { target: { value: "Unsaved" } });
   fireEvent.click(screen.getByText("保存资料"));
-  expect(await screen.findByRole("alert")).toBeTruthy();
+  expect(await findFeedback()).toBeTruthy();
   expect(name).toHaveProperty("value", "Unsaved");
   expect(mocks.update).not.toHaveBeenCalled();
 });
@@ -415,7 +415,7 @@ it("a mismatched preference receipt keeps the choice open and does not announce 
     await screen.findByRole("button", { name: /主题模式.*跟随系统/ }),
   );
   fireEvent.click(screen.getByRole("radio", { name: "深色" }));
-  expect(await screen.findByRole("alert")).toBeTruthy();
+  expect(await findFeedback()).toBeTruthy();
   expect(
     screen
       .getByRole("radio", { name: "跟随系统" })
@@ -589,7 +589,7 @@ it("头像上传失败保留选图和资料，重试成功后才关闭弹窗", a
     target: { files: [new File(["pixels"], "a.webp", { type: "image/webp" })] },
   });
   fireEvent.click(screen.getByRole("button", { name: "保存资料" }));
-  await screen.findByRole("alert");
+  await findFeedback();
   expect(patched).toBe(false);
   expect(onClose).not.toHaveBeenCalled();
   expect(screen.getByLabelText("显示名")).toHaveProperty("value", "Keep draft");
@@ -627,7 +627,7 @@ it("头像绑定读回不一致不宣布成功并保留弹窗", async () => {
     target: { files: [new File(["pixels"], "a.png", { type: "image/png" })] },
   });
   fireEvent.click(screen.getByRole("button", { name: "保存资料" }));
-  expect(await screen.findByRole("alert")).toBeTruthy();
+  expect(await findFeedback()).toBeTruthy();
   expect(screen.queryByText("个人资料已保存并读回。")).toBeNull();
   expect(onClose).not.toHaveBeenCalled();
   expect(mocks.update).not.toHaveBeenCalled();

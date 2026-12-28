@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import useSWR from "swr";
 import { decideAgentShotField, getAgentShotField } from "@/api/agent";
 import { Button } from "@/components/ui/button";
+import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { isProjectID } from "@/components/projects/project";
 import { RequestError } from "@/lib/request";
 
@@ -291,9 +292,10 @@ function Decision({
         ) : null}
       </div>
       {(error || state.error) && (
-        <p role="alert" className="text-sm">
-          {error || "无法读取这项建议的决定。"}
-        </p>
+        <FeedbackToast
+          message={error || "无法读取这项建议的决定。"}
+          onDismiss={() => setError("")}
+        />
       )}
     </section>
   );

@@ -19,6 +19,7 @@ import {
   readInvitationFragment,
 } from "@/components/auth/invitation-continuity";
 import { revokeSession, useOptionalSession } from "@/components/auth/session";
+import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import {
   Confirmation,
   type ConfirmAction,
@@ -331,9 +332,10 @@ export function InvitationsPage() {
                     </p>
                   )}
                 {openError && (
-                  <p role="alert" className="text-sm">
-                    {openError}
-                  </p>
+                  <FeedbackToast
+                    message={openError}
+                    onDismiss={() => setOpenError("")}
+                  />
                 )}
                 {preview.expires_at && (
                   <p className="text-muted-foreground">

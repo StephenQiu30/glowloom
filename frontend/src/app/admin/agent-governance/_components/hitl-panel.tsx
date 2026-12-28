@@ -10,6 +10,7 @@ import {
   upsertHitlPolicy,
 } from "@/api/agentGovernance";
 import { AdminHeading } from "@/components/governance/admin-layout";
+import { toast } from "@/components/feedback/notification";
 import { Metric, Panel } from "@/components/insights/shared";
 import { isProjectID } from "@/components/projects/project";
 import { Button } from "@/components/ui/button";
@@ -261,7 +262,6 @@ export function HitlPanel() {
     projectId: "",
     runId: "",
   });
-  const [invalid, setInvalid] = useState(false);
   return (
     <>
       <AdminHeading
@@ -280,11 +280,10 @@ export function HitlPanel() {
             (projectId && !isProjectID(projectId)) ||
             (runId && (!projectId || !isProjectID(runId)))
           ) {
-            setInvalid(true);
+            toast.error("请输入有效的项目和运行 ID");
             return;
           }
           setScope({ projectId, runId });
-          setInvalid(false);
         }}
       >
         <TextField
@@ -301,11 +300,6 @@ export function HitlPanel() {
         />
         <Button type="submit">查询</Button>
       </form>
-      {invalid && (
-        <p role="alert" className="text-sm text-destructive">
-          请输入有效的项目和运行 ID
-        </p>
-      )}
       {scope.runId && (
         <Panel title="业务决定与费用" description={scope.runId}>
           <Review {...scope} />

@@ -5,7 +5,6 @@ import useSWR from "swr";
 import { ClipboardCheck, Coins, RefreshCw } from "lucide-react";
 import { HeaderNavigation } from "@/components/layout/header-navigation";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
-import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
 import { ContentState } from "@/components/layout/content-state";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import {
@@ -48,7 +47,6 @@ type Action = "fund" | "reconcile";
 export function CreditManagement({ actorID }: { actorID: string }) {
   const [accessLost, setAccessLost] = useState(false);
   const [tab, setTab] = useState<keyof typeof tabs>("accounts");
-  const [receipt, setReceipt] = useState<API.CreditGrantOrder>();
   const [revision, refresh] = useState(0);
   const [action, setAction] = useState<Action>();
   const [attempt, setAttempt] = useState("");
@@ -72,10 +70,25 @@ export function CreditManagement({ actorID }: { actorID: string }) {
   );
   const denied =
     error instanceof RequestError && [401, 403].includes(error.status);
-  if ((denied || accessLost) && (action || receipt)) {
+  if ((denied || accessLost) && action) {
     setAction(undefined);
-    setReceipt(undefined);
     setDiscard(false);
+  }
+  function notifyGrantReceipt(order: API.CreditGrantOrder) {
+    toast.success(
+      `${order.recipient_label} 已到账 ${order.credits.toLocaleString("zh-CN")} 积分`,
+      {
+        id: `credit-grant-receipt:${order.id}`,
+        description: order.event_id ? (
+          <span className="flex flex-col gap-0.5 break-all">
+            <span>发放单 {order.id}</span>
+            <span>钱包流水 {order.event_id}</span>
+          </span>
+        ) : (
+          <span className="break-all">发放单 {order.id}</span>
+        ),
+      },
+    );
   }
   function checkAccess(error: unknown) {
     if (error instanceof RequestError && [401, 403].includes(error.status))
@@ -177,17 +190,6 @@ export function CreditManagement({ actorID }: { actorID: string }) {
             {billingActions}
           </PageActionToolbar>
         )}
-        {receipt && (
-          <Alert role="status">
-            <AlertTitle>
-              {receipt.recipient_label} 已到账{" "}
-              {receipt.credits.toLocaleString("zh-CN")} 积分
-            </AlertTitle>
-            <AlertDescription className="break-all">
-              发放单 {receipt.id} · 钱包流水 {receipt.event_id}
-            </AlertDescription>
-          </Alert>
-        )}
         {accessLost ? (
           <ReadState error="forbidden" retry={refreshBilling} />
         ) : (
@@ -281,7 +283,7 @@ export function CreditManagement({ actorID }: { actorID: string }) {
               {action === "fund" ? (
                 <CreditsForm
                   onIssued={(order) => {
-                    setReceipt(order);
+                    notifyGrantReceipt(order);
                     close();
                     refreshBilling();
                   }}
