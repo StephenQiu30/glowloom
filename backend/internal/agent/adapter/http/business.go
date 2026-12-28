@@ -70,6 +70,8 @@ func send(c *gin.Context, value any, err error) {
 		status, code = 409, "agent_private_canvas_target_required"
 	case errors.Is(err, domain.ErrNotFound):
 		status, code = 404, "agent_not_found"
+	case errors.Is(err, identity.ErrSessionInvalid):
+		status, code = 401, "unauthorized"
 	case errors.Is(err, identity.ErrForbidden):
 		status, code = 403, "forbidden"
 	case errors.Is(err, domain.ErrGrant):

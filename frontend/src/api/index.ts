@@ -3,6 +3,7 @@
 // API 更新时间：
 // API 唯一标识：
 import * as media from "./media";
+import * as agent from "./agent";
 import * as aiGateway from "./aiGateway";
 import * as dataCenter from "./dataCenter";
 import * as analytics from "./analytics";
@@ -14,7 +15,6 @@ import * as canvases from "./canvases";
 import * as canvasAssistant from "./canvasAssistant";
 import * as projects from "./projects";
 import * as script from "./script";
-import * as agent from "./agent";
 import * as mediaDepths from "./mediaDepths";
 import * as mediaExports from "./mediaExports";
 import * as models from "./models";
@@ -36,6 +36,7 @@ import * as workspace from "./workspace";
 import * as works from "./works";
 export default {
   media,
+  agent,
   aiGateway,
   dataCenter,
   analytics,
@@ -47,7 +48,6 @@ export default {
   canvasAssistant,
   projects,
   script,
-  agent,
   mediaDepths,
   mediaExports,
   models,

@@ -120,6 +120,23 @@ declare namespace API {
     expected_split_revision?: number;
   };
 
+  type AgentHistoryItem = {
+    canvas_id?: string;
+    id: string;
+    independent_media: boolean;
+    pinned: boolean;
+    project_id: string;
+    title: string;
+    writable: boolean;
+  };
+
+  type AgentHistoryPage = {
+    actor_id: string;
+    items: AgentHistoryItem[];
+    next_cursor?: string;
+    scope_id: string;
+  };
+
   type AgentMemoryPreference = {
     id?: string;
     pref_key?: string;
@@ -4704,6 +4721,13 @@ declare namespace API {
     page?: number;
     /** 每页数量 */
     limit?: number;
+  };
+
+  type listAgentHistoryParams = {
+    /** 页大小，默认20，最大50 */
+    limit?: number;
+    /** 历史游标 */
+    cursor?: string;
   };
 
   type listAgentMemoryPreferencesParams = {

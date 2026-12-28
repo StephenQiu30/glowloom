@@ -11,6 +11,13 @@ import (
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
+// HistoryProject carries only the current route and write authority for a readable project.
+type HistoryProject struct {
+	IndependentMedia  bool
+	IndependentCanvas bool
+	Writable          bool
+}
+
 // ConversationOperation is an owner-verified receipt from the direct editor.
 type ConversationOperation struct {
 	AcceptedAt   time.Time

@@ -189,18 +189,30 @@ func serveCanvasMCP(t *testing.T, env nodeEnvironment, boundary *agentwire.Bound
 	server := httptest.NewServer(api)
 	t.Cleanup(server.Close)
 	runtime := canvasfixture.RuntimeClient(t)
-	pb.RegisterCanvasLifecycleServer(rpc, canvaswire.NewLifecycleServer(pgcanvas.NewServiceLifecycle(db), lifecycleToken).WithMutations(db, runtime))
-	socketServer := canvaswire.NewAuthorityServer(boundary.Store, nil, authToken, server.URL).WithGrantProjectAuthority(canvaswire.WorkspaceGrantProjectAuthority(env.db)).WithMediaFacts(env.db)
-	if live != nil {
-		socketServer.WithProjectSocketAuthority(live.authorize)
-	}
-	pb.RegisterCanvasAuthorityServer(rpc, socketServer)
-	go func() { _ = rpc.Serve(listener) }()
-	t.Cleanup(rpc.Stop)
 	origin := "grpc://" + listener.Addr().String()
 	authority, err := canvaswire.NewAuthorityClient(origin, authToken)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = authority.Close() })
+	owner := canvaswire.NewLifecycleServer(pgcanvas.NewServiceLifecycle(db), lifecycleToken).WithMutations(db, runtime)
+	socketServer := canvaswire.NewAuthorityServer(boundary.Store, nil, authToken, server.URL).WithGrantProjectAuthority(canvaswire.WorkspaceGrantProjectAuthority(env.db)).WithMediaFacts(env.db)
+	if live != nil {
+		socketServer.WithProjectSocketAuthority(live.authorize)
+		// Drafts commit over the lifecycle RPC, scenes over MCP. Both wake
+		// the same live room in production, without waiting for a heartbeat.
+		signal := live.bind(db, runtime, authority)
+		owner.WithNotifications(signal)
+		observer := notify
+		notify = func(id uuid.UUID) {
+			signal(id)
+			if observer != nil {
+				observer(id)
+			}
+		}
+	}
+	pb.RegisterCanvasLifecycleServer(rpc, owner)
+	pb.RegisterCanvasAuthorityServer(rpc, socketServer)
+	go func() { _ = rpc.Serve(listener) }()
+	t.Cleanup(rpc.Stop)
 	lifecycle, err := canvaswire.NewLifecycleClient(origin, lifecycleToken)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = lifecycle.Close() })
@@ -210,16 +222,6 @@ func serveCanvasMCP(t *testing.T, env nodeEnvironment, boundary *agentwire.Bound
 		require.Equal(t, canvas.ProjectRegistered, state)
 	}
 	boundary.WithCanvasBindings(lifecycle)
-	if live != nil {
-		signal := live.bind(db, runtime, authority)
-		observer := notify
-		notify = func(id uuid.UUID) {
-			signal(id)
-			if observer != nil {
-				observer(id)
-			}
-		}
-	}
 	api.Any("/internal/canvas-mcp", gin.WrapH(agentwire.NewIndependentCanvasMCP(db, authority, runtime, notify)))
 	canvasAgent := gin.WrapH(agentwire.NewCanvasImageAgent(db, authority))
 	api.GET(agenthttp.CanvasAgentCardPath, canvasAgent)

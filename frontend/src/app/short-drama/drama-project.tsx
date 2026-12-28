@@ -1286,7 +1286,8 @@ function ProjectWorkspace(
               {mainCanvasID && (
                 <OptionSelect
                   label="切换画布"
-                  className="h-7 max-w-32 min-w-0 rounded-none border-0 border-l bg-transparent px-2 text-muted-foreground shadow-none dark:bg-transparent"
+                  size="sm"
+                  className="max-w-32 min-w-0 rounded-none border-0 border-l bg-transparent px-2 text-muted-foreground shadow-none dark:bg-transparent"
                   disabled={locked}
                   value={mainCanvasID}
                   options={(choices.length
@@ -1910,6 +1911,7 @@ function ProjectWorkspace(
                 />
               ) : script.data ? (
                 <ScriptPanel
+                  onAnalysis={proceedEpisode}
                   lockedEpisodes={episodes.filter((e) =>
                     outline.data?.locked_episode_ids?.includes(e.id),
                   )}

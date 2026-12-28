@@ -1,5 +1,5 @@
 "use client";
-import { useLayoutEffect, useState, useMemo } from "react";
+import { useLayoutEffect, useState, useMemo, type RefObject } from "react";
 import {
   createEditor,
   CanvasSession,
@@ -20,6 +20,7 @@ type Bindings = {
   ) => void;
   model: ReturnType<typeof CanvasSession.bindDocument>;
   viewport: ViewportTransform;
+  viewportPointerOwner: RefObject<boolean>;
   size: { width: number; height: number };
   integration?: CanvasDocumentIntegration;
   navigate: (next: ViewportTransform) => void;
@@ -55,11 +56,13 @@ function workspacePlugin(initial: Bindings) {
   function writable() {
     if (editor.getState().readOnly) throw new Error("CANVAS_READ_ONLY");
   }
-  function update(next: Bindings) {
+  function update(next: Bindings, navigating = false) {
     host = next;
     editor.updateViewportSize(host.size.width, host.size.height);
     configure({
-      viewport: host.viewport,
+      // Collaboration can render the document between camera frames. The
+      // editor's culling window may lag behind the active pointer.
+      viewport: navigating ? store.getSnapshot().viewport : host.viewport,
       navigate: host.navigate,
       readOnly: !!host.integration?.frozen,
       history: host.integration?.undo,
@@ -174,7 +177,9 @@ function workspacePlugin(initial: Bindings) {
 }
 export function useWorkspacePlugin(bindings: Bindings) {
   const [binding] = useState(() => workspacePlugin(bindings));
-  useLayoutEffect(() => binding.update(bindings));
+  useLayoutEffect(() =>
+    binding.update(bindings, bindings.viewportPointerOwner.current),
+  );
   const extensions = bindings.integration?.plugins;
   const plugins = useMemo(
     () => [binding.commands, ...(extensions ?? [])],

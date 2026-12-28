@@ -1,5 +1,6 @@
 import {CanvasTextBindings} from './text-bindings.js';
 import * as Y from 'yjs';
+import {readAppendedNodes} from '../document/reader.js';
 import type {
   CanvasGraphShape,
   CanvasRestoration,
@@ -365,7 +366,7 @@ export class CollaborationSession<
       const slots: number[] = [];
       const next = before && readLayoutNodes(doc, tx, before, field, slots);
       this.confirmedGraph =
-        next ?? (before && this.readContent(doc, tx, before, slots));
+        next ?? (before && this.readContent(doc, tx, before, slots, true));
       if (
         !before ||
         !next ||
@@ -403,8 +404,11 @@ export class CollaborationSession<
     tx: Y.Transaction,
     before: CanvasSnapshot<G>,
     slots: number[],
+    remote: boolean,
   ) {
-    const after = readContentNodes(doc, tx, before, slots);
+    const after =
+      readContentNodes(doc, tx, before, slots) ??
+      (remote ? readAppendedNodes(doc, tx, before, slots) : undefined);
     if (after && this.positionLog) {
       const put = this.positionLog.put;
       // A binary delta alone cannot prove that the resulting JSON is safe
@@ -458,7 +462,8 @@ export class CollaborationSession<
       const field = layoutField(transaction);
       const layout = readLayoutNodes(doc, transaction, before, field, slots);
       const content =
-        !layout && this.readContent(doc, transaction, before, slots);
+        !layout &&
+        this.readContent(doc, transaction, before, slots, origin === REMOTE);
       const after = layout || content || readCanvasDocument<G>(doc);
       this.observedSnapshot = after;
       this.revision++;
@@ -1882,16 +1887,23 @@ export class CollaborationSession<
     if (this.positionLog && previous !== this.confirmedGraph) {
       // Extend an immutable base only with complete, checked node edits.
       const log = this.positionLog;
+      const appended =
+        this.confirmedGraph &&
+        this.confirmedGraph.graph.nodes.length > previous.graph.nodes.length;
       if (
         !this.confirmedGraph ||
         message.snapshot ||
-        update.length > 8192 ||
+        update.length > (appended ? maxFoldedBytes : 8192) ||
         incoming !== current + 1n ||
         this.committed.store.pendingStructs ||
         this.committed.store.pendingDs
       ) {
         this.positionLog = undefined;
-      } else if (log.tail.length >= maxPositionTail) {
+      } else if (
+        log.tail.length >= maxPositionTail ||
+        (update.length > 8192 && log.tail.length)
+      ) {
+        // Only the first entry may be larger than a regular position delta.
         // Continuous drags may never leave an idle window for a new Blob.
         // Fold only the confirmed clocks since its creation. Pending local
         // changes and the exact in-flight request stay separate.

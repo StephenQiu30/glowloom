@@ -92,7 +92,7 @@ it.each([0.25, 0.71, 1, 1.36])(
       "[data-canvas-connection-glyph]",
     )!;
     expect(glyph.style.transform).toBe(
-      "translate3d(30px, 60px, 0) scale(1) translate(-50%, -50%)",
+      "translate(30px, 60px) scale(1) translate(-50%, -50%)",
     );
     expect(glyph.style.width).toBe("20px");
     const button = screen.getByRole("button", {

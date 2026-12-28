@@ -3,6 +3,21 @@
 import { request } from "@/lib/request";
 import type { RequestOptions } from "@/lib/request";
 
+/** 当前空间我的对话历史 GET /api/agent/history */
+export async function listAgentHistory(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.listAgentHistoryParams,
+  options?: RequestOptions,
+) {
+  return request<API.AgentHistoryPage>("/api/agent/history", {
+    method: "GET",
+    params: {
+      ...params,
+    },
+    ...(options || {}),
+  });
+}
+
 /** 读取 Agent 积分提醒设置 GET /api/me/agent/reminder-settings */
 export async function getAgentReminderSettings(options?: RequestOptions) {
   return request<API.ReminderSettings>("/api/me/agent/reminder-settings", {

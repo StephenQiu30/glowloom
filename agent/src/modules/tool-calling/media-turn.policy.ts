@@ -234,18 +234,31 @@ export function requestsDirectChoice(goal: string) {
   );
 }
 
-function storyboardGoal(goal: string) {
-  return unquotedGoal(goal)
+// A standalone ban on rendering does not cancel a written shot list.
+// Keep mixed requests and all canvas/tool restrictions for the normal checks.
+function storyboardInstruction(goal: string) {
+  const instruction = unquotedGoal(goal);
+  if (!/(?:分镜|镜头|[一二两三四五六七八九十百几\d]\s*镜)/u.test(instruction))
+    return instruction;
+  return instruction.replace(
+    /(^|[，,。！!；;])\s*(?:请)?(?:不要|禁止|无需|不用|别|不)(?:生成(?:任何)?(?:图片|图像|视频|音频|媒体)(?:[、或和及与](?:图片|图像|视频|音频))*|调用媒体生成工具)\s*(?=$|[，,。！!；;])/gu,
+    '$1',
+  );
+}
+
+function storyboardGoal(instruction: string) {
+  return instruction
     .replace(/\s+/gu, '')
     .replace(/拆(?:分|解)(?:成|为)/gu, '拆成')
     .replace(/(?:改编|改写|转换?|做|写)(?:成|为)/gu, '生成');
 }
 
 export function storyboardDiscussion(goal: string) {
-  const text = storyboardGoal(goal);
+  const instruction = storyboardInstruction(goal);
+  const text = storyboardGoal(instruction);
   return (
     !permitsCanvasWrite(turnLimit(goal)) ||
-    requestsMedia(goal) ||
+    requestsMedia(instruction) ||
     plainTextRequest(text) ||
     /(?:不|别|无需|禁止).{0,12}(?:画布|节点)/u.test(text) ||
     /(?:他|她|对方|有人)(?:说|让|要|请|建议)[^。！?？；]{0,12}(?:拆|生成|创作|制作|设计|写|做)/u.test(
@@ -267,9 +280,9 @@ export function storyboardDiscussion(goal: string) {
 // storyboard skill. Quoted scripts, questions and follow-up edits cannot.
 export function requestsStoryboard(goal: string) {
   if (storyboardDiscussion(goal)) return false;
-  const text = storyboardGoal(goal);
+  const text = storyboardGoal(storyboardInstruction(goal));
   if (/^(?:剧本|原文|台词|对白)[：:]|不要/u.test(text)) return false;
-  return /(?:拆(?:解|出|成|为)?|生成|创作|制作|设计|写出?|做)(?:(?:[一二两三四五六七八九十百几\d]+(?:个|组|份|张|镜|段)?)?(?:分镜(?:脚本|表|头脚本)?|镜头表?)|[一二两三四五六七八九十百几\d]+镜)(?=$|[，,。：:！!；;]|并|放|按|用|每|写|共|总)/u.test(
+  return /(?:拆(?:解|出|成|为)?|生成|创作|制作|设计|写出?|做)(?:(?:[一二两三四五六七八九十百几\d]+(?:个|组|份|张|镜|段)?)?(?:(?:文字|文本)?分镜(?:脚本|表|头脚本)?|镜头表?)|[一二两三四五六七八九十百几\d]+镜)(?=$|[，,。：:！!；;]|并|放|按|用|每|写|共|总)/u.test(
     text,
   );
 }
@@ -277,7 +290,7 @@ export function requestsStoryboard(goal: string) {
 // Only an unambiguous total is a delivery constraint. An ordinal, a range
 // or quoted material does not set how many nodes the author requested.
 export function requestedShotCount(goal: string) {
-  const text = storyboardGoal(goal);
+  const text = storyboardGoal(storyboardInstruction(goal));
   if (
     /(?:每[场集段]|左右|大约|大概|至少|最多|不超过|以上|以下|备选|分别)/u.test(
       text,
@@ -286,7 +299,7 @@ export function requestedShotCount(goal: string) {
     return;
   const matches = [
     ...text.matchAll(
-      /(?:^|[，,。：:！!；;]|拆(?:解|出|成|为)?|生成|创作|制作|设计|写出?|做|总共|共计?|总计|需要|给我)([一二两三四五六七八九十百\d]+)(?:个)?(?:分镜(?:头)?|镜头|镜)(?=$|[，,。：:！!；;]|分镜|并|表|脚本|按|用|每)/gu,
+      /(?:^|[，,。：:！!；;]|拆(?:解|出|成|为)?|生成|创作|制作|设计|写出?|做|总共|共计?|总计|需要|给我)([一二两三四五六七八九十百\d]+)(?:个)?(?:(?:文字|文本)?分镜(?:头)?|镜头|镜)(?=$|[，,。：:！!；;]|分镜|并|表|脚本|按|用|每)/gu,
     ),
   ];
   if (matches.length !== 1) return;

@@ -1,7 +1,11 @@
 "use client";
 import type { CanvasSceneController } from "./canvas-scene";
 import { isShotVideo } from "@/components/canvas/lib/shot-video";
-import { canvasDetail } from "../lib/canvas-overview";
+import {
+  canReuseCanvasWindow,
+  canvasDetail,
+  retainAdjacentShots,
+} from "../lib/canvas-overview";
 import { CanvasOverview } from "./canvas-overview";
 import { canvasAudioComposerForPersistence } from "../lib/canvas-audio-connection-capability.ts";
 import { createCanvasCharacter } from "../lib/canvas-character-creation.ts";
@@ -48,6 +52,7 @@ import {
   zoomAt,
   Canvas,
   CanvasSession,
+  useValue,
   editorShortcut,
   InfiniteCanvas,
   type CanvasViewportInput,
@@ -125,6 +130,7 @@ import {
   useSyncExternalStore,
 } from "react";
 
+import { useShallow } from "zustand/react/shallow";
 import {
   CanvasPreviewRenewal,
   useCanvasFilePreviews,
@@ -242,7 +248,7 @@ import {
   commitCanvasGraphResult,
   type CanvasGraphResult,
 } from "../lib/canvas-graph-commit.ts";
-import { WorkspaceStage } from "./workspace-stage";
+import { LiveWorkspaceStage } from "./workspace-stage";
 import { registerBuiltinNodes } from "../nodes/builtin-nodes.tsx";
 import { useAppFeedback } from "@/components/canvas/runtime/components/feedback/app-feedback-provider";
 import { NODE_SPECS, getNodeSpec } from "../constants/canvas.ts";
@@ -474,18 +480,22 @@ export default function CanvasPage({
 
 function PresenceLayer({
   render,
-  bounds,
-  zoom,
+  size,
   nodes,
   navigate,
 }: {
   render: NonNullable<CanvasDocumentIntegration["presenceOverlay"]>;
-  bounds: { left: number; top: number; right: number; bottom: number };
-  zoom: number;
+  size: { width: number; height: number };
   nodes: ReadonlyMap<string, CanvasNodeData>;
   navigate: (next: ViewportTransform) => boolean;
 }) {
-  return render(bounds, zoom, nodes, navigate);
+  const viewport = useValue((editor) => editor.getCamera());
+  return render(
+    canvasViewBounds(viewport, size, 0),
+    viewport.k,
+    nodes,
+    navigate,
+  );
 }
 
 function CharacterStudioLayer({
@@ -565,10 +575,15 @@ function CanvasWorkspace({
     currentGraph,
     currentGraph,
   );
+  const selectHistory = useShallow((store: CanvasSession) => {
+    const { tool, selection, canUndo, canRedo } = store.getSnapshot();
+    return { tool, selection, canUndo, canRedo };
+  });
+  const readHistory = () => selectHistory(model.store);
   const historyState = useSyncExternalStore(
     model.store.subscribe,
-    model.store.getSnapshot,
-    model.store.getSnapshot,
+    readHistory,
+    readHistory,
   );
   const canvasTool = historyState.tool;
   const setNodesState = useCallback(
@@ -993,9 +1008,6 @@ function CanvasWorkspace({
   const focusAnimRef = useRef<number | null>(null);
   const connectingParamsRef = useRef(connectingParams);
   const viewportPointerOwner = useRef(false);
-  const onViewportPointerOwnerChange = useCallback((active: boolean) => {
-    viewportPointerOwner.current = active;
-  }, []);
   const connectionDragRef = useRef<CanvasConnectionDrag | null>(null);
   const [connectionDragging, setConnectionDragging] = useState(false);
   const connectionTargetNodeIdRef = useRef(connectionTargetNodeId);
@@ -1116,7 +1128,7 @@ function CanvasWorkspace({
     nodesRef.current = nodes;
     connectionsRef.current = connections;
     selectedNodeIdsRef.current = selectedNodeIds;
-    viewportRef.current = viewport;
+    if (!viewportPointerOwner.current) viewportRef.current = viewport;
     connectingParamsRef.current = connectingParams;
     connectionTargetNodeIdRef.current = connectionTargetNodeId;
     pendingConnectionCreateRef.current = pendingConnectionCreate;
@@ -1862,6 +1874,7 @@ function CanvasWorkspace({
       viewportLayer,
     ],
   );
+  const [lastWindow, setLastWindow] = useState<string[]>([]);
   const { details: visibleNodes, overview } = useMemo(() => {
     const visible = new Map(
       spatialIndex.query(viewBounds).map((node) => [node.id, node]),
@@ -1878,12 +1891,22 @@ function CanvasWorkspace({
       const node = nodeById.get(id);
       if (node) visible.set(id, node);
     });
+    retainAdjacentShots(visible, lastWindow, nodeById, viewBounds, viewport.k);
     const rows = [...visible.values()]
       .filter((node) => !hiddenContainerMembers.has(node.id))
       .sort((a, b) => (nodeOrder.get(a.id) ?? 0) - (nodeOrder.get(b.id) ?? 0));
-    return canvasDetail(rows, viewport.k, selectedNodeIds, pinnedIds);
+    return canvasDetail(
+      rows,
+      viewport.k,
+      selectedNodeIds,
+      pinnedIds,
+      lastWindow,
+      viewportBounds,
+    );
   }, [
     viewport.k,
+    lastWindow,
+    viewportBounds,
     hiddenContainerMembers,
     spatialIndex,
     viewBounds,
@@ -2911,6 +2934,29 @@ function CanvasWorkspace({
       ? JSON.stringify([linkedNode, ...linkedBatch])
       : linkedNode);
   const linkedShotVideo = linkedNode && isShotVideo(nodeById.get(linkedNode));
+  const takeCamera = useCallback(() => {
+    focusedLink.current = linkKey;
+    if (focusAnimRef.current !== null) {
+      cancelAnimationFrame(focusAnimRef.current);
+      focusAnimRef.current = null;
+    }
+    integrationRef.current?.onManualViewport?.();
+  }, [linkKey]);
+  const onViewportPointerOwnerChange = useCallback(
+    (active: boolean) => {
+      viewportPointerOwner.current = active;
+      if (!active) return;
+      // The workspace saw pointerdown first. Navigation never starts a draft.
+      pressedCanvasPointers.current.clear();
+      setSelectionBeforePress(null);
+      setContextMenu(null);
+      takeCamera();
+    },
+    [takeCamera],
+  );
+  useLayoutEffect(() => {
+    if (viewportPointerOwner.current) focusedLink.current = linkKey;
+  }, [linkKey]);
   useEffect(() => {
     if (!linkedNode) {
       focusedLink.current = undefined;
@@ -2925,6 +2971,9 @@ function CanvasWorkspace({
     )
       return;
     const frame = requestAnimationFrame(() => {
+      // A manual pan may have consumed this request since the frame was queued.
+      if (focusedLink.current === linkKey || viewportPointerOwner.current)
+        return;
       focusedLink.current = linkKey;
       if (linkedBatch?.length && (frameOnlyIDs || linkedBatch.length > 1)) {
         // The Agent receipt may precede Yjs. Frame the committed card sizes once the whole batch arrives.
@@ -2973,20 +3022,41 @@ function CanvasWorkspace({
       containerRef.current.focus({ preventScroll: true });
   }, []);
 
+  const commitCameraWindow = (next: ViewportTransform) => {
+    setLastWindow(
+      next.k === viewport.k ? visibleNodes.map((node) => node.id) : [],
+    );
+    setViewport(next);
+  };
   const sdk = useWorkspacePlugin({
     captureSelection,
     insertFragment,
     model,
     viewport,
+    viewportPointerOwner,
     size,
     integration: documentIntegration,
 
     navigate: (next) => {
+      // Anchored panels must follow the live camera even inside the overscan.
+      if (
+        viewportPointerOwner.current &&
+        !selectedNodeIds.size &&
+        !dialogNodeId &&
+        canReuseCanvasWindow(
+          viewport,
+          next,
+          size,
+          viewportBounds.left - viewBounds.left,
+          visibleNodes.length,
+        )
+      )
+        return;
       if (focusAnimRef.current) {
         cancelAnimationFrame(focusAnimRef.current);
         focusAnimRef.current = null;
       }
-      setViewport(next);
+      commitCameraWindow(next);
       setContextMenu(null);
     },
     admit: (graph) => admitGraph(graph.nodes, graph.connections),
@@ -5380,7 +5450,10 @@ function CanvasWorkspace({
         )
           return;
         clearPressClick(event.pointerId);
-        if (!target.closest("[data-canvas-no-zoom]")) {
+        if (
+          !viewportPointerOwner.current &&
+          !target.closest("[data-canvas-no-zoom]")
+        ) {
           const pressed = pressedCanvasPointers.current;
           if (pressed.size === 0)
             setSelectionBeforePress(selectedNodeIdsRef.current);
@@ -5446,7 +5519,12 @@ function CanvasWorkspace({
         data-canvas-text-editing={textEditorId ? true : undefined}
         className="canvas-editor-viewport @container/canvas relative isolate min-w-0 flex-1 overflow-clip"
         onPointerMoveCapture={(event) => {
-          if (containerRef.current?.contains(event.target as Node))
+          // The point held by a pan stays fixed in world coordinates. Avoid
+          // forcing layout and sending stale cursor positions between frames.
+          if (
+            !viewportPointerOwner.current &&
+            containerRef.current?.contains(event.target as Node)
+          )
             documentIntegration?.onCursor?.(
               screenToCanvas(event.clientX, event.clientY),
             );
@@ -5487,7 +5565,7 @@ function CanvasWorkspace({
         }}
       >
         <CanvasPreviewRenewal.Provider value={renewPreview}>
-          <WorkspaceStage
+          <LiveWorkspaceStage
             Viewport={Viewport}
             scene={{
               editor: sceneController,
@@ -5669,7 +5747,6 @@ function CanvasWorkspace({
               ),
             }}
             containerRef={containerRef}
-            viewport={viewport}
             minimap={minimap}
             input={{
               onPointerOwnerChange: onViewportPointerOwnerChange,
@@ -5677,16 +5754,27 @@ function CanvasWorkspace({
               claimPinch: claimViewportPinch,
               rejectPress: ignorePressClick,
             }}
-            onViewportPreview={previewViewport}
+            onViewportPreview={(next) => {
+              if (!viewportPointerOwner.current) takeCamera();
+              viewportRef.current = next;
+              previewViewport(next);
+            }}
             onViewportMotionChange={setViewportMoving}
             tool={canvasTool}
             backgroundMode={backgroundMode}
             onViewportChange={(next) => {
-              if (focusAnimRef.current) {
-                cancelAnimationFrame(focusAnimRef.current);
-                focusAnimRef.current = null;
+              const camera = sdk.editor.getCamera();
+              // A released pointer can repeat the last RAF position. The SDK
+              // skips identical cameras, but the layout still has to catch up.
+              if (
+                !viewportPointerOwner.current &&
+                camera.x === next.x &&
+                camera.y === next.y &&
+                camera.k === next.k
+              ) {
+                commitCameraWindow(next);
+                return;
               }
-              integrationRef.current?.onManualViewport?.();
               sdk.editor.setCamera(next);
             }}
             onBackgroundPointerDown={(event) => {
@@ -5729,8 +5817,7 @@ function CanvasWorkspace({
             {documentIntegration?.presenceOverlay && (
               <PresenceLayer
                 render={documentIntegration.presenceOverlay}
-                bounds={viewportBounds}
-                zoom={viewport.k}
+                size={size}
                 nodes={presenceNodes}
                 navigate={visitActivity}
               />
@@ -5881,7 +5968,7 @@ function CanvasWorkspace({
                 onClose={() => setNodeCreatePosition(null)}
               />
             ) : null}
-          </WorkspaceStage>
+          </LiveWorkspaceStage>
         </CanvasPreviewRenewal.Provider>
 
         {referencePickerNodeId ? (

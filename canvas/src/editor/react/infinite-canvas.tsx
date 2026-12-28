@@ -100,6 +100,7 @@ type CanvasViewportGesture = {
       contact: CanvasContact;
       start: Position;
       touch: boolean;
+      spacePan: boolean;
       canDeselect: boolean;
     }
   | {
@@ -210,19 +211,23 @@ export function InfiniteCanvas({
   const deselectRef = useRef(onCanvasDeselect);
   const frameRef = useRef<number | null>(null);
   const nextViewportRef = useRef<ViewportTransform | null>(null);
-  const [isSpacePressed, setIsSpacePressed] = useState(false);
+  const [isSpacePressed, showPanCursor] = useState(false);
+  const spacePressed = useRef(false);
+  // The pointer can arrive in the same frame as the key, before React paints.
+  const setSpacePressed = useCallback((pressed: boolean) => {
+    spacePressed.current = pressed;
+    showPanCursor(pressed);
+  }, []);
   const [isNavigating, setIsNavigating] = useState(false);
   const [wheelMoving, setWheelMoving] = useState(false);
   const wheelIdle = useRef<ReturnType<typeof setTimeout> | null>(null);
   const wheelIdleFrame = useRef<number | null>(null);
-  const onPointerOwnerChange = input?.onPointerOwnerChange;
-  const updateGesture = useCallback(
-    (gesture: CanvasViewportGesture | null) => {
-      gestureRef.current = gesture;
-      onPointerOwnerChange?.(gesture !== null);
-    },
-    [onPointerOwnerChange],
-  );
+  const ownerRef = useRef(input?.onPointerOwnerChange);
+  const updateGesture = useCallback((gesture: CanvasViewportGesture | null) => {
+    const wasActive = gestureRef.current !== null;
+    gestureRef.current = gesture;
+    if (wasActive !== (gesture !== null)) ownerRef.current?.(!wasActive);
+  }, []);
   function clearViewportFrame() {
     if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
     frameRef.current = null;
@@ -252,11 +257,17 @@ export function InfiniteCanvas({
     clearViewportFrame();
     releaseGesture();
     setIsNavigating(false);
-    document.body.style.cursor = '';
     viewportRef.current = next;
     previewRef.current?.(next);
     changeRef.current(next);
   });
+  function interruptedViewport(gesture: CanvasViewportGesture) {
+    // Space pans are local navigation. Use the last valid move, even before its
+    // animation frame. Cancellation events can report unrelated coordinates.
+    return gesture.kind === 'pan' && gesture.spacePan
+      ? (nextViewportRef.current ?? viewportRef.current)
+      : gesture.rollback;
+  }
   const finishGesture = useEffectEvent((event: PointerEvent) => {
     const gesture = gestureRef.current;
     if (!gesture) return;
@@ -268,8 +279,8 @@ export function InfiniteCanvas({
     )
       return;
     if (event.type !== 'pointerup') {
-      settleGesture(gesture.rollback);
-      if (event.type === 'pointercancel') setIsSpacePressed(false);
+      settleGesture(interruptedViewport(gesture));
+      if (event.type === 'pointercancel') setSpacePressed(false);
       return;
     }
     const next = moveGesture(gesture, contact, event);
@@ -290,6 +301,7 @@ export function InfiniteCanvas({
         initial: next,
         rollback: gesture.rollback,
         touch: true,
+        spacePan: false,
         canDeselect: false,
       });
       releaseCapture(gesture.target, contact.id);
@@ -299,11 +311,13 @@ export function InfiniteCanvas({
     settleGesture(next);
     if (gesture.kind === 'pan' && gesture.canDeselect) deselectRef.current?.();
   });
-  const resetViewportInput = useEffectEvent(() => {
+  const resetViewportInput = useEffectEvent((cancel = false) => {
     touchCandidate.current = null;
-    if (gestureRef.current) settleGesture(gestureRef.current.rollback);
+    const gesture = gestureRef.current;
+    if (gesture)
+      settleGesture(cancel ? gesture.rollback : interruptedViewport(gesture));
     else clearViewportFrame();
-    setIsSpacePressed(false);
+    setSpacePressed(false);
   });
   useEffect(() => {
     onViewportMotionChange?.(isNavigating || wheelMoving);
@@ -318,11 +332,20 @@ export function InfiniteCanvas({
   );
 
   useLayoutEffect(() => {
-    viewportRef.current = viewport;
+    // A simultaneous document render must not replace an in-flight gesture.
+    if (!gestureRef.current && !nextViewportRef.current)
+      viewportRef.current = viewport;
+    ownerRef.current = input?.onPointerOwnerChange;
     changeRef.current = onViewportChange;
     previewRef.current = onViewportPreview;
     deselectRef.current = onCanvasDeselect;
-  }, [viewport, onViewportChange, onViewportPreview, onCanvasDeselect]);
+  }, [
+    viewport,
+    input?.onPointerOwnerChange,
+    onViewportChange,
+    onViewportPreview,
+    onCanvasDeselect,
+  ]);
 
   const minimapShown = !!renderMinimap;
   useLayoutEffect(() => {
@@ -341,26 +364,26 @@ export function InfiniteCanvas({
         gestureRef.current
       ) {
         event.preventDefault();
-        resetViewportInput();
+        resetViewportInput(true);
       }
     };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (
+        event.code !== 'Space' ||
         !isCanvasShortcut(event) ||
         !containerRef.current?.contains(event.target as Node) ||
-        event.code !== 'Space' ||
         event.ctrlKey ||
         event.metaKey ||
         event.altKey
       )
         return;
       event.preventDefault();
-      setIsSpacePressed(true);
+      setSpacePressed(true);
     };
 
     const handleKeyUp = (event: KeyboardEvent) => {
       if (event.code === 'Space') {
-        setIsSpacePressed(false);
+        setSpacePressed(false);
       }
     };
 
@@ -385,7 +408,7 @@ export function InfiniteCanvas({
       window.removeEventListener('blur', handleBlur);
       window.removeEventListener('focusin', handleFocus);
     };
-  }, [containerRef]);
+  }, [containerRef, setSpacePressed]);
 
   useEffect(() => {
     if (!isSpacePressed && !isNavigating) return;
@@ -402,7 +425,18 @@ export function InfiniteCanvas({
     const target = event.target instanceof Element ? event.target : null;
     // React portals retain ancestry; their controls and overlays are outside the canvas DOM.
     if (!target || !event.currentTarget.contains(target)) return;
-    const canNavigate = isNavigationTarget(target);
+    // Space also owns node drag handles and their nested labels or icons.
+    // Form controls, overlays and touch keep their usual ownership.
+    const spacePanOnHandle =
+      spacePressed.current &&
+      event.button === 0 &&
+      event.pointerType !== 'touch' &&
+      !!target.closest(
+        '[data-canvas-pan-handle],[data-canvas-connection-handle],[data-canvas-resize-handle]',
+      ) &&
+      !target.closest(navigationBoundary) &&
+      !hasCanvasOverlay(target.ownerDocument);
+    const canNavigate = spacePanOnHandle || isNavigationTarget(target);
     const gesture = gestureRef.current;
     const first =
       gesture?.kind === 'pan' && gesture.touch
@@ -463,7 +497,7 @@ export function InfiniteCanvas({
       return;
     }
     if (!canNavigate) return;
-    const activeTool = isSpacePressed ? 'pan' : tool;
+    const activeTool = spacePressed.current ? 'pan' : tool;
     const shouldPan =
       event.button === 1 || (event.button === 0 && activeTool === 'pan');
     // Focusing the stage first would dismiss the node's Radix popover on every press.
@@ -485,10 +519,10 @@ export function InfiniteCanvas({
         initial: viewportRef.current,
         rollback: viewportRef.current,
         touch,
+        spacePan: spacePressed.current && !touch && event.button === 0,
         canDeselect: isBackground(target),
       });
       setIsNavigating(true);
-      document.body.style.cursor = 'grabbing';
     } else if (touch && !touchCandidate.current) {
       touchCandidate.current = {
         ...contact,
@@ -552,7 +586,7 @@ export function InfiniteCanvas({
     if (
       event.defaultPrevented ||
       tool === 'pan' ||
-      isSpacePressed ||
+      spacePressed.current ||
       gestureRef.current ||
       hasCanvasOverlay(document)
     )
@@ -612,7 +646,6 @@ export function InfiniteCanvas({
       window.removeEventListener('lostpointercapture', handlePointerEnd, true);
       touchCandidate.current = null;
       releaseGesture();
-      document.body.style.cursor = '';
     };
   }, [releaseGesture, scheduleViewport]);
 
@@ -674,6 +707,7 @@ export function InfiniteCanvas({
       ref={containerRef}
       className={className}
       data-canvas-viewport
+      data-canvas-space-pan={isSpacePressed ? '' : undefined}
       tabIndex={0}
       aria-label={label}
       onKeyDown={onKeyDown}

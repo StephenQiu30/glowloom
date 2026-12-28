@@ -103,10 +103,18 @@ const evidenceChangedMessage =
 
 // Recovery and cost outcomes must survive the compact view. Use only
 // user-facing explanations, never an upstream error code or exception.
-function failureNotice(code: unknown) {
+function failureNotice(code: unknown, reason?: unknown) {
   switch (code) {
+    case "domain_contract_mismatch":
+      if (reason === "分镜格式不完整，未写入画布。请重试。")
+        return "分镜格式不完整，未写入画布。";
+      if (reason === "镜头数量与要求不符，未写入画布。请重试。")
+        return "镜头数量与要求不符，未写入画布。";
+      return;
     case "conversation_reference_unavailable":
       return "历史参考当前不可访问。请核对权限，或新建对话。";
+    case "insufficient_funds":
+      return "可用积分不足，请核对余额和冻结积分后重试。";
     case "agent_budget_exceeded":
       return "未提交生成，请核对报价后重试。";
     case "operation_not_admitted":
@@ -459,10 +467,11 @@ export function ConversationThread({
                   : undefined;
               const failureCode =
                 state.failure?.code ??
-                ("error_code" in state ? state.error_code : undefined);
+                ("error_code" in state ? state.error_code : undefined) ??
+                failedEvent?.code;
               const failure =
                 state.status === "failed"
-                  ? (failureNotice(failureCode) ??
+                  ? (failureNotice(failureCode, failedEvent?.reason) ??
                     issue?.description ??
                     evidenceFailure ??
                     episodeFailure)

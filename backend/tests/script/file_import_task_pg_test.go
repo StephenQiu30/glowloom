@@ -15,10 +15,17 @@ import (
 )
 
 func TestScriptFileImportTaskPGActualPrivateOriginalToVersion(t *testing.T) {
+	checkImportTask(t, "真实任务.txt", "数据库任务原文😀", 1)
+}
+func TestScriptFileImportTaskPGMarkdown(t *testing.T) {
+	checkImportTask(t, "draft.md", "# Notes\n## Chapter 1\nRain.\n## Chapter 2\nDawn.", 2)
+}
+func checkImportTask(t *testing.T, name, source string, want int) {
+	t.Helper()
 	db, owner := scriptTestDB(t)
 	actor, pid := scriptActorProject(t, owner)
 	storage := scriptStorage(t)
-	file := scriptDocument(t, db, storage, actor, pid, "真实任务.txt", []byte("数据库任务原文😀"))
+	file := scriptDocument(t, db, storage, actor, pid, name, []byte(source))
 	store := scriptImportStore(db, storage)
 	service := app.NewImportService(store, time.Now)
 	in := app.ImportCommand{ProjectID: pid, Key: uuid.New(), RequestID: uuid.New(), AssetIDs: []uuid.UUID{file}, RightsConfirmed: true}
@@ -44,6 +51,9 @@ func TestScriptFileImportTaskPGActualPrivateOriginalToVersion(t *testing.T) {
 		t.Fatal("duplicate command", err)
 	}
 	var count int
+	if err := owner.Raw("SELECT jsonb_array_length(boundaries) FROM script.split_set WHERE version_id=? AND kind='candidate'", *current.LatestVersionID).Scan(&count).Error; err != nil || count != want {
+		t.Fatal("candidate partitions", count, err)
+	}
 	if err := owner.Raw("SELECT count(*) FROM infra.task_work WHERE kind=? AND business_id=? AND completed_at IS NOT NULL AND epoch=1", currenttask.Import, outbox.ID.String()).Scan(&count).Error; err != nil || count != 1 {
 		t.Fatal("immutable task receipt", count, err)
 	}

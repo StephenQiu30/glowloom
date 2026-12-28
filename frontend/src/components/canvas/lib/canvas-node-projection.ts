@@ -63,16 +63,40 @@ export function projectChangedNodes(
     return;
   const byID = new Map<string, Row>();
   const nodes: Row[] = snapshot.graph.nodes;
-  for (const { slot, node } of changes) {
-    if (nodes[slot]?.id !== node.id) return;
-    byID.set(node.id, node);
-  }
-  const slots = canvasNodeSlots(nodes);
-  for (const { id } of acknowledged) {
-    if (!id) return;
-    const slot = slots.get(id);
-    if (slot === undefined || nodes[slot].id !== id) return;
-    if (!byID.has(id)) byID.set(id, nodes[slot]);
+  const append = changes[0]?.slot === nodes.length;
+  if (append) {
+    // Never mix an authoritative version change with an append. The service
+    // may return UUID order, but the editor must keep Yjs insertion order.
+    if (
+      graph.nodes.length !== nodes.length ||
+      rendered.nodes.length !== nodes.length ||
+      changes.length !== acknowledged.length ||
+      dto.nodes.length !== nodes.length + changes.length
+    )
+      return;
+    const ids = new Set(acknowledged.map((row) => row.id));
+    const slots = canvasNodeSlots(nodes);
+    for (const { slot, node } of changes) {
+      if (
+        slot !== nodes.length + byID.size ||
+        slots.has(node.id) ||
+        !ids.delete(node.id)
+      )
+        return;
+      byID.set(node.id, node);
+    }
+  } else {
+    for (const { slot, node } of changes) {
+      if (nodes[slot]?.id !== node.id) return;
+      byID.set(node.id, node);
+    }
+    const slots = canvasNodeSlots(nodes);
+    for (const { id } of acknowledged) {
+      if (!id) return;
+      const slot = slots.get(id);
+      if (slot === undefined || nodes[slot].id !== id) return;
+      if (!byID.has(id)) byID.set(id, nodes[slot]);
+    }
   }
   const originals: API.NodeDTO[] = [];
   const source = canvasNodeSlots(dto.nodes);
@@ -93,14 +117,20 @@ export function projectChangedNodes(
     snapshot.graph.documentId,
     snapshot.graph.projectId,
   );
-  const serviceRows = replaceNodeRows(rendered.nodes, subset.nodes!);
-  const editorRows = replaceNodeRows(graph.nodes, editor.nodes);
-  const snapshotRows = changes.length
-    ? replaceNodeRows(
-        nodes,
-        changes.map((c) => c.node),
-      )
-    : nodes;
+  const serviceRows = append
+    ? rendered.nodes.concat(subset.nodes!)
+    : replaceNodeRows(rendered.nodes, subset.nodes!);
+  const editorRows = append
+    ? graph.nodes.concat(editor.nodes)
+    : replaceNodeRows(graph.nodes, editor.nodes);
+  const snapshotRows = append
+    ? nodes.concat([...byID.values()])
+    : changes.length
+      ? replaceNodeRows(
+          nodes,
+          changes.map((c) => c.node),
+        )
+      : nodes;
   if (!snapshotRows || !serviceRows || !editorRows) return;
   return {
     snapshot: {

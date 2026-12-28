@@ -89,6 +89,9 @@ function createStubApplication(): {
         input.identity.projectId,
       );
     },
+    async listHistory() {
+      return {items: []};
+    },
     async listSessions() {
       return {items: []};
     },

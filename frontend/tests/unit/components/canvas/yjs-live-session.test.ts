@@ -5555,6 +5555,85 @@ it("applies contiguous deltas with authoritative metadata and requests in-place 
   });
 });
 
+it.each([false, true])(
+  "分镜追加保留协作顺序，旧节点版本同时更新时重新投影 (%s)",
+  async (changed) => {
+    const { client, state, actorID, sockets } = setup();
+    await retryAssertion(() =>
+      expect(client.getSnapshot().writable).toBe(true),
+    );
+    const initial = client.getSnapshot().document!;
+    const source = state.document.nodes![0];
+    const added = ["b", "a"].map((title, i) => ({
+      ...source,
+      id: "00000000-0000-4000-8000-00000000000" + (2 - i),
+      x: 350 * (i + 1),
+      title,
+      config: { ...source.config, text: "画面描述：" + title },
+    }));
+    const remote = new Y.Doc();
+    Y.applyUpdate(remote, Buffer.from(state.state, "base64"));
+    const before = readCanvasDocument<ServiceGraph>(remote);
+    const after = serviceSnapshot({
+      ...state.document,
+      nodes: [source, ...added],
+    } as unknown as ServiceDocument);
+    const vector = Y.encodeStateVector(remote);
+    applyCanvasChanges(remote, before, after);
+    const update = Buffer.from(Y.encodeStateAsUpdate(remote, vector)).toString(
+      "base64",
+    );
+    remote.destroy();
+    const rows: API.NodeDTO[] = [...added].reverse();
+    if (changed) rows.push({ ...source, content_version: "2" });
+    const previousDirectory = canvasNodeDirectory(initial.nodes);
+    const snapshots = new Set<ReturnType<typeof client.getSnapshot>>();
+    const unsubscribe = client.subscribe(() => {
+      snapshots.add(client.getSnapshot());
+    });
+    sockets[0].receive({
+      type: "yjs_delta",
+      actor_id: actorID,
+      yjs_delta: {
+        epoch: state.epoch,
+        fromSeq: "0",
+        updates: [
+          {
+            commitSeq: "1",
+            fromRevision: "1",
+            graphHash: "b".repeat(64),
+            update,
+            document: { ...state.document, revision: "2", nodes: rows },
+          },
+        ],
+      },
+    });
+    await retryAssertion(() =>
+      expect(client.getSnapshot().document?.nodes).toHaveLength(3),
+    );
+    unsubscribe();
+    // Saving and recovery still run. A clean append publishes one distinct
+    // view to useSyncExternalStore, even when the socket finishes in stages.
+    expect(snapshots.size).toBe(1);
+    expect(snapshots.has(client.getSnapshot())).toBe(true);
+    const next = client.getSnapshot().document!;
+    expect(next.nodes.map((n) => n.id)).toEqual(
+      after.graph.nodes.map((n) => n.id),
+    );
+    expect(next.nodes[0].serviceData?.content_version).toBe(
+      changed ? "2" : "1",
+    );
+    expect(next.nodes[1].serviceData?.config?.text).toBe("画面描述：b");
+    expect(canvasNodeDirectory(next.nodes).mentions).not.toBe(
+      previousDirectory.mentions,
+    );
+    expect(canvasNodeDirectory(next.nodes).mentions).toHaveLength(3);
+    if (!changed) expect(next.nodes[0]).toBe(initial.nodes[0]);
+    expect(client.getSnapshot().dirty).toBe(false);
+    expect(sockets[0].sent.some((p) => p.type === "yjs_submit")).toBe(false);
+  },
+);
+
 it("未移动的连续按压保护编辑状态，但不会向 Yjs 重写整图", async () => {
   const { client, sockets } = setup(true);
   await retryAssertion(() => expect(client.getSnapshot().writable).toBe(true));

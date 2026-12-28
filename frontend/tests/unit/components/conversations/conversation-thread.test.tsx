@@ -1329,6 +1329,37 @@ it.each(["needs_reconciliation", "failed"])(
   },
 );
 
+it("普通分镜格式不完整时说明未写入，不直接显示后台异常", () => {
+  const c = controller();
+  c.runMap.old!.snapshot = {
+    ...c.runMap.old!.snapshot,
+    state: { ...c.runMap.old!.snapshot.state, status: "failed" },
+    events: [
+      {
+        event_type: "run.failed",
+        payload: {
+          code: "domain_contract_mismatch",
+          reason: "分镜格式不完整，未写入画布。请重试。",
+        },
+      },
+    ],
+  };
+  const view = render(
+    <ConversationThread conversation={c} projectID="project" writable />,
+  );
+  expect(screen.getByText("分镜格式不完整，未写入画布。")).toBeTruthy();
+  c.runMap.old!.snapshot.events = [
+    {
+      event_type: "run.failed",
+      payload: { code: "domain_contract_mismatch", reason: "内部调试信息 xyz" },
+    },
+  ];
+  view.rerender(
+    <ConversationThread conversation={c} projectID="project" writable />,
+  );
+  expect(screen.queryByText(/内部调试信息/)).toBeNull();
+});
+
 it("整集任务在首场中断时仍显示具体原因，并可返回原集", () => {
   const c = controller();
   const episode = "b45a1a35-a725-4ddf-bacc-13af5a1656f8";
@@ -2311,4 +2342,16 @@ it("首页用已交付分镜替代草稿操作和重复摘要，定位链接保�
   expect(grid.textContent).not.toContain("不要展示");
   fireEvent.click(within(board).getByRole("button", { name: "列表视图" }));
   expect(getCanvas).toHaveBeenCalledTimes(1);
+});
+
+it("积分不足时提示核对可用和冻结积分", () => {
+  const c = controller();
+  const run = c.runMap.old!;
+  run.snapshot.state = {
+    ...run.snapshot.state,
+    status: "failed",
+    failure: { code: "insufficient_funds" },
+  };
+  render(<ConversationThread conversation={c} projectID="project" writable />);
+  expect(screen.getByText(/可用积分不足，请核对余额和冻结积分/)).toBeTruthy();
 });

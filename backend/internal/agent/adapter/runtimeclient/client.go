@@ -145,6 +145,8 @@ func (c *RuntimeClient) Request(ctx context.Context, operation string, params ma
 			break
 		}
 		response, err = c.client.CreateAgentSession(requestCtx, &CreateAgentSessionParams{XAgentAudience: "agent"}, input)
+	case "listAgentHistory":
+		response, err = c.httpDoJSON(requestCtx, http.MethodGet, "/internal/agent/session-history", query, nil)
 	case "listAgentSessions":
 		response, err = c.client.ListAgentSessions(requestCtx, &ListAgentSessionsParams{ActorId: actor, ProjectId: project, XAgentAudience: "agent", Limit: limit, Cursor: optional("cursor")}, queryEditor)
 	case "getAgentSession":

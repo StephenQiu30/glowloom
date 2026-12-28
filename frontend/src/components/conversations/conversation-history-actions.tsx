@@ -1,4 +1,5 @@
 "use client";
+import { canvasConversationHref } from "@/components/canvas/assistant/canvas-conversation";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 
 import { useRef, useState } from "react";
@@ -30,16 +31,14 @@ import {
 
 export function ConversationHistoryItem({
   item,
-  projectID,
-  independent,
+  scopeID,
   active,
   writable,
   onNavigate,
   onChange,
 }: {
-  item: API.SessionView;
-  projectID: string;
-  independent: boolean;
+  item: API.AgentHistoryItem;
+  scopeID: string;
   active: boolean;
   writable: boolean;
   onNavigate: () => void;
@@ -66,7 +65,7 @@ export function ConversationHistoryItem({
     setError("");
     try {
       const updated = await updateAgentSession(
-        { pid: projectID, sid: item.id },
+        { pid: item.project_id, sid: item.id },
         { action, ...(title === undefined ? {} : { title }) },
       );
       setRename(null);
@@ -93,9 +92,11 @@ export function ConversationHistoryItem({
     input.focus();
     input.select();
   }
-  const href = independent
-    ? `/conversations/${item.id}`
-    : `/conversations/${item.id}?projectId=${projectID}`;
+  const href = item.canvas_id
+    ? canvasConversationHref(item.canvas_id, item.id, scopeID)
+    : item.independent_media
+      ? `/conversations/${item.id}`
+      : `/conversations/${item.id}?projectId=${item.project_id}`;
   const title = rename?.trim();
   return (
     <>

@@ -1,3 +1,4 @@
+import {BusinessHttpError} from '../../infrastructure/go-business/business-http.client.js';
 import type {RunInput} from './run-input.types.js';
 import {canOmitDefaultSkills} from './run-input.helper.js';
 import {InputIssue} from '../context/input-observation.helper.js';
@@ -337,6 +338,14 @@ export class SessionService implements AgentApplication {
 
   createSession(input: CreateSessionInput): Promise<SessionView> {
     return this.options.store.createSession(input);
+  }
+
+  listHistory(
+    identity: Required<Pick<Identity, 'actorId' | 'orgId' | 'scopeId'>>,
+    limit?: number,
+    cursor?: string,
+  ) {
+    return this.options.store.views.listHistory(identity, limit, cursor);
   }
 
   listSessions(
@@ -995,9 +1004,13 @@ export class SessionService implements AgentApplication {
             ? cause.message
             : error instanceof DomainError
               ? error.code
-              : failedPlan
-                ? 'plan_incomplete'
-                : 'execution_failed';
+              : error instanceof BusinessHttpError &&
+                  error.status === 402 &&
+                  error.problemCode === 'insufficient_funds'
+                ? 'insufficient_funds'
+                : failedPlan
+                  ? 'plan_incomplete'
+                  : 'execution_failed';
       if (controller.signal.aborted) {
         return;
       }

@@ -456,6 +456,93 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
     }
   });
 
+  it('lists accepted conversations across authorized space projects without leaking other scopes or empty drafts', async () => {
+    const owner = identity();
+    const related = {...owner, projectId: randomUUID()};
+    const otherActor = {...owner, actorId: randomUUID()};
+    const empty = await draft(owner);
+    const legacy = await draft(owner);
+    await seedRun(legacy.id, 1, 'failed', 'execution_failed');
+    const pinned = await service.attachOperation({
+      identity: related,
+      operationId: randomUUID(),
+      creationType: 'image',
+      acceptedAt: '2026-01-01T00:00:00.000012Z',
+      title: '片头',
+    });
+    await db.db.serviceSession.update({
+      where: {id: pinned.id},
+      data: {pinned: true},
+    });
+    const recent = await draft(owner);
+    await db.db.serviceSession.update({
+      where: {id: recent.id},
+      data: {lastInputAt: new Date()},
+    });
+    const hidden: string[] = [empty.id];
+    for (const id of [
+      otherActor,
+      {...owner, orgId: randomUUID()},
+      {...owner, scopeId: randomUUID()},
+      owner,
+    ]) {
+      const item = await draft(id);
+      hidden.push(item.id);
+      await db.db.serviceSession.update({
+        where: {id: item.id},
+        data: {
+          lastInputAt: new Date(),
+          ...(id === owner ? {archivedAt: new Date()} : {}),
+        },
+      });
+    }
+    const query = {
+      actor_id: owner.actorId,
+      org_id: owner.orgId,
+      scope_id: owner.scopeId,
+      limit: '2',
+    };
+    const list = (extra: Record<string, string> = {}) =>
+      fetch(
+        new URL(
+          'session-history?' + new URLSearchParams({...query, ...extra}),
+          base,
+        ),
+        {headers},
+      );
+    const response = await list();
+    expect(response.status).toBe(200);
+    const page = (await response.json()) as {
+      items: {id: string}[];
+      next_cursor: string;
+    };
+    expect(page.items.map(s => s.id)).toEqual([pinned.id, recent.id]);
+    expect(page.next_cursor).toBe(recent.id);
+    const next = (await (
+      await list({cursor: page.next_cursor})
+    ).json()) as typeof page;
+    expect(next.items.map(s => s.id)).toEqual([legacy.id]);
+    expect(next.next_cursor).toBeUndefined();
+    expect(JSON.stringify(next)).not.toContain('private compiled context');
+    for (const cursor of hidden)
+      expect((await list({cursor})).status).toBeGreaterThanOrEqual(400);
+    for (const bad of [
+      {scope_id: ''},
+      {actor_id: ''},
+      {org_id: ''},
+      {project_id: owner.projectId},
+      {limit: '51'},
+    ]) {
+      expect((await list(bad)).status).toBe(400);
+    }
+    expect((await service.listSessions(related)).items.map(s => s.id)).toEqual([
+      pinned.id,
+    ]);
+    expect((await service.listSessions(owner)).items.map(s => s.id)).toContain(
+      empty.id,
+    );
+  });
+
   it('pages sessions and runs without repeating the head or returning compiled goals', async () => {
     const owner = identity();
     const sessions = [];

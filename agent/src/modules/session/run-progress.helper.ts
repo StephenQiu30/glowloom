@@ -1,5 +1,10 @@
 import {randomUUID} from 'node:crypto';
-import type {ObserveAgent} from '../pi/pi-runtime.types.js';
+import type {
+  AgentEvent,
+  ObserveAgent,
+  PiEventSource,
+} from '../pi/pi-runtime.types.js';
+import {storyboardPreview} from '../skill/skill-draft-result.parser.js';
 import {
   ReasoningProgress,
   InlineThinkingFilter,
@@ -13,6 +18,7 @@ type PublicTextBlock = {
   offset: number;
   prefix: string;
   nextPrefix: number;
+  preview: string | null;
 };
 
 function publicBlock(messageId: string, index: number): PublicTextBlock {
@@ -23,6 +29,7 @@ function publicBlock(messageId: string, index: number): PublicTextBlock {
     offset: 0,
     prefix: '',
     nextPrefix: 1,
+    preview: '',
   };
 }
 
@@ -55,7 +62,11 @@ export function createRunProgress(
   // The native event stays in memory. An explicit projection prevents
   // partial arguments, raw thinking, private expert text and images leaving Pi.
   const blocks = new Map<string, PublicTextBlock>();
-  const onEvent: ObserveAgent = (event, source) => {
+  const onEvent = (
+    event: AgentEvent,
+    source: PiEventSource,
+    storyboard = false,
+  ) => {
     const {role, attempt, messageId, delegationId, visible} = source;
     const identity = {
       attempt,
@@ -155,8 +166,20 @@ export function createRunProgress(
         block.offset = 0;
         block.prefix = '';
         block.nextPrefix = 1;
+        block.preview = '';
       }
       blocks.set(attempt, block);
+      if (storyboard && !delegationId) {
+        if (block.preview === null) return;
+        const prefix = (block.preview + part.delta).slice(0, 12000);
+        const reply = part.delta.includes('"')
+          ? storyboardPreview(prefix)
+          : undefined;
+        block.preview =
+          reply === undefined && prefix.length < 12000 ? prefix : null;
+        if (reply) sendText(block, block.filter.push(reply));
+        return;
+      }
       sendText(block, block.filter.push(part.delta));
     } else if (
       visible &&
@@ -173,9 +196,12 @@ export function createRunProgress(
       blocks.delete(attempt);
     }
   };
+  const onStoryboardEvent: ObserveAgent = (event, source) =>
+    onEvent(event, source, true);
   return {
     publish: publishEphemeralEvent,
     onEvent,
+    onStoryboardEvent,
     reasoning: reasoningProgress,
   };
 }

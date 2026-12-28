@@ -132,8 +132,39 @@ export class SessionViewRepository {
     limit = 20,
     cursor?: string,
   ): Promise<{items: SessionView[]; next_cursor?: string}> {
+    return this.sessionPage(visibleScope(identity), limit, cursor);
+  }
+
+  listHistory(
+    identity: Required<Pick<Identity, 'actorId' | 'orgId' | 'scopeId'>>,
+    limit = 20,
+    cursor?: string,
+  ) {
+    return this.sessionPage(
+      {
+        actorId: identity.actorId,
+        orgId: identity.orgId,
+        scopeId: identity.scopeId,
+        archivedAt: null,
+        // Older accepted sessions may predate lastInputAt. Empty drafts have
+        // neither an accepted input nor a recorded run or media operation.
+        OR: [
+          {lastInputAt: {not: null}},
+          {runs: {some: {}}},
+          {operations: {some: {}}},
+        ],
+      },
+      limit,
+      cursor,
+    );
+  }
+
+  private async sessionPage(
+    where: Prisma.ServiceSessionWhereInput,
+    limit: number,
+    cursor?: string,
+  ): Promise<{items: SessionView[]; next_cursor?: string}> {
     const safeLimit = Math.min(Math.max(limit, 1), 50);
-    const where = visibleScope(identity);
     if (
       cursor &&
       !(await this.db.serviceSession.findFirst({

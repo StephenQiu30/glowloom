@@ -70,12 +70,46 @@ function guestText(draft: PromptDraft) {
     }));
   return result;
 }
+function notifyHistoryChange(channel: BroadcastChannel | null) {
+  try {
+    channel?.postMessage("refresh");
+  } catch {
+    // A notification failure cannot invalidate an accepted turn.
+  }
+}
+
 /** Page-lifetime memory only. No browser database or private cross-owner cache. */
 export function ConversationProvider({ children }: { children: ReactNode }) {
   const session = useOptionalSession(),
     space = useSpace();
   const ownerKey = `${session?.actor.id ?? "guest"}/${space.selected?.id ?? "none"}`;
   const [revision, setRevision] = useState(0);
+  // Other tabs only receive an invalidation. Each sidebar reads its own
+  // authorized page and never trusts messages as a source of conversation data.
+  const notices = useRef<BroadcastChannel | null>(null);
+  const historyChannel =
+    session?.actor.id && space.selected?.id && !space.pending
+      ? `glowloom-history/${ownerKey}`
+      : null;
+  useEffect(() => {
+    if (!historyChannel || typeof BroadcastChannel === "undefined") return;
+    let channel: BroadcastChannel;
+    try {
+      channel = new BroadcastChannel(historyChannel);
+    } catch {
+      // Window focus also refreshes the sidebar in restricted contexts.
+      return;
+    }
+    notices.current = channel;
+    channel.onmessage = ({ data }) => {
+      if (data === "refresh") setRevision((v) => v + 1);
+    };
+    return () => {
+      notices.current = null;
+      channel.onmessage = null;
+      channel.close();
+    };
+  }, [historyChannel, session?.session_id]);
   // Bridge the route change after a first send. Keep only the creator's
   // input, never an assistant answer, permission, or server-side snapshot.
   const handoff = useRef<{
@@ -151,6 +185,8 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
       forgetTurn,
       rememberSceneHandoff: (scope, canvasID) => {
         if (memory.current.owner === ownerKey) {
+          // The sending page is leaving. Only the other tabs need to reload.
+          notifyHistoryChange(notices.current);
           pendingScene.current = {
             scope,
             canvasID,
@@ -169,7 +205,11 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
         pendingScene.current = null;
         return true;
       },
-      changed: () => setRevision((n) => n + 1),
+      changed: () => {
+        if (memory.current.owner !== ownerKey) return;
+        setRevision((n) => n + 1);
+        notifyHistoryChange(notices.current);
+      },
       rememberEditor: (key, editor) => {
         if (memory.current.owner === ownerKey)
           memory.current.editors.set(key, editor);

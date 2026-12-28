@@ -1606,6 +1606,102 @@ test('compact recovery retains a peer fit, the frozen automatic request and the 
   }
 });
 
+test('a remote append reuses only the unchanged prefix and can recover the next private move', async () => {
+  const {restorePositionRecord} =
+    await import('../dist/collaboration/session.js');
+  const {applyCanvasChanges} = await import('../dist/document/model.js');
+  const node = id => ({id, type: 'text', title: id, position: {x: 0, y: 0}});
+  const server = createCanvasDocument({
+    ...value,
+    graph: {...value.graph, nodes: [node('z')]},
+  });
+  const initial = {
+    epoch: '1',
+    commitSeq: '0',
+    contentRevision: '1',
+    graphHash: 'hash',
+    update: binary(Y.encodeStateAsUpdate(server)),
+  };
+  const patches = [],
+    checked = [];
+  const session = new CollaborationSession({
+    scope: {actorKey: 'USER:1', canvasId: '10', sessionId: 'window-a'},
+    initial,
+    journal: {
+      positions: () =>
+        Object.assign(async p => patches.push(p), {
+          acceptNodes(rows) {
+            checked.push(...rows.map(r => r.id));
+            return true;
+          },
+        }),
+      clear: async () => {},
+      put: async () => {},
+    },
+    transport: {},
+  });
+  async function remote(seq, edit) {
+    const before = readCanvasDocument(server);
+    const after = structuredClone(before);
+    edit(after.graph.nodes);
+    const vector = Y.encodeStateVector(server);
+    applyCanvasChanges(server, before, after);
+    const revision = session.projectionRevision;
+    await session.receive({
+      ...initial,
+      commitSeq: String(seq),
+      contentRevision: String(seq + 1),
+      update: binary(Y.encodeStateAsUpdate(server, vector)),
+    });
+    assert.deepEqual(session.committedSnapshot, readCanvasDocument(server));
+    assert.deepEqual(session.snapshot, readCanvasDocument(session.doc));
+    return session.nodeChangesSince(revision);
+  }
+  try {
+    const rows = await remote(1, nodes => nodes.push(node('b'), node('a')));
+    assert.deepEqual(rows, [
+      {slot: 1, node: node('b')},
+      {slot: 2, node: node('a')},
+    ]);
+    rows[0].node.title = 'outside';
+    assert.equal(session.snapshot.graph.nodes[1].title, 'b');
+    await remote(2, nodes =>
+      nodes.push({...node('c'), title: 'x'.repeat(9000)}),
+    );
+    assert.deepEqual(new Set(checked), new Set(['a', 'b', 'c']));
+    const moved = session.snapshot;
+    moved.graph.nodes[0].position.x = 47;
+    session.change(moved);
+    await session.protect();
+    const restored = restorePositionRecord(initial.update, patches.at(-1));
+    assert.deepEqual(restored.snapshot, moved);
+    assert.equal(
+      restored.confirmed.update,
+      binary(Y.encodeStateAsUpdate(server)),
+    );
+    // Reordering, deletion and changes under an existing row need the full graph.
+    assert.equal(
+      await remote(3, nodes => nodes.unshift(node('first'))),
+      undefined,
+    );
+    assert.equal(
+      await remote(4, nodes => {
+        nodes[1].title = 'peer';
+        nodes.push(node('d'));
+      }),
+      undefined,
+    );
+    assert.equal(
+      await remote(5, nodes => nodes.splice(-1, 1, node('e'))),
+      undefined,
+    );
+    assert.equal(session.snapshot.graph.nodes[1].position.x, 47);
+  } finally {
+    session.destroy();
+    server.destroy();
+  }
+});
+
 test('bounded node transactions reuse a checked base and preserve the exact pending edit across reopen', async () => {
   const {restorePositionRecord} =
     await import('../dist/collaboration/session.js');

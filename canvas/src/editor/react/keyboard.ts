@@ -47,11 +47,20 @@ export function isCanvasKeyboardTarget(target: EventTarget | null) {
 }
 
 export function isCanvasShortcut(event: KeyboardEvent) {
+  const target = event.target;
   return (
     !event.defaultPrevented &&
     !isImeComposing(event) &&
     !event.repeat &&
-    isCanvasKeyboardTarget(event.target) &&
-    !hasCanvasOverlay((event.target as Element).ownerDocument)
+    target instanceof Element &&
+    (isCanvasKeyboardTarget(target) ||
+      (event.code === 'Space' &&
+        target.matches(
+          '[data-canvas-viewport] button[data-canvas-pan-handle]',
+        ) &&
+        !target.closest(
+          '[data-canvas-shortcuts-ignore],[data-canvas-no-zoom]',
+        ))) &&
+    !hasCanvasOverlay(target.ownerDocument)
   );
 }

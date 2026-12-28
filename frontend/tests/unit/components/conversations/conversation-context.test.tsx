@@ -1,5 +1,5 @@
 import { afterEach, expect, it, jest } from "@jest/globals";
-import { cleanup, renderHook } from "@testing-library/react";
+import { act, cleanup, renderHook } from "@testing-library/react";
 
 const owner = { actor: "a", space: "personal" };
 jest.doMock("@/components/auth/session", () => ({
@@ -92,3 +92,85 @@ it.each(["actor", "space"] as const)(
     );
   },
 );
+
+it("只通知同一账号和空间的其他页面重读历史，跳到画布不重复加载本页", () => {
+  const previous = Object.getOwnPropertyDescriptor(window, "BroadcastChannel");
+  const messages: unknown[] = [];
+  const channels = new Set<Channel>();
+  class Channel {
+    onmessage?: (event: { data: unknown }) => void;
+    constructor(readonly name: string) {
+      channels.add(this);
+    }
+    postMessage(data: unknown) {
+      messages.push(data);
+      for (const peer of channels)
+        if (peer !== this && peer.name === this.name)
+          peer.onmessage?.({ data });
+    }
+    close() {
+      channels.delete(this);
+    }
+  }
+  Object.defineProperty(window, "BroadcastChannel", {
+    configurable: true,
+    value: Channel,
+  });
+  try {
+    const canvas = open();
+    const sidebar = open();
+    owner.space = "team";
+    const otherSpace = open();
+    owner.space = "personal";
+    owner.actor = "b";
+    const otherUser = open();
+    owner.actor = "a";
+    act(() => canvas.result.current.changed());
+    expect(canvas.result.current.listRevision).toBe(1);
+    expect(sidebar.result.current.listRevision).toBe(1);
+    act(() => canvas.result.current.rememberSceneHandoff("run", "canvas"));
+    expect(sidebar.result.current.listRevision).toBe(2);
+    expect(canvas.result.current.listRevision).toBe(1);
+    expect(otherSpace.result.current.listRevision).toBe(0);
+    expect(otherUser.result.current.listRevision).toBe(0);
+    expect(messages).toEqual(["refresh", "refresh"]);
+    const old = sidebar.result.current;
+    owner.space = "team";
+    sidebar.rerender();
+    act(() => old.changed());
+    expect(messages).toHaveLength(2);
+    sidebar.unmount();
+    canvas.unmount();
+    otherSpace.unmount();
+    otherUser.unmount();
+    expect(channels.size).toBe(0);
+  } finally {
+    if (previous) Object.defineProperty(window, "BroadcastChannel", previous);
+    else Reflect.deleteProperty(window, "BroadcastChannel");
+  }
+});
+
+it.each(["open", "send"])("跨页通知失败时仍能刷新本页历史 (%s)", (failure) => {
+  const previous = Object.getOwnPropertyDescriptor(window, "BroadcastChannel");
+  Object.defineProperty(window, "BroadcastChannel", {
+    configurable: true,
+    value: class {
+      constructor() {
+        if (failure === "open")
+          throw new DOMException("blocked", "SecurityError");
+      }
+      close() {}
+      postMessage() {
+        throw new DOMException("closed", "InvalidStateError");
+      }
+    },
+  });
+  try {
+    const { result } = open();
+    act(() => result.current.changed());
+    expect(result.current.listRevision).toBe(1);
+  } finally {
+    if (previous) Object.defineProperty(window, "BroadcastChannel", previous);
+    else Reflect.deleteProperty(window, "BroadcastChannel");
+  }
+});

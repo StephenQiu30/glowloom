@@ -14,12 +14,11 @@ import { mockFn, mockedFunction } from "../../../test-mocks";
 
 jest.doMock("next/navigation", () => ({
   usePathname: () => context.path,
-  useSearchParams: () => new URLSearchParams(),
   useRouter: () => ({ replace: mockFn() }),
 }));
 
 jest.doMock("@/api/agent", () => ({
-  listAgentSessions: mockFn(),
+  listAgentHistory: mockFn(),
   updateAgentSession: mockFn(),
 }));
 
@@ -33,7 +32,7 @@ jest.doMock("@/components/auth/session", () => ({
 
 jest.doMock("@/components/spaces/space-context", () => ({
   useSpace: () => ({
-    selected: { id: "space", writable: !context.scopeError },
+    selected: { id: context.space, writable: context.writable },
   }),
 }));
 
@@ -44,13 +43,6 @@ jest.doMock("@/components/conversations/conversation-context", () => ({
   }),
 }));
 
-jest.doMock("@/components/conversations/use-conversation-scope", () => ({
-  useConversationScope: () =>
-    context.scopeError
-      ? { error: context.scopeError }
-      : { data: { id: "project" } },
-}));
-
 const { ConversationHistory } =
   require("@/components/conversations/conversation-history") as typeof import("@/components/conversations/conversation-history");
 const { SidebarProvider } =
@@ -59,7 +51,7 @@ const { TooltipProvider } =
   require("@/components/ui/tooltip") as typeof import("@/components/ui/tooltip");
 const { render: renderFeedback, findFeedback } =
   require("../../../feedback") as typeof import("../../../feedback");
-const { listAgentSessions, updateAgentSession } =
+const { listAgentHistory, updateAgentSession } =
   require("@/api/agent") as typeof import("@/api/agent");
 
 const { RequestError } =
@@ -69,14 +61,15 @@ const context = {
   revision: 0,
   changed: mockFn(),
   sessionId: "session",
-  scopeError: null as Error | null,
+  space: "space",
+  writable: true,
 };
 
 afterEach(cleanup);
 
 it("换页保留已确认的空列表，业务刷新保留布局，切换登录会话重新初读", async () => {
-  const empty = { items: [] };
-  const list = mockedFunction(listAgentSessions);
+  const empty = { actor_id: "actor", scope_id: "space", items: [] };
+  const list = mockedFunction(listAgentHistory);
   list.mockResolvedValueOnce(empty);
   const history = () => <ConversationHistory onNavigate={() => {}} />;
   const view = render(history());
@@ -110,21 +103,135 @@ it("换页保留已确认的空列表，业务刷新保留布局，切换登录�
   expect(list).toHaveBeenCalledTimes(3);
 });
 
-it("只读团队首次访问没有对话容器时显示空状态，失去访问资格时仍提示错误", () => {
-  const before = mockedFunction(listAgentSessions).mock.calls.length;
+const entry: API.AgentHistoryItem = {
+  id: "first",
+  project_id: "project",
+  title: "分镜",
+  writable: true,
+  independent_media: false,
+  pinned: false,
+};
+const page = (
+  items: API.AgentHistoryItem[],
+  scope_id = context.space,
+): API.AgentHistoryPage => ({ actor_id: "actor", scope_id, items });
+const sidebar = () => (
+  <TooltipProvider>
+    <SidebarProvider>
+      <ConversationHistory onNavigate={() => {}} />
+    </SidebarProvider>
+  </TooltipProvider>
+);
+
+it("同一空间的项目、独立对话和独立画布从各自的原入口重开，分页去重", async () => {
+  const list = mockedFunction(listAgentHistory);
+  list
+    .mockResolvedValueOnce({
+      ...page([
+        entry,
+        {
+          ...entry,
+          id: "home",
+          project_id: "independent",
+          title: "旁白",
+          independent_media: true,
+        },
+      ]),
+      next_cursor: "home",
+    })
+    .mockResolvedValueOnce(
+      page([
+        entry,
+        {
+          ...entry,
+          id: "canvas-session",
+          project_id: "board",
+          canvas_id: "c",
+          title: "画布草稿",
+          writable: false,
+        },
+      ]),
+    );
+  context.path = "/conversations/first";
+  render(sidebar());
+  const first = await screen.findByRole("link", { name: "分镜" });
+  expect(first.getAttribute("href")).toBe(
+    "/conversations/first?projectId=project",
+  );
+  expect(first.getAttribute("aria-current")).toBe("page");
+  expect(screen.getByRole("link", { name: "旁白" }).getAttribute("href")).toBe(
+    "/conversations/home",
+  );
+  expect(list).toHaveBeenLastCalledWith(
+    {},
+    expect.objectContaining({ signal: expect.anything() }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "更多对话" }));
+  const board = await screen.findByRole("link", { name: "画布草稿" });
+  expect(board.getAttribute("href")).toBe(
+    "/canvas?canvas_id=c&agent_session=canvas-session&agent_scope=space",
+  );
+  expect(screen.getAllByRole("link", { name: "分镜" })).toHaveLength(1);
+  expect(screen.queryByRole("button", { name: "更多：画布草稿" })).toBeNull();
+  expect(list).toHaveBeenLastCalledWith({ cursor: "home" }, expect.anything());
+});
+
+it("只读团队能读取已有历史，权限被撤回立即移除私有标题并允许重试", async () => {
+  const list = mockedFunction(listAgentHistory);
+  list
+    .mockResolvedValueOnce(page([entry]))
+    .mockRejectedValueOnce(new RequestError("forbidden", 403))
+    .mockResolvedValueOnce(page([]));
+  context.writable = false;
   try {
-    context.scopeError = new RequestError("creation_context_empty", 404);
-    const history = <ConversationHistory onNavigate={() => {}} />;
-    const view = render(history);
-    expect(screen.getByText("暂无历史对话")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "重试读取" })).toBeNull();
-    context.scopeError = new RequestError("not_found", 404);
-    view.rerender(<ConversationHistory onNavigate={() => {}} />);
-    expect(screen.getByRole("button", { name: "重试读取" })).toBeTruthy();
-    expect(listAgentSessions).toHaveBeenCalledTimes(before);
+    const view = render(sidebar());
+    await screen.findByRole("link", { name: "分镜" });
+    expect(screen.queryByRole("button", { name: "更多：分镜" })).toBeNull();
+    context.revision++;
+    view.rerender(sidebar());
+    const retry = await screen.findByRole("button", { name: "重试读取" });
+    expect(screen.queryByText("分镜")).toBeNull();
+    expect(screen.queryByText("暂无历史对话")).toBeNull();
+    fireEvent.click(retry);
+    await screen.findByText("暂无历史对话");
   } finally {
-    context.scopeError = null;
+    context.writable = true;
   }
+});
+
+it("切换空间终止旧读取，迟到或错误作用域的回执不展示", async () => {
+  const list = mockedFunction(listAgentHistory);
+  let finish!: (value: API.AgentHistoryPage) => void;
+  list
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    )
+    .mockResolvedValueOnce(page([{ ...entry, title: "其他空间" }], "stale"));
+  const view = render(sidebar());
+  const signal = list.mock.calls.at(-1)?.[1]?.signal;
+  try {
+    context.space = "second";
+    view.rerender(sidebar());
+    expect(signal?.aborted).toBe(true);
+    await screen.findByRole("button", { name: "重试读取" });
+    await act(async () => finish(page([entry], "space")));
+    expect(screen.queryByText("其他空间")).toBeNull();
+    expect(screen.queryByText("分镜")).toBeNull();
+  } finally {
+    context.space = "space";
+  }
+});
+
+it("回到标签页时补读其他入口新受理的会话", async () => {
+  const list = mockedFunction(listAgentHistory);
+  list.mockResolvedValueOnce(page([])).mockResolvedValueOnce(page([entry]));
+  render(sidebar());
+  await screen.findByText("暂无历史对话");
+  fireEvent.focus(window);
+  await screen.findByRole("link", { name: "分镜" });
 });
 
 it("历史管理保留原会话直到删除确认和任务核验都通过", async () => {
@@ -138,7 +245,9 @@ it("历史管理保留原会话直到删除确认和任务核验都通过", asyn
     execution_revision: 3,
   };
   const update = mockedFunction(updateAgentSession);
-  mockedFunction(listAgentSessions).mockResolvedValueOnce({ items: [item] });
+  mockedFunction(listAgentHistory).mockResolvedValueOnce(
+    page([{ ...entry, id: item.id, project_id: item.project_id }]),
+  );
   const pinned = { ...item, pinned: true };
   const renamed = { ...pinned, title: "海边分镜" };
   update

@@ -31,7 +31,7 @@ type SplitResult struct {
 	Warnings []string          `json:"warnings,omitempty"`
 }
 
-var episodeHeading = regexp.MustCompile(`(?i)^(第\s*[0-9零〇一二三四五六七八九十百千两]+\s*集|EP(?:ISODE)?\s*[0-9]+)(?:[\s:：.、\-—].*)?$`)
+var episodeHeading = regexp.MustCompile(`(?i)^(第\s*[0-9零〇一二三四五六七八九十百千两]+\s*[集章]|(?:EP(?:ISODE)?|CHAPTER)\s*[0-9]+)(?:[\s:：.、\-—].*)?$`)
 
 // RulesSplit recognizes complete episode heading lines without rewriting source text.
 // NFKC is used only for heading recognition; spans and titles retain original text.
@@ -46,7 +46,7 @@ func RulesSplit(text string) (SplitResult, error) {
 	position := 0
 	for _, line := range strings.Split(text, "\n") {
 		title := strings.TrimSpace(line)
-		if utf8.RuneCountInString(title) <= 120 && episodeHeading.MatchString(norm.NFKC.String(title)) {
+		if utf8.RuneCountInString(title) <= 120 && episodeHeading.MatchString(norm.NFKC.String(displayLine(title))) {
 			headingStart := position
 			if len(result.Episodes) > 0 {
 				result.Episodes[len(result.Episodes)-1].End = position

@@ -244,10 +244,9 @@ export function ConversationComposer({
   const promptText = draftText(c.draft).trim();
   const skillPending = inlineSearch && skillsOpen;
   const shortcutOnly = skillPending || promptText === "@" || promptText === "/";
-  const hasInput =
-    !!promptText ||
-    c.draft.references.length > 0 ||
-    !!c.canvasDraft?.nodes.length;
+  // The selection is attached on send. It is not in the estimate payload.
+  const hasDraftInput = !!promptText || c.draft.references.length > 0;
+  const hasInput = hasDraftInput || !!c.canvasDraft?.nodes.length;
   function resetSkillMenu() {
     skillCommandStart.current = null;
     setInlineSearch(false);
@@ -364,7 +363,7 @@ export function ConversationComposer({
     !estimateInput.error &&
     !c.canvasMentionError &&
     !c.modelCatalogLoading &&
-    hasInput &&
+    hasDraftInput &&
     !shortcutOnly,
   );
   const creditPreview = useGenerationCredits({

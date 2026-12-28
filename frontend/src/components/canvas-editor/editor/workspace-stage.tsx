@@ -1,7 +1,9 @@
 "use client";
 
+import { memo } from "react";
 import { createPortal } from "react-dom";
 import {
+  useValue,
   type InfiniteCanvas,
   type InfiniteCanvasProps,
 } from "@glowloom/canvas";
@@ -20,6 +22,15 @@ type Props = Omit<InfiniteCanvasProps, "renderMinimap"> & {
     layer: HTMLElement;
   };
 };
+const Scene = memo(CanvasSurface);
+
+// Camera updates move the world and minimap together. Reuse the mounted scene
+// until the editor supplies a new visible window or a document change.
+export function LiveWorkspaceStage(props: Omit<Props, "viewport">) {
+  const viewport = useValue((editor) => editor.getCamera());
+  return <WorkspaceStage {...props} viewport={viewport} />;
+}
+
 export function WorkspaceStage({
   Viewport,
   scene,
@@ -48,7 +59,7 @@ export function WorkspaceStage({
           : undefined
       }
     >
-      <CanvasSurface scene={scene}>{children}</CanvasSurface>
+      <Scene scene={scene}>{children}</Scene>
     </Viewport>
   );
 }

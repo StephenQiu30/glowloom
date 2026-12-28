@@ -2,6 +2,43 @@ import { getScriptVersionSourceText } from "@/api/script";
 import { RequestError } from "@/lib/request";
 import { layoutLine, placeHeading, scriptAssets } from "./script-assets";
 
+export function partition(view: API.EpisodeView, pid: string, vid: string) {
+  const set = view.head?.confirmed_split_set_id;
+  const rows: API.Episode[] = set
+    ? (view.episodes ?? [])
+        .filter(
+          (e) =>
+            !e.is_delete &&
+            e.project_id === pid &&
+            e.script_version_id === vid &&
+            e.split_set_id === set,
+        )
+        .sort((a, b) => a.span_start! - b.span_start!)
+    : (view.candidate?.boundaries ?? []);
+  if (
+    view.version_id !== vid ||
+    !rows.length ||
+    (!set && view.candidate?.version_id !== vid)
+  )
+    throw new RequestError("invalid_receipt");
+  let end = rows[0]!.span_start!;
+  if (!set && end !== (view.candidate?.preface?.end ?? 0))
+    throw new RequestError("invalid_receipt");
+  for (const row of rows) {
+    if (
+      !Number.isSafeInteger(row.span_start) ||
+      !Number.isSafeInteger(row.span_end) ||
+      row.span_start !== end ||
+      end < 0 ||
+      row.span_end! <= end ||
+      row.span_end! > 1500000 ||
+      (set && !row.id)
+    )
+      throw new RequestError("invalid_receipt");
+    end = row.span_end!;
+  }
+  return rows;
+}
 export async function readBook(
   pid: string,
   vid: string,

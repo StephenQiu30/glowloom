@@ -4,6 +4,7 @@ import {
   dialogueLength,
   requestsStoryboard,
   requestedShotCount,
+  turnLimit,
 } from '../src/modules/tool-calling/media-turn.policy.js';
 import {prepareDelivery} from '../src/modules/delivery/run-delivery.service.js';
 import type {PinnedSkill} from '../src/modules/skill/skill-definition.loader.js';
@@ -103,6 +104,37 @@ it('recognizes a direct request for new shots, never a discussion or an instruct
     expect([goal, requestsStoryboard(goal)]).toEqual([goal, false]);
 });
 
+it('keeps an explicit text storyboard when only media generation is forbidden', async () => {
+  const pin = {name: 'short-drama-storyboard', digest: 'a'.repeat(64)};
+  const target = {source_run_id: 'run', canvas_id: 'canvas'};
+  const goal =
+    '只写 8 个文字分镜，直接在当前画布新增 8 个独立分镜节点，保留原有节点。' +
+    '不要生成任何图片、视频或音频，不要调用媒体生成工具。清晨的海岬，守夜人修好收音机。';
+  const plan = await prepareDelivery(
+    {builtin_skills: [pin]},
+    [pin as PinnedSkill],
+    undefined,
+    async () => target,
+    turnLimit(goal),
+    undefined,
+    goal,
+  );
+  expect(plan.draftTarget).toEqual(target);
+  expect([...plan.draftKinds]).toEqual(['shot']);
+  expect(plan.requestedShots).toBe(8);
+  expect(requestsStoryboard(goal)).toBe(true);
+  expect(requestsStoryboard('拆成两镜，写入画布。不要生成视频。')).toBe(true);
+  for (const other of [
+    '拆成两镜，不要生成图片、视频或音频，也不要写入画布。',
+    '不要生成分镜，只在对话里给我建议。',
+    '拆成两镜。不要生成视频，生成两张图片。',
+    '拆成两镜，不要生成图片和分镜。',
+    '请不要生成视频和音频，也不要调用任何工具，拆成两镜。',
+    '她说“请拆成两镜，不要生成图片或视频”。',
+  ])
+    expect([other, requestsStoryboard(other)]).toEqual([other, false]);
+});
+
 const shot = {
   kind: 'shot',
   title: '灯塔',
@@ -141,6 +173,40 @@ const parse = (card: unknown) =>
     JSON.stringify({reply: '两镜', cards: [card]}),
     new Set(['shot']),
   );
+it('accepts one separate lead-in before a complete storyboard without guessing missing or conflicting fields', () => {
+  const source = JSON.stringify({
+    reply: '先拾起手机，再听到自己的声音。',
+    cards: [
+      {...shot, description: '屏幕只有数字 0713。'},
+      {...shot, title: '听筒', framing: '近景', dialogue: '“别回头。”'},
+    ],
+  });
+  const read = (text: string) =>
+    parseDraftResult(text, new Set(['shot']), 'storyboard');
+  const lead = '先林澈捡起旧手机，再贴到耳边，分成两镜。';
+  const raw = lead + '\n\n' + source;
+  const normalized = read(raw);
+  expect(normalized?.cards).toHaveLength(2);
+  expect(normalized).toEqual(read(source));
+  expect(normalized?.cards[0]?.text).toContain('0713');
+  expect(normalized?.cards[1]?.text).toContain('“别回头。”');
+  expect(read(lead + '\r\n```json\n' + source + '\n```')).toEqual(normalized);
+  expect(parseDraftResult(raw, new Set(['shot']))).toBeUndefined();
+  for (const invalid of [
+    source + '\n' + source,
+    '说明 {}\n' + source,
+    lead + '\n另一份\n' + source,
+    '字'.repeat(257) + '\n' + source,
+    raw + '\n后记',
+    raw.slice(0, -1),
+    raw.replace(',"dialogue":"无"', ''),
+    raw.replace('"kind":"shot"', '"kind":"script"'),
+    raw.replace('"reply":', '"onClick":"unknown","reply":'),
+    raw.replace('"duration_seconds":2.5', '"duration_seconds":0'),
+  ])
+    expect(read(invalid)).toBeUndefined();
+});
+
 it('preserves typed storyboard fields in one editable source and rejects malformed field data', () => {
   expect(parse(shot)?.cards[0]).toEqual({
     kind: 'shot',
@@ -261,6 +327,9 @@ it('requires a frozen matching skill and a writable canvas, with no fallback wri
     (await authorize('只想讨论怎么拍这段分镜')).draftTarget,
   ).toBeUndefined();
   expect((await authorize('别拆分镜')).draftTarget).toBeUndefined();
+  expect(
+    (await authorize('不要生成任何图片、视频或音频。')).draftTarget,
+  ).toBeUndefined();
   expect((await authorize('只在对话里给我分镜')).draftTarget).toBeUndefined();
   expect(
     (await authorize('为第一镜写一个首帧提示词')).draftTarget,

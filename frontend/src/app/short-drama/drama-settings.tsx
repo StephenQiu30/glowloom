@@ -68,7 +68,7 @@ export function DramaSettings({
     }
   }
   return (
-    <ToolbarGroup appearance="plain" separated aria-label="项目画面设置">
+    <ToolbarGroup separated aria-label="项目画面设置">
       <StyleLibraryPopover
         owner={owner}
         value={style.data ?? null}
@@ -84,6 +84,7 @@ export function DramaSettings({
         <Button
           variant="ghost"
           size="sm"
+          data-size="toolbar"
           disabled={busy}
           aria-label="风格库"
           title={style.data?.name ?? "风格库"}
@@ -99,6 +100,7 @@ export function DramaSettings({
           <Button
             variant="ghost"
             size="sm"
+            data-size="toolbar"
             disabled={busy}
             aria-label={`全局比例 ${project.aspect_ratio}`}
           >

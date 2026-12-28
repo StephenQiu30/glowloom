@@ -55,5 +55,5 @@ export function connectionHandleTransform(
   point: HandlePoint,
   counterScale: number,
 ): string {
-  return `translate3d(${Number(point.x.toFixed(2))}px, ${Number(point.y.toFixed(2))}px, 0) scale(${counterScale}) translate(-50%, -50%)`;
+  return `translate(${Number(point.x.toFixed(2))}px, ${Number(point.y.toFixed(2))}px) scale(${counterScale}) translate(-50%, -50%)`;
 }

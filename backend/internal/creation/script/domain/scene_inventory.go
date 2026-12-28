@@ -27,10 +27,36 @@ type LineChoice struct {
 	Type string    `json:"type"`
 }
 
-var sceneHeading = regexp.MustCompile(`^(第[〇零一二三四五六七八九十百两0-9]+场|场景[：: 0-9]|(?i:INT\.|EXT\.|INT/EXT\.)|[0-9]+-[0-9]+[ .、])`)
+var sceneHeading = regexp.MustCompile(`^(第[〇零一二三四五六七八九十百两0-9]+场|(?:场景|内景|外景|内外景)[：: 0-9.、-]|(?i:INT\.|EXT\.|INT/EXT\.|I/E\.|INT\./EXT\.)|[0-9]+-[0-9]+[ .、])`)
+
+// Layout is stripped only from the recognition view. Evidence always uses source spans.
+var markupHeading = regexp.MustCompile(`^#{1,6}[ \t]+`)
+var speakerLabel = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N} .’'·_-]{0,39}(?:\s*[(（][^()（）]{1,24}[)）])?$`)
+var direction = regexp.MustCompile(`(?i)^(?:片头|时间|地点|镜头|动作|字幕|转场|音效|人物|角色|道具|VFX SHOT|SFX SHOT|INSERT SHOT|CARD|TITLE|SUPER|CAPTION|CUT TO|FADE IN|FADE OUT|SFX|MUSIC|TRANSITION|NOTE|TIME|LOCATION|PROPS|CHARACTERS)(?:$|[:：])`)
+
+func displayLine(line string) string {
+	line = markupHeading.ReplaceAllString(strings.TrimSpace(line), "")
+	for _, mark := range []string{"**", "__", "*", "_"} {
+		if len(line) > 2*len(mark) && strings.HasPrefix(line, mark) && strings.HasSuffix(line, mark) {
+			return strings.TrimSpace(line[len(mark) : len(line)-len(mark)])
+		}
+	}
+	return line
+}
+
+func standaloneCue(raw string) bool {
+	v := displayLine(raw)
+	if !speakerLabel.MatchString(v) || direction.MatchString(v) || sceneHeading.MatchString(v) || episodeHeading.MatchString(v) || strings.HasSuffix(v, ".") || markupHeading.MatchString(raw) {
+		return false
+	}
+	return raw != v || (strings.ToUpper(v) == v && strings.ToLower(v) != v)
+}
 
 func suggestLine(value string) string {
-	if sceneHeading.MatchString(value) {
+	if direction.MatchString(displayLine(value)) {
+		return "action"
+	}
+	if sceneHeading.MatchString(displayLine(value)) {
 		return "heading"
 	}
 	prefix, _, ok := splitSpeech(value)
@@ -40,7 +66,7 @@ func suggestLine(value string) string {
 	switch {
 	case strings.Contains(prefix, "内心") || strings.Contains(strings.ToUpper(prefix), "（OS）"):
 		return "inner"
-	case strings.Contains(prefix, "旁白") || strings.Contains(prefix, "画外") || strings.Contains(prefix, "电话"):
+	case strings.Contains(strings.ToUpper(prefix), "(V.O.)") || strings.Contains(strings.ToUpper(prefix), "(O.S.)") || strings.Contains(prefix, "旁白") || strings.Contains(prefix, "画外") || strings.Contains(prefix, "电话"):
 		return "voiceover"
 	default:
 		return "dialogue"
@@ -48,6 +74,9 @@ func suggestLine(value string) string {
 }
 
 func splitSpeech(value string) (string, string, bool) {
+	if cue, body, ok := strings.Cut(value, "\n"); ok && standaloneCue(cue) {
+		return displayLine(cue), strings.TrimSpace(body), strings.TrimSpace(body) != ""
+	}
 	i := strings.IndexAny(value, "：:")
 	if i <= 0 || utf8.RuneCountInString(value[:i]) > 32 {
 		return "", value, false
@@ -72,13 +101,21 @@ func AnalyzeEpisodeBody(ep Episode, body string) ([]SourceLine, error) {
 		return nil, ErrInvalidSpan
 	}
 	lines := []SourceLine{}
+	runes := []rune(body)
 	offset := ep.Start
 	for raw := range strings.SplitAfterSeq(body, "\n") {
 		value := strings.TrimSpace(raw)
 		if value != "" {
 			start := offset + utf8.RuneCountInString(raw) - utf8.RuneCountInString(strings.TrimLeftFunc(raw, unicode.IsSpace))
 			key := uuid.NewSHA1(ep.ID, []byte("source/"+strconv.Itoa(start)))
-			lines = append(lines, SourceLine{Key: key, Text: value, Start: start, End: start + utf8.RuneCountInString(value), Suggested: suggestLine(value)})
+			if n := len(lines); n > 0 && standaloneCue(lines[n-1].Text) && !standaloneCue(value) && !sceneHeading.MatchString(displayLine(value)) && !episodeHeading.MatchString(displayLine(value)) && !direction.MatchString(displayLine(value)) && !strings.Contains(lines[n-1].Text, "\n") && start-lines[n-1].End <= 8 {
+				prev := &lines[n-1]
+				prev.End = start + utf8.RuneCountInString(value)
+				prev.Text = string(runes[prev.Start-ep.Start : prev.End-ep.Start])
+				prev.Suggested = suggestLine(prev.Text)
+			} else {
+				lines = append(lines, SourceLine{Key: key, Text: value, Start: start, End: start + utf8.RuneCountInString(value), Suggested: suggestLine(value)})
+			}
 		}
 		offset += utf8.RuneCountInString(raw)
 	}

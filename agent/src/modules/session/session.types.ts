@@ -150,6 +150,11 @@ export interface AgentApplication {
   ready(): Promise<boolean>;
   listBuiltinSkills(projectId?: string): Promise<BuiltinSkill[]>;
   createSession(input: CreateSessionInput): Promise<SessionView>;
+  listHistory(
+    identity: Required<Pick<Identity, 'actorId' | 'orgId' | 'scopeId'>>,
+    limit?: number,
+    cursor?: string,
+  ): Promise<{items: SessionView[]; next_cursor?: string}>;
   listSessions(
     identity: Identity,
     limit?: number,

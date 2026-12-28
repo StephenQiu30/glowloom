@@ -12,3 +12,10 @@ it("按类型合并角色场景与显式道具，排除旁白和集标题", () =
     ["prop", "航灯"],
   ]);
 });
+it("区分跨行发言、转场和动作，不将分集或时间信息建为角色", () => {
+  expect(
+    scriptAssets(
+      "## Chapter 3\n### EXT. BEACH – DAY\n**JEN (V.O.)**\n\nWait!\nVFX SHOT: Waves crash.\nSUPER: Next day\nI/E. CAB - NIGHT\nJEN\nLook.",
+    ).map((x) => x.name),
+  ).toEqual(["BEACH", "JEN", "CAB"]);
+});

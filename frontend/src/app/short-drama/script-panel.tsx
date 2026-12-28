@@ -82,6 +82,7 @@ import {
 } from "./script-episode-directory";
 import { ScriptTabs } from "./script-tabs";
 import { scriptSections } from "./script-result";
+import { ScriptAnalysisDialog } from "./script-analysis-dialog";
 import { useScriptWrite } from "./use-script-write";
 
 const scriptLimit = 100_000;
@@ -159,6 +160,7 @@ export function ScriptPanel({
   sourceDirectory,
   cardSkills = [],
   onPrepareCards,
+  onAnalysis,
   initialExcerpt,
   onChange,
   onLock,
@@ -184,6 +186,7 @@ export function ScriptPanel({
   previewSource?: string;
   onPreviewSource?: (title?: string) => void;
   sourceDirectory?: HTMLUListElement | null;
+  onAnalysis?: (ep: API.Episode, mode: "agent" | "board") => void;
   onPrepareCards?: (
     method: string,
     text: string,
@@ -215,6 +218,7 @@ export function ScriptPanel({
   }
   const file = mode === "file" ? chosenFile : undefined;
   const [showOriginal, setShowOriginal] = useState(false);
+  const [analysis, setAnalysis] = useState<string>();
   const [reviewOpen, setReviewOpen] = useState(false);
   const [edit, setEdit] = useState<{
     source: API.SourceDetail;
@@ -376,6 +380,7 @@ export function ScriptPanel({
         );
         if (!isProjectID(job.id) || job.project_id !== projectID)
           throw new RequestError("invalid_receipt");
+        setAnalysis(job.id);
       } else {
         const receipt = await createScriptSource(
           { pid: projectID },
@@ -494,42 +499,50 @@ export function ScriptPanel({
   const scriptActions = active &&
     headVersion &&
     (canToggleImport || episodeReader || headVersion) && (
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant="secondary"
-            size="icon-lg"
-
-            aria-label="更多剧本操作"
-            disabled={sourceSelectionLocked || navigationLocked}
-          >
-            <Ellipsis />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuGroup>
-            {headVersion && (
-              <DropdownMenuItem onSelect={() => setReviewOpen(true)}>
-                出场核对
-              </DropdownMenuItem>
-            )}
-            {canToggleImport && (
-              <DropdownMenuItem
-                onSelect={() => openImport(chosenFile ? "file" : "text")}
-              >
-                导入剧本
-              </DropdownMenuItem>
-            )}
-            {episodeReader && (
-              <DropdownMenuItem
-                onSelect={() => setShowOriginal(readingEpisodes)}
-              >
-                {readingEpisodes ? "查看原稿" : "查看分集正文"}
-              </DropdownMenuItem>
-            )}
-          </DropdownMenuGroup>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <>
+        <Button
+          variant="secondary"
+          disabled={sourceSelectionLocked || navigationLocked}
+          onClick={() => setAnalysis("open")}
+        >
+          剧本解析
+        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="secondary"
+              size="icon"
+              aria-label="更多剧本操作"
+              disabled={sourceSelectionLocked || navigationLocked}
+            >
+              <Ellipsis />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuGroup>
+              {headVersion && (
+                <DropdownMenuItem onSelect={() => setReviewOpen(true)}>
+                  出场核对
+                </DropdownMenuItem>
+              )}
+              {canToggleImport && (
+                <DropdownMenuItem
+                  onSelect={() => openImport(chosenFile ? "file" : "text")}
+                >
+                  导入剧本
+                </DropdownMenuItem>
+              )}
+              {episodeReader && (
+                <DropdownMenuItem
+                  onSelect={() => setShowOriginal(readingEpisodes)}
+                >
+                  {readingEpisodes ? "查看原稿" : "查看分集正文"}
+                </DropdownMenuItem>
+              )}
+            </DropdownMenuGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </>
     );
   const writeFeedback = write.error && (
     <FeedbackToast
@@ -555,6 +568,29 @@ export function ScriptPanel({
       data-has-script={!!headVersion || undefined}
     >
       {actionsTarget && createPortal(scriptActions, actionsTarget)}
+      {active &&
+        headVersion &&
+        !importing &&
+        analysis &&
+        (analysis === "open" ||
+          imports.data?.items?.some(
+            (job) =>
+              job.id === analysis &&
+              job.latest_version_id === headVersion &&
+              job.status === "succeeded",
+          )) && (
+          <ScriptAnalysisDialog
+            key={owner + projectID + headVersion}
+            pid={projectID}
+            owner={owner}
+            head={head}
+            vid={headVersion}
+            writable={writable}
+            refresh={async () => onChange()}
+            close={() => setAnalysis(undefined)}
+            proceed={onAnalysis}
+          />
+        )}
       {reviewOpen && (
         <Dialog open onOpenChange={setReviewOpen}>
           <DialogContent
@@ -823,7 +859,11 @@ export function ScriptPanel({
         {version && !previewSource && (
           <h3 className={styles.heading}>{onlySource?.title ?? "剧本来源"}</h3>
         )}
-        {actionsTarget === undefined && scriptActions}
+        {actionsTarget === undefined && scriptActions && (
+          <div className="flex flex-wrap items-center gap-2">
+            {scriptActions}
+          </div>
+        )}
         {initialExcerpt && (
           <p className="text-sm text-muted-foreground">
             正在查看此次制作引用的剧本版本。

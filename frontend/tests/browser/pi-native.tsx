@@ -11,7 +11,7 @@ import { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
 import { useSync } from "@glowloom/canvas";
 import { CanvasMediaContext } from "@/components/canvas-editor/lib/canvas-media-context";
 import CanvasPage from "@/components/canvas-editor/editor/canvas-editor";
-import type { ConversationCanvasSceneSync } from "@/components/conversations/conversation-state";
+import { useCanvasSceneFocus } from "@/components/canvas/hooks/use-canvas-scene-focus";
 import { CanvasConversationPanel } from "@/components/canvas/assistant/canvas-conversation-panel";
 import { canvasNodeDirectory } from "@/components/canvas/lib/canvas-node-index";
 import {
@@ -59,7 +59,7 @@ document.documentElement.classList.add("dark");
 // Use a separate real Y.Doc per tab. No test endpoint supplies a scene or a write.
 function BrowserCanvas({ canvasID }: { canvasID: string }) {
   const [width, setWidth] = useState(400);
-  const [scene, setScene] = useState<ConversationCanvasSceneSync>();
+  const camera = useCanvasSceneFocus(canvasID);
   const [open, setOpen] = useState(true);
   const [client] = useState(
     () =>
@@ -85,6 +85,8 @@ function BrowserCanvas({ canvasID }: { canvasID: string }) {
         data-canvas-connection={view.connected ? "connected" : "disconnected"}
         data-canvas-writable={view.writable}
         data-canvas-dirty={view.dirty}
+        data-canvas-count={view.document?.nodes.length}
+        data-scene-paused={camera.hasLatest && camera.paused}
         style={
           {
             "--canvas-conversation-width": width + "px",
@@ -107,12 +109,10 @@ function BrowserCanvas({ canvasID }: { canvasID: string }) {
                 documentIntegration={{
                   projectId: projectID,
                   initialState: view.document,
-                  initialNodeID: scene?.focusNodeId,
-                  createdNodeIDs:
-                    scene?.focusRequest && !scene.frameAll
-                      ? undefined
-                      : scene?.createdNodeIds,
-                  focusRequest: scene?.focusRequest,
+                  initialNodeID: camera.nodeID,
+                  createdNodeIDs: camera.createdNodeIDs,
+                  focusRequest: camera.focusRequest,
+                  onManualViewport: camera.pause,
                   viewStateKey: canvasID,
                   toolbar: () => null,
                   mediaEnabled: false,
@@ -151,10 +151,7 @@ function BrowserCanvas({ canvasID }: { canvasID: string }) {
             width={width}
             onWidthChange={setWidth}
             onClose={() => setOpen(false)}
-            onCanvasSceneApplied={(receipt) => {
-              if (receipt.canvasId === canvasID && receipt.focusNodeId)
-                setScene(receipt);
-            }}
+            onCanvasSceneApplied={camera.onScene}
           />
         </CanvasMediaContext.Provider>
       </main>

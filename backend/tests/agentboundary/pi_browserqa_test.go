@@ -12,6 +12,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/tests/canvasfixture"
 	"gorm.io/gorm"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"strings"
@@ -42,16 +43,17 @@ import (
 // The only model is a loopback provider. The UI creates its own private canvas,
 // session and runs. No browser interception of commands, tools, SSE or snapshots.
 func TestPiNativeBrowser(t *testing.T) {
-	runPiBrowser(t, "")
+	runPiBrowser(t, "", "boundary-fixture")
 }
 
 func TestStoryboardBrowser(t *testing.T) {
 	for _, mode := range []string{"automatic", "slash"} {
-		t.Run(mode, func(t *testing.T) { runPiBrowser(t, mode) })
+		t.Run(mode, func(t *testing.T) { runPiBrowser(t, mode, "boundary-fixture") })
+		t.Run(mode+"-chat-only", func(t *testing.T) { runPiBrowser(t, mode, "boundary-chat-only") })
 	}
 }
 
-func runPiBrowser(t *testing.T, storyboard string) {
+func runPiBrowser(t *testing.T, storyboard, modelKey string) {
 	env := boundaryEnvironment(t)
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
@@ -70,6 +72,7 @@ func runPiBrowser(t *testing.T, storyboard string) {
 	var calls atomic.Int32
 	var editedRevision atomic.Int64
 	committed, stopping := make(chan struct{}), make(chan struct{})
+	panning := make(chan struct{}, 1)
 	waitQueued := func(parent context.Context, count int) error {
 		ctx, cancel := context.WithTimeout(parent, 20*time.Second)
 		defer cancel()
@@ -111,7 +114,20 @@ func runPiBrowser(t *testing.T, storyboard string) {
 		contains := func(text string) bool { return strings.Contains(string(messages), text) }
 		t.Logf("provider request %d (%d messages)", step, len(in.Messages))
 		if storyboard != "" {
-			return storyboardReply(step, contains)
+			if modelKey == "boundary-chat-only" && len(in.Tools) != 0 {
+				t.Errorf("chat-only storyboard step %d offered %d unsupported tools", step, len(in.Tools))
+			}
+			// Release the first scene while the browser owns a real Space drag.
+			if storyboard == "slash" && modelKey == "boundary-chat-only" && step == 1 {
+				select {
+				case <-panning:
+				case <-ctx.Done():
+					return domain.CallResult{}, ctx.Err()
+				case <-time.After(20 * time.Second):
+					return domain.CallResult{}, fmt.Errorf("browser did not start panning")
+				}
+			}
+			return storyboardReply(step, contains, modelKey == "boundary-chat-only")
 		}
 		switch step {
 		case 1:
@@ -217,7 +233,11 @@ func runPiBrowser(t *testing.T, storyboard string) {
 	_, base, _ := serveAgentAPI(t, env, scope, boundary, func(group *gin.RouterGroup) {
 		session.Register(group)
 		sockets.Register(t.Context(), group)
-		group.Use(session.RequireSession(), workspacehttp.RequireCreationScope(scopewire.ProvideRequestScopeAccess(owner)))
+		// Match public_api.go. The canvas reads the signed-in user's preferences
+		// while it is still choosing a creation scope after a cold navigation.
+		group.Use(session.RequireSession())
+		identityhttp.NewSelfProfileHandler(identityapp.NewSelfProfile(pgidentity.NewSourceSelfProfileStore(owner), time.Now)).RegisterReadAndPreferences(group)
+		group.Use(workspacehttp.RequireCreationScope(scopewire.ProvideRequestScopeAccess(owner)))
 	}, func(group *gin.RouterGroup) {
 		workspacehttp.RegisterIndependentCreation(group, projects.EnsureIndependentCreation)
 		creation := gatewaywire.Creation{Runtime: &gatewaywire.Runtime{DB: owner}}
@@ -228,6 +248,14 @@ func runPiBrowser(t *testing.T, storyboard string) {
 		group.GET("/test/barrier/:step", func(c *gin.Context) {
 			var ch <-chan struct{}
 			switch c.Param("step") {
+			case "pan":
+				select {
+				case panning <- struct{}{}:
+					c.Status(http.StatusNoContent)
+				default:
+					c.AbortWithStatus(http.StatusConflict)
+				}
+				return
 			case "commit":
 				ch = committed
 			case "stop":
@@ -244,12 +272,11 @@ func runPiBrowser(t *testing.T, storyboard string) {
 				c.AbortWithStatus(504)
 			}
 		})
-		identityhttp.NewSelfProfileHandler(identityapp.NewSelfProfile(pgidentity.NewSourceSelfProfileStore(owner), time.Now)).RegisterReadAndPreferences(group)
 	})
 	require.NoError(t, listener.Close())
 	command := exec.CommandContext(t.Context(), "node", "tests/browser/pi-native.mjs", strings.Split(base, "/api/")[0], scope.ProjectID.String(), scope.ActorID.String(), scope.ScopeID.String(), model.ID.String())
 	command.Dir = "../../../frontend"
-	command.Args = append(command.Args, storyboard)
+	command.Args = append(command.Args, storyboard, modelKey)
 	command.Env = append(os.Environ(), "NO_PROXY=127.0.0.1,localhost", "PI_BROWSER_URL="+origin, "PI_QA_ACCESS="+login.AccessToken, "PI_QA_CSRF="+login.CSRFToken, "PI_QA_SESSION="+actor.SessionID.String())
 	output, err := command.CombinedOutput()
 	t.Log(string(output))
@@ -309,7 +336,7 @@ func runPiBrowser(t *testing.T, storyboard string) {
 
 // Reject a menu-only selection. The provider must receive both the pinned
 // method's actual instructions and the structured output contract.
-func storyboardReply(step int32, contains func(string) bool) (domain.CallResult, error) {
+func storyboardReply(step int32, contains func(string) bool, leadIn bool) (domain.CallResult, error) {
 	switch step {
 	case 1:
 		for _, part := range []string{"灯塔夜航", "短剧分镜与首尾帧提示词", "duration_seconds"} {
@@ -317,7 +344,12 @@ func storyboardReply(step int32, contains func(string) bool) (domain.CallResult,
 				return domain.CallResult{}, fmt.Errorf("missing storyboard context %s", part)
 			}
 		}
-		return piReply(`{"reply":"用一远一近交代归航与等待。","cards":[{"kind":"shot","title":"雾中灯塔","framing":"远景","movement":"缓慢横移","duration_seconds":3,"description":"灯塔照亮了退潮的礁石。","dialogue":"无","image_prompt":"海雾里的一束光"},{"kind":"shot","title":"守塔人","framing":"近景","movement":"推近","duration_seconds":2,"description":"守塔人把灯移到窗前。","dialogue":"你回来了。"}]}`), nil
+		// Reproduce an observed provider response: a separate sentence before the complete object.
+		prefix := ""
+		if leadIn {
+			prefix = "先看灯塔，再看守塔人，按顺序分两镜。\n\n"
+		}
+		return piReply(prefix + `{"reply":"用一远一近交代归航与等待。","cards":[{"kind":"shot","title":"雾中灯塔","framing":"远景","movement":"缓慢横移","duration_seconds":3,"description":"灯塔照亮了退潮的礁石。","dialogue":"无","image_prompt":"海雾里的一束光"},{"kind":"shot","title":"守塔人","framing":"近景","movement":"推近","duration_seconds":2,"description":"守塔人把灯移到窗前。","dialogue":"你回来了。"}]}`), nil
 	case 2:
 		if !contains("你回来了。") || !contains("每个目标只改指定字段") {
 			return domain.CallResult{}, fmt.Errorf("missing selected shot or scoped field skill")

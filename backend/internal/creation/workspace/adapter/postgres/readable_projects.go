@@ -27,6 +27,30 @@ func HistoryProjectsForScope(tx *gorm.DB, orgID, scopeID uuid.UUID) *gorm.DB {
 	return ReadableProjectsForScope(tx, orgID, scopeID).Select("id", "org_id", "independent_media")
 }
 
+// ReadHistoryProjects checks only the projects in one page. The caller holds
+// the live request's scope locks in the same transaction.
+func ReadHistoryProjects(ctx context.Context, tx *gorm.DB, orgID, scopeID uuid.UUID, ids []uuid.UUID) ([]domain.Project, error) {
+	if _, ok := tx.Statement.ConnPool.(gorm.TxCommitter); !ok {
+		return nil, workspacesource.ErrProjectDependencyUnavailable
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	var rows []domain.Project
+	err := ReadableProjectsForScope(tx.WithContext(ctx), orgID, scopeID).
+		Select("id", "status", "independent_media", "independent_canvas", "revision").
+		Where("id IN ?", ids).Order("id").Clauses(clause.Locking{Strength: "SHARE"}).Find(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		if row.Revision < 1 {
+			return nil, workspacesource.ErrProjectDependencyUnavailable
+		}
+	}
+	return rows, nil
+}
+
 // LockReadableProjectForScope checks an already authorized history scope and
 // holds the readable project until the caller's transaction ends.
 func LockReadableProjectForScope(ctx context.Context, tx *gorm.DB, orgID, scopeID, projectID uuid.UUID) (bool, error) {

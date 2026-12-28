@@ -201,7 +201,7 @@ CREATE TABLE script.import_file (
     file_name text NOT NULL,
     CONSTRAINT import_file_byte_size_check CHECK (((byte_size >= 0) AND (byte_size <= 20971520))),
     CONSTRAINT import_file_media_revision_check CHECK ((media_revision > 0)),
-    CONSTRAINT import_file_mime_check CHECK ((mime = ANY (ARRAY['text/plain'::text, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'::text]))),
+    CONSTRAINT import_file_mime_check CHECK ((mime = ANY (ARRAY['text/plain'::text, 'text/markdown'::text, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'::text]))),
     CONSTRAINT import_file_position_check CHECK ((("position" >= 0) AND ("position" <= 199))),
     CONSTRAINT import_file_sha256_check CHECK ((sha256 ~ '^[a-f0-9]{64}$'::text))
 );

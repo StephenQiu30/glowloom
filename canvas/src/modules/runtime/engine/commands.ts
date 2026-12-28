@@ -3,7 +3,7 @@ import type {
   ServiceDocument,
   ServiceGraph,
 } from '../../../../types/service-document.js';
-import {canonicalJson} from '../../../document/canonical.js';
+import {canonicalJson, sameJson} from '../../../document/canonical.js';
 import {
   applyCommandCanvasChanges,
   readCanvasDocument,
@@ -100,6 +100,17 @@ export function prepareCommands(
       const order = new Map<string, number>(
         beforeItems.map((item, index) => [item.id, index]),
       );
+      if (collection === 'nodes') {
+        // The locked projection already matched this Y.Doc. Round-tripping an
+        // untouched row through Go can drop optional fields such as files: [],
+        // making a small append rewrite every existing node's native map.
+        const original = new Map(request.document.nodes.map(n => [n.id, n]));
+        for (const [i, row] of request.projection.nodes.entries()) {
+          const slot = order.get(String(row.id));
+          if (slot !== undefined && sameJson(original.get(row.id), row))
+            target.graph.nodes[i] = before.graph.nodes[slot]!;
+        }
+      }
       target.graph[collection].sort(
         (a, b) =>
           (order.get(a.id) ?? Number.MAX_SAFE_INTEGER) -

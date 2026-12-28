@@ -155,15 +155,55 @@ function createStubStreamFactory(
 
 function publicEvents() {
   const frames: Array<{event: string; data: Record<string, unknown>}> = [];
-  const {onEvent} = createRunProgress('run', {
+  const {onEvent, onStoryboardEvent} = createRunProgress('run', {
     publish: async frame => {
       frames.push(frame);
     },
   });
-  return {frames, onEvent};
+  return {frames, onEvent, onStoryboardEvent};
 }
 
 describe('Pi runtime completeness, gateway adapter, and context compaction', () => {
+  it('streams only the public reply for a storyboard, including a split preface and escaped text', () => {
+    const {onStoryboardEvent, frames} = publicEvents();
+    const message = assistantMessage(piModelFromKey('test-model'));
+    const emit = (delta: string, messageId = 's', visible = true) =>
+      onStoryboardEvent(
+        {
+          type: 'message_update',
+          message,
+          assistantMessageEvent: {
+            type: 'text_delta',
+            contentIndex: 0,
+            delta,
+            partial: message,
+          },
+        },
+        {role: 'producer', attempt: 'draft', messageId, visible},
+      );
+    emit('{"reply":"private"}', 'hidden', false);
+    const raw =
+      '额外前言。\n\n' +
+      JSON.stringify({
+        reply: '先看见 "0713"，再接听。',
+        cards: [{description: '草稿内容'}],
+      });
+    for (const char of raw.slice(0, raw.indexOf('cards'))) emit(char);
+    expect(frames.map(f => f.data.delta).join('')).toBe(
+      '先看见 "0713"，再接听。',
+    );
+    emit(raw.slice(raw.indexOf('cards')));
+    emit('{"cards":[{"reply":"nested"}]}', 'other');
+    emit('{"reply":"不完整', 'truncated');
+    emit('```json\n{"reply":"另一镜。","cards":[]}\n```', 'new');
+    expect(frames.map(f => f.data.delta).join('')).toBe(
+      '先看见 "0713"，再接听。另一镜。',
+    );
+    expect(JSON.stringify(frames)).not.toMatch(
+      /private|草稿内容|额外前言|nested|cards|不完整/u,
+    );
+  });
+
   it('repairs delayed subscriptions with bounded, filtered prefixes scoped to a single public message block', () => {
     const {onEvent, frames} = publicEvents();
     const message = assistantMessage(piModelFromKey('test-model'));

@@ -15,6 +15,8 @@ export function layoutLine(raw: string) {
 }
 export const placeHeading =
   /^(?:第[零〇一二三四五六七八九十百两\d]+场|场景\s*\d+|内景|外景|内外景|INT\.|EXT\.|I\/E\.|INT\.?\/EXT\.)[\s:：、.-]+(?:内景\s+|外景\s+)?(.+?)\s*$/iu;
+const direction =
+  /^(?:字幕|时间|转场|镜头|动作|音效|地点|VFX SHOT|SFX SHOT|INSERT SHOT|CARD|CAPTION|SUPER|TITLE|NOTE|MUSIC|SFX|FADE IN|FADE OUT|CUT TO|TIME|LOCATION|PROPS|CHARACTERS)(?:$|[:：])/iu;
 export function scriptAssets(text: string) {
   const result = new Map<string, Suggestion>();
   function add(kind: AssetKind, value: string, line: string) {
@@ -38,8 +40,17 @@ export function scriptAssets(text: string) {
         description: Array.from(line).slice(0, 150).join(""),
       });
   }
-  for (const raw of text.split("\n")) {
-    const line = raw.trim();
+  const lines = text
+    .split("\n")
+    .map((x) => x.trim())
+    .filter(Boolean);
+  for (const [i, raw] of lines.entries()) {
+    const line = layoutLine(raw);
+    if (
+      direction.test(line) ||
+      /^(?:第.+[集章]|(?:EP(?:ISODE)?|CHAPTER)\s*\d+)/iu.test(line)
+    )
+      continue;
     const list = /^(人物|角色|道具|场景)[：:]\s*(.+)$/u.exec(line);
     if (list) {
       for (const name of list[2]!.split(/[、，,；;]/u))
@@ -54,15 +65,12 @@ export function scriptAssets(text: string) {
         );
       continue;
     }
-    const place =
-      /^(?:第[零〇一二三四五六七八九十百两\d]+场|场景\s*\d+|内景|外景|INT\.|EXT\.)[\s:：、.-]+(?:内景\s+|外景\s+)?(.+?)\s*$/iu.exec(
-        line,
-      );
+    const place = placeHeading.exec(line);
     if (place) {
       add(
         "location",
         place[1]!.replace(
-          /[\s·—-]+(?:日|夜|白天|黄昏|清晨|傍晚|深夜|黎明|内|外|DAY|NIGHT)(?:\s.*)?$/iu,
+          /[\s·—–-]+(?:日|夜|白天|黄昏|清晨|傍晚|深夜|黎明|内|外|DAY|NIGHT)(?:\s.*)?$/iu,
           "",
         ),
         line,
@@ -73,6 +81,15 @@ export function scriptAssets(text: string) {
       line,
     );
     if (speaker) add("character", speaker[1]!, line);
+    else if (
+      !raw.startsWith("#") &&
+      lines[i + 1] &&
+      !placeHeading.test(layoutLine(lines[i + 1]!)) &&
+      (raw !== line ||
+        (line === line.toUpperCase() && line !== line.toLowerCase())) &&
+      /^[\p{L}\d][\p{L}\d· ’'_-]{0,38}(?:\s*[(（][^)）]+[)）])?$/u.test(line)
+    )
+      add("character", line, line);
   }
   return [...result.values()];
 }

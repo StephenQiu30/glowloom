@@ -1,5 +1,12 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+} from "@testing-library/react";
 import type { ConversationController } from "@/components/conversations/use-conversation";
+import { useCanvasDraftReferences } from "@/components/conversations/use-canvas-draft-references";
 
 import { afterEach, expect, it, jest } from "@jest/globals";
 
@@ -40,6 +47,46 @@ function controller(active = false) {
     stop: mockFn(),
   } as unknown as ConversationController;
 }
+it("仅选中分镜不估算空对话，输入文字后才估算，清空后停止", () => {
+  const value = controller();
+  value.model = { current_version: { id: "version" } } as NonNullable<
+    ConversationController["model"]
+  >;
+  value.canvasMentions = {
+    canvasID: "canvas",
+    revision: "4",
+    commitSeq: "3",
+    synced: true,
+    nodes: [{ id: "shot", title: "第二镜" }],
+  };
+  value.canvasDraft = renderHook(() =>
+    useCanvasDraftReferences("owner", ["shot"], value.canvasMentions, {}),
+  ).result.current;
+  const composer = () => (
+    <ConversationComposer
+      conversation={value}
+      contextKey="canvas"
+      panel="canvas"
+      projectID="project"
+      authorized
+      onChooseProject={() => {}}
+    />
+  );
+  const view = render(composer());
+  expect(value.canvasDraft?.nodes).toHaveLength(1);
+  expect(screen.queryByLabelText("正在估算积分")).toBeNull();
+  value.draft = emptyPromptDraft();
+  value.draft.document.content = [
+    { type: "paragraph", content: [{ type: "text", text: "调整对白" }] },
+  ];
+  view.rerender(composer());
+  expect(screen.getByLabelText("正在估算积分")).toBeTruthy();
+  value.draft = emptyPromptDraft();
+  view.rerender(composer());
+  expect(screen.queryByLabelText("正在估算积分")).toBeNull();
+  expect(value.canvasDraft?.nodes).toHaveLength(1);
+  expect(value.send).not.toHaveBeenCalled();
+});
 it("费用预估只用已核对的引用标签，编辑器保留画布节点，失效引用不报价", () => {
   const value = controller();
   value.model = { current_version: { id: "version" } } as NonNullable<

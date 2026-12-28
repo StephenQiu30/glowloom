@@ -129,6 +129,35 @@ export function readLayoutNodes<G extends CanvasGraphShape>(
   return {...before, graph: {...before.graph, nodes}};
 }
 
+// Only a remote insertion into the node map can extend the immutable prefix.
+// Reuse the full reader's ordering, including ties after concurrent appends.
+// Any replacement, removal, interleaving or second changed type falls through.
+export function readAppendedNodes<G extends CanvasGraphShape>(
+  doc: Y.Doc,
+  transaction: Y.Transaction,
+  before: CanvasSnapshot<G>,
+  changedSlots: number[],
+): CanvasSnapshot<G> | undefined {
+  if (transaction.changed.size !== 1) return;
+  const entries = root(doc).get('nodes');
+  const [target, keys] = transaction.changed.entries().next().value!;
+  if (entries !== target || !(entries instanceof Y.Map)) return;
+  const source = before.graph.nodes;
+  if (!keys.size || entries.size !== source.length + keys.size) return;
+  const order = ordered(entries);
+  const nodes = source.slice();
+  for (let index = source.length; index < order.length; index++) {
+    const owner = order[index]!;
+    const row = readNode(owner);
+    const id = row.id;
+    if (typeof id !== 'string' || !keys.has(id) || entries.get(id) !== owner)
+      return;
+    nodes.push({...row, id});
+  }
+  for (let i = source.length; i < nodes.length; i++) changedSlots.push(i);
+  return {...before, graph: {...before.graph, nodes}};
+}
+
 // An editor transaction can change a nested XmlText and the containing
 // node in one update. Resolve every changed type back to its live owner.
 // A move, reorder, detach, edge or canvas property cannot use this path.

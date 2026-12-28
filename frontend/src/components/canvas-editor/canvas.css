@@ -409,6 +409,13 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
     width: 1rem;
     height: 1rem;
   }
+  /* Only desktop shots outside the pointer and keyboard focus can idle.
+     Keep the scroll offset and leave touch / hybrid devices alone. */
+  @media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+    [data-storyboard-shot]:not(:hover, :focus-within) {
+      overflow-y: hidden;
+    }
+  }
   .canvas-connection-handle {
     --canvas-handle-foreground: color-mix(
       in srgb,

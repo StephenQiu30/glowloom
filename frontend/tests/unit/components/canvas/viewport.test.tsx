@@ -96,6 +96,42 @@ it("双指通过移动的中点锚定世界坐标，抬起后由剩余触点接�
   expect(change).toHaveBeenCalledTimes(commits);
 });
 
+it("空格接管手柄时使用统一的平移光标，失焦或松键后恢复", () => {
+  const { surface } = renderTouchViewport();
+  surface.focus();
+  for (const release of ["keyup", "blur"]) {
+    fireEvent.keyDown(surface, { key: " ", code: "Space" });
+    expect(surface.hasAttribute("data-canvas-space-pan")).toBe(true);
+    expect(surface.style.cursor).toBe("grab");
+    if (release === "blur") fireEvent.blur(window);
+    else fireEvent.keyUp(surface, { key: " ", code: "Space" });
+    expect(surface.hasAttribute("data-canvas-space-pan")).toBe(false);
+    expect(surface.style.cursor).toBe("");
+  }
+});
+
+it("同一渲染帧内按下空格并起拖时立即接管指针", () => {
+  const { surface, change, background } = renderTouchViewport();
+  const p = {
+    pointerType: "mouse",
+    pointerId: 3,
+    button: 0,
+    buttons: 1,
+    clientX: 20,
+    clientY: 50,
+  };
+  surface.focus();
+  act(() => {
+    fireEvent.keyDown(surface, { key: " ", code: "Space" });
+    fireEvent.pointerDown(surface, p);
+    fireEvent.pointerMove(window, { ...p, clientX: 300 });
+    fireEvent.pointerUp(surface, { ...p, clientX: 341, buttons: 0 });
+    fireEvent.keyUp(surface, { key: " ", code: "Space" });
+  });
+  expect(background).not.toHaveBeenCalled();
+  expect(change).toHaveBeenLastCalledWith({ x: 341, y: 30, k: 1 });
+});
+
 it.each(["pointercancel", "lostpointercapture", "blur", "Escape"])(
   "平移转双指缩放后 %s 恢复整个手势起点",
   (reason) => {
@@ -423,3 +459,42 @@ it("菜单和工具按钮的空格操作不被画布平移快捷键吞掉", () =
     expect(event.defaultPrevented).toBe(false);
   }
 });
+
+it.each(["pointercancel", "lostpointercapture", "blur", "Escape"])(
+  "空格平移遇到 %s，只有显式取消才回到起点",
+  (reason) => {
+    const { surface, change, preview, deselect } = renderTouchViewport();
+    surface.focus();
+    fireEvent.keyDown(surface, { key: " ", code: "Space" });
+    const down = {
+      pointerType: "mouse",
+      pointerId: 18,
+      button: 0,
+      buttons: 1,
+      clientX: 100,
+      clientY: 130,
+    };
+    fireEvent.pointerDown(surface, down);
+    fireEvent.pointerMove(window, { ...down, clientX: 300, clientY: 230 });
+    act(() => jest.advanceTimersByTime(20));
+    expect(change).toHaveBeenLastCalledWith({ x: 220, y: 130, k: 1 });
+    fireEvent.pointerMove(window, { ...down, clientX: 420, clientY: 255 });
+    if (reason === "Escape") {
+      fireEvent.keyDown(surface, { key: "Escape", code: "Escape" });
+    } else if (reason === "blur") {
+      fireEvent.blur(window);
+    } else {
+      fireEvent.keyUp(surface, { key: " ", code: "Space" });
+      fireEvent(surface, new PointerEvent(reason, { ...down, bubbles: true }));
+    }
+    const end =
+      reason === "Escape" ? { x: 20, y: 30, k: 1 } : { x: 340, y: 155, k: 1 };
+    expect(change).toHaveBeenLastCalledWith(end);
+    expect(preview).toHaveBeenLastCalledWith(end);
+    const count = change.mock.calls.length;
+    fireEvent.pointerUp(surface, { ...down, buttons: 0 });
+    act(() => jest.advanceTimersByTime(40));
+    expect(change).toHaveBeenCalledTimes(count);
+    expect(deselect).not.toHaveBeenCalled();
+  },
+);

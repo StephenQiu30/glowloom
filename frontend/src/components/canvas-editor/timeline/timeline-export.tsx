@@ -625,7 +625,7 @@ function TimelineExportSession({
                   <Button
                     variant="ghost"
                     size={compact ? "icon-sm" : "sm"}
-                    className={`${compact ? "" : "h-9"} ${hasVisual ? "" : "opacity-50"}`}
+                    className={hasVisual ? undefined : "opacity-50"}
                     aria-label="导出"
                     title="导出"
                     aria-disabled={!hasVisual || undefined}
@@ -659,7 +659,6 @@ function TimelineExportSession({
                   <Button
                     variant="ghost"
                     size="icon-sm"
-                    className="h-9"
                     aria-label="更多导出方式"
                     disabled={
                       disabled || busy || running || delivery === "working"

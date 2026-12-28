@@ -43,6 +43,19 @@ import {
   type DirectCreationAdmission,
 } from '../../../infrastructure/go-business/business-http.client.js';
 
+const historyQuerySchema = z.strictObject({
+  actor_id: z.uuid(),
+  org_id: z.uuid(),
+  scope_id: z.uuid(),
+  limit: z
+    .string()
+    .regex(/^[1-9]\d?$/)
+    .transform(Number)
+    .pipe(z.number().max(50))
+    .optional(),
+  cursor: z.uuid().optional(),
+});
+
 const identitySchema = z.object({
   actor_id: z.string().trim().min(1),
   project_id: z.string().trim().min(1),
@@ -305,6 +318,23 @@ export class AgentRuntimeHttpController {
       title: parsed.title || 'Untitled',
       ...(parsed.canvas_id ? {canvasId: parsed.canvas_id} : {}),
     });
+  }
+
+  @Get('/session-history')
+  async listHistory(@Query() query: Record<string, unknown>) {
+    const parsed = historyQuerySchema.safeParse(query);
+    if (!parsed.success)
+      throw new AgentError(
+        'invalid_request',
+        'Invalid history scope or page',
+        400,
+      );
+    const {actor_id, org_id, scope_id, limit, cursor} = parsed.data;
+    return this.service.listHistory(
+      {actorId: actor_id, orgId: org_id, scopeId: scope_id},
+      limit,
+      cursor,
+    );
   }
 
   @Get('/sessions')

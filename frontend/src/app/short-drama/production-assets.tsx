@@ -886,7 +886,7 @@ export function ProductionAssets({
           label="资产操作"
           filters={
             <div className="flex min-w-0 flex-1 items-center gap-2">
-              <OverflowNavigation label="制作资产分类" overlay>
+              <OverflowNavigation label="制作资产分类">
                 <TabsList variant="line" aria-label="资产库类型">
                   <TabsTrigger value="all" disabled={write.locked}>
                     全部
@@ -954,7 +954,7 @@ export function ProductionAssets({
           <Button
             size="icon"
             variant="outline"
-            className="size-9 border border-border"
+            className="border border-border"
             aria-label={`搜索${labelName}`}
             onClick={() => {
               setSearching(!searching);

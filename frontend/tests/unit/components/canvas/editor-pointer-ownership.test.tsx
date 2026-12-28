@@ -50,7 +50,15 @@ function renderEditor(
   renderCharacterStudio?: CanvasDocumentIntegration["renderCharacterStudio"],
   extensions?: Pick<
     CanvasDocumentIntegration,
-    "plugins" | "onEditorMount" | "undo" | "activityControls"
+    | "plugins"
+    | "onEditorMount"
+    | "undo"
+    | "activityControls"
+    | "initialNodeID"
+    | "createdNodeIDs"
+    | "onManualViewport"
+    | "focusRequest"
+    | "textBinding"
   >,
 ) {
   const onChange =
@@ -1960,3 +1968,230 @@ it("正式画布的编组快捷键和解组命令经过同一业务准入", () =
   expect(editor.getShape(parent)).toBeUndefined();
   expect(onChange.mock.lastCall?.[0].nodes).toHaveLength(2);
 });
+
+it.each(["space", "middle"])(
+  "%s 连续平移不触发文档草稿，松手早于预览帧也保留最终落点",
+  (mode) => {
+    jest.useFakeTimers();
+    const { surface, onChange } = renderEditor();
+    const world = surface.querySelector<HTMLElement>("[data-canvas-world]")!;
+    surface.focus();
+    onChange.mockClear();
+    if (mode === "space")
+      fireEvent.keyDown(surface, { key: " ", code: "Space" });
+    for (let step = 0; step < 3; step++) {
+      const start = {
+        button: mode === "space" ? 0 : 1,
+        buttons: mode === "space" ? 1 : 4,
+        pointerId: 8,
+        clientX: 100,
+        clientY: 100,
+      };
+      fireEvent.pointerDown(surface, start);
+      fireEvent.pointerMove(surface, { ...start, clientX: 181 });
+      if (step === 1) act(() => jest.advanceTimersByTime(20));
+      fireEvent.pointerUp(surface, { ...start, clientX: 223, buttons: 0 });
+      expect(world.style.transform).toContain(
+        "translate(" + (step + 1) * 123 + "px, 0px)",
+      );
+    }
+    if (mode === "space") fireEvent.keyUp(surface, { key: " ", code: "Space" });
+    act(() => jest.advanceTimersByTime(300));
+    expect(world.style.transform).toBe("translate(369px, 0px) scale(1)");
+    expect(onChange).not.toHaveBeenCalled();
+  },
+);
+
+it.each(["首帧前", "拖动中", "松手后"])(
+  "助手回执早于节点，%s 补齐节点时不能覆盖手动位置",
+  (when) => {
+    jest.useFakeTimers();
+    jest
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 0, 1440, 900));
+    const onManualViewport = mockFn();
+    const request: Pick<
+      CanvasDocumentIntegration,
+      "initialNodeID" | "createdNodeIDs" | "onManualViewport" | "focusRequest"
+    > = {
+      initialNodeID: "shot1",
+      createdNodeIDs: ["shot1", "shot2"],
+      onManualViewport,
+    };
+    const { surface, replaceDocument } = renderEditor(
+      [],
+      false,
+      [],
+      false,
+      undefined,
+      request,
+    );
+    const world = surface.querySelector<HTMLElement>("[data-canvas-world]")!;
+    const p = {
+      button: 0,
+      buttons: 1,
+      pointerId: 13,
+      clientX: 523,
+      clientY: 332,
+    };
+    surface.focus();
+    fireEvent.keyDown(surface, { key: " ", code: "Space" });
+    fireEvent.pointerDown(surface, p);
+    const shots = [0, 1].map((idx) => ({
+      id: "shot" + (idx + 1),
+      title: "镜头",
+      type: "text" as const,
+      width: 390,
+      height: 220,
+      position: { x: 4200 + idx * 430, y: 730 },
+    }));
+    if (when === "首帧前") {
+      replaceDocument(shots);
+      act(() => jest.advanceTimersByTime(64));
+      expect(world.style.transform).toBe("translate(0px, 0px) scale(1)");
+      expect(onManualViewport).toHaveBeenCalled();
+    }
+    const at = { ...p, clientX: 1035, clientY: 282 };
+    fireEvent.pointerMove(surface, at);
+    act(() => jest.advanceTimersByTime(34));
+    if (when === "松手后") fireEvent.pointerUp(surface, { ...at, buttons: 0 });
+    expect(onManualViewport).toHaveBeenCalled();
+    expect(world.style.transform).toBe("translate(512px, -50px) scale(1)");
+    if (when !== "首帧前") replaceDocument(shots);
+    act(() => jest.advanceTimersByTime(64));
+    expect(world.style.transform).toBe("translate(512px, -50px) scale(1)");
+    if (when !== "松手后") fireEvent.pointerUp(surface, { ...at, buttons: 0 });
+    fireEvent.keyUp(surface, { key: " ", code: "Space" });
+    act(() => jest.advanceTimersByTime(600));
+    expect(world.style.transform).toBe("translate(512px, -50px) scale(1)");
+    // A fresh user request must still take us to exactly the same shots.
+    request.focusRequest = "explicit-revisit";
+    replaceDocument(shots);
+    act(() => jest.advanceTimersByTime(100));
+    expect(world.style.transform).not.toBe("translate(512px, -50px) scale(1)");
+  },
+);
+
+it("平移预加载范围内只移动相机，协作更新不重置视口，松手后继续从当前相机平移", () => {
+  jest.useFakeTimers();
+  const node = {
+    id: "one",
+    type: "text" as const,
+    title: "第一镜",
+    position: { x: 0, y: 0 },
+    width: 260,
+    height: 150,
+  };
+  const textBinding = jest.fn(() => undefined);
+  let editor!: import("@glowloom/canvas").Editor;
+  const { surface, replaceDocument } = renderEditor(
+    [node],
+    false,
+    [],
+    false,
+    undefined,
+    {
+      textBinding,
+      onEditorMount(instance) {
+        editor = instance;
+      },
+    },
+  );
+  const world = surface.querySelector<HTMLElement>("[data-canvas-world]")!;
+  surface.focus();
+  const p = {
+    pointerType: "mouse",
+    pointerId: 23,
+    button: 0,
+    buttons: 1,
+    clientX: 110,
+    clientY: 115,
+  };
+  fireEvent.keyDown(surface, { key: " ", code: "Space" });
+  fireEvent.pointerDown(surface, p);
+  act(() => jest.advanceTimersByTime(32));
+  expect(textBinding).toHaveBeenCalled();
+  textBinding.mockClear();
+  for (const x of [10, 30, 55, 80]) {
+    fireEvent.pointerMove(surface, { ...p, clientX: p.clientX + x });
+    act(() => jest.advanceTimersByTime(20));
+    expect(editor.getCamera()).toEqual({ x, y: 0, k: 1 });
+    expect(world.style.transform).toBe("translate(" + x + "px, 0px) scale(1)");
+  }
+  expect(textBinding).not.toHaveBeenCalled();
+  replaceDocument([node, { ...node, id: "two", title: "第二镜" }]);
+  act(() => jest.advanceTimersByTime(34));
+  expect(editor.getShape("two")?.title).toBe("第二镜");
+  expect(world.style.transform).toBe("translate(80px, 0px) scale(1)");
+  fireEvent.pointerUp(surface, { ...p, buttons: 0, clientX: 190 });
+  act(() => jest.advanceTimersByTime(50));
+  expect(editor.getCamera().x).toBe(80);
+  fireEvent.pointerDown(surface, p);
+  fireEvent.pointerUp(surface, { ...p, buttons: 0, clientX: 172 });
+  fireEvent.keyUp(surface, { key: " ", code: "Space" });
+  expect(world.style.transform).toBe("translate(142px, 0px) scale(1)");
+});
+
+it.each(["画布", "标题"])(
+  "焦点在%s时，空格与标题按下同帧也不能移动分镜或改选",
+  (focus) => {
+    jest.useFakeTimers();
+    const { surface, element, onChange, start } = renderDraggableNode("text");
+    const world = surface.querySelector<HTMLElement>("[data-canvas-world]")!;
+    const title =
+      element.querySelector<HTMLButtonElement>(".canvas-node-title")!;
+    const target = focus === "标题" ? title : surface;
+    target.focus();
+    onChange.mockClear();
+    const down = { ...start, button: 0, clientX: 930, clientY: 168 };
+    const end = { ...down, clientY: 756 };
+    act(() => {
+      fireEvent.keyDown(target, { key: " ", code: "Space" });
+      fireEvent.pointerDown(title.querySelector("span")!, down);
+    });
+    fireEvent.pointerMove(surface, end);
+    fireEvent.pointerUp(surface, { ...end, buttons: 0 });
+    expect(world.style.transform).toBe("translate(0px, 588px) scale(1)");
+    fireEvent.pointerDown(surface, end);
+    fireEvent.pointerUp(surface, { ...down, buttons: 0 });
+    fireEvent.keyUp(surface, { key: " ", code: "Space" });
+    expect(world.style.transform).toBe("translate(0px, 0px) scale(1)");
+    const node = surface.querySelector<HTMLElement>("[data-node-id]")!;
+    expect(node.dataset.nodeSelected).toBe("false");
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.keyDown(node.querySelector(".canvas-node-title")!, {
+      key: "Enter",
+    });
+    const input = screen.getByRole("textbox", { name: "节点名称" });
+    expect(fireEvent.keyDown(input, { key: " ", code: "Space" })).toBe(true);
+  },
+);
+
+it.each(["连线热区", "缩放手柄"])(
+  "按住空格从%s开始拖动时只平移视口",
+  (kind) => {
+    const editor =
+      kind === "连线热区" ? renderConnectionPort() : renderResizableNode();
+    const target = "port" in editor ? editor.port : editor.handle;
+    const { surface, onChange } = editor;
+    const world = surface.querySelector<HTMLElement>("[data-canvas-world]")!;
+    surface.focus();
+    onChange.mockClear();
+    fireEvent.keyDown(surface, { key: " ", code: "Space" });
+    const down = {
+      pointerType: "mouse",
+      pointerId: 91,
+      button: 0,
+      buttons: 1,
+      clientX: 115,
+      clientY: 144,
+    };
+    const end = { ...down, clientX: 535, clientY: 224 };
+    fireEvent.pointerDown(target, down);
+    fireEvent.pointerMove(surface, end);
+    fireEvent.pointerUp(surface, { ...end, buttons: 0 });
+    fireEvent.keyUp(surface, { key: " ", code: "Space" });
+    expect(world.style.transform).toBe("translate(420px, 80px) scale(1)");
+    expect(onChange).not.toHaveBeenCalled();
+  },
+);

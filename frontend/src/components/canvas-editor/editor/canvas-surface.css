@@ -2,6 +2,24 @@
   pointer-events: auto;
   inset: 0 auto auto 0;
 }
+/* Only the hovered card needs to inherit grab/grabbing from the viewport. */
+.canvas-card-frame:not(:hover) {
+  cursor: auto;
+}
+/* Space owns these handles, including the connection hit area. Override
+   the inline resize cursor only on the card under the pointer. */
+[data-canvas-space-pan]
+  .canvas-card-frame:hover
+  :is(
+    [data-canvas-pan-handle],
+    [data-canvas-resize-handle],
+    [data-canvas-connection-handle] button
+  ),
+[data-canvas-space-pan]
+  .canvas-card-frame:hover
+  [data-canvas-connection-handle]::before {
+  cursor: inherit !important;
+}
 .canvas-card-frame:has(.node-element[data-node-selected="true"]) {
   z-index: 50000 !important;
 }

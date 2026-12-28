@@ -3,7 +3,17 @@ import path from "node:path";
 import { createServer } from "vite";
 import { chromium } from "playwright";
 
-const [, , origin, pid, actor, scope, modelVersion, storyboard] = process.argv;
+const [
+  ,
+  ,
+  origin,
+  pid,
+  actor,
+  scope,
+  modelVersion,
+  storyboard,
+  modelKey = "boundary-fixture",
+] = process.argv;
 Object.assign(process.env, {
   PI_BROWSER_ORIGIN: origin,
   PI_BROWSER_PROJECT: pid,
@@ -84,7 +94,7 @@ try {
           items: [
             {
               id: "planner",
-              key: "boundary-fixture",
+              key: modelKey,
               display_name: "本地隔离模型",
               capability: "text.generate",
               available: true,
@@ -169,11 +179,30 @@ try {
       await verifyStoryboard({
         page,
         storyboard,
+        releaseDuringPan:
+          storyboard === "slash" && modelKey === "boundary-chat-only"
+            ? () => barrier("pan")
+            : undefined,
         connectedCanvas,
         button,
         enter,
         capture,
       });
+      // A live canvas must also be reachable from this user's sidebar.
+      const location = new URL(page.url()).searchParams;
+      const history = await page.request.get(url + "/api/agent/history", {
+        headers: { "X-Creation-Scope": scope },
+      });
+      assert.equal(history.status(), 200);
+      const list = await history.json();
+      assert.equal(list.actor_id, actor);
+      assert.equal(list.scope_id, scope);
+      const session = list.items.find(
+        (row) => row.id === location.get("agent_session"),
+      );
+      assert.ok(session?.title.trim());
+      assert.equal(session.project_id, pid);
+      assert.equal(session.canvas_id, location.get("canvas_id"));
       assert.deepEqual(errors, []);
       assert.equal(
         routes.filter((r) => r.method === "POST" && r.route.endsWith("/runs"))

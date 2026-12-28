@@ -46,7 +46,7 @@ export function selectedDraftKinds(
 export function draftInstructions(allowed: ReadonlySet<z.infer<typeof kinds>>) {
   if (allowed.size === 1 && allowed.has('shot'))
     return [
-      '当前任务是把创作者的原稿拆为可编辑分镜。只输出 JSON，不输出 Markdown，不调用写入工具，不声称已写入。宿主核验后同步画布。',
+      '当前任务是把创作者的原稿拆为可编辑分镜。从 { 开始到 } 结束，只输出一个 JSON 对象。在对象外不要写前言、说明或 Markdown。不要调用写入工具，不声称已写入。宿主核验后同步画布。',
       '先在 reply 里用“先……，再……”一句话概括原稿动作的先后关系，随后按这个顺序分镜。动作逐一分配。前镜做过的事后镜不得重演。忠实保留原文的人物、动作、道具和位置，禁止增添新人物或新情节。',
       '每个镜头按以下结构填写。description 只写这一镜里人或物做了什么，不写台词。dialogue 对应说话人，原句连标点逐字保留一次，无对白填“无”。景别、运镜与时长遵从用户要求，未指定时自行设计。',
       '{"reply":"先发生什么，再发生什么","cards":[{"kind":"shot","title":"本镜动作","description":"该动作对应的一个原文短句","dialogue":"原句或无","framing":"景别","movement":"运镜","duration_seconds":3}]}',

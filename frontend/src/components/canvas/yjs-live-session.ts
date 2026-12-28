@@ -1,3 +1,4 @@
+import { shallow } from "zustand/vanilla/shallow";
 import { CanvasAccess } from "./canvas-access";
 import { CanvasPresenceCoordinator } from "./canvas-presence-coordinator";
 import { CanvasRecovery, backgroundConflictCodes } from "./canvas-recovery";
@@ -542,6 +543,7 @@ export class CanvasYjsLiveSession {
       if (this.access.online) this.presence.publish();
     }
     const inputDrafts = this.inputs.drafts();
+    const hasInputDrafts = Object.keys(inputDrafts).length > 0;
     const activeRecoveryID = session?.recoverySelection?.sourceId;
 
     const { backgroundPending, recovery } = this.recovery.review(
@@ -562,9 +564,9 @@ export class CanvasYjsLiveSession {
       this.media.failed > 0 ||
       this.draftArchivePending ||
       this.gesture ||
-      Object.keys(inputDrafts).length > 0;
+      hasInputDrafts;
     const changedRows = patch.dto && patch.dto.nodes !== this.view.dto?.nodes;
-    this.view = {
+    const next: YjsView = {
       ...this.view,
       preparing: !!this.opening,
       openingMove: !!this.opening?.movable && this.access.online,
@@ -590,7 +592,10 @@ export class CanvasYjsLiveSession {
               : this.journal
                 ? "PENDING"
                 : "CHECKING"),
-      inputDrafts,
+      inputDrafts:
+        !hasInputDrafts && !Object.keys(this.view.inputDrafts).length
+          ? this.view.inputDrafts
+          : inputDrafts,
       connected: this.access.online,
       writable:
         this.access.permitted &&
@@ -598,7 +603,10 @@ export class CanvasYjsLiveSession {
         !session?.sealed &&
         session?.status !== "REJECTED",
       dirty,
-      recovery,
+      recovery:
+        !recovery.length && !this.view.recovery.length
+          ? this.view.recovery
+          : recovery,
       canUndo: !!this.undoManager?.canUndo(),
       canRedo: !!this.undoManager?.canRedo(),
       phase:
@@ -624,6 +632,10 @@ export class CanvasYjsLiveSession {
                         : "连接中断",
       ...patch,
     };
+    // A single delta can signal projection, protection and acknowledgement.
+    // Wake imperative waiters each time, but give React a stable snapshot
+    // while all visible fields are unchanged. Keep non-empty drafts fresh.
+    if (!shallow(this.view, next)) this.view = next;
     if (changedRows) this.presence.reconcilePeerOrigins();
     this.inputs.refresh();
     for (const listener of this.listeners) listener();
@@ -1359,17 +1371,18 @@ export class CanvasYjsLiveSession {
         return;
       }
       const before = dto;
-      const patch =
+      const nodesOnly =
         !positions &&
-        dto.nodes &&
+        !!dto.nodes &&
         !removedNodes?.length &&
         !removedEdges?.length &&
         !document.edges.length &&
         dto.name === document.name &&
         dto.schema_version === document.schema_version &&
-        dto.operation_version === document.operation_version &&
-        document.nodes.length <= 32
-          ? replaceNodeRows(dto.nodes, document.nodes)
+        dto.operation_version === document.operation_version;
+      const patch =
+        nodesOnly && document.nodes.length <= 32
+          ? replaceNodeRows(dto.nodes!, document.nodes)
           : undefined;
       const nodes = positions
         ? mergePositions(dto.nodes, positions)
@@ -1384,8 +1397,16 @@ export class CanvasYjsLiveSession {
         edges: mergeProjection(dto.edges, document.edges, removedEdges),
       };
       projections.push(dto);
+      // A new row has no prior slot. Preserve the DTO's UUID order above,
+      // then require the Yjs transaction to prove an exact append below.
+      const appended =
+        nodesOnly &&
+        document.nodes.length > 0 &&
+        nodes.length === before.nodes!.length + document.nodes.length;
       patches.push(
-        patch ? { before, after: dto, rows: document.nodes } : undefined,
+        patch || appended
+          ? { before, after: dto, rows: document.nodes }
+          : undefined,
       );
     }
 

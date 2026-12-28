@@ -97,12 +97,38 @@ export const draftResult = z
 // A new storyboard turn must supply the editable shot fields.
 const storyboardResult = draftResult.extend({cards: z.array(shot).max(100)});
 
+// A storyboard may start with one short sentence on a separate line.
+// Never search arbitrary prose for a JSON fragment or splice multiple results.
+function storyboardSource(raw: string) {
+  const text = raw.trimStart();
+  const end = text.indexOf('\n');
+  if (end < 1 || end > 256 || /[{}[\]`<>]/u.test(text.slice(0, end)))
+    return text;
+  return text.slice(end + 1).trimStart();
+}
+
+// During generation expose only a complete leading reply string, never the
+// serialized cards. Committing the draft still requires the full strict schema.
+export function storyboardPreview(raw: string) {
+  const start = storyboardSource(raw).replace(/^```(?:json)?\s*/i, '');
+  const quoted = /^\{\s*"reply"\s*:\s*("(?:[^"\\]|\\.)*")/u.exec(start)?.[1];
+  if (!quoted) return;
+  try {
+    const reply: unknown = JSON.parse(quoted);
+    if (typeof reply === 'string' && reply.length <= 8000) return reply.trim();
+  } catch {
+    // An invalid string is not a public preview.
+  }
+}
+
 export function parseDraftResult(
   raw: string,
   allowed: ReadonlySet<z.infer<typeof kinds>>,
   shape?: 'storyboard',
 ) {
-  const json = /^\s*```(?:json)?\s*([\s\S]*?)\s*```\s*$/i.exec(raw)?.[1] ?? raw;
+  const source = shape === 'storyboard' ? storyboardSource(raw) : raw;
+  const json =
+    /^\s*```(?:json)?\s*([\s\S]*?)\s*```\s*$/i.exec(source)?.[1] ?? source;
   try {
     const schema = shape === 'storyboard' ? storyboardResult : draftResult;
     const result = schema.safeParse(JSON.parse(json));

@@ -567,7 +567,8 @@ export class CanvasProjection {
     );
     if (!patch) return false;
     this.arrayPayloadBytes(patch.document.nodes, graph.nodes);
-    media.inherit(graph.nodes, patch.document.nodes);
+    if (graph.nodes.length === patch.document.nodes.length)
+      media.inherit(graph.nodes, patch.document.nodes);
     projection.revision = session.projectionRevision;
     projection.snapshot = patch.snapshot;
     this.rendered = patch.rendered;
@@ -723,10 +724,16 @@ export class CanvasProjection {
     const cached = this.arrayBytes.get(rows);
     if (cached !== undefined) return cached;
     const previous =
-      base?.length === rows.length ? this.arrayBytes.get(base) : undefined;
-    let size = previous ?? Math.max(rows.length - 1, 0);
+      base && base.length <= rows.length
+        ? this.arrayBytes.get(base)
+        : undefined;
+    // Reuse the byte count of a checked prefix, accounting for new commas
+    // even for the first append to an empty document.
+    let size = Math.max(rows.length - 1, 0);
+    if (base && previous !== undefined)
+      size += previous - Math.max(base.length - 1, 0);
     for (let i = 0; i < rows.length; i++) {
-      if (base && previous !== undefined) {
+      if (base && previous !== undefined && i < base.length) {
         if (rows[i] === base[i]) continue;
         size -= this.rowPayloadBytes(base[i]);
       }

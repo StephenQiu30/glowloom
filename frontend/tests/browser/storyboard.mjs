@@ -1,8 +1,48 @@
 import assert from "node:assert/strict";
 
+async function receiveWhilePanning(page, button, release) {
+  const viewport = page.locator("[data-canvas-viewport]");
+  const world = page.locator("[data-canvas-world]");
+  const position = () =>
+    world.evaluate(async (node) => {
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+      const matrix = new DOMMatrixReadOnly(node.style.transform);
+      return [matrix.e, matrix.f, matrix.a];
+    });
+  await viewport.focus();
+  const rect = await viewport.boundingBox();
+  assert.ok(rect);
+  const x = Math.round(rect.x + rect.width / 4);
+  const y = Math.round(rect.y + rect.height / 2);
+  const [left, top, zoom] = await position();
+  await page.keyboard.down("Space");
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  try {
+    await page.mouse.move(x + 180, y + 60, { steps: 8 });
+    await release();
+    await page.mouse.move(x - 90, y - 30, { steps: 8 });
+    // A receipt can precede the WebSocket update. Keep holding the pointer
+    // until the actual nodes have arrived, then check the same drag still works.
+    await page
+      .locator('[data-scene-paused="true"][data-canvas-count="2"]')
+      .waitFor({ timeout: 22000 });
+    assert.deepEqual(await position(), [left - 90, top - 30, zoom]);
+    await page.mouse.move(x + 220, y + 90, { steps: 8 });
+  } finally {
+    await page.mouse.up();
+    await page.keyboard.up("Space");
+  }
+  await page.getByRole("navigation", { name: "本轮分镜" }).waitFor();
+  assert.deepEqual(await position(), [left + 220, top + 90, zoom]);
+  await button("查看全部 2 镜").click();
+}
+
 export async function verifyStoryboard({
   page,
   storyboard,
+  releaseDuringPan,
   connectedCanvas,
   button,
   enter,
@@ -34,8 +74,15 @@ export async function verifyStoryboard({
     await page.getByText("没有匹配的技能").waitFor();
     assert.ok(await button("发送").isDisabled());
     await page.keyboard.press("Escape");
-    await input.fill("");
-    await input.focus();
+    // Closing the popover restores editor focus. Finish that transition
+    // before issuing a new slash command in the same editor.
+    await page
+      .getByRole("dialog", { name: "选择创作技能", includeHidden: true })
+      .waitFor({ state: "detached" });
+    // Clear through the editor so its selection and document advance together.
+    await input.press("ControlOrMeta+a");
+    await input.press("Backspace");
+    assert.equal((await input.innerText()).trim(), "");
     await page.keyboard.press("/");
     await page.keyboard.insertText("分镜");
     await page.getByRole("option", { name: /镜头拆分/ }).waitFor();
@@ -55,12 +102,16 @@ export async function verifyStoryboard({
   }
   const sent = Date.now();
   await enter(
-    storyboard === "slash"
-      ? "灯塔夜航，先远景后近景，两镜。"
-      : "把灯塔夜航拆成两镜。",
+    releaseDuringPan
+      ? "灯塔夜航，先远景后近景。只写 2 个文字分镜，直接在当前画布新增 2 个独立分镜节点。不要生成任何图片、视频或音频，不要调用媒体生成工具。"
+      : storyboard === "slash"
+        ? "灯塔夜航，先远景后近景，两镜。"
+        : "把灯塔夜航拆成两镜。",
   );
   await page.waitForURL(/\/canvas\?.*agent_session=/, { timeout: 30000 });
   await connectedCanvas(page).waitFor();
+  if (releaseDuringPan)
+    await receiveWhilePanning(page, button, releaseDuringPan);
   const first = page.locator('[data-storyboard-shot="1"]');
   const second = page.locator('[data-storyboard-shot="2"]');
   const board = page.getByRole("navigation", { name: "本轮分镜" });

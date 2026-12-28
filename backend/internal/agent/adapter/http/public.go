@@ -57,6 +57,7 @@ type PublicHandler struct {
 	operationsSettled      func(context.Context, domain.Scope, []uuid.UUID) (bool, error)
 	operationReceipt       func(context.Context, domain.Scope, uuid.UUID) (app.ConversationOperation, error)
 	history                app.ConversationHistoryReader
+	historyProjects        historyProjectReader
 	unresolved             app.UnresolvedConversationReader
 	projectMemory          func(context.Context, uuid.UUID) (any, string, error)
 	projectEvidenceVersion func(context.Context, uuid.UUID) (string, error)
@@ -162,6 +163,7 @@ func (h *PublicHandler) Register(g *gin.RouterGroup) {
 	g.POST("/projects/:pid/agent/sessions/:sid/runs/:rid/shot-drafts/:node/image", h.PrepareShotImage)
 	g.GET("/projects/:pid/agent/sessions/:sid/runs/:rid/shot-fields/:proposal", h.GetShotField)
 	g.POST("/projects/:pid/agent/sessions/:sid/runs/:rid/shot-fields/:proposal", h.DecideShotField)
+	g.GET("/agent/history", h.ListHistory)
 	g.GET("/projects/:pid/agent/sessions", h.List)
 	g.POST("/projects/:pid/agent/sessions", h.Create)
 	g.POST("/projects/:pid/agent/conversation-operations", h.AttachOperation)

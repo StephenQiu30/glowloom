@@ -42,6 +42,7 @@ import {
   CONVERSATION_INSET,
 } from "@/components/canvas-editor/lib/canvas-work-area.ts";
 import { createCanvasAssistantAdoption } from "./assistant/canvas-assistant-adoption";
+import { useCanvasSceneFocus } from "./hooks/use-canvas-scene-focus";
 import { canvasSaveState } from "./lib/canvas-save-state";
 import { useSync } from "@glowloom/canvas";
 import type { CanvasYjsLiveSession } from "./yjs-live-session";
@@ -760,12 +761,12 @@ function CollaborativeEditor({
     return () => window.clearTimeout(timer);
   }, [view.connected]);
 
-  const [sceneFocus, setSceneFocus] = useState<{
-    base?: string;
-    nodeID?: string;
-    focusRequest?: string;
-    createdNodeIDs?: string[];
-  }>({});
+  const camera = useCanvasSceneFocus(
+    canvasID,
+    initialNodeID,
+    projectAssistant?.focus,
+  );
+  const { locate: setSceneFocus, project: agentFocus } = camera;
   const drama = useDramaWorkspace(
     client,
     projectID,
@@ -781,12 +782,6 @@ function CollaborativeEditor({
       }),
     dramaEpisodes,
   );
-  const [followPaused, setFollowPaused] = useState(false);
-  const [latestScene, setLatestScene] = useState<typeof sceneFocus>();
-  const pauseFollow = useCallback(
-    () => setFollowPaused(true),
-    [setFollowPaused],
-  );
   const adoption = useMemo(
     () =>
       createCanvasAssistantAdoption(client, projectID, (nodeID) => {
@@ -795,14 +790,6 @@ function CollaborativeEditor({
       }),
     [client, projectID, initialNodeID, setSceneFocus],
   );
-  const effectiveInitialNodeID =
-    sceneFocus.base === initialNodeID
-      ? (sceneFocus.nodeID ?? initialNodeID)
-      : initialNodeID;
-  const agentFocus =
-    projectAssistant?.focus?.nodeID === effectiveInitialNodeID
-      ? projectAssistant?.focus
-      : undefined;
   const agentFrame = useMemo(() => {
     if (!graph || !agentFocus?.automatic || isMobile) return;
     return agentFrameNodeIDs(graph, agentFocus.nodeID);
@@ -1072,7 +1059,10 @@ function CollaborativeEditor({
               assetPickerRef: drama.assetPickerRef,
               plugins,
               onEditorMount,
-              onManualViewport: conversationOpen ? pauseFollow : undefined,
+              onManualViewport:
+                conversation !== "unopened" || projectAssistant
+                  ? camera.pause
+                  : undefined,
               presenceSource: client,
               projectId: projectID,
               noteActor:
@@ -1082,12 +1072,9 @@ function CollaborativeEditor({
               getDocumentEpoch: client.getDocumentEpoch,
               getWriteBase: client.getWriteBase,
               initialState: graph,
-              initialNodeID: effectiveInitialNodeID,
+              initialNodeID: camera.nodeID,
               frameNodeIDs: agentFrame,
-              createdNodeIDs:
-                sceneFocus.base === initialNodeID
-                  ? sceneFocus.createdNodeIDs
-                  : undefined,
+              createdNodeIDs: camera.createdNodeIDs,
               takeLibraryCreation:
                 !previewOnly &&
                 view.connected &&
@@ -1095,11 +1082,7 @@ function CollaborativeEditor({
                 !view.migration
                   ? takeLibraryCreation
                   : undefined,
-              focusRequest:
-                agentFocus?.request ??
-                (sceneFocus.base === initialNodeID
-                  ? sceneFocus.focusRequest
-                  : undefined),
+              focusRequest: camera.focusRequest,
               viewStateKey,
               mediaContext,
               mediaEnabled: true,
@@ -1418,48 +1401,21 @@ function CollaborativeEditor({
             width={conversationWidth}
             onWidthChange={setConversationWidth}
             onClose={closeConversation}
-            onCanvasSceneApplied={(scene) => {
-              if (scene.canvasId === canvasID && scene.focusNodeId) {
-                const target = {
-                  base: initialNodeID,
-                  nodeID: scene.focusNodeId,
-                  focusRequest: scene.focusRequest,
-                  createdNodeIDs:
-                    scene.focusRequest && !scene.frameAll
-                      ? undefined
-                      : scene.createdNodeIds,
-                };
-                setLatestScene(target);
-                if (!followPaused || scene.focusRequest) setSceneFocus(target);
-              }
-            }}
+            onCanvasSceneApplied={camera.onScene}
           />
         )}
-        {conversationOpen &&
-          !isMobile &&
-          latestScene?.nodeID &&
-          latestScene.base === initialNodeID && (
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              className="absolute top-4 left-1/2 z-40 -translate-x-1/2 rounded-full shadow-sm"
-              aria-pressed={!followPaused}
-              onClick={() => {
-                if (!followPaused) {
-                  pauseFollow();
-                  return;
-                }
-                setSceneFocus({
-                  ...latestScene,
-                  focusRequest: crypto.randomUUID(),
-                });
-                setFollowPaused(false);
-              }}
-            >
-              {followPaused ? "已接管视角 · 回到最新节点" : "跟随助手 · 暂停"}
-            </Button>
-          )}
+        {conversationOpen && !isMobile && camera.hasLatest && (
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            className="absolute top-4 left-1/2 z-40 -translate-x-1/2 rounded-full shadow-sm"
+            aria-pressed={!camera.paused}
+            onClick={camera.paused ? camera.resume : camera.pause}
+          >
+            {camera.paused ? "已接管视角 · 回到最新节点" : "跟随助手 · 暂停"}
+          </Button>
+        )}
         <FeedbackToast
           message={view.message ? canvasConnectionMessage(view.message) : ""}
           action={{ label: "重新连接", onClick: client.retry }}

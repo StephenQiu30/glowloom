@@ -176,7 +176,7 @@ test('appends a storyboard to a legacy canvas with equivalent optional editor an
     parent_id: null,
     z_index: 1,
     content_version: '1',
-    config: {editor: {schemaVersion: 1, metadata: {}}},
+    config: {editor: {schemaVersion: 1, metadata: {}, files: []}},
   });
   const trackId = randomUUID(),
     timelineId = randomUUID();
@@ -241,6 +241,7 @@ test('appends a storyboard to a legacy canvas with equivalent optional editor an
   const document = structuredClone(initial.projection);
   document.nodes[1].config.timeline.clips[0].node_id = null;
   delete document.nodes[0].config.editor.metadata;
+  delete document.nodes[0].config.editor.files;
   const projection = structuredClone(document);
   projection.nodes.push({
     id: randomUUID(),
@@ -262,6 +263,21 @@ test('appends a storyboard to a legacy canvas with equivalent optional editor an
     updateId: randomUUID(),
   });
   assert.equal(appended.projection.nodes.length, 3);
+  const peer = new Y.Doc();
+  try {
+    Y.applyUpdate(peer, Buffer.from(state, 'base64'));
+    const nodes = peer.getMap('canvas').get('nodes');
+    const changes = [];
+    peer.on('afterTransaction', tx => {
+      for (const [target, keys] of tx.changed)
+        changes.push([target === nodes, [...keys]]);
+    });
+    Y.applyUpdate(peer, Buffer.from(appended.appliedUpdate, 'base64'));
+    assert.deepEqual(changes, [[true, [projection.nodes[2].id]]]);
+    assert.equal(readCanvasDocument(peer).graph.nodes.length, 3);
+  } finally {
+    peer.destroy();
+  }
   assert.deepEqual(
     appended.projection.nodes.find(node => node.id === timelineId),
     document.nodes[1],
@@ -270,4 +286,68 @@ test('appends a storyboard to a legacy canvas with equivalent optional editor an
     appended.projection.nodes.find(node => node.id === videoId),
     document.nodes[0],
   );
+});
+
+test('matches unchanged nodes by identity while applying file and position edits in a reordered command', async () => {
+  const request = baseline();
+  const [first, second, third] = [randomUUID(), randomUUID(), randomUUID()];
+  const video = (id, i) => ({
+    id,
+    title: `镜头 ${i + 1}`,
+    node_type: 'video',
+    node_action: 'resource',
+    x: 400 * i,
+    y: 0,
+    parent_id: null,
+    z_index: i + 1,
+    content_version: '1',
+    config: {editor: {schemaVersion: 1, files: []}},
+  });
+  request.document.nodes = [first, second].map(video);
+  const initial = await computeCandidate('initialize', request);
+  const document = structuredClone(initial.projection);
+  for (const row of document.nodes) delete row.config.editor.files;
+  document.nodes.reverse();
+  const projection = structuredClone(document);
+  const changed = projection.nodes.find(n => n.id === second);
+  changed.x = -160;
+  changed.y = 75;
+  changed.config.editor.files = [
+    {
+      fileId: randomUUID(),
+      referenceKey: 'clip',
+      version: '2',
+      purpose: 'CONTENT',
+    },
+  ];
+  projection.nodes.unshift(video(third, 2));
+  const result = await computeCandidate('commands', {
+    ...request,
+    state: initial.state,
+    document,
+    projection,
+    updateId: randomUUID(),
+  });
+  assert.deepEqual(
+    result.projection.nodes.map(n => n.id),
+    [first, second, third],
+  );
+  assert.deepEqual(result.projection.nodes[1], changed);
+  const peer = new Y.Doc();
+  try {
+    Y.applyUpdate(peer, Buffer.from(initial.state, 'base64'));
+    const untouched = peer.getMap('canvas').get('nodes').get(first);
+    const writes = [];
+    untouched.observeDeep(events => writes.push(...events));
+    Y.applyUpdate(peer, Buffer.from(result.appliedUpdate, 'base64'));
+    assert.equal(writes.length, 0);
+    const nodes = readCanvasDocument(peer).graph.nodes;
+    assert.deepEqual(nodes[0].native.config.editor.files, []);
+    assert.deepEqual(
+      nodes[1].native.config.editor.files,
+      changed.config.editor.files,
+    );
+  } finally {
+    peer.destroy();
+  }
 });

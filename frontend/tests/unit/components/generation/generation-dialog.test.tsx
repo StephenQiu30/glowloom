@@ -806,6 +806,27 @@ it("画布视频在同一菜单调整画幅与时长，保留毫秒协议", asyn
   expect(api.quote).not.toHaveBeenCalled();
 });
 
+it("定位分镜或文本节点时不估算空白内容，不提交报价", async () => {
+  jest.useFakeTimers();
+  try {
+    const { canvas } = await compactWorkspace(false, [], false, "text", "");
+    await act(() => jest.advanceTimersByTimeAsync(1000));
+    expect(api.estimate).not.toHaveBeenCalled();
+    expect(api.quote).not.toHaveBeenCalled();
+    expect(canvas.flush).not.toHaveBeenCalled();
+    expect(screen.queryByText("暂时无法估算")).toBeNull();
+    expect(screen.queryByText("补全生成输入后估算")).toBeNull();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it("空白图片节点仍可按规格预估积分", async () => {
+  await compactWorkspace(false, [], false, "image", "");
+  await waitFor(() => expect(api.estimate).toHaveBeenCalled());
+  expect(api.quote).not.toHaveBeenCalled();
+});
+
 it("文本节点底栏只保留模型和生成按钮，添加菜单可编辑参数和引用", async () => {
   api.estimate.mockResolvedValue({
     credits: "1.2",

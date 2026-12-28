@@ -10,6 +10,8 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	scopewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/scope"
 	evidencepg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/evidence/adapter/postgres"
+	pgworkspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
+	workspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/domain"
 	gatewaypg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 
@@ -32,6 +34,30 @@ func (b *Boundary) ConversationInputs(quotes app.QuoteReader) *app.ConversationI
 func (b *Boundary) ConversationHistory() *app.ConversationHistory {
 	drafts := promptwire.ProvideDraftStore(b.db, subjectwire.NewPromptSources)
 	return app.NewConversationHistory(conversationPromptSource{store: drafts})
+}
+
+// HistoryProjects rechecks the exact login and membership once for a page,
+// then reads the same project states as the individual content authorizer.
+func (b *Boundary) HistoryProjects(ctx context.Context, actor identity.Principal, ids []uuid.UUID) (map[uuid.UUID]app.HistoryProject, error) {
+	result := make(map[uuid.UUID]app.HistoryProject, len(ids))
+	err := b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		scope, err := scopewire.ProvideRequestScopeAccess(tx).Resolve(ctx, actor, actor.ScopeID, false)
+		if err != nil {
+			return businessError(err)
+		}
+		if scope.ID != actor.ScopeID || scope.PhysicalScopeID != actor.OrgID {
+			return domain.ErrNotFound
+		}
+		rows, err := pgworkspace.ReadHistoryProjects(ctx, tx, actor.OrgID, scope.ID, ids)
+		if err != nil {
+			return businessError(err)
+		}
+		for _, row := range rows {
+			result[row.ID] = app.HistoryProject{IndependentMedia: row.IndependentMedia, IndependentCanvas: row.IndependentCanvas, Writable: !scope.ReadOnly && row.Status == workspace.ProjectStatusActive}
+		}
+		return nil
+	})
+	return result, err
 }
 
 // ConversationOperation resolves a direct task without accepting user-provided
