@@ -70,6 +70,31 @@ status: baseline
 
 **注册示例。** 将“跨集连续性复核”登记给短剧审稿员。输入为当前镜头修订、可读集数和待核问题，可调用项目原文读取与镜头引用查询，输出为“有冲突／未见该项冲突／证据不足”、必要原句及可选改文。运行时固定专家、Skill 和来源修订，只开放读取。改写或购买另从主 Agent 发起，采用时重检原镜。商品短剧涉及卖点时，可传已批准的商品版本给广告专家做核对，将结论交回同一份分镜。新增此能力只登记领域方法和所需工具。[通用领域接入提案](../../../archive/legacy-docs/research/12-Agent与项目RAG产品方向决策报告.md)
 
+<a id="studio-specialists"></a>
+
+#### 专业委派和工作室回执（FR-SDMA-12、13）
+
+主 Agent 持有唯一会话、目标、授权范围、取消信号与共享预算。下表的专业身份复用上表权限角色，阶段沿用 7.2。Skill 描述方法，运行时只使用当前已授权并固定版本的包。没有所需来源、工具或报价时停在可验证的结果，说明缺项。专家不可自行扩大范围或提交付费任务。
+
+| 阶段 | 专业身份 | 权限角色 | 代表 Skill | 交付位置 |
+| --- | --- | --- | --- | --- |
+| 1 | 选题策划 studio-development | scriptwriter | short-drama-develop | 选题与冲突方案 |
+| 1 | 改编编剧 studio-writing | scriptwriter | short-drama-write | 大纲、正文修订 |
+| 1、2 | 剧本解析 studio-script | scriptwriter | project-evidence-review | 分集、原句与未归集片段 |
+| 2 | 美术资产 studio-art | asset_director | short-drama-assets | 角色、场景、道具候选 |
+| 3 | 导演分镜 studio-board | production | drama-scene-shots | 带场次引用的镜头卡 |
+| 2～5 | 连戏审校 studio-continuity | continuity_reviewer | episode-continuity-review | 可定位的冲突证据 |
+| 4 | 生成调度 studio-generation | production | short-drama-produce | 待确认清单和已有任务引用 |
+| 4、5 | 声音字幕 studio-audio | production | short-drama-audio | 声线、台词和字幕时间码 |
+| 5 | 选片剪辑 studio-edit | production | short-drama-edit | 采用片段与时间线草案 |
+| 6 | 质检交付 studio-delivery | continuity_reviewer | short-drama-review | 成片与工程缺项、交付核对 |
+
+精读由服务端按项目、剧本版本和正式集 ID 核对原文范围。单集分镜在发送时固定集 ID 与连续性版本，主助手按未完成场次委派。改版或撤权后停止复用旧依据。临时滚动位置不得改变已准备的任务。审批、写入、采用与导出由 Go 核验，复用[运行时设计](../../02-Agent运行时/design/01-Pi架构与技术选型设计.md)。
+
+分场优先采用正式结构。缺少正式结构时，按来源片段识别内外景、场号和英文场景行。Markdown 标题与成对强调符仅用于识别显示名，引用区间保留原文、集头与换行，按 Unicode 码点计。已采用的分场不随识别规则变化而自动重写。作者核对并采用本集设定后，整集任务携带集标识与连续性摘要。缺少已确认资产时允许按原稿确认文字分镜范围。
+
+工作室以项目、Run、事件序号归并快照和增量。用 delegation.started 和 delegation.completed 显示专家活动，用 episode.scene.completed 定位正式场次并刷新本集。委派完成不计为写入。重连、序号缺口及终态回查正式分场清单，已完成场数按不同场次计，不能把最后场号当作完成数。导入任务按来源修订读取目录和正文。缺少逐集回执时只展示任务状态，不模拟逐集写入。
+
 <a id="drama-stage-routing"></a>
 
 <a id="72-按-beeftv-的制作入口组织"></a>

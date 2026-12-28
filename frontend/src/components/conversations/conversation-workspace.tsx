@@ -253,15 +253,32 @@ export function ConversationWorkspace({
       id !== currentRun?.root_run_id ||
       !(waiting || running || c.verifyingCompletion),
   );
-  const sceneDelivery = c.activeRunID
-    ? c.runMap[c.activeRunID]?.snapshot.events?.findLast(
-        (event) => event.event_type === "episode.scene.completed",
-      )
-    : undefined;
+  const sceneDelivery = currentRun?.events?.findLast(
+    (e) => e.event_type === "episode.scene.completed",
+  );
+  const targetEpisode =
+    currentRun?.manifest?.script_episode?.episode_id ??
+    currentRun?.events?.findLast((e) => e.event_type === "run.completed")
+      ?.payload.episode_storyboard?.episode_id ??
+    sceneDelivery?.payload.episode_id;
+  const deliveredScene =
+    sceneDelivery?.payload.episode_id === targetEpisode
+      ? sceneDelivery?.payload.scene
+      : undefined;
+  const deliveryRun = currentRun?.root_run_id;
+  const deliveryStatus = currentRun?.state.status;
   useEffect(() => {
-    const episode = sceneDelivery?.payload.episode_id;
-    if (typeof episode === "string") onEpisodeProgress?.(episode);
-  }, [sceneDelivery, onEpisodeProgress]);
+    if (!c.denied && typeof targetEpisode === "string" && targetEpisode)
+      onEpisodeProgress?.(targetEpisode);
+  }, [
+    c.denied,
+    targetEpisode,
+    deliveryRun,
+    deliveryStatus,
+    deliveredScene,
+    c.connection,
+    onEpisodeProgress,
+  ]);
   const hasDraft = Boolean(
     draftText(c.draft).trim() || c.draft.references.length,
   );

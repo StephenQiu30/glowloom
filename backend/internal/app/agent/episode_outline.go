@@ -11,7 +11,20 @@ import (
 	script "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/domain"
 )
 
-var sceneHeading = regexp.MustCompile(`(?i)^(?:内景|外景|第\s*[0-9一二三四五六七八九十百零〇两]+\s*场|场景\s*[0-9一二三四五六七八九十百]+|scene\s+[0-9]+|(?:INT\.?/EXT|INT|EXT)\.)(?:[\s:：.、—-]|$)`)
+var sceneHeading = regexp.MustCompile(`(?i)^(?:内景|外景|第\s*[0-9一二三四五六七八九十百零〇两]+\s*场|场景\s*[0-9一二三四五六七八九十百]+|scene\s+[0-9]+|(?:INT\.?/EXT|INT|EXT|I/E)\.)(?:[\s:：.、—-]|$)`)
+
+var markdownScenePrefix = regexp.MustCompile(`^#{1,6}\s+`)
+
+// Normalize only the heading label. Pins must still index the unmodified source.
+func sceneLabel(raw string) string {
+	line := markdownScenePrefix.ReplaceAllString(strings.TrimSpace(raw), "")
+	for _, mark := range []string{"**", "__", "*", "_"} {
+		if len(line) > 2*len(mark) && strings.HasPrefix(line, mark) && strings.HasSuffix(line, mark) {
+			return strings.TrimSpace(line[len(mark) : len(line)-len(mark)])
+		}
+	}
+	return line
+}
 
 // Coordinates in the episode and confirmed structure index canonical Unicode scalars.
 // The single-scene Agent takes source-local coordinates; composition separators
@@ -69,14 +82,14 @@ func episodeOutline(version uuid.UUID, body []rune, start, end int, spans []scri
 					lineEnd++
 				}
 				line := strings.TrimSpace(string(body[pos:lineEnd]))
-				if sceneHeading.MatchString(line) {
+				if label := sceneLabel(line); sceneHeading.MatchString(label) {
 					if seenHeading {
 						if err := appendScene(title, mark, pos, span); err != nil {
 							return nil, err
 						}
 						mark = pos
 					}
-					title = line
+					title = label
 					seenHeading = true
 				} else if title == "" && line != "" {
 					title = line

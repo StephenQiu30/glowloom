@@ -1,6 +1,7 @@
 "use client";
 import { useId, useRef, useState } from "react";
 import {
+  BookOpen,
   ChevronDown,
   FolderOpen,
   PanelLeft,
@@ -18,10 +19,12 @@ import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { CanvasMentionContext } from "@/components/generation/reference-source";
 export function AssetTree({
+  script,
   context,
   focus,
   locked,
 }: {
+  script?: { title: string; show: () => void };
   context?: CanvasMentionContext;
   focus: (id: string) => void;
   locked: boolean;
@@ -41,6 +44,9 @@ export function AssetTree({
       ids.push(node.id);
       groups.set(node.kind ?? "未分组", ids);
     }
+  const showScript =
+    script &&
+    ("剧本" + script.title).toLowerCase().includes(search.trim().toLowerCase());
   const panelID = useId();
   const restoreFocus = useRef(false);
   function toggle() {
@@ -120,6 +126,20 @@ export function AssetTree({
           </ToggleGroup>
         </CardHeader>
         <CardContent className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          {showScript && (
+            <Button
+              variant="ghost"
+              className="w-full justify-start"
+              title={script.title}
+              onClick={() => {
+                toggle();
+                script.show();
+              }}
+            >
+              <BookOpen />
+              <span className="truncate">剧本 · {script.title}</span>
+            </Button>
+          )}
           {Array.from(groups, ([kind, ids]) => (
             <Collapsible key={kind} defaultOpen>
               <CollapsibleTrigger asChild>
@@ -150,7 +170,7 @@ export function AssetTree({
               </CollapsibleContent>
             </Collapsible>
           ))}
-          {context && !groups.size && (
+          {context && !showScript && !groups.size && (
             <p className="p-2 text-xs text-muted-foreground">
               {search ? "没有匹配的资产" : "暂无资产"}
             </p>

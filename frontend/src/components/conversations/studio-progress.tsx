@@ -1,7 +1,8 @@
 "use client";
 
 import { useStudioEvents } from "./use-studio-events";
-import useSWR from "swr";
+import useSWR, { useSWRConfig } from "swr";
+import { useCallback } from "react";
 import { listProjectOperations } from "@/api/operations";
 import { getScriptWorkspace } from "@/api/script";
 import { queryScriptOccurrences } from "@/api/scriptOccurrence";
@@ -75,9 +76,9 @@ async function readCoverage(pid: string) {
   return {
     version: page.script_version_id,
     text: [
-      `全剧已核对 ${c.verified}/${c.scenes} 场`,
+      c.scenes > 0 && `全剧已核对 ${c.verified}/${c.scenes} 场`,
       c.missing_structures?.length &&
-        `${c.missing_structures.length} 集待确认结构`,
+        `${c.scenes ? "" : "全剧结构 · "}${c.missing_structures.length} 集待确认结构`,
       c.failed && `${c.failed} 场核对失败`,
       c.unassigned && `${c.unassigned} 行未归场`,
     ]
@@ -116,7 +117,24 @@ export function StudioProgress({
       ...liveReadRetry,
     },
   );
-  const stream = useStudioEvents(owner, pid, canvas, tasks.mutate, book.mutate);
+  const { mutate } = useSWRConfig();
+  const refreshCoverage = book.mutate;
+  const reconcile = useCallback(async () => {
+    await Promise.allSettled([
+      refreshCoverage(),
+      mutate([owner, pid, "script-workspace"]),
+      mutate(
+        (key) =>
+          Array.isArray(key) &&
+          key[0] === owner &&
+          key[1] === pid &&
+          (key[3] === "episode-split" ||
+            key[3] === "episode-production" ||
+            key[2] === "script-imports"),
+      ),
+    ]);
+  }, [refreshCoverage, mutate, owner, pid]);
+  const stream = useStudioEvents(owner, pid, canvas, tasks.mutate, reconcile);
   if (stream?.denied) return <p role="status">制作状态暂不可用</p>;
   const t = tasks.data;
   const statuses =

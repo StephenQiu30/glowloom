@@ -74,3 +74,17 @@ it("展示当前画布制作和全剧覆盖，切换项目不复用旧状态", a
   await screen.findByText(/剧本进度暂不可用.*制作进度暂不可用/);
   expect(screen.queryByText(/4\/7/)).toBeNull();
 });
+
+it("未确认全剧结构时不把空统计显示为本集制作进度", async () => {
+  head.mockResolvedValue({
+    state: { project_id: "outline", adopted_version_id: "v" },
+  });
+  book.mockResolvedValue({
+    script_version_id: "v",
+    coverage: { scenes: 0, verified: 0, missing_structures: ["a", "b"] },
+  });
+  tasks.mockResolvedValue({ items: [] });
+  render(<StudioProgress pid="outline" active={false} owner="user" />);
+  await screen.findByText(/全剧结构 · 2 集待确认结构/);
+  expect(screen.queryByText(/0\/0/)).toBeNull();
+});

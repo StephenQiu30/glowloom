@@ -233,6 +233,7 @@ type ProjectCanvasOptions = CanvasWorkspaceExtensions & {
   dramaBoardID?: string;
   onTimelineChange?: (id: string, origin?: TimelineOrigin) => void;
   onDramaCanvas?: () => void;
+  dramaScript?: ReactNode;
   dramaEpisodes?: readonly import("@/components/canvas-editor/lib/drama-document").DramaEpisode[];
   collaborationSlot?: HTMLElement | null;
   onOpenProjectAgent?: (selection?: CanvasSelection) => void;
@@ -472,6 +473,7 @@ function CollaborativeEditor({
   dramaBoardID,
   onTimelineChange,
   onDramaCanvas,
+  dramaScript,
   dramaEpisodes,
   collaborationSlot,
   onOpenProjectAgent,
@@ -1062,7 +1064,7 @@ function CollaborativeEditor({
           className="canvas-editor-host size-full"
           inert={conversationOpen && isMobile}
         >
-          {drama.start}
+          {dramaScript ?? drama.start}
           {drama.dialog}
           <CanvasPage
             documentIntegration={{

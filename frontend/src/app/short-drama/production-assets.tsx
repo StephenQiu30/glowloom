@@ -10,7 +10,7 @@ import type { LibraryCreation } from "@/components/canvas-editor/types/canvas-do
 import { OverflowNavigation } from "@/components/layout/overflow-navigation";
 import styles from "./project-workspace.module.css";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
-import { listScriptSources } from "@/api/script";
+
 import { ListPagination } from "@/components/layout/list-pagination";
 import type { PageSize } from "@/lib/pagination";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -122,6 +122,7 @@ export function ProductionAssets({
   version,
   category,
   onCategory,
+  assetTitle,
   scriptHead,
   onScript,
   canvasID,
@@ -140,6 +141,7 @@ export function ProductionAssets({
   category: string;
   onCategory: (value: string) => void;
   onBoard: (board?: ProductionBoard) => void;
+  assetTitle?: string;
   scriptHead?: API.ProjectState;
   onScript: () => void;
   onTimeline: (id: string) => void;
@@ -428,23 +430,7 @@ export function ProductionAssets({
   const all = tab === "media" && filter === "all";
   const boards = productionBoards(scene.graph);
   const head = scriptHead?.draft_version_id ?? scriptHead?.adopted_version_id;
-  const sources = useSWR(
-    active && head && (all || filter === "script")
-      ? [owner, projectID, "script-sources", head, 0, DEFAULT_PAGE_SIZE]
-      : null,
-    () =>
-      listScriptSources({
-        pid: projectID,
-        version_id: head,
-        after: 0,
-        limit: DEFAULT_PAGE_SIZE,
-      }),
-  );
-  const scriptTitle =
-    sources.data?.items?.length === 1 &&
-    sources.data.next_position === undefined
-      ? sources.data.items[0].title || "项目剧本"
-      : "项目剧本";
+  const scriptTitle = assetTitle ?? "项目剧本";
   const queryText = query.trim().toLocaleLowerCase();
   const matches = (text?: string) =>
     !queryText || !!text?.toLocaleLowerCase().includes(queryText);
@@ -780,6 +766,7 @@ export function ProductionAssets({
         matchingScript
           ? {
               title: scriptTitle,
+              count: head === version ? episodes.length : 0,
               open: onScript,
               adopted: head === scriptHead?.adopted_version_id,
             }

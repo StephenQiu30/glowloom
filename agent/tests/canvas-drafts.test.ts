@@ -80,27 +80,29 @@ it('keeps the original operation and payload through a canvas contention retry',
   });
 });
 
-it('keeps the three shots readable without reporting an unconfirmed canvas write as success', async () => {
-  const pin = {episode_id: randomUUID(), continuity: 'a'.repeat(64)};
-  const source = {
-    ...pin,
-    version_id: randomUUID(),
-    lineage_id: randomUUID(),
-    source_id: randomUUID(),
-    start: 0,
-    end: 6,
-  };
-  const canvas_id = randomUUID();
-  const tool = (result: unknown) => ({
-    execute: async () => ({
-      content: [
-        {type: 'text', text: JSON.stringify({status: 'completed', result})},
-      ],
-    }),
-  });
-  let draft = '';
-  await expect(
-    runEpisodeStoryboards(
+it.each(['written', 'reused', 'pending'])(
+  'only confirms verified scene writes (%s)',
+  async status => {
+    const pin = {episode_id: randomUUID(), continuity: 'a'.repeat(64)};
+    const source = {
+      ...pin,
+      version_id: randomUUID(),
+      lineage_id: randomUUID(),
+      source_id: randomUUID(),
+      start: 0,
+      end: 6,
+    };
+    const canvas_id = randomUUID();
+    const tool = (result: unknown) => ({
+      execute: async () => ({
+        content: [
+          {type: 'text', text: JSON.stringify({status: 'completed', result})},
+        ],
+      }),
+    });
+    let draft = '';
+    const events: unknown[][] = [];
+    const work = runEpisodeStoryboards(
       {
         script_episode_storyboard_read: tool({
           ...pin,
@@ -108,12 +110,26 @@ it('keeps the three shots readable without reporting an unconfirmed canvas write
           scenes: [{source, title: '码头'}],
         }),
         script_excerpt_read: tool({source, text: '码头亮起灯光'}),
-        canvas_append_drafts: {
-          execute: async () => ({
-            isError: true,
-            content: [{type: 'text', text: 'no receipt'}],
-          }),
-        },
+        canvas_append_drafts:
+          status !== 'pending'
+            ? tool({
+                status,
+                canvas_id,
+                source,
+                content_revision: '1',
+                nodes: [1, 2, 3].map(position => ({
+                  node_id: randomUUID(),
+                  kind: 'shot',
+                  title: '镜头' + position,
+                  position,
+                })),
+              })
+            : {
+                execute: async () => ({
+                  isError: true,
+                  content: [{type: 'text', text: 'no receipt'}],
+                }),
+              },
       },
       randomUUID(),
       randomUUID(),
@@ -129,16 +145,29 @@ it('keeps the three shots readable without reporting an unconfirmed canvas write
             text: '码头',
           })),
         }),
-      async () => {},
+      async (...args) => {
+        events.push(args);
+      },
       text => {
         draft = text;
       },
-    ),
-  ).rejects.toThrow('画布写入待核对');
-  expect(draft).toContain('画布写入待确认');
-  expect(draft).toContain('### 镜头3');
-  expect(draft).not.toContain('已成功');
-});
+    );
+    if (status !== 'pending') {
+      await expect(work).resolves.toEqual({
+        episode_id: pin.episode_id,
+        scenes: 1,
+        written: status === 'written' ? 1 : 0,
+      });
+      expect(events).toEqual([[pin.episode_id, 1, 1, '码头', 3]]);
+      return;
+    }
+    await expect(work).rejects.toThrow('画布写入待核对');
+    expect(events).toEqual([]);
+    expect(draft).toContain('画布写入待确认');
+    expect(draft).toContain('### 镜头3');
+    expect(draft).not.toContain('已成功');
+  },
+);
 
 const toolSchema = {
   inputSchema: {type: 'object', properties: {}},

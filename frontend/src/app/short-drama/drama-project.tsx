@@ -7,6 +7,8 @@ import dynamic from "next/dynamic";
 import useSWR, { useSWRConfig } from "swr";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { listAgentSkills } from "@/api/agent";
+import { ScriptAsset } from "./script-asset";
+import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { AssetTree } from "./asset-tree";
 import { mountedProjectView } from "./project-view";
 import { listCanvases } from "@/api/canvases";
@@ -14,7 +16,11 @@ import { readPromptDraft } from "@/api/promptEditor";
 import { readStudioBrief } from "./studio-brief";
 import { isProjectID } from "@/components/projects/project";
 import { getProject } from "@/api/projects";
-import { getScriptWorkspace, listScriptEpisodes } from "@/api/script";
+import {
+  getScriptWorkspace,
+  listScriptEpisodes,
+  listScriptSources,
+} from "@/api/script";
 import type { RequiredSkillMatcher } from "@/components/conversations/use-conversation";
 import { CanvasApprovalScope } from "@/components/conversations/canvas-approval";
 import type { ConversationCanvasSceneSync } from "@/components/conversations/conversation-state";
@@ -568,6 +574,31 @@ function ProjectWorkspace(
           row.split_set_id === outline.data?.head?.confirmed_split_set_id,
       )
       .sort((a, b) => a.span_start! - b.span_start!) ?? [];
+  const head =
+    !script.error && script.data?.project_id === projectID
+      ? (script.data.draft_version_id ?? script.data.adopted_version_id)
+      : undefined;
+  const [preview, setPreview] = useState<{
+    canvas: string;
+    visible: boolean;
+  }>();
+  const sourceList = useSWR(
+    tab === "assets" && head
+      ? [owner, projectID, "script-sources", head, 0, DEFAULT_PAGE_SIZE]
+      : null,
+    () =>
+      listScriptSources({
+        pid: projectID,
+        version_id: head,
+        after: 0,
+        limit: DEFAULT_PAGE_SIZE,
+      }),
+  );
+  const scriptTitle =
+    sourceList.data?.items?.length === 1 &&
+    sourceList.data.next_position === undefined
+      ? sourceList.data.items[0].title || project.data?.name || "项目剧本"
+      : project.data?.name || "项目剧本";
   const canReadEpisodes =
     !initialExcerpt &&
     studioInput?.kind !== "upload" &&
@@ -634,6 +665,15 @@ function ProjectWorkspace(
       url.pathname + url.search + url.hash,
     );
   }
+  const readingNumber =
+    /^请?解析剧本第\s*([1-9]\d{0,3})\s*集(?:[，。, .\s]|$)/u.exec(
+      draftText(draft).trim(),
+    )?.[1];
+  const taskEpisode =
+    episodeTask?.episode_id ??
+    (readingNumber
+      ? episodes.find((ep) => ep.seq_no === Number(readingNumber))?.id
+      : openedEpisode);
   function proceedEpisode(ep: API.Episode, mode: "agent" | "board") {
     if (
       !ep.id ||
@@ -873,6 +913,11 @@ function ProjectWorkspace(
     window.history.replaceState(null, "", url);
   }
 
+  const showPreview =
+    preview?.canvas === mainCanvasID
+      ? preview?.visible
+      : canvasMentions?.canvasID === mainCanvasID &&
+        canvasMentions?.nodes.length === 0;
   const renderStage = (scene: DramaStageContext) =>
     canvasMode === "library" ? (
       <div className={styles.libraryPage}>
@@ -964,6 +1009,7 @@ function ProjectWorkspace(
             window.history.replaceState(null, "", url);
           }}
           version={scriptVersion}
+          assetTitle={scriptTitle}
           scriptHead={script.error ? undefined : script.data}
           onScript={() => {
             openScript();
@@ -1442,8 +1488,8 @@ function ProjectWorkspace(
                 studioContext={
                   segment
                     ? { source_segment: segment }
-                    : openedEpisode
-                      ? { episode_id: openedEpisode }
+                    : taskEpisode
+                      ? { episode_id: taskEpisode }
                       : {}
                 }
                 onEpisodeProgress={refreshEpisodeProgress}
@@ -1603,6 +1649,15 @@ function ProjectWorkspace(
         <>
           {canvasMode === "canvas" && (
             <AssetTree
+              script={
+                head
+                  ? {
+                      title: scriptTitle,
+                      show: () =>
+                        setPreview({ canvas: mainCanvasID, visible: true }),
+                    }
+                  : undefined
+              }
               locked={locked}
               context={
                 canvasMentions?.canvasID === mainCanvasID
@@ -1614,6 +1669,39 @@ function ProjectWorkspace(
           )}
           <ProjectCanvas
             key={mainCanvasID}
+            dramaScript={
+              canvasMode === "canvas" && head && showPreview ? (
+                <ScriptAsset
+                  key={mainCanvasID + head}
+                  scope={[owner, projectID, head]}
+                  title={scriptTitle}
+                  adopted={head === script.data?.adopted_version_id}
+                  initial={openedEpisode}
+                  episodes={
+                    head === scriptVersion && !outline.error ? episodes : []
+                  }
+                  locked={locked}
+                  pending={outline.isLoading}
+                  failed={!!outline.error}
+                  close={() =>
+                    setPreview({ canvas: mainCanvasID, visible: false })
+                  }
+                  open={(id) => {
+                    openScript();
+                    const url = new URL(
+                      tabURL("script"),
+                      window.location.origin,
+                    );
+                    if (id) {
+                      setOpenedEpisode(id);
+                      navigateReader((n) => n + 1);
+                      url.searchParams.set("episode", id);
+                    }
+                    openStage("script", url.pathname + url.search);
+                  }}
+                />
+              ) : undefined
+            }
             renderDramaStage={renderStage}
             dramaBoardID={boardID}
             onTimelineChange={switchTimeline}

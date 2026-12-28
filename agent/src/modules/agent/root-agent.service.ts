@@ -5,6 +5,7 @@ import {
   studioDigest,
   studioExperts,
   studioAssignment,
+  studioSkillExpert,
 } from './studio.helper.js';
 import type {PiTurn} from '../pi/pi-conversation.helper.js';
 import {
@@ -55,6 +56,8 @@ import {permitsCanvasWrite} from '../tool-calling/media-turn.policy.js';
 import type {ToolPolicyService} from '../tool-calling/tool-policy.service.js';
 
 interface RootOptions {
+  studioContext?: boolean;
+  studioEpisodeID?: string | undefined;
   resumedAdvice?: string;
   resumeId?: string;
   collaboration?: () => Promise<GenerateOptions['collaboration']>;
@@ -212,7 +215,16 @@ export class RootAgent {
             !this.options.hasDeliveryTarget &&
             !this.options.tools.linkCanvasImage &&
             (!this.options.tools.limit || this.options.tools.limit === 'draft')
-              ? studioExperts
+              ? this.options.studioContext
+                ? studioExperts
+                : studioExperts.filter(e =>
+                    [
+                      'studio-script',
+                      'studio-art',
+                      'studio-board',
+                      'studio-continuity',
+                    ].includes(e.id),
+                  )
               : [])),
       {
         ...(this.options.resumeId ? {resumeId: this.options.resumeId} : {}),
@@ -514,8 +526,7 @@ export class RootAgent {
       tools:
         this.options.resumedAdvice ||
         studio ||
-        assignment?.id === 'studio-script' ||
-        assignment?.id === 'studio-board'
+        studioExperts.some(e => e.id === assignment?.id)
           ? {}
           : scoped,
     });
@@ -641,6 +652,7 @@ export class RootAgent {
             abortSignal: signal,
           });
         },
+        this.options.studioEpisodeID,
       );
       signal.throwIfAborted();
       if (
@@ -688,6 +700,42 @@ export class RootAgent {
         });
     }
 
+    // Keep output contracts, explicit pipelines and write-capable flows with
+    // their existing owners. A single studio text task can run as a specialist.
+    const selectedExpert =
+      this.options.studioContext &&
+      explicitlySelected &&
+      !delegated &&
+      !reader &&
+      !this.options.domain &&
+      !this.options.flow &&
+      !this.options.resumedAdvice &&
+      !this.options.resumedPlan &&
+      !this.options.pipelineId &&
+      !this.options.hasDeliveryTarget &&
+      !tools.linkCanvasText &&
+      !tools.linkCanvasImage &&
+      !tools.imageReference?.review &&
+      !this.options.hasMediaPins &&
+      (!tools.limit || tools.limit === 'draft') &&
+      (!packages[0]?.runtime?.deliveryKind ||
+        packages[0].runtime.deliveryKind === 'text') &&
+      !packages[0]?.runtime?.requiredInput
+        ? studioSkillExpert(packages)
+        : undefined;
+    if (
+      selectedExpert &&
+      (!packages[0]?.runtime?.role ||
+        packages[0].runtime.role === selectedExpert.role)
+    ) {
+      reader = {
+        ...selectedExpert,
+        delegationId: runIdentifier(
+          runId,
+          'studio:skill:' + packages[0]!.digest,
+        ),
+      };
+    }
     this.phase = 'plan.select';
     const plan =
       this.options.resumedAdvice ||

@@ -1,4 +1,6 @@
 "use client";
+import { StudioSceneProgress } from "./studio-scene-progress";
+import { studioReceipts } from "./studio-receipts";
 import { conversationTimeline, dayLabel } from "./conversation-timeline";
 import { StudioDraftText } from "./studio-reply";
 import {
@@ -414,10 +416,10 @@ export function ConversationThread({
                 (e) => e.event_type === "episode.scene.completed",
               )?.payload;
               const episode =
+                s.manifest?.script_episode?.episode_id ??
                 s.events?.findLast((e) => e.event_type === "run.completed")
                   ?.payload.episode_storyboard?.episode_id ??
-                sceneProgress?.episode_id ??
-                s.manifest?.script_episode?.episode_id;
+                sceneProgress?.episode_id;
               const failedEvent =
                 state.status === "failed"
                   ? s.events?.findLast((e) => e.event_type === "run.failed")
@@ -784,15 +786,9 @@ export function ConversationThread({
                       {!evidenceFailure && <WebSources events={s.events} />}
                       {isProjectID(episode) && (
                         <div className="flex flex-wrap items-center gap-2">
-                          {sceneProgress &&
-                            Number.isInteger(sceneProgress.scene) &&
-                            Number.isInteger(sceneProgress.total) && (
-                              <p role="status">
-                                已完成第 {sceneProgress.scene} /{" "}
-                                {sceneProgress.total} 场 ·{" "}
-                                {String(sceneProgress.title ?? "")}
-                              </p>
-                            )}
+                          <StudioSceneProgress
+                            receipt={studioReceipts(s.events, episode)}
+                          />
                           <Button asChild size="sm" variant="outline">
                             <Link
                               onNavigate={

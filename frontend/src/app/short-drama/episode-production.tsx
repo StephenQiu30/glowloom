@@ -911,13 +911,15 @@ function EpisodeWorkspace({
               </div>
             ) : (
               <p className="text-sm text-muted-foreground">
-                暂无已确认的角色、场景或道具设定，可点击上方「剧本资产拆解」自动提取。
+                暂无已确认资产。可先按原稿制作文字分镜。
               </p>
             )}
           </FieldSet>
-          {selected && (
+          {(selected || (!data.continuity && writable)) && (
             <p role="status" className="text-xs text-muted-foreground">
-              请先采用本集设定，再继续制作。
+              {data.needs_review
+                ? "设定已变化，请核对后重新采用。"
+                : "点击「采用本集设定」确认分场后，即可制作分镜。"}
             </p>
           )}
         </CardContent>
@@ -958,7 +960,7 @@ function EpisodeWorkspace({
               }
               onClick={() => {
                 if (data.continuity)
-                  onEpisode(data.title ?? "本集", {
+                  onEpisode(layoutLine(data.title ?? "") || "本集", {
                     episode_id: episode,
                     continuity: data.continuity,
                   });
@@ -1198,7 +1200,7 @@ function EpisodeWorkspace({
                     localDeliveryOnly
                     hasVisual
                     aspectRatio={preview.aspect_ratio ?? ""}
-                    nodeTitle={data.title}
+                    nodeTitle={layoutLine(data.title ?? "") || "本集"}
                   />
                 ) : (
                   <span className="text-xs text-muted-foreground">

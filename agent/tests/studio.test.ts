@@ -5,6 +5,8 @@ import {
   studioDigest,
   episodeReading,
   studioExperts,
+  studioSkillExpert,
+  studioSpecialists,
 } from '../src/modules/agent/studio.helper.js';
 import {turnLimit} from '../src/modules/tool-calling/media-turn.policy.js';
 it('projects scoped receipts without private drafts', () => {
@@ -34,7 +36,7 @@ it('projects scoped receipts without private drafts', () => {
   ).toBeUndefined();
 });
 it('offers the studio roster without requiring a user command', () => {
-  expect(studioExperts.map(x => x.role)).toEqual([
+  expect(studioExperts.slice(0, 4).map(x => x.role)).toEqual([
     'scriptwriter',
     'asset_director',
     'production',
@@ -152,6 +154,30 @@ it('reads only current adopted passages in order and rejects stale or incomplete
       expect(result).toEqual({episode: 16, body: '第十六集原文'});
     else expect(result).toContain('无法核实');
   }
+  expect(
+    await episodeReading(
+      goal,
+      pinned,
+      async () => ({
+        episode_id,
+        episode_no: 16,
+        version_id,
+        revision,
+        body: 'wrong',
+      }),
+      randomUUID(),
+    ),
+  ).toContain('无法核实');
+  expect(
+    await episodeReading(
+      goal,
+      snapshot,
+      async () => {
+        throw Error('unexpected');
+      },
+      randomUUID(),
+    ),
+  ).toContain('无法核实');
   const data = await episodeReading(goal, snapshot, async (name, args) =>
     name === 'studio_status' ? snapshot : page(Number(args.after_part) + 1),
   );
@@ -194,4 +220,25 @@ it('isolates script and storyboard steps while preserving scene retry identity',
     script.delegationId,
   );
   expect(() => studioAssignment(run, 'board', -1)).toThrow();
+});
+
+it('covers six stages without granting a lookalike private skill a studio identity', async () => {
+  const {existsSync} = await import('node:fs');
+  expect(new Set(studioExperts.map(e => e.id)).size).toBe(10);
+  expect(new Set(studioSpecialists.flatMap(e => e.stages))).toEqual(
+    new Set([1, 2, 3, 4, 5, 6]),
+  );
+  for (const specialist of studioSpecialists)
+    for (const name of specialist.skills) {
+      expect(existsSync('resources/skills/' + name + '/SKILL.md')).toBe(true);
+      expect(studioSkillExpert([{name}])?.id).toBe(specialist.id);
+      expect(studioSkillExpert([{name, imported: true}])).toBeUndefined();
+    }
+  expect(
+    studioSkillExpert([
+      {name: 'short-drama-write'},
+      {name: 'short-drama-edit'},
+    ]),
+  ).toBeUndefined();
+  expect(studioSkillExpert([{name: 'not-registered'}])).toBeUndefined();
 });

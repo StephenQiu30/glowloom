@@ -213,7 +213,7 @@ export function ScriptEpisodeReader({
   );
 }
 
-function EpisodeBody({
+export function EpisodeBody({
   episode,
   scope,
 }: {

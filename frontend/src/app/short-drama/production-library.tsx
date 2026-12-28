@@ -74,7 +74,12 @@ type Props = {
   catalog?: Record<Kind, Entry[]>;
   episodes: API.Episode[];
   boards: ProductionBoard[];
-  script?: { title: string; open: () => void; adopted: boolean };
+  script?: {
+    count?: number;
+    title: string;
+    open: () => void;
+    adopted: boolean;
+  };
   media: API.AssetSummary[];
   nodes: API.NodeDTO[];
   writable: boolean;
@@ -437,7 +442,10 @@ export function ProductionLibrary({
         key="script"
         label={script.title}
         action={script.open}
-        badge={script.adopted ? "已采用" : "剧本草稿"}
+        badge={
+          (script.adopted ? "已采用" : "剧本草稿") +
+          (script.count ? " · " + script.count + " 集" : "")
+        }
       >
         <BookOpen />
       </Cover>,

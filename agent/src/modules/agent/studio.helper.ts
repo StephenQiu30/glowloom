@@ -3,30 +3,123 @@ import type {PiSubAgentAssignment} from '../pi/pi-runtime.types.js';
 import {z} from 'zod';
 import type {DomainExpert} from '../skill/skill-domains.loader.js';
 
-export const studioExperts: readonly DomainExpert[] = [
+type Specialist = DomainExpert & {stages: number[]; skills: string[]};
+export const studioSpecialists: readonly Specialist[] = [
   {
     id: 'studio-script',
     role: 'scriptwriter',
+    stages: [1, 2],
+    skills: ['project-evidence-review', 'drama-scene-assets'],
     instructions:
-      '按集、场与原句梳理人物和事件，区分在场、声音、提及与未核对内容。',
+      '按集场和原句核对分集边界、事件、人物和道具。区分出镜、声音、提及和未核内容，列出未归集的原文。',
   },
   {
     id: 'studio-art',
     role: 'asset_director',
-    instructions: '检查已采用的造型、场景和道具版本，列出缺图与冲突。',
+    stages: [2],
+    skills: ['short-drama-assets', 'character-refs', 'novel-art'],
+    instructions:
+      '核对角色、场景、道具和造型的采用版本，列出缺图、复用范围与冲突。',
   },
   {
     id: 'studio-board',
     role: 'production',
+    stages: [3],
+    skills: [
+      'drama-scene-shots',
+      'drama-shot-list',
+      'short-drama-storyboard',
+      'novel-storyboard',
+    ],
     instructions:
-      '给出分镜草案，逐镜说明景别、动作和衔接。不得提交或修改项目。',
+      '按指定交付格式拆镜，保留场次、角色、道具和原句依据，逐镜说明景别、动作与衔接。',
   },
   {
     id: 'studio-continuity',
     role: 'continuity_reviewer',
-    instructions: '独立检查跨集连戏，列明依据、冲突与待核范围。',
+    stages: [2, 3, 4, 5],
+    skills: ['episode-continuity-review', 'episode-hook-review'],
+    instructions: '独立检查跨集连戏和悬念兑现，列明冲突依据与未核范围。',
+  },
+  {
+    id: 'studio-development',
+    role: 'scriptwriter',
+    stages: [1],
+    skills: ['short-drama-develop', 'short-drama-breakdown'],
+    instructions:
+      '按目标受众与制作限制比较选题、核心冲突和开场钩子，已确认方向直接沿用。',
+  },
+  {
+    id: 'studio-writing',
+    role: 'scriptwriter',
+    stages: [1],
+    skills: [
+      'short-drama-write',
+      'short-drama-novel-analyze',
+      'novel-outline',
+      'novel-script',
+      'sw-dialogue',
+      'sw-character-bio',
+      'em-outline-to-script',
+    ],
+    instructions:
+      '按已采用设定和改编范围交付大纲、人物小传或正文，明确标出增写和待确认的改动。',
+  },
+  {
+    id: 'studio-generation',
+    role: 'production',
+    stages: [4],
+    skills: [
+      'short-drama-image-prompts',
+      'short-drama-video-prompts',
+      'short-drama-produce',
+    ],
+    instructions:
+      '对选定镜头和参考版本准备图像或视频提示词与生成清单，标出缺项，报价与任务状态只认业务回执。',
+  },
+  {
+    id: 'studio-audio',
+    role: 'production',
+    stages: [4, 5],
+    skills: ['short-drama-audio'],
+    instructions:
+      '按原句和采用片段整理声线、对白、画外音与字幕，标明时间码缺口、重叠及越界。',
+  },
+  {
+    id: 'studio-edit',
+    role: 'production',
+    stages: [5],
+    skills: ['short-drama-edit', 'video-segment-review'],
+    instructions:
+      '按采用素材核对选片、入出点、轨道和剪辑节奏，保留人工剪辑并交付时间线建议。',
+  },
+  {
+    id: 'studio-delivery',
+    role: 'continuity_reviewer',
+    stages: [6],
+    skills: ['short-drama-review', 'material-check'],
+    instructions:
+      '独立核对交付范围、缺镜、音轨、字幕、成片与工程回执，未验证项不得声称完成。',
   },
 ];
+export const studioExperts: readonly DomainExpert[] = studioSpecialists.map(
+  ({id, role, instructions}) => ({
+    id,
+    role,
+    instructions: instructions + '只交付建议或草案，不自行写入、计费或发布。',
+  }),
+);
+
+// Resolve only an admitted built-in Skill. Its name never grants a tool.
+export function studioSkillExpert(
+  packages: readonly {name: string; imported?: boolean | undefined}[],
+) {
+  const [pkg] = packages;
+  if (packages.length !== 1 || !pkg || pkg.imported) return;
+  const entry = studioSpecialists.find(s => s.skills.includes(pkg.name));
+  return studioExperts.find(e => e.id === entry?.id);
+}
+
 export function studioAssignment(
   runId: string,
   kind: 'script' | 'board',
@@ -178,6 +271,7 @@ export async function episodeReading(
     name: 'studio_status' | 'search_project_evidence',
     args: Record<string, unknown>,
   ) => Promise<unknown>,
+  expectedID?: string,
 ) {
   const match = /^请?解析剧本第\s*([1-9]\d{0,3})\s*集(?:[，。,.\s]|$)/u.exec(
     question.trim(),
@@ -209,13 +303,17 @@ export async function episodeReading(
       ? receipt.data.result
       : schema.safeParse(data).data;
     const known = page.episode_progress?.find(e => e.episode_no === n);
-    if (!value || (known && value.episode_id !== known.episode_id))
+    if (
+      !value ||
+      (expectedID && value.episode_id !== expectedID) ||
+      (known && value.episode_id !== known.episode_id)
+    )
       return unavailable;
     return {episode: n, body: value.body};
   }
   if (page.script.source_index_pending) return unavailable;
   const id = page.episode_progress?.find(e => e.episode_no === n)?.episode_id;
-  if (!id) return unavailable;
+  if (!id || (expectedID && id !== expectedID)) return unavailable;
   let after = 0;
   const parts: string[] = [];
   for (let i = 0; i < 4; i++) {

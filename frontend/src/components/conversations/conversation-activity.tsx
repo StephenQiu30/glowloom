@@ -1,5 +1,6 @@
 "use client";
 
+import { specialistLabels } from "./studio-receipts";
 import { useState } from "react";
 import {
   interactionNotice,
@@ -301,7 +302,10 @@ export function ConversationActivity({
     entries.push({
       id: "live-delegate/" + item.id,
       kind: "tool",
-      content: (roleLabels[item.role] ?? "专业任务") + "处理中",
+      content:
+        (specialistLabels[item.expertId] ??
+          roleLabels[item.role] ??
+          "专业任务") + "处理中",
     });
   }
 
@@ -363,7 +367,10 @@ export function ConversationActivity({
     if (tools.length > 1) title = `正在处理 ${tools.length} 项任务`;
     else if (tools.length) title = activeToolLabel(tools[0]!);
     else if (delegates.length)
-      title = (roleLabels[delegates[0]!.role] ?? "专业任务") + "处理中";
+      title =
+        (specialistLabels[delegates[0]!.expertId] ??
+          roleLabels[delegates[0]!.role] ??
+          "专业任务") + "处理中";
     else if (current) title = current.title;
     else if (episode && state.status === "running") title = "正在制作分镜";
     else if (appliedSkills.length === 1) title = "正在使用" + appliedSkills[0];

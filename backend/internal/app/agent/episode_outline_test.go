@@ -34,3 +34,15 @@ func TestConfirmedSceneSpanningTwoSources(t *testing.T) {
 	require.Equal(t, spans[0].SourceID, scenes[0].Source.SourceID)
 	require.Equal(t, len(text), scenes[0].Source.End)
 }
+
+func TestEpisodeMarkdownScenesKeepSourceOffsets(t *testing.T) {
+	text := []rune("## Episode 7\n\n### INT. TRAIN – DAY\n🚂\n**EXT. STATION**\n雨\n### I/E. CAR\n车门关上。")
+	scenes, err := episodeOutline(uuid.New(), text, 0, len(text), []script.SourceSpan{{SourceID: uuid.New(), LineageID: uuid.New(), End: len(text)}}, nil)
+	require.NoError(t, err)
+	require.Len(t, scenes, 3)
+	require.Equal(t, "INT. TRAIN – DAY", scenes[0].Title)
+	require.Equal(t, "**EXT. STATION**\n雨\n", string(text[scenes[1].Source.Start:scenes[1].Source.End]))
+	require.Equal(t, "I/E. CAR", scenes[2].Title)
+	require.Equal(t, 0, scenes[0].Source.Start)
+	require.Equal(t, len(text), scenes[2].Source.End)
+}

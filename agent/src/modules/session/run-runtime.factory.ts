@@ -1,3 +1,4 @@
+import {studioContext} from '../skill/skill-domains.loader.js';
 import {WaitingForCreator} from '../../common/errors/agent.errors.js';
 import {
   permitsCanvasWrite,
@@ -669,6 +670,9 @@ export class RunRuntimeFactory {
         identity: mcpIdentity,
         sessionId: input.sessionId,
         goal: authorGoal,
+        studioContext: !!input.manifest.studio_context,
+        studioEpisodeID: studioContext.safeParse(input.manifest.studio_context)
+          .data?.episode_id,
         hasDeliveryTarget: Boolean(delivery.draftTarget || shotChange),
         hasSelection,
         hasMediaPins,

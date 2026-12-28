@@ -25,6 +25,13 @@ describe('short-drama studio dynamic Skill discovery', () => {
       localOverride: false,
     });
     const pid = randomUUID();
+    const audio = (await registry.discover(pid)).find(
+      item => item.name === 'short-drama-audio',
+    );
+    expect(audio?.runtime).toMatchObject({
+      deliveryKind: 'text',
+      role: 'production',
+    });
     const result = await registry.matchStudioPhrase(
       '请帮我跨集审稿，红伞还在吗？',
       pid,
