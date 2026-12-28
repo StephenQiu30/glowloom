@@ -1,4 +1,5 @@
 import { RevealTitle } from "@/components/motion";
+import SpotlightCard from "@/components/ui/react-bits/SpotlightCard";
 import { useRef, useState } from "react";
 import { Check, ChevronLeft, ChevronRight } from "lucide-react";
 import type { CreationType } from "@/components/generation/creation-types";
@@ -52,70 +53,72 @@ function ExampleCard({
   const action = selected ? "已选用" : "试一试";
   return (
     <Dialog>
-      <Card
-        size="sm"
-        className={
-          agent
-            ? "relative h-full gap-0 overflow-visible py-0 ring-0"
-            : "relative h-full gap-0 overflow-visible pt-0 ring-0"
-        }
-      >
-        <div className={styles.cover} data-agent-example={agent || undefined}>
-          <DialogTrigger asChild>
-            <Button
-              type="button"
-              variant="ghost"
-              aria-label={`查看${example.name}详情`}
-              className="static h-auto w-full rounded-t-xl rounded-b-none p-0 after:absolute after:inset-0 after:z-10"
-            >
-              <span className="relative aspect-video w-full overflow-hidden rounded-[inherit]">
-                <ReferenceCover image={example.cover} />
-              </span>
-            </Button>
-          </DialogTrigger>
-          <CardHeader className={styles.caption}>
-            <div className="min-w-0">
-              <CardTitle
-                className="truncate text-sm leading-5"
-                title={example.name}
-              >
-                {example.name}
-              </CardTitle>
-            </div>
-            <CardAction className="relative z-20 self-end">
+      <SpotlightCard className="h-full rounded-xl p-0">
+        <Card
+          size="sm"
+          className={
+            agent
+              ? "relative h-full gap-0 overflow-visible bg-transparent py-0 ring-0"
+              : "relative h-full gap-0 overflow-visible bg-transparent pt-0 ring-0"
+          }
+        >
+          <div className={styles.cover} data-agent-example={agent || undefined}>
+            <DialogTrigger asChild>
               <Button
                 type="button"
-                variant="secondary"
-                className="h-7 rounded-lg max-md:min-h-11 pointer-coarse:min-h-11"
-                size="sm"
-                disabled={disabled}
-                aria-pressed={selected}
-                aria-description={
-                  agent
-                    ? selected === undefined
-                      ? "填入示例提示词"
-                      : "选用技能"
-                    : undefined
-                }
-                aria-label={`${action}：${example.name}`}
-                onClick={onApply}
+                variant="ghost"
+                aria-label={`查看${example.name}详情`}
+                className="static h-auto w-full rounded-t-xl rounded-b-none p-0 after:absolute after:inset-0 after:z-10"
               >
-                {action}
-                {selected && (
-                  <Check aria-hidden="true" data-icon="inline-end" />
-                )}
+                <span className="relative aspect-video w-full overflow-hidden rounded-[inherit]">
+                  <ReferenceCover image={example.cover} />
+                </span>
               </Button>
-            </CardAction>
-          </CardHeader>
-        </div>
-        {!agent && (
-          <CardContent className="pt-3 pb-1">
-            <CardDescription className="line-clamp-2 min-h-10 text-xs leading-5 wrap-anywhere">
-              {skillDescription || example.description}
-            </CardDescription>
-          </CardContent>
-        )}
-      </Card>
+            </DialogTrigger>
+            <CardHeader className={styles.caption}>
+              <div className="min-w-0">
+                <CardTitle
+                  className="truncate text-sm leading-5"
+                  title={example.name}
+                >
+                  {example.name}
+                </CardTitle>
+              </div>
+              <CardAction className="relative z-20 self-end">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="h-7 rounded-lg max-md:min-h-11 pointer-coarse:min-h-11"
+                  size="sm"
+                  disabled={disabled}
+                  aria-pressed={selected}
+                  aria-description={
+                    agent
+                      ? selected === undefined
+                        ? "填入示例提示词"
+                        : "选用技能"
+                      : undefined
+                  }
+                  aria-label={`${action}：${example.name}`}
+                  onClick={onApply}
+                >
+                  {action}
+                  {selected && (
+                    <Check aria-hidden="true" data-icon="inline-end" />
+                  )}
+                </Button>
+              </CardAction>
+            </CardHeader>
+          </div>
+          {!agent && (
+            <CardContent className="pt-3 pb-1">
+              <CardDescription className="line-clamp-2 min-h-10 text-xs leading-5 wrap-anywhere">
+                {skillDescription || example.description}
+              </CardDescription>
+            </CardContent>
+          )}
+        </Card>
+      </SpotlightCard>
       <DialogContent
         className="max-h-[85dvh] overflow-y-auto sm:max-w-lg"
         onCloseAutoFocus={(event) => {

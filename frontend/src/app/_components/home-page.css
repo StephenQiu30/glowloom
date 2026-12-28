@@ -165,11 +165,11 @@
   padding: var(--spacing);
   padding-inline-end: calc(var(--spacing) * 3);
   border-radius: var(--radius-2xl);
-  background: var(--surface-1);
+  background: transparent;
 }
 
 .home-destination-link[data-slot="button"]:is(:hover, :focus-visible) {
-  background: var(--surface-3);
+  background: color-mix(in srgb, var(--foreground) 4%, transparent);
 }
 
 .home-destination-cover {

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
+import SpotlightCard from "@/components/ui/react-bits/SpotlightCard";
 import { ReferenceCover } from "@/components/inspiration/reference-cover";
 import { Button } from "@/components/ui/button";
 import { OverflowNavigation } from "@/components/layout/overflow-navigation";
@@ -56,83 +57,99 @@ export function StudioHighlights({
       <h2 id="short-drama-highlights" className="sr-only">
         亮点功能
       </h2>
-      <Button asChild variant="ghost" className={styles.spotlight}>
-        <Link href="#short-drama-featured">
-          <ReferenceCover image="moonlit-opera" />
-          <span>
-            <strong>短剧作品与选题</strong>
-            <span>
-              浏览剧本和创作参考 <ArrowUpRight className="inline size-4" />
+      <SpotlightCard className="rounded-xl p-0 [--spotlight-card-surface:transparent]">
+        <Button asChild variant="ghost" className={styles.spotlight}>
+          <Link href="#short-drama-featured">
+            <ReferenceCover image="moonlit-opera" />
+            <span className={styles.spotlightCaption}>
+              <strong>短剧作品与选题</strong>
+              <span>
+                浏览剧本和创作参考 <ArrowUpRight className="inline size-4" />
+              </span>
             </span>
-          </span>
-        </Link>
-      </Button>
+          </Link>
+        </Button>
+      </SpotlightCard>
       <OverflowNavigation label="亮点功能" overlay>
         <div className={styles.highlightGrid}>
           {featuredTools.map((tool) => (
-            <Button
-              disabled={locked || canvasDisabled}
+            <SpotlightCard
               key={tool.id}
-              variant="ghost"
-              aria-haspopup="dialog"
-              className={styles.highlight}
-              onClick={(event) => launch(tool, event.currentTarget)}
+              className="rounded-xl p-0 [--spotlight-card-surface:color-mix(in_oklab,var(--muted)_50%,transparent)]"
             >
-              <span className={styles.highlightCover}>
-                <ToolCover tool={tool} />
-              </span>
-              <span className={styles.highlightText}>
-                <span>{tool.name}</span>
-                <span className="text-xs text-muted-foreground">
-                  {tool.summary}
+              <Button
+                disabled={locked || canvasDisabled}
+                variant="ghost"
+                aria-haspopup="dialog"
+                className={styles.highlight}
+                onClick={(event) => launch(tool, event.currentTarget)}
+              >
+                <span className={styles.highlightCover}>
+                  <ToolCover tool={tool} />
                 </span>
-              </span>
-            </Button>
+                <span className={styles.highlightText}>
+                  <span>{tool.name}</span>
+                  <span className="text-xs text-muted-foreground">
+                    {tool.summary}
+                  </span>
+                </span>
+              </Button>
+            </SpotlightCard>
           ))}
           {tools.map(({ title, description, cover, mode }) => (
-            <Button
+            <SpotlightCard
               key={mode}
+              className="rounded-xl p-0 [--spotlight-card-surface:color-mix(in_oklab,var(--muted)_50%,transparent)]"
+            >
+              <Button
+                type="button"
+                variant="ghost"
+                className={styles.highlight}
+                onClick={() => onMode(mode)}
+              >
+                <HighlightContent {...{ title, description, cover }} />
+              </Button>
+            </SpotlightCard>
+          ))}
+          <SpotlightCard className="rounded-xl p-0 [--spotlight-card-surface:color-mix(in_oklab,var(--muted)_50%,transparent)]">
+            <Button
               type="button"
               variant="ghost"
               className={styles.highlight}
-              onClick={() => onMode(mode)}
+              disabled={canvasDisabled}
+              onClick={onCanvas}
             >
-              <HighlightContent {...{ title, description, cover }} />
-            </Button>
-          ))}
-          <Button
-            type="button"
-            variant="ghost"
-            className={styles.highlight}
-            disabled={canvasDisabled}
-            onClick={onCanvas}
-          >
-            <HighlightContent
-              title="打开短剧画布"
-              description="在画布中组织镜头和素材"
-              cover="alpine-road"
-            />
-          </Button>
-          <Button
-            variant="ghost"
-            className={styles.highlight}
-            onClick={() => onMode("commerce")}
-          >
-            <HighlightContent
-              title="电商短剧"
-              description="整理商品、角色和营销创意"
-              cover="amber-perfume"
-            />
-          </Button>
-          <Button asChild variant="ghost" className={styles.highlight}>
-            <Link href="/explore?category=work.drama">
               <HighlightContent
-                title="探索短剧"
-                description="前往短剧作品分类"
-                cover="citrus-still-life"
+                title="打开短剧画布"
+                description="在画布中组织镜头和素材"
+                cover="alpine-road"
               />
-            </Link>
-          </Button>
+            </Button>
+          </SpotlightCard>
+          <SpotlightCard className="rounded-xl p-0 [--spotlight-card-surface:color-mix(in_oklab,var(--muted)_50%,transparent)]">
+            <Button
+              variant="ghost"
+              className={styles.highlight}
+              onClick={() => onMode("commerce")}
+            >
+              <HighlightContent
+                title="电商短剧"
+                description="整理商品、角色和营销创意"
+                cover="amber-perfume"
+              />
+            </Button>
+          </SpotlightCard>
+          <SpotlightCard className="rounded-xl p-0 [--spotlight-card-surface:color-mix(in_oklab,var(--muted)_50%,transparent)]">
+            <Button asChild variant="ghost" className={styles.highlight}>
+              <Link href="/explore?category=work.drama">
+                <HighlightContent
+                  title="探索短剧"
+                  description="前往短剧作品分类"
+                  cover="citrus-still-life"
+                />
+              </Link>
+            </Button>
+          </SpotlightCard>
         </div>
       </OverflowNavigation>
       {dialog}

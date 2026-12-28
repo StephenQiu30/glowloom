@@ -1,4 +1,5 @@
-import { CardLight, StaggerSection } from "@/components/motion";
+import { StaggerSection } from "@/components/motion";
+import SpotlightCard from "@/components/ui/react-bits/SpotlightCard";
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
@@ -98,21 +99,24 @@ export function HomePage({
             stagger={0.09}
             className="home-destination-grid"
           >
-            <Link
-              href="/explore"
-              className="home-feature rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-            >
-              <ReferenceCover image="amber-perfume" />
-              <span className="absolute inset-x-0 bottom-0 flex items-center justify-between bg-linear-to-t from-black/80 to-transparent px-5 pt-12 pb-4 text-lg font-medium text-white">
-                探索创作灵感
-                <ArrowUpRight aria-hidden="true" className="size-5" />
-              </span>
-            </Link>
+            <SpotlightCard className="home-feature rounded-2xl p-0 [--spotlight-card-surface:var(--muted)]">
+              <Link
+                href="/explore"
+                className="relative block h-full w-full rounded-[inherit] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                <ReferenceCover image="amber-perfume" />
+                <span className="absolute inset-x-0 bottom-0 flex items-center justify-between bg-linear-to-t from-black/80 to-transparent px-5 pt-12 pb-4 text-lg font-medium text-white">
+                  探索创作灵感
+                  <ArrowUpRight aria-hidden="true" className="size-5" />
+                </span>
+              </Link>
+            </SpotlightCard>
             <ul className="home-destination-links">
               {destinations.map((destination) => (
-                <li key={destination.href} className="relative min-w-0">
-                  <CardLight />
-                  <HomeDestinationCard {...destination} />
+                <li key={destination.href} className="min-w-0">
+                  <SpotlightCard className="h-full rounded-2xl p-0 [--spotlight-card-surface:var(--surface-1)]">
+                    <HomeDestinationCard {...destination} />
+                  </SpotlightCard>
                 </li>
               ))}
             </ul>

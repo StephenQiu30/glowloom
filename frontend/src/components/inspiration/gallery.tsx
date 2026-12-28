@@ -1,5 +1,6 @@
 "use client";
 import { FadeReveal } from "@/components/motion";
+import SpotlightCard from "@/components/ui/react-bits/SpotlightCard";
 import Image from "next/image";
 import { ReferenceCover } from "./reference-cover";
 import { BrandMark } from "@/components/brand/brand";
@@ -204,22 +205,31 @@ function ReferenceGrid({ items }: { items: typeof homeWorks }) {
   return (
     <div className="inspiration-grid">
       {items.map((w, index) => (
-        <InspirationPreview key={w.title} item={w}>
-          <Button variant="ghost" aria-label={w.title} className="work-card">
-            <span className="work-cover bg-muted">
-              <ReferenceCover
-                image={w.image}
-                loading={index === 0 ? "eager" : "lazy"}
-              />
-            </span>
-            <span className="work-caption">
-              <span className="truncate text-sm font-medium">{w.title}</span>
-              <span className="truncate text-xs text-muted-foreground">
-                {w.categories.join(" · ")}
+        <SpotlightCard
+          key={w.title}
+          className="rounded-xl p-0 [--spotlight-card-surface:transparent]"
+        >
+          <InspirationPreview item={w}>
+            <Button
+              variant="ghost"
+              aria-label={w.title}
+              className="work-card w-full"
+            >
+              <span className="work-cover bg-muted">
+                <ReferenceCover
+                  image={w.image}
+                  loading={index === 0 ? "eager" : "lazy"}
+                />
               </span>
-            </span>
-          </Button>
-        </InspirationPreview>
+              <span className="work-caption">
+                <span className="truncate text-sm font-medium">{w.title}</span>
+                <span className="truncate text-xs text-muted-foreground">
+                  {w.categories.join(" · ")}
+                </span>
+              </span>
+            </Button>
+          </InspirationPreview>
+        </SpotlightCard>
       ))}
     </div>
   );
@@ -259,31 +269,36 @@ export function ExploreReferenceExamples({
         data-dense={dense || undefined}
       >
         {items.map((item, index) => (
-          <InspirationPreview key={item.image} item={item}>
-            <Button
-              variant="ghost"
-              className={styles.entry}
-              aria-label={item.title}
-              aria-describedby={`${galleryId}-${item.image}`}
-            >
-              <span className={styles.cover}>
-                <ReferenceCover
-                  image={item.image}
-                  loading={index < 3 ? "eager" : "lazy"}
-                />
-              </span>
-              <span className={styles.details}>
-                <span className={styles.title}>{item.title}</span>
-                <span
-                  className={styles.source}
-                  id={`${galleryId}-${item.image}`}
-                >
-                  <BrandMark />
-                  织光 · {item.scene ?? "创作示例"}
+          <SpotlightCard
+            key={item.image}
+            className="rounded-xl p-0 [--spotlight-card-surface:transparent]"
+          >
+            <InspirationPreview item={item}>
+              <Button
+                variant="ghost"
+                className={styles.entry}
+                aria-label={item.title}
+                aria-describedby={`${galleryId}-${item.image}`}
+              >
+                <span className={styles.cover}>
+                  <ReferenceCover
+                    image={item.image}
+                    loading={index < 3 ? "eager" : "lazy"}
+                  />
                 </span>
-              </span>
-            </Button>
-          </InspirationPreview>
+                <span className={styles.details}>
+                  <span className={styles.title}>{item.title}</span>
+                  <span
+                    className={styles.source}
+                    id={`${galleryId}-${item.image}`}
+                  >
+                    <BrandMark />
+                    织光 · {item.scene ?? "创作示例"}
+                  </span>
+                </span>
+              </Button>
+            </InspirationPreview>
+          </SpotlightCard>
         ))}
       </FadeReveal>
     </section>

@@ -9,6 +9,7 @@ import { PageToolbar } from "@/components/layout/page-toolbar";
 import { Skeleton } from "@/components/ui/skeleton";
 import styles from "./explore.module.css";
 import { Button } from "@/components/ui/button";
+import SpotlightCard from "@/components/ui/react-bits/SpotlightCard";
 import {
   Card,
   CardDescription,
@@ -49,45 +50,49 @@ function SkillGrid({ skills }: { skills: API.SkillVersion[] }) {
           : undefined;
         return (
           <li key={skill.skill_id}>
-            <Card className="gap-0 rounded-2xl py-0 ring-0 transition-colors hover:bg-(--surface-2)">
-              <div
-                className={
-                  preview
-                    ? "relative flex aspect-3/2 items-end overflow-hidden text-white"
-                    : undefined
-                }
-              >
-                {preview && (
-                  <>
-                    <Image
-                      src={preview}
-                      alt=""
-                      fill
-                      unoptimized
-                      className="object-cover motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover/card:scale-110"
-                    />
-                    <div className="absolute inset-0 bg-linear-to-t from-black/75 via-transparent to-transparent" />
-                  </>
-                )}
-                <CardTitle
+            <SpotlightCard className="h-full rounded-2xl p-0">
+              <Card className="h-full gap-0 rounded-2xl bg-transparent py-0 ring-0 transition-colors hover:bg-(--surface-2)/60">
+                <div
                   className={
-                    preview ? "relative px-4 pb-3 text-sm" : "px-4 pt-4 text-sm"
+                    preview
+                      ? "relative flex aspect-3/2 items-end overflow-hidden text-white"
+                      : undefined
                   }
                 >
-                  <h2 className="wrap-anywhere">{skill.name}</h2>
-                </CardTitle>
-              </div>
-              <CardHeader className="gap-1 pt-2 pb-4">
-                {kind && (
-                  <span className="text-xs text-muted-foreground">
-                    {outputLabels[kind]}
-                  </span>
-                )}
-                <CardDescription className="text-xs leading-5 wrap-anywhere">
-                  {skill.description}
-                </CardDescription>
-              </CardHeader>
-            </Card>
+                  {preview && (
+                    <>
+                      <Image
+                        src={preview}
+                        alt=""
+                        fill
+                        unoptimized
+                        className="object-cover motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover/card:scale-110"
+                      />
+                      <div className="absolute inset-0 bg-linear-to-t from-black/75 via-transparent to-transparent" />
+                    </>
+                  )}
+                  <CardTitle
+                    className={
+                      preview
+                        ? "relative px-4 pb-3 text-sm"
+                        : "px-4 pt-4 text-sm"
+                    }
+                  >
+                    <h2 className="wrap-anywhere">{skill.name}</h2>
+                  </CardTitle>
+                </div>
+                <CardHeader className="gap-1 pt-2 pb-4">
+                  {kind && (
+                    <span className="text-xs text-muted-foreground">
+                      {outputLabels[kind]}
+                    </span>
+                  )}
+                  <CardDescription className="text-xs leading-5 wrap-anywhere">
+                    {skill.description}
+                  </CardDescription>
+                </CardHeader>
+              </Card>
+            </SpotlightCard>
           </li>
         );
       })}

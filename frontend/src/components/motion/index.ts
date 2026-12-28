@@ -1,4 +1,3 @@
-export { CardLight } from "./card-light";
 export { GenerationProgress, MediaRefineFrame } from "./generation-progress";
 export { MagneticIcon } from "./magnetic-icon";
 export { MetricValue } from "./metric-value";

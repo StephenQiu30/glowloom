@@ -46,6 +46,7 @@
 .spotlight[data-slot="button"] {
   position: relative;
   display: grid;
+  width: 100%;
   align-items: end;
   justify-content: stretch;
   overflow: hidden;
@@ -57,7 +58,7 @@
   text-align: start;
 }
 
-.spotlight > span {
+.spotlightCaption {
   position: relative;
   display: grid;
   gap: 0.25rem;
@@ -82,19 +83,20 @@
 
 .highlight[data-slot="button"] {
   display: grid;
+  width: 100%;
   min-width: 0;
-  height: auto;
+  height: 100%;
   grid-template-columns: minmax(0, 0.95fr) minmax(0, 1fr);
   padding: 0.25rem;
   gap: 0.5rem;
   border-radius: var(--radius-xl);
-  background: color-mix(in oklab, var(--muted) 50%, transparent);
+  background: transparent;
   text-align: start;
   white-space: normal;
 }
 
 .highlight[data-slot="button"]:hover {
-  background: var(--muted);
+  background: color-mix(in srgb, var(--foreground) 4%, transparent);
 }
 
 .highlightCover {

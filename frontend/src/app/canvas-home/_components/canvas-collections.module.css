@@ -42,12 +42,12 @@
   height: auto;
   padding: var(--spacing);
   border-radius: var(--radius-2xl);
-  background: var(--card);
+  background: transparent;
   text-align: start;
   white-space: normal;
 }
 .tool[data-slot="button"]:is(:hover, :focus-visible) {
-  background: var(--surface-2);
+  background: color-mix(in srgb, var(--foreground) 4%, transparent);
 }
 .tool[data-slot="button"]:focus-visible {
   outline: thin solid var(--ring);

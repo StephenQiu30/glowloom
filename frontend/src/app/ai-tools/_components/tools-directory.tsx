@@ -1,6 +1,7 @@
 "use client";
 
-import { CardLight, ShineText } from "@/components/motion";
+import { ShineText } from "@/components/motion";
+import SpotlightCard from "@/components/ui/react-bits/SpotlightCard";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef } from "react";
@@ -119,7 +120,7 @@ export function ToolsDirectory() {
                       const titleID = `${cardID}-title`;
                       const descID = `${titleID}-description`;
                       const card = (
-                        <Card className="tool-directory-card ring-0">
+                        <Card className="tool-directory-card bg-transparent ring-0">
                           <CardContent className="tool-directory-cover">
                             <div className="tool-directory-cover-inner">
                               <ToolCover
@@ -157,48 +158,49 @@ export function ToolsDirectory() {
                       );
 
                       return (
-                        <li key={tool.id} className="relative min-w-0">
-                          <CardLight />
-                          {"href" in tool ? (
-                            <Link
-                              id={cardID}
-                              onNavigate={() => {
-                                const url = new URL(window.location.href);
-                                url.hash = cardID;
-                                window.history.replaceState(null, "", url);
-                              }}
-                              href={
-                                tool.id === "3d-render-plugin" &&
-                                active !== "全部"
-                                  ? {
-                                      pathname: tool.href,
-                                      query: { category: active },
-                                    }
-                                  : tool.href
-                              }
-                              aria-labelledby={titleID}
-                              aria-describedby={descID}
-                              className="tool-directory-card-action"
-                            >
-                              {card}
-                            </Link>
-                          ) : (
-                            <Button
-                              id={cardID}
-                              variant="ghost"
-                              type="button"
-                              aria-haspopup="dialog"
-                              aria-labelledby={titleID}
-                              aria-describedby={descID}
-                              disabled={locked}
-                              onClick={(event) =>
-                                launch(tool, event.currentTarget)
-                              }
-                              className="tool-directory-card-action"
-                            >
-                              {card}
-                            </Button>
-                          )}
+                        <li key={tool.id} className="min-w-0">
+                          <SpotlightCard className="h-full rounded-2xl p-0">
+                            {"href" in tool ? (
+                              <Link
+                                id={cardID}
+                                onNavigate={() => {
+                                  const url = new URL(window.location.href);
+                                  url.hash = cardID;
+                                  window.history.replaceState(null, "", url);
+                                }}
+                                href={
+                                  tool.id === "3d-render-plugin" &&
+                                  active !== "全部"
+                                    ? {
+                                        pathname: tool.href,
+                                        query: { category: active },
+                                      }
+                                    : tool.href
+                                }
+                                aria-labelledby={titleID}
+                                aria-describedby={descID}
+                                className="tool-directory-card-action"
+                              >
+                                {card}
+                              </Link>
+                            ) : (
+                              <Button
+                                id={cardID}
+                                variant="ghost"
+                                type="button"
+                                aria-haspopup="dialog"
+                                aria-labelledby={titleID}
+                                aria-describedby={descID}
+                                disabled={locked}
+                                onClick={(event) =>
+                                  launch(tool, event.currentTarget)
+                                }
+                                className="tool-directory-card-action"
+                              >
+                                {card}
+                              </Button>
+                            )}
+                          </SpotlightCard>
                         </li>
                       );
                     })}

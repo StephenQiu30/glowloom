@@ -15,6 +15,7 @@ import { useLoginDialog } from "@/components/layout/basic-layout";
 import { ContentState } from "@/components/layout/content-state";
 import { OverflowNavigation } from "@/components/layout/overflow-navigation";
 import { useSpace } from "@/components/spaces/space-context";
+import SpotlightCard from "@/components/ui/react-bits/SpotlightCard";
 import { Button } from "@/components/ui/button";
 import recentStyles from "@/components/assets/recent-projects.module.css";
 import styles from "./canvas-collections.module.css";
@@ -43,26 +44,31 @@ function CanvasHighlights() {
         <ul className={styles.highlights}>
           {highlights.map((tool, index) => (
             <li key={tool.id}>
-              <Button
-                type="button"
-                variant="ghost"
-                className={styles.tool}
-                aria-label={tool.name}
-                aria-describedby={`highlight-${tool.id}`}
-                aria-haspopup="dialog"
-                disabled={locked}
-                onClick={(event) => launch(tool, event.currentTarget)}
-              >
-                <span className={styles.cover}>
-                  <ToolCover tool={tool} eager={index === 0} />
-                </span>
-                <span className={styles.caption}>
-                  <span className={styles.title}>{tool.name}</span>
-                  <span className={styles.summary} id={`highlight-${tool.id}`}>
-                    {tool.summary}
+              <SpotlightCard className="h-full rounded-2xl p-0">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className={styles.tool}
+                  aria-label={tool.name}
+                  aria-describedby={`highlight-${tool.id}`}
+                  aria-haspopup="dialog"
+                  disabled={locked}
+                  onClick={(event) => launch(tool, event.currentTarget)}
+                >
+                  <span className={styles.cover}>
+                    <ToolCover tool={tool} eager={index === 0} />
                   </span>
-                </span>
-              </Button>
+                  <span className={styles.caption}>
+                    <span className={styles.title}>{tool.name}</span>
+                    <span
+                      className={styles.summary}
+                      id={`highlight-${tool.id}`}
+                    >
+                      {tool.summary}
+                    </span>
+                  </span>
+                </Button>
+              </SpotlightCard>
             </li>
           ))}
         </ul>

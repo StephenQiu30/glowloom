@@ -20,6 +20,7 @@ import { AssetCardButton } from "@/components/assets/asset-card-parts";
 import type { ComposerSession } from "@/components/generation/composer-session";
 import { InputGroupText } from "@/components/ui/input-group";
 import { Toolbar, ToolbarGroup } from "@/components/ui/toolbar";
+import SpotlightCard from "@/components/ui/react-bits/SpotlightCard";
 import { TopAtmosphere } from "@/components/layout/top-atmosphere";
 import { StudioComposerCard, StudioEntry } from "./studio-entry";
 import { MarketingShowcase, MarketingTools } from "./marketing-showcase";
@@ -401,13 +402,13 @@ function StudioWorkspace({
                   }
                 >
                   {visibleStyles.map((item) => (
-                    <div
+                    <SpotlightCard
                       key={item.title}
-                      className="group/template relative min-w-0"
+                      className="group/template min-w-0 rounded-(--radius-panel) p-0"
                     >
                       <AssetCardButton
                         type="button"
-                        className="group/card overflow-hidden rounded-(--radius-panel) bg-card text-start font-normal"
+                        className="group/card overflow-hidden rounded-(--radius-panel) bg-transparent text-start font-normal"
                         onClick={() => setPreview(item)}
                         aria-pressed={style === item.title}
                       >
@@ -417,7 +418,7 @@ function StudioWorkspace({
                         >
                           <ReferenceCover image={item.image} />
                         </span>
-                        <span className="resource-card-title truncate px-3 py-2.5 group-hover/card:bg-secondary group-aria-pressed/card:bg-primary/15">
+                        <span className="resource-card-title truncate px-3 py-2.5 group-hover/card:bg-secondary/60 group-aria-pressed/card:bg-primary/15">
                           {item.title}
                         </span>
                       </AssetCardButton>
@@ -440,7 +441,7 @@ function StudioWorkspace({
                           使用
                         </Button>
                       )}
-                    </div>
+                    </SpotlightCard>
                   ))}
                 </div>
               ) : (

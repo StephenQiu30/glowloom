@@ -136,7 +136,7 @@ it("会话服务不可用时仍可浏览公共灵感，未登录的素材库只�
   ).toBe(true);
 });
 
-it("创作工作台卡片光效覆盖层以绝对定位叠加，不占用卡片上方文档流空间", async () => {
+it("创作工作台使用原生 SpotlightCard 容器包裹卡片，不产生多余内边距或空占位块", async () => {
   mockedFunction(request).mockRejectedValue(
     new RequestError("session_invalid", 401),
   );
@@ -146,14 +146,14 @@ it("创作工作台卡片光效覆盖层以绝对定位叠加，不占用卡片�
   const items = container.querySelectorAll(".home-destination-links > li");
   expect(items.length).toBeGreaterThan(0);
   for (const item of items) {
-    const overlay = item.querySelector<HTMLElement>('[aria-hidden="true"]');
-    expect(overlay).not.toBeNull();
-    expect(overlay!.classList.contains("absolute")).toBe(true);
-    expect(overlay!.classList.contains("p-0")).toBe(true);
-    expect(overlay!.classList.contains("rounded-2xl")).toBe(true);
-    expect(overlay!.classList.contains("relative")).toBe(false);
-    expect(overlay!.classList.contains("p-8")).toBe(false);
-    expect(overlay!.classList.contains("rounded-3xl")).toBe(false);
+    const spotlight = item.firstElementChild as HTMLElement | null;
+    expect(spotlight).not.toBeNull();
+    expect(spotlight!.tagName).toBe("DIV");
+    expect(spotlight!.classList.contains("p-0")).toBe(true);
+    expect(spotlight!.classList.contains("rounded-2xl")).toBe(true);
+    expect(spotlight!.classList.contains("p-8")).toBe(false);
+    expect(spotlight!.classList.contains("rounded-3xl")).toBe(false);
+    expect(spotlight!.querySelector("a.home-destination-link")).not.toBeNull();
   }
 });
 
