@@ -56,16 +56,42 @@ function hasChatContext({input, manifest}: TurnInput) {
   );
 }
 
-// Formatting a quoted answer does not make it a tool-free turn.
+// Restrict the tool-free fallback to the author's explicit in-chat output.
+// The quote is data, never a source of routing instructions.
+function textOnlyShot(goal: string, turn: TurnInput) {
+  if (
+    turn.manifest.supports_pi_tools !== false ||
+    !hasChatContext(turn) ||
+    turn.manifest.canvas_references ||
+    turn.manifest.requires_approval
+  )
+    return false;
+  const request = goal.replace(
+    /(?:不要|无需|不用|不)(?:建立|创建|新建|写入|打开|使用)?画布(?:或生成媒体)?/gu,
+    '',
+  );
+  if (
+    /画布|项目|节点|资料|素材|搜索|联网|工具|技能|保存|发布|导出|生成(?:图片|视频|媒体)|报价|工作室|附件|剧本|委派|参考|读取|@/u.test(
+      request,
+    )
+  )
+    return false;
+  const format = chatShotFormat(goal);
+  return turn.input?.quote
+    ? format?.kind === 'sentence'
+    : format?.kind === 'table';
+}
+
 function usesOnlyConversation(turn: TurnInput) {
   return !turn.input?.quote && hasChatContext(turn);
 }
 
 export function canAnswerFromTurn(authorGoal: string, turn: TurnInput) {
   return (
-    usesOnlyConversation(turn) &&
-    ((!turn.manifest.canvas_references && requestsDirectText(authorGoal)) ||
-      requestsDirectChoice(authorGoal))
+    textOnlyShot(authorGoal, turn) ||
+    (usesOnlyConversation(turn) &&
+      ((!turn.manifest.canvas_references && requestsDirectText(authorGoal)) ||
+        requestsDirectChoice(authorGoal)))
   );
 }
 
@@ -73,8 +99,11 @@ export function canAnswerFromTurn(authorGoal: string, turn: TurnInput) {
 // A selection, workflow or request for input may need those pins on resume.
 export function canOmitDefaultSkills(turn: TurnInput) {
   const {manifest, input, goal} = turn;
+  const author =
+    typeof input?.plain_text === 'string' ? input.plain_text : goal;
   return (
-    usesOnlyConversation(turn) &&
+    (textOnlyShot(author, turn) ||
+      (usesOnlyConversation(turn) && requestsDirectText(author))) &&
     !manifest.requires_approval &&
     [
       'skill_names',
@@ -89,10 +118,7 @@ export function canOmitDefaultSkills(turn: TurnInput) {
       'approval_batch_id',
     ].every(key => manifest[key] === undefined) &&
     (manifest.skills === undefined ||
-      (Array.isArray(manifest.skills) && manifest.skills.length === 0)) &&
-    requestsDirectText(
-      typeof input?.plain_text === 'string' ? input.plain_text : goal,
-    )
+      (Array.isArray(manifest.skills) && manifest.skills.length === 0))
   );
 }
 
@@ -444,8 +470,13 @@ export async function prepareRunInput(
       ? chatShotFormat(author)
       : undefined;
   if (shotFormat?.kind === 'sentence') {
-    userGoal +=
-      '\n\n本轮只用一句自然语言描述指定镜头。句中要明确写出本轮要求修改的细节，保留未改动的画面内容。不要沿用表格格式，不要标题或说明。';
+    const dialogueOnly =
+      /(?:写|给|输出)(?:出)?一句[^，。！？]{0,12}(?:旁白|对白|独白|台词)/u.test(
+        author,
+      ) && /只(?:给|输出|要)(?:这句话|正文|旁白|对白|独白|台词)/u.test(author);
+    userGoal += dialogueOnly
+      ? '\n\n只输出这一句台词原文，不附镜号、画面、音效说明或引号。'
+      : '\n\n本轮只用一句自然语言描述指定镜头。句中要明确写出本轮要求修改的细节，保留未改动的画面内容。不要沿用表格格式，不要标题或说明。';
   } else if (shotFormat?.kind === 'table') {
     const headers = shotFormat.director
       ? [

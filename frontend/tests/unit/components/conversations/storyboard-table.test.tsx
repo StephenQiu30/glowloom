@@ -353,3 +353,22 @@ it("keeps shot details and focus accessible when comparing a table", () => {
   expect(screen.queryByRole("table")).toBeNull();
   expect(screen.getByRole("button", { name: "查看分镜 02" })).toBeTruthy();
 });
+
+it("asks directly from the comparison without opening a dialog", () => {
+  const asked: string[] = [];
+  render(
+    <ConversationReply
+      text={table}
+      live={false}
+      actions={{
+        showAttribution: true,
+        useReplyLabel: "使用",
+        onAskShot: (_, label) => asked.push(label),
+      }}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "表格视图" }));
+  fireEvent.click(screen.getByRole("button", { name: "追问分镜 02" }));
+  expect(asked).toEqual(["分镜 02"]);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});

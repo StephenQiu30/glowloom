@@ -333,6 +333,20 @@ it('takes the format from the author when quoting a prior board and keeps the qu
   const result = await prepareRunInput(turn, id, undefined, tools, signal);
   expect(result.userGoal).toContain(quote.text);
   expect(result.userGoal).toContain('一句自然语言');
+  const goal = '关于分镜 02，保留一声船笛，写一句归港旁白。只给这句话。';
+  const line = await prepareRunInput(
+    {
+      goal,
+      input: {plain_text: goal, quote},
+      manifest: {supports_pi_tools: false},
+    },
+    id,
+    undefined,
+    tools,
+    signal,
+  );
+  expect(line.userGoal).toContain('只输出这一句台词原文');
+  expect(line.userGoal).not.toContain('保留未改动的画面内容');
   expect(result.userGoal).not.toContain('| 镜号 |');
   expect(canAnswerFromTurn(follow, turn)).toBe(false);
   expect(canOmitDefaultSkills(turn)).toBe(false);
@@ -643,4 +657,39 @@ it('preserves cancellation if an owner reply arrives late', async () => {
       return 'late';
     }),
   ).rejects.toThrow('cancelled');
+});
+
+it('uses plain inference for explicit in-chat boards and quoted single shots on a text-only route', () => {
+  const goal =
+    '雾中的灯塔。请只在对话里写一张两镜分镜表，不要建立画布或生成媒体。';
+  const manifest = {supports_pi_tools: false};
+  const turn = {goal, manifest};
+  expect(canAnswerFromTurn(goal, turn)).toBe(true);
+  expect(canOmitDefaultSkills(turn)).toBe(true);
+  const follow = '关于分镜 02，把声音改成雨声，只给这句话。';
+  const quoted = {
+    goal: follow,
+    manifest,
+    input: {plain_text: follow, quote: {text: '原分镜表'}},
+  };
+  expect(canAnswerFromTurn(follow, quoted)).toBe(true);
+  expect(canOmitDefaultSkills(quoted)).toBe(true);
+  expect(canAnswerFromTurn(follow, {...quoted, manifest: {}})).toBe(false);
+  for (const extra of [
+    '读取项目资料',
+    '并创建画布',
+    '同时生成图片',
+    '搜索最新素材',
+  ]) {
+    expect(canAnswerFromTurn(goal + extra, turn)).toBe(false);
+  }
+  expect(
+    canOmitDefaultSkills({...turn, manifest: {...manifest, skills: [{}]}}),
+  ).toBe(false);
+  expect(
+    canAnswerFromTurn(goal, {
+      ...turn,
+      manifest: {...manifest, canvas_selection: {}},
+    }),
+  ).toBe(false);
 });

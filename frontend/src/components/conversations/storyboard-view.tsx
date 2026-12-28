@@ -203,17 +203,34 @@ export function StoryboardTable({
           shots={shots}
           label={shotLabel}
           number={(shot) => (
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              className="tabular-nums pointer-coarse:min-h-11"
-              aria-haspopup="dialog"
-              aria-label={"查看" + shotLabel(shot)}
-              onClick={(e) => openShot(e.currentTarget, shot)}
-            >
-              {shot.number.padStart(2, "0")}
-            </Button>
+            <div className="flex items-center justify-center gap-1">
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                className="tabular-nums pointer-coarse:min-h-11"
+                aria-haspopup="dialog"
+                aria-label={"查看" + shotLabel(shot)}
+                onClick={(e) => openShot(e.currentTarget, shot)}
+              >
+                {shot.number.padStart(2, "0")}
+              </Button>
+              {onAsk && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={"追问" + shotLabel(shot)}
+                  title="追问这一镜"
+                  className="text-muted-foreground pointer-coarse:size-11"
+                  onClick={(event) =>
+                    onAsk(event.currentTarget, shotLabel(shot))
+                  }
+                >
+                  <MessageCircle aria-hidden className="size-3.5" />
+                </Button>
+              )}
+            </div>
           )}
         />
       ) : (
