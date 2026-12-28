@@ -1,13 +1,15 @@
 "use client";
 
 import { GenerativeUIRender } from "@assistant-ui/react";
-import { createContext, useContext, useState } from "react";
+import { createContext, memo, useContext, useState } from "react";
 import { ElicitationForm } from "@/components/ui/assistant-ui/elements/elicitation-form";
 import { OptionList } from "@/components/ui/assistant-ui/elements/option-list";
 import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
 import { Textarea } from "@/components/ui/textarea";
 import { MarkdownContent } from "@/components/canvas-editor/runtime/components/editor/markdown-content.tsx";
+import { readStoryboardTable } from "./storyboard-table";
+import { StoryboardTable, type AskAboutShot } from "./storyboard-view";
 import {
   answerPrefix,
   studioParts,
@@ -206,16 +208,44 @@ function Surface({
     </ElicitationForm>
   );
 }
+const ReplyText = memo(function ReplyText({
+  value,
+  live,
+  className,
+  onAsk,
+}: {
+  value: string;
+  live: boolean;
+  className: string;
+  onAsk?: AskAboutShot;
+}) {
+  const table = readStoryboardTable(value, live);
+  if (!table) return <MarkdownContent value={value} className={className} />;
+  return (
+    <>
+      {table.before && (
+        <MarkdownContent value={table.before} className={className} />
+      )}
+      <StoryboardTable shots={table.shots} live={live} onAsk={onAsk} />
+      {table.after && (
+        <MarkdownContent value={table.after} className={className} />
+      )}
+    </>
+  );
+});
+
 export function StudioReply({
   text,
   live = false,
   apply,
+  onAsk,
   nextInput,
   className,
 }: {
   text: string;
   live?: boolean;
   apply?: Apply;
+  onAsk?: AskAboutShot;
   nextInput?: string;
   className: string;
 }) {
@@ -225,8 +255,10 @@ export function StudioReply({
     parts.filter((part) => typeof part !== "string").length === 1;
   return parts.map((part, i) =>
     typeof part === "string" ? (
-      <MarkdownContent
+      <ReplyText
         key={i}
+        live={live}
+        onAsk={onAsk}
         // The separator before a form would otherwise become a blank paragraph.
         value={i + 1 < parts.length ? part.trimEnd() : part}
         className={className}

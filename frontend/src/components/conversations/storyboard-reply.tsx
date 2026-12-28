@@ -14,6 +14,8 @@ import type { ConversationCanvasSceneSync } from "./conversation-state";
 import type { CanvasDraftReferences } from "./use-canvas-draft-references";
 import { ShotDraftActions } from "./shot-video-action";
 import { shotFields, type ShotField } from "./shot-fields";
+import { BoardHeader, ShotPreview } from "./storyboard-view";
+import type { ShotSummary } from "./storyboard-table";
 
 type Props = {
   scene: ConversationCanvasSceneSync;
@@ -31,29 +33,35 @@ type Props = {
 type ShotProps = {
   title: string;
   index: number;
+  summary: ShotSummary;
   fields?: readonly string[];
   locate?: () => void;
   choose?: (field: ShotField) => void;
   prepare?: React.ComponentProps<typeof ShotDraftActions>;
 };
 
-function Shot({ title, index, fields, locate, choose, prepare }: ShotProps) {
+function Shot({
+  title,
+  index,
+  summary,
+  fields,
+  locate,
+  choose,
+  prepare,
+}: ShotProps) {
   const [open, setOpen] = useState(false);
   return (
-    <li>
-      <div className="flex min-w-0 items-center">
+    <li className="px-1.5">
+      <div className="flex min-w-0 items-center gap-1">
         <Button
           type="button"
           variant="ghost"
           disabled={!locate}
           onClick={locate}
           aria-label={`定位第 ${index} 镜 ${title}`}
-          className="group/shot min-w-0 flex-1 justify-start gap-3 px-1.5 text-sm font-normal"
+          className="group/shot h-auto min-h-13 min-w-0 flex-1 justify-start gap-2.5 px-1.5 py-2"
         >
-          <span className="text-xs text-muted-foreground tabular-nums">
-            {String(index).padStart(2, "0")}
-          </span>
-          <span className="truncate">{title}</span>
+          <ShotPreview number={String(index)} picture={title} shot={summary} />
           <Crosshair
             className="ml-auto size-3.5 opacity-0 group-hover/shot:opacity-100 group-focus-visible/shot:opacity-100"
             aria-hidden
@@ -67,7 +75,7 @@ function Shot({ title, index, fields, locate, choose, prepare }: ShotProps) {
             aria-label={`调整第 ${index} 镜`}
             aria-expanded={open}
             onClick={() => setOpen(!open)}
-            className="shrink-0 gap-1 text-xs font-normal text-muted-foreground"
+            className="shrink-0 gap-1 px-1.5 text-xs font-normal text-muted-foreground pointer-coarse:min-h-11"
           >
             调整
             <ChevronDown className={open ? "rotate-180" : ""} aria-hidden />
@@ -76,7 +84,7 @@ function Shot({ title, index, fields, locate, choose, prepare }: ShotProps) {
       </div>
       {(choose || prepare) && (
         <div hidden={!open}>
-          <div className="flex flex-wrap items-center gap-1 pb-2 pl-5">
+          <div className="flex flex-wrap items-center gap-1 pb-2 pl-1">
             {choose &&
               (Object.keys(shotFields) as ShotField[])
                 .filter((field) => !fields || fields.includes(field))
@@ -154,6 +162,10 @@ export function StoryboardReply({
       node.shotNumber === i + 1;
     const props: ShotProps = {
       index: i + 1,
+      summary:
+        canvas.synced && node?.shotNumber === i + 1
+          ? (node.shotSummary ?? {})
+          : {},
       fields: node?.shotFields,
       title,
       locate: node
@@ -186,30 +198,35 @@ export function StoryboardReply({
     return { component: "Shot", key: id, props };
   });
   return (
-    <nav aria-label="本轮分镜" className="mt-2 min-w-0">
-      {scene.storyboard.length > 1 && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="px-1.5 text-xs font-normal text-muted-foreground"
-          disabled={
-            !canvas.synced ||
-            !scene.createdNodeIds.every((id) => directory.has(id))
-          }
-          onClick={() =>
-            focus({
-              ...scene,
-              frameAll: true,
-              focusRequest: crypto.randomUUID(),
-            })
-          }
-        >
-          <Crosshair className="size-3.5" aria-hidden />
-          查看全部 {scene.storyboard.length} 镜
-        </Button>
-      )}
-      <ol className="thin-scrollbar max-h-72 overflow-y-auto">
+    <nav
+      aria-label="本轮分镜"
+      className="mt-2 min-w-0 overflow-hidden rounded-xl border bg-card text-card-foreground"
+    >
+      <BoardHeader shots={root.map((row) => row.props.summary)}>
+        {scene.storyboard.length > 1 && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="-mr-1.5 ml-auto px-1.5 text-xs font-normal text-muted-foreground pointer-coarse:min-h-11"
+            disabled={
+              !canvas.synced ||
+              !scene.createdNodeIds.every((id) => directory.has(id))
+            }
+            onClick={() =>
+              focus({
+                ...scene,
+                frameAll: true,
+                focusRequest: crypto.randomUUID(),
+              })
+            }
+          >
+            <Crosshair className="size-3.5" aria-hidden />
+            查看全部 {scene.storyboard.length} 镜
+          </Button>
+        )}
+      </BoardHeader>
+      <ol className="thin-scrollbar max-h-72 divide-y overflow-y-auto border-t">
         <GenerativeUIRender components={components} spec={{ root }} />
       </ol>
     </nav>

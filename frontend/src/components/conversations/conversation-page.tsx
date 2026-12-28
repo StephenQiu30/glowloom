@@ -2,11 +2,12 @@
 import { FeedbackNotice } from "@/components/feedback/feedback-notice";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { useCallback, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 import { FolderOpen, History, SquarePen } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ProjectPicker } from "@/components/projects/project-picker";
+import { isProjectID } from "@/components/projects/project";
 import {
   Dialog,
   DialogTrigger,
@@ -103,18 +104,68 @@ export function ConversationPage(props: PageProps) {
     );
   }
   return (
-    <ScopedConversationPage
+    <ConversationEntry
       key={`${session?.actor.id}/${space.selected?.id}/${props.projectID}/${props.sessionID}`}
       {...props}
     />
   );
 }
+
+// The first receipt changes only the URL. A router.replace here would tear
+// down the live controller, then re-read an older snapshot on a slow route.
+// New, back and forward navigations must still start an independent view.
+function ConversationEntry({ projectID, sessionID }: PageProps) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const [entry, setEntry] = useState<{
+    pathname: string;
+    version: number;
+    accepted?: string;
+  }>({ pathname, version: 0 });
+  const segment = pathname.match(/^\/conversations\/([^/]+)\/?$/)?.[1];
+  const current = sessionID ?? (isProjectID(segment) ? segment : undefined);
+  const retained = !!current && current === entry.accepted;
+  if (pathname !== entry.pathname) {
+    setEntry(
+      retained
+        ? { ...entry, pathname }
+        : { pathname, version: entry.version + 1 },
+    );
+  }
+  function accept(id: string) {
+    if (current || !isProjectID(id) || window.location.pathname !== pathname)
+      return;
+    const href = projectID
+      ? `/conversations/${id}?projectId=${projectID}`
+      : `/conversations/${id}`;
+    try {
+      window.history.replaceState(null, "", href);
+      setEntry((old) => ({ ...old, accepted: id }));
+    } catch {
+      router.replace(href);
+    }
+  }
+  return (
+    <ScopedConversationPage
+      key={entry.version}
+      projectID={projectID}
+      sessionID={current}
+      retained={retained}
+      onAccepted={accept}
+    />
+  );
+}
+
 function ScopedConversationPage({
   projectID,
   sessionID,
+  retained,
+  onAccepted,
 }: {
   projectID?: string;
   sessionID?: string;
+  retained: boolean;
+  onAccepted: (id: string) => void;
 }) {
   const session = useOptionalSession(),
     space = useSpace(),
@@ -384,11 +435,11 @@ function ScopedConversationPage({
         historyRevision={direct.revision}
         onDirectSettled={direct.onSettled}
         onEditOperation={writable && !busy ? editOperation : undefined}
-        key={`${owner}/${selectedID}/${sessionID ?? "new"}`}
+        key={`${owner}/${selectedID}/${retained ? "new" : (sessionID ?? "new")}`}
         ownerKey={owner}
         projectID={selectedID}
-        sessionID={sessionID}
-        opensSession={!sessionID}
+        sessionID={retained ? undefined : sessionID}
+        retainedSessionID={retained ? sessionID : undefined}
         enabled={!!session && !!selectedID}
         preparingScope={space.pending || scope.isLoading}
         writable={writable || !session}
@@ -447,14 +498,7 @@ function ScopedConversationPage({
               )
         }
         onChooseProject={prepare}
-        onAccepted={(id) => {
-          if (!sessionID)
-            router.replace(
-              projectID
-                ? `/conversations/${id}?projectId=${projectID}`
-                : `/conversations/${id}`,
-            );
-        }}
+        onAccepted={onAccepted}
       />
     </div>
   );

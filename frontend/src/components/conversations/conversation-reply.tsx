@@ -14,6 +14,8 @@ import {
 import { StudioReply } from "./studio-reply";
 import { readableReply } from "./studio-ui";
 import { readScreenplay } from "./screenplay-reply";
+import { readStoryboardTable } from "./storyboard-table";
+import type { AskAboutShot } from "./storyboard-view";
 import { MarkdownContent } from "@/components/canvas-editor/runtime/components/editor/markdown-content.tsx";
 
 const iconClass = "max-md:size-11 pointer-coarse:size-11";
@@ -35,13 +37,15 @@ export const ReplyQuote = memo(function ReplyQuote({
           : script.scenes.length + " 场"}
       </span>
     );
-  return (
-    <MarkdownContent value={drama ? readableReply(text) : text} plainText />
-  );
+  const value = drama ? readableReply(text) : text;
+  const board = readStoryboardTable(value);
+  if (board) return <span>分镜 · {board.shots.length} 镜</span>;
+  return <MarkdownContent value={value} plainText />;
 });
 
 type Actions = {
   onQuote?: (trigger: HTMLButtonElement) => void;
+  onAskShot?: AskAboutShot;
   onUseReply?: (text: string) => void;
   useReplyLabel: string;
   onDraftProjectMemory?: (text: string) => void;
@@ -185,6 +189,7 @@ export function ConversationReply({
           live={live}
           className={className}
           apply={apply}
+          onAsk={actions?.onAskShot}
           nextInput={nextInput}
         />
       )}

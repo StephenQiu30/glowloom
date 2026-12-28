@@ -132,11 +132,36 @@ try {
   await button("完成").click();
   await page.getByText(/夕阳刚好落在瓶盖边缘/).waitFor();
   assert.equal(await label("让观众先听见潮声，再看见香水。").count(), 1);
+  const board = page.getByRole("region", { name: "分镜表" });
+  await board.getByText("5 秒", { exact: true }).waitFor();
+  assert.equal(await board.getByRole("listitem").count(), 2);
+  const secondShot = button("查看分镜 02");
+  await secondShot.click();
+  const detail = page.getByRole("dialog");
+  await detail.getByText(/夕阳刚好落在瓶盖边缘/).waitFor();
+  await expectFocus(detail.getByRole("tab", { name: "02" }));
+  await page.keyboard.press("ArrowLeft");
+  await detail.getByText(/一缕琥珀色的光/).waitFor();
+  await page.keyboard.press("Escape");
+  await detail.waitFor({ state: "hidden" });
+  await expectFocus(secondShot);
   await button("引用").click();
   await button("移除引用").waitFor();
+  await label("分镜 · 2 镜").waitFor();
   await expectFocus(field("对话创作输入"));
+  await button("移除引用").click();
+  await secondShot.click();
+  await button("追问这一镜").click();
+  await detail.waitFor({ state: "hidden" });
+  await label("分镜 · 2 镜").waitFor();
+  await expectFocus(field("对话创作输入"));
+  assert.equal(
+    (await field("对话创作输入").innerText()).trim(),
+    "关于分镜 02，",
+  );
+  assert.equal(await page.getByLabel("用户消息", { exact: true }).count(), 1);
   console.log(
-    "Verified thinking, tools, review, small screens, steering, streamed reply and quote.",
+    "Verified thinking, tools, review, small screens, steering, streamed reply, quote and shot follow-up.",
   );
 
   // Both turns fit on a desktop. Starting the second reply must not push

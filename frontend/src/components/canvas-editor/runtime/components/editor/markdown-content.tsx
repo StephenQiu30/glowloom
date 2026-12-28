@@ -20,6 +20,21 @@ const literalHtml = Extension.create({
   },
 });
 
+// StarterKit has no table node. Without a handler the parser silently drops
+// the entire table, including the rows of a partial or unfamiliar storyboard.
+const literalTable = Extension.create({
+  name: "glowloom-literal-table",
+  markdownTokenName: "table",
+  parseMarkdown: (token, helpers) => {
+    const source = token.raw?.trimEnd();
+    return source
+      ? helpers.createNode("codeBlock", undefined, [
+          helpers.createTextNode(source),
+        ])
+      : [];
+  },
+});
+
 export function MarkdownContent({
   value,
   className,
@@ -29,12 +44,14 @@ export function MarkdownContent({
   className?: string;
   plainText?: boolean;
 }) {
-  const content = useMemo(() => {
-    const markdown = new MarkdownManager({
-      extensions: [StarterKit, literalHtml],
-    });
-    return markdown.parse(value);
-  }, [value]);
+  const markdown = useMemo(
+    () =>
+      new MarkdownManager({
+        extensions: [StarterKit, literalHtml, literalTable],
+      }),
+    [],
+  );
+  const content = useMemo(() => markdown.parse(value), [markdown, value]);
   const text = documentText(content);
   if (plainText) return (text.trim() || value).replace(/\s+/g, " ").trim();
   return (

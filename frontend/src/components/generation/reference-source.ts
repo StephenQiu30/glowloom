@@ -85,6 +85,8 @@ export type CanvasMentionSource = {
   textNode?: boolean;
   shotNumber?: number;
   shotFields?: readonly string[];
+  /** Display only. Keep script, dialogue and prompts in the editor. */
+  shotSummary?: import("@/components/conversations/storyboard-table").ShotSummary;
   id: string;
   title: string;
   kind?: string;

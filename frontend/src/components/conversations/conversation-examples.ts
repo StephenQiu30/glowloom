@@ -1,5 +1,6 @@
 export interface ConversationExample {
   name: string;
+  builtinName?: string;
   cover: string;
   description: string;
   prompt: string;
@@ -9,11 +10,11 @@ export const conversationExamples = {
   agent: [
     {
       name: "叙事短片导演分镜",
+      builtinName: "director-master",
       cover: "moonlight-whale",
-      description:
-        "以导演分镜方法论产出叙事短片：导演意图书、九宫分镜表与镜头节奏。",
+      description: "从故事大纲到逐镜画面、声音与节奏。",
       prompt:
-        "请根据我提供的故事大纲或主题，按导演分镜方法论输出叙事短片方案，包含导演意图书、九宫分镜表与镜头时长规划。先给出方案，等待我确认。",
+        "根据我提供的故事大纲或主题，简述导演意图，再用 Markdown 表格逐镜列出镜号、时长、摄影角度、景别、画面内容、场景、声音、备注和叙事目的。缺少故事时先问我，完成方案后等我确认。",
     },
     {
       name: "系列套图生成",

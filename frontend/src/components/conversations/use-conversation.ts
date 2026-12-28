@@ -161,6 +161,8 @@ export interface ConversationOptions {
   shotField?: ShotField;
   cardCount?: number;
   sessionID?: string;
+  /** A new conversation promoted in place. Keep its existing stream owner. */
+  retainedSessionID?: string;
   enabled: boolean;
   writable?: boolean;
   independent?: boolean;
@@ -340,6 +342,7 @@ export function useConversation({
   canvasMentions,
   shotField: requestedField,
   sessionID,
+  retainedSessionID,
   enabled,
   writable = true,
   independent,
@@ -397,6 +400,12 @@ export function useConversation({
   }, [enabled, projectID, sessionID, memory]);
   const state =
     view.identity === identity ? view : initialView(identity, sessionID);
+  // Only migrate the draft after the server and the current URL agree.
+  // Changing the controller identity here would discard the live reply.
+  const savedDraftKey =
+    retainedSessionID && retainedSessionID === state.sessionID
+      ? draftPrefix + retainedSessionID
+      : draftKey;
   const currentRunForRecovery = useEffectEvent(() => state.activeRunID);
   const [localDraft, setLocalDraft] = useState(() => ({
     identity,
@@ -925,7 +934,7 @@ export function useConversation({
     latestDraft.current = value;
     if (controlled) onDraftChange!(value);
     else setLocalDraft({ identity, draft: value });
-    memory?.saveDraft(draftKey, value);
+    memory?.saveDraft(savedDraftKey, value);
   }
   function changeSettings(value: ConversationSettings) {
     if (canvasDraft?.task && settings.skills.length && !value.skills.length)
@@ -1524,14 +1533,14 @@ export function useConversation({
     const admittedKey =
       (createCanvas ? `${projectID}/` : draftPrefix) + command.sessionID!;
     memory?.saveDraft(admittedKey, remaining);
-    if (draftKey !== admittedKey) {
-      const newDraftKey = methodKey(draftKey);
+    if (savedDraftKey !== admittedKey) {
+      const newDraftKey = methodKey(savedDraftKey);
       const pendingChoice = memory?.readSettings(newDraftKey);
       if (pendingChoice) {
         memory?.saveSettings(methodKey(admittedKey), pendingChoice);
         memory?.saveSettings(newDraftKey, defaultSettings());
       }
-      if (onAccepted) memory?.saveDraft(draftKey, emptyPromptDraft());
+      if (onAccepted) memory?.saveDraft(savedDraftKey, emptyPromptDraft());
     }
     // The destination loads the new canvas history and run. Requests from
     // the outgoing composer would race its own cleanup during navigation.

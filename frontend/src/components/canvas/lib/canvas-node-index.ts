@@ -5,7 +5,10 @@ import {
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas";
 import type { CanvasMentionSource } from "@/components/generation/reference-source";
 import { editableShotFields } from "@/components/conversations/shot-fields";
-import { shotPresentation } from "@/components/canvas-editor/nodes/shot-presentation";
+import {
+  shotPresentation,
+  shotScript,
+} from "@/components/canvas-editor/nodes/shot-presentation";
 
 type Rows = readonly { id?: string }[];
 type NodeIndex = {
@@ -71,6 +74,25 @@ export function replaceNodeRows<T extends { id?: string }>(
   return next;
 }
 
+function shotMention(node: CanvasNodeData, position: number) {
+  const text =
+    node.metadata?.texts?.find((t) => t.id === node.metadata?.primaryTextId)
+      ?.content ||
+    node.metadata?.texts?.[0]?.content ||
+    node.metadata?.content ||
+    "";
+  const { info } = shotScript(text);
+  return {
+    shotNumber: position,
+    shotFields: editableShotFields(text),
+    shotSummary: {
+      framing: info.get("景别"),
+      movement: info.get("运镜"),
+      duration: info.get("时长"),
+    },
+  };
+}
+
 export function canvasNodeDirectory(nodes: readonly CanvasNodeData[]) {
   const index = indexFor(nodes);
   if (!index.mentions) {
@@ -80,19 +102,7 @@ export function canvasNodeDirectory(nodes: readonly CanvasNodeData[]) {
       return {
         id: node.id,
         textNode: node.type === "text",
-        ...(shot
-          ? {
-              shotNumber: shot.position,
-              shotFields: editableShotFields(
-                node.metadata?.texts?.find(
-                  (text) => text.id === node.metadata?.primaryTextId,
-                )?.content ||
-                  node.metadata?.texts?.[0]?.content ||
-                  node.metadata?.content ||
-                  "",
-              ),
-            }
-          : {}),
+        ...(shot ? shotMention(node, shot.position) : {}),
         kind: shot ? "分镜" : canvasNodeTypeLabel(node.type, node),
         title: names.get(node.id)!,
         version: node.serviceData?.content_version,

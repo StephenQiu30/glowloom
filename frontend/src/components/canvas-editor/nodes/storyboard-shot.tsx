@@ -1,28 +1,7 @@
 import { useState } from "react";
-import type { shotPresentation } from "./shot-presentation.ts";
+import { shotScript, type shotPresentation } from "./shot-presentation.ts";
 import { ChevronDown, Clock3, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
-const compact = new Set(["景别", "运镜", "时长"]);
-const details = new Set(["首帧提示词", "视频提示词", "原文", "原文出处"]);
-function shotScript(content: string) {
-  const info = new Map<string, string>();
-  const story: string[] = [];
-  const more: { label: string; value: string }[] = [];
-  for (const line of content.split(/\r?\n/u)) {
-    const entry = /^([^：:]{1,8})[：:]\s*(.+)$/u.exec(line);
-    if (!entry || info.has(entry[1])) {
-      if (line.trim()) story.push(line);
-      continue;
-    }
-    const [, label, value] = entry;
-    if (details.has(label)) more.push({ label, value });
-    else if (compact.has(label) || label === "对白" || label === "画面描述")
-      info.set(label, value);
-    else story.push(line);
-  }
-  return { info, story, more };
-}
-
 // The same Yjs text remains editable and selectable. The view never infers
 // authority from a title, a line of prose or the presentation metadata.
 export function StoryboardShot({

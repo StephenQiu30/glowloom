@@ -116,7 +116,7 @@ function failureNotice(code: unknown) {
   }
 }
 
-type SceneQuote = { id?: string; source: string };
+type QuoteDraft = { source: string; prompt: string };
 
 export function ConversationThread({
   conversation: c,
@@ -215,35 +215,44 @@ export function ConversationThread({
     trigger: HTMLButtonElement;
     run: string;
     message: string;
-    scene?: SceneQuote;
+    draft?: QuoteDraft;
   } | null>(null);
   function insertDraft(text: string) {
     appendConversationDraft(c, text);
     onFocusComposer?.();
   }
+  const canPrefill =
+    writable &&
+    canEditDraft &&
+    c.canStartSubmission &&
+    !c.quote &&
+    !c.quotePending &&
+    !c.canvasDraft?.task &&
+    !c.canvasDraft?.nodes.length &&
+    !!c.draft &&
+    !c.draft.references.length &&
+    !c.draft.document.content.some((p) => p.content?.length);
   function quoteReply(
     trigger: HTMLButtonElement,
     run: string,
     message: string,
-    scene?: SceneQuote,
+    draft?: QuoteDraft,
   ) {
-    pendingQuote.current = { trigger, run, message, scene };
+    pendingQuote.current = { trigger, run, message, draft };
     void c.quoteMessage(run, message);
   }
   const focusQuote = useEffectEvent(() => onFocusComposer?.());
-  const prepareScene = useEffectEvent((scene: SceneQuote) => {
+  const prepareQuote = useEffectEvent((draft: QuoteDraft) => {
     if (
       !writable ||
       !canEditDraft ||
       !c.canStartSubmission ||
-      c.quote?.text.trim() !== scene.source.trim() ||
+      c.quote?.text.trim() !== draft.source.trim() ||
       c.draft.references.length ||
       c.draft.document.content.some((p) => p.content?.length)
     )
       return;
-    insertDraft(
-      scene.id ? `把引用剧本中的 ${scene.id} 拆成分镜。` : "把这场戏拆成分镜。",
-    );
+    insertDraft(draft.prompt);
   });
   useEffect(() => {
     const pending = pendingQuote.current;
@@ -254,7 +263,7 @@ export function ConversationThread({
     )
       return;
     pendingQuote.current = null;
-    if (pending.scene) return prepareScene(pending.scene);
+    if (pending.draft) return prepareQuote(pending.draft);
     if (document.activeElement === pending.trigger) focusQuote();
   }, [c.quote]);
   const thread = (
@@ -648,6 +657,24 @@ export function ConversationThread({
                     {!inlineRetry && "重新生成"}
                   </Button>
                 ) : null;
+              // This is an edit of the visible request, not a replay of the
+              // derived goal. A quoted or pinned request needs its context.
+              const editableText =
+                standalone &&
+                latest &&
+                canPrefill &&
+                retryAction &&
+                s.execution_available &&
+                state.status === "failed" &&
+                failureCode === "execution_failed" &&
+                !s.history_incomplete &&
+                !displayInput &&
+                !s.input?.quote &&
+                !s.input?.draft?.references?.length &&
+                !s.input?.media_pins?.length &&
+                !s.input?.storyboard_targets?.length
+                  ? s.input?.plain_text
+                  : undefined;
               return (
                 <Fragment key={s.root_run_id}>
                   <MessageScrollerItem
@@ -912,20 +939,13 @@ export function ConversationThread({
                           last && screenplay
                             ? readScreenplay(message.text)
                             : undefined;
+                        const canPrepareQuote =
+                          allowDraft && latest && canPrefill;
                         const canSplit =
                           script &&
-                          allowDraft &&
-                          latest &&
+                          canPrepareQuote &&
                           c.canvasMentions?.synced &&
-                          !c.quote &&
-                          !c.quotePending &&
                           !c.settings?.skills?.length &&
-                          !c.canvasDraft?.task &&
-                          !c.canvasDraft?.nodes.length &&
-                          !c.draft.references.length &&
-                          !c.draft.document.content.some(
-                            (p) => p.content?.length,
-                          ) &&
                           c.skills.some(
                             (skill) =>
                               skill.enabled !== false &&
@@ -963,10 +983,11 @@ export function ConversationThread({
                                                 s.root_run_id,
                                                 message.id,
                                                 {
-                                                  id:
-                                                    script.scenes.length > 1
-                                                      ? id
-                                                      : undefined,
+                                                  prompt:
+                                                    script.scenes.length > 1 &&
+                                                    id
+                                                      ? `把引用剧本中的 ${id} 拆成分镜。`
+                                                      : "把这场戏拆成分镜。",
                                                   source: message.text,
                                                 },
                                               )
@@ -977,6 +998,19 @@ export function ConversationThread({
                             }
                             apply={allowDraft ? insertDraft : undefined}
                             actions={{
+                              onAskShot:
+                                canPrepareQuote && last
+                                  ? (button, label) =>
+                                      quoteReply(
+                                        button,
+                                        s.root_run_id,
+                                        message.id,
+                                        {
+                                          source: message.text,
+                                          prompt: `关于${label}，`,
+                                        },
+                                      )
+                                  : undefined,
                               onQuote: canEditDraft
                                 ? (button) =>
                                     quoteReply(
@@ -1255,7 +1289,19 @@ export function ConversationThread({
                         </p>
                       )}
                       {!messages.length && retryAction && (
-                        <footer>{retryAction}</footer>
+                        <footer className="flex flex-wrap gap-1">
+                          {retryAction}
+                          {editableText?.trim() && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="pointer-coarse:min-h-11"
+                              onClick={() => insertDraft(editableText)}
+                            >
+                              编辑原文
+                            </Button>
+                          )}
+                        </footer>
                       )}
                       {s.history_incomplete ? (
                         <p className="text-xs text-muted-foreground">

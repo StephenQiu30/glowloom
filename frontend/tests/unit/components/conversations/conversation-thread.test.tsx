@@ -94,6 +94,58 @@ function controller() {
     refresh: mockFn(),
   } as unknown as ConversationController;
 }
+it.each(["ready", "changed", "typing", "clip"])(
+  "追问单镜时只在原文匹配、草稿仍为空时填入镜号，不自动发送（%s）",
+  async (state) => {
+    const c = controller();
+    c.draft = emptyPromptDraft();
+    const change = mockFn();
+    c.changeDraft = change;
+    const run = c.runMap.old;
+    run.snapshot.state.status = "completed";
+    const local = state === "clip";
+    const text = local
+      ? "| 片段 | 分镜号 | 时长 | 画面内容 |\n| --- | --- | --- | --- |\n| 01 | 01 | 2s | 船灯亮起 |\n| 02 | 01 | 3s | 海面落雨 |"
+      : "| 镜号 | 时长 | 画面内容 |\n| --- | --- | --- |\n| 01 | 2s | 船灯亮起 |\n| 02 | 3s | 海面落雨 |";
+    run.messages[0].content = text;
+    const thread = () => (
+      <ConversationThread conversation={c} projectID="project" writable />
+    );
+    const view = render(thread());
+    const first = local ? "片段 01 的分镜 01" : "分镜 01";
+    const second = local ? "片段 02 的分镜 01" : "分镜 02";
+    fireEvent.click(screen.getByRole("button", { name: "查看" + first }));
+    fireEvent.mouseDown(
+      screen.getByRole("tab", { name: local ? second : "02" }),
+      { button: 0 },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "追问这一镜" }));
+    await act(
+      async () => new Promise<void>((resolve) => setTimeout(resolve, 0)),
+    );
+    expect(c.quoteMessage).toHaveBeenCalledWith("old", "message");
+    expect(change).not.toHaveBeenCalled();
+    if (state === "typing")
+      c.draft.document.content = [
+        { type: "paragraph", content: [{ type: "text", text: "别覆盖" }] },
+      ];
+    c.quote = {
+      identity: "session",
+      ref: { run_id: "old", message_id: "message" },
+      text: state === "changed" ? "另一条回复" : text,
+    };
+    view.rerender(thread());
+    expect(change).toHaveBeenCalledTimes(state === "ready" || local ? 1 : 0);
+    if (state === "ready" || local) {
+      const inserted = JSON.stringify(change.mock.calls[0]);
+      expect(inserted).toContain("关于" + second + "，");
+      expect(inserted).not.toMatch(/船灯亮起|海面落雨/);
+    }
+    expect(c.command).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "查看" + second }));
+    expect(screen.queryByRole("button", { name: "追问这一镜" })).toBeNull();
+  },
+);
 it.each([1, 2])(
   "编剧结果有 %i 场时，选场后先核对原文再填入草稿，单场省略编号",
   (count) => {
@@ -1175,6 +1227,51 @@ it("没有正文和制作结果的完成回执不会留下空白回答", () => {
   ];
   rerender(thread());
   expect(screen.queryByText("本轮没有可展示的回复")).toBeNull();
+});
+
+it("未返回结果时可以只编辑原提问，不会重发或带入派生指令", () => {
+  const c = controller();
+  const run = c.runMap.old!;
+  run.messages = [];
+  run.snapshot.state.failure = { code: "execution_failed" };
+  run.snapshot.input!.plain_text = "把渡口的雨夜拆成八镜。";
+  c.draft = emptyPromptDraft();
+  const change = mockFn();
+  const focus = mockFn();
+  c.changeDraft = change;
+  const thread = (writable = true) => (
+    <ConversationThread
+      conversation={c}
+      projectID="project"
+      standalone
+      writable={writable}
+      onFocusComposer={focus}
+    />
+  );
+  const { rerender } = render(thread());
+  const edit = () => screen.queryByRole("button", { name: "编辑原文" });
+  expect(screen.getByRole("button", { name: "重新生成" })).toBeTruthy();
+  fireEvent.click(edit()!);
+  expect(change).toHaveBeenCalledTimes(1);
+  const draft = change.mock.calls[0][0] as typeof c.draft;
+  expect(draft.document.content[0].content).toEqual([
+    { type: "text", text: run.snapshot.input!.plain_text },
+  ]);
+  expect(focus).toHaveBeenCalledTimes(1);
+  expect(c.retry).not.toHaveBeenCalled();
+  c.draft = draft;
+  rerender(thread());
+  expect(edit()).toBeNull();
+  c.draft = emptyPromptDraft();
+  rerender(thread(false));
+  expect(edit()).toBeNull();
+  c.unresolved = ["old"];
+  rerender(thread());
+  expect(edit()).toBeNull();
+  c.unresolved = [];
+  run.snapshot.input!.references_unavailable = true;
+  rerender(thread());
+  expect(edit()).toBeNull();
 });
 
 it("keeps an ordinary failed reply retryable without showing reconciliation", () => {

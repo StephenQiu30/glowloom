@@ -52,9 +52,84 @@ function requestsShortCopy(task: string) {
   );
 }
 
+// Offer one workable split only when a single total and an exact count
+// are explicit. A per-shot duration, range or dialogue is not a total.
+function durationSplit(text: string) {
+  if (text.split('秒').length !== 2) return;
+  const total =
+    /(?:^|[，,。；;！!]|(?:总时长|总长|片长|全长|共计?|合计)(?:是|为|[：:])?)([一二两三四五六七八九十\d]+)秒(?:钟)?(?=$|[，,。；;！!])/u.exec(
+      text,
+    );
+  const count = requestedShotCount(text);
+  if (!total || !count || count < 2 || count > 20) return;
+  const seconds = positiveNumber(total[1]!);
+  if (!Number.isSafeInteger(seconds) || seconds < count) return;
+  return Array.from(
+    {length: count},
+    (_, i) => Math.floor(seconds / count) + Number(i < seconds % count),
+  );
+}
+
+// Display preferences only. This neither grants a write nor removes tools.
+export function chatShotFormat(goal: string) {
+  const text = unquotedGoal(goal).replace(/\s+/gu, '');
+  if (
+    /^关于(?:片段[\p{L}\d.-]{1,8}的)?分镜[S#]?\d{1,4}(?:[.-]\d{1,3})?[，,]/iu.test(
+      text,
+    ) &&
+    /(?:只|仅)(?:写|要|给我?|回复|返回|输出)(?:这|一)句(?:话)?[。!！]?$/u.test(
+      text,
+    ) &&
+    !/[?？]|表格|分镜表|每镜|画布|生成|工具|json/iu.test(text)
+  )
+    return {kind: 'sentence'} as const;
+  if (
+    /分镜表|镜头表/u.test(text) &&
+    /(?:只|仅)在(?:对话|聊天)|(?:不|不要|无需|不用)(?:创建|新建|写入|打开|使用)?画布/u.test(
+      text,
+    ) &&
+    !/(?:不要|不想|不需|不用|禁止|别|无需|去掉|省略)[^，,。！!；;]{0,12}(?:分镜表|镜头表|表格|表头|分隔行|markdown)/iu.test(
+      text,
+    ) &&
+    !/[?？]|如何|怎么|什么是|教我|讲解|介绍|评价|示例|举例|解释|翻译|原样|纯文本|逐字|列表|json|csv|yaml|html|xml|只给一句|生成(?:图片|视频)|报价|导出|意图书|提示词|(?:另外|再|还要|然后)(?:给|写|附|输出)/iu.test(
+      text,
+    )
+  )
+    return {
+      kind: 'table',
+      director: /摄影角度|叙事目的/u.test(text),
+      durations: durationSplit(text),
+    } as const;
+}
+
+export function requestsRoleRewrite(goal: string) {
+  const text = unquotedGoal(goal).replace(/\s+/gu, '');
+  return (
+    /(?:改成|改为|换成|换为|调整成|调整为)[^，,。！!；;]{0,20}(?:独白|第一人称)/u.test(
+      text,
+    ) &&
+    !/不要|不想|不许|不需|不用|不能|不得|禁止|避免|别用|去掉|省略|隐去|不出现|第二人称|第三人称/u.test(
+      text,
+    )
+  );
+}
+
+// Recall is limited to a single question about the preceding exchange.
+// Never drop tools for a lookup, a quoted instruction or a second action.
+function requestsChatRecall(text: string) {
+  return (
+    /^(?:请问|请告诉我)?(?:刚才|刚刚|上文|前文|上面|前面|上一轮|上一条|这段对话)(?:中|里)?(?:提到|说到|出现)?的?[\p{L}\d]{1,16}(?:叫什么(?:名字|名称)?|名字是什么|名称是什么|是哪里|是哪儿)(?:来着)?[？?，,。]?(?:(?:只|仅)(?:给我?|回答|返回|回复)(?:完整的?)?[\p{L}]{0,4}名(?:字|称)?)?[。！!]?$/u.test(
+      text,
+    ) &&
+    !/图|视频|音频|音乐|语音|任务|工作流|模型|文档|文件|订单|记录|账号|团队|权限|知识库|设定|读取|获取|打开|查询|搜索|检索|生成|调用|价格|积分|报价|审批/u.test(
+      text,
+    )
+  );
+}
+
 // Suppress tool definitions only when the creator's own request can be
 // satisfied from this conversation. Ambiguous work keeps the normal tools.
-export function requestsDirectWriting(goal: string) {
+export function requestsDirectText(goal: string) {
   const text = unquotedGoal(goal).replace(/\s+/gu, '');
   const task = text.replace(
     /(?:不必|不用|不要|无需|无须|不需要)(?:创建|新建|读取|访问|写入|使用|调用)(?:任何|新的?)?(?:节点|画布|项目|工具)(?:或(?:创建|新建|读取|访问|写入|使用|调用)(?:节点|画布|项目|工具))?/gu,
@@ -63,15 +138,18 @@ export function requestsDirectWriting(goal: string) {
   // A bare “改成” can also request an edit to a stored object. Only accept
   // an explicit reference to prose in this chat and a text-only reply.
   const rewrite =
-    /^(?:请|帮我|再)*(?:把|将)?(?:这|上|前)[一二两三四五六七八九十几0-9]{0,3}(?:句|段|行)(?:话|文字|文案|旁白|台词)?(?:改|换)(?:成|为)/u.test(
+    /^(?:请|帮我|再)*(?:把|将)?(?:这|上面|前面|刚才|上|前)的?[一二两三四五六七八九十几0-9]{0,3}(?:句|段|行)(?:话|文字|文案|旁白|台词)?(?:改|换|合并|压缩|精简|缩短|调整)(?:成|为|至)/u.test(
       task,
     ) &&
     plainTextRequest(task) &&
-    !externalAction.test(task) &&
     !/视频|图像|图片|海报|短片|语音|音乐|时间线/u.test(task);
+  const recall = goal.replace(/\s+/gu, '') === task && requestsChatRecall(task);
   if (
-    (!rewrite && !/(?:写|创作|润色|翻译|改编)/u.test(task)) ||
-    /[@/?？]|项目|画布|节点|剧本|分镜|第.{1,5}集|原文|事实|依据|参考|引用|资料|附件|链接|素材|工作室|查|联网|上网|搜索|调研|从网上|最新|专家|委派|技能|助理|工具|选项|让我选|表单|交互|记住|偏好|保存|发布|导出|生成图|生成视频|上次的|mcp|skill|agent|web/iu.test(
+    externalAction.test(task) ||
+    (!recall &&
+      (/[?？]/u.test(task) ||
+        (!rewrite && !/(?:写|创作|润色|翻译|改编)/u.test(task)))) ||
+    /[@/]|项目|画布|节点|剧本|分镜|第.{1,5}集|原文|事实|依据|参考|引用|资料|附件|链接|素材|工作室|查|联网|上网|搜索|调研|从网上|最新|专家|委派|技能|助理|工具|选项|让我选|表单|交互|记住|偏好|保存|发布|导出|生成图|生成视频|上次的|mcp|skill|agent|web/iu.test(
       task,
     ) ||
     requestsMedia(goal) ||
@@ -80,6 +158,7 @@ export function requestsDirectWriting(goal: string) {
   )
     return false;
   return (
+    recall ||
     plainTextRequest(task) ||
     requestsShortCopy(task) ||
     /^(?:请|帮我|给我|麻烦|直接|试着|再)*(?:写|创作|编写)(?:一|个|篇|段|首).{0,70}(?:故事|短篇|散文|诗|小说|独白|童话)[。！!]*$/u.test(

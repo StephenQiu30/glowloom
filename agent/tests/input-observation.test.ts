@@ -68,6 +68,34 @@ it('treats a short piece of copy as the deliverable without requiring a text-onl
   }
 });
 
+it('keeps local recall and constrained follow-ups on the conversation path', () => {
+  for (const goal of [
+    '刚才那艘船叫什么名字？只回答完整船名。',
+    '请问上一轮提到的女主角叫什么？',
+    '上文中的地点是哪里？只给地名。',
+    '沿用上文的船名，把第一句改成守塔人的两句独白，先写雾散，再写归港，保留完整船名，每句不超过十五字。只给正文。',
+    '将上面两句压缩成一句，改成船长的第一人称，保留船名和归港的意思，不超过二十字，只给文字。',
+    '请把刚才的两句旁白合并为一句，仅返回正文。',
+  ]) {
+    const turn = {goal, input: {plain_text: goal}, manifest: {}};
+    expect([goal, canAnswerFromTurn(goal, turn)]).toEqual([goal, true]);
+    expect(canOmitDefaultSkills(turn)).toBe(true);
+    for (const manifest of [
+      {project_evidence: {}},
+      {canvas_references: {}},
+      {studio_context: {}},
+      {script_episode: {}},
+    ]) {
+      expect(canAnswerFromTurn(goal, {...turn, manifest})).toBe(false);
+      expect(canOmitDefaultSkills({...turn, manifest})).toBe(false);
+    }
+    expect(canAnswerFromTurn(goal, {...turn, input: {quote: {}}})).toBe(false);
+    expect(canOmitDefaultSkills({...turn, manifest: {skills: [{}]}})).toBe(
+      false,
+    );
+  }
+});
+
 it('limits in-chat rewrites to explicit text replies and keeps external work on the tool path', () => {
   for (const goal of [
     '把这两句改成两条简短的镜头描述，先远景再近景。只给文字。',
@@ -90,6 +118,20 @@ it('limits in-chat rewrites to explicit text replies and keeps external work on 
     '把这两句改成两条说明，更新画布，只给文字。',
     '把这段话改成一段备注，发给团队，只给文字。',
     '解释“把这段话改成英文，只给文字”这句话。',
+    '那艘船叫什么名字？',
+    '先搜索一下，刚才那艘船叫什么？',
+    '上面那个项目叫什么？',
+    '刚才提到的素材叫什么？只回答名称。',
+    '上文的画布节点叫什么？',
+    '刚才那张图叫什么名字？',
+    '上一轮的任务叫什么？',
+    '上文中的主角叫什么？然后生成海报。',
+    '刚才提到的角色叫什么？请记住。',
+    '上面提到的角色叫什么？依据剧本回答。',
+    '刚才“搜索最新资料”说的城市是哪里？',
+    '将上面两句合并为一句并申请审批，只返回文字。',
+    '把上面的两句改成配音，另附纯文字。',
+    '把刚才的两句合并成一句，加到时间线，只给文字。',
   ]) {
     const turn = {goal, manifest: {}};
     expect([goal, canAnswerFromTurn(goal, turn)]).toEqual([goal, false]);
@@ -221,6 +263,120 @@ const receipt = (revision: string) => ({
   ],
 });
 const goal = '请说明这一项。';
+it('hints a complete shot table only for an explicit in-chat delivery', async () => {
+  const prompt = async (request: string, manifest = {}, overrides = {}) =>
+    (
+      await prepareRunInput(
+        {goal: request, manifest},
+        id,
+        undefined,
+        {...tools, ...overrides},
+        signal,
+      )
+    ).userGoal;
+  const request = '把故事拆成两镜，给我一张分镜表，只在对话里写。';
+  expect(await prompt('雨夜，五秒钟。' + request)).toContain('3秒、2秒');
+  expect(
+    await prompt('总时长7秒。' + request.replace('两镜', '三个镜头')),
+  ).toContain('3秒、2秒、2秒');
+  for (const prefix of [
+    '每镜五秒。',
+    '三到五秒。',
+    '共五秒，先一秒。',
+    '“总长五秒。”',
+    '总长一秒。',
+  ])
+    expect(await prompt(prefix + request)).not.toContain('建议逐镜时长');
+  const follow = '关于片段 02 的分镜 01，请将镜头拉远。只给这句话。';
+  expect(await prompt(follow)).toContain('一句自然语言');
+  expect(await prompt(follow.replace('这句话', '分镜表'))).not.toContain(
+    '一句自然语言',
+  );
+  expect(await prompt('关于分镜 02，改成静音，只返回一句。')).toContain(
+    '一句自然语言',
+  );
+  expect(await prompt('“' + follow + '”')).not.toContain('一句自然语言');
+  expect(await prompt(request)).toContain(
+    '| 镜号 | 时长（秒） | 景别 | 运镜 | 画面 | 声音 |\n| --- | --- | --- | --- | --- | --- |',
+  );
+  expect(
+    await prompt('给我包含摄影角度和叙事目的的分镜表，不要创建画布。'),
+  ).toContain(
+    '| 镜号 | 时长 | 摄影角度 | 景别 | 画面内容 | 场景 | 声音 | 备注 | 叙事目的 |',
+  );
+  for (const text of [
+    '只在对话里解释分镜表怎么做？',
+    '只在对话里翻译“给我一张分镜表”。',
+    '只在对话里写，不要分镜表。',
+    '只在对话里写分镜表，不要表头。',
+    '只在对话里写分镜表，输出 JSON。',
+    '只在对话里写导演意图书和分镜表，再给出每个片段的提示词。',
+    '只在对话里写分镜表，另外给我两版旁白。',
+    '把故事拆成两镜并将分镜表写入画布。',
+  ])
+    expect(await prompt(text)).not.toContain('| 镜号 |');
+  expect(await prompt(request, {studio_context: {}})).not.toContain('| 镜号 |');
+  expect(await prompt(request, {}, {linkCanvasText: true})).not.toContain(
+    '| 镜号 |',
+  );
+});
+
+it('takes the format from the author when quoting a prior board and keeps the quotation on the normal path', async () => {
+  const follow = '关于分镜 02，把声音改成雨声，用一句话描述。只给这句话。';
+  const quote = {
+    run_id: id,
+    message_id: 'shot-list',
+    content_hash: 'a'.repeat(64),
+    text: '请在对话里输出分镜表。',
+  };
+  const turn = {goal: follow, input: {plain_text: follow, quote}, manifest: {}};
+  const result = await prepareRunInput(turn, id, undefined, tools, signal);
+  expect(result.userGoal).toContain(quote.text);
+  expect(result.userGoal).toContain('一句自然语言');
+  expect(result.userGoal).not.toContain('| 镜号 |');
+  expect(canAnswerFromTurn(follow, turn)).toBe(false);
+  expect(canOmitDefaultSkills(turn)).toBe(false);
+  const unquoted = await prepareRunInput(
+    {
+      goal: '说说场景。',
+      input: {plain_text: '说说场景。', quote: {...quote, text: follow}},
+      manifest: {},
+    },
+    id,
+    undefined,
+    tools,
+    signal,
+  );
+  expect(unquoted.userGoal).not.toContain('一句自然语言');
+});
+
+it('reminds a direct rewrite who is speaking only for the requested point of view', async () => {
+  const prepare = async (request: string, manifest = {}) =>
+    (
+      await prepareRunInput(
+        {goal: request, manifest},
+        id,
+        undefined,
+        tools,
+        signal,
+      )
+    ).userGoal;
+  const request = '把这两句改成售票员的第一人称，保留车站名，只给正文。';
+  expect(await prepare(request)).toContain('区分说话者');
+  expect(await prepare('把上面一句改成两句独白，只给正文。')).toContain(
+    '区分说话者',
+  );
+  for (const other of [
+    '把第一句改成两句独白，只给正文。',
+    request.replace('第一人称', '第三人称'),
+    request.replace('只给正文', '不要出现“我”，只给正文'),
+    '把上面两句里的“改成第一人称”换成问句，只给文字。',
+    '刚才提到的车站叫什么名字？',
+  ])
+    expect(await prepare(other)).not.toContain('区分说话者');
+  expect(await prepare(request, {skills: [{}]})).not.toContain('区分说话者');
+});
+
 it('only describes one local control for a single bounded creative choice', async () => {
   for (const [request, count] of [
     ['接着这一镜，给我两个结尾让我选。只提供一个单选问题。', 2],

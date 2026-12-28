@@ -383,6 +383,45 @@ it("模型目录读取失败时在输入区保留重试，且不会提交对话"
   expect(screen.queryByText("无法读取对话模型")).toBeNull();
 });
 
+it("uses the available director skill by its stable name and falls back to a nine-column draft", () => {
+  const director = {
+    ...featured,
+    skill_id: "director",
+    name: "分镜设计",
+    builtin_name: "director-master",
+  };
+  const c = setup({ skills: [director] });
+  const view = render(<ConversationWorkspace {...props} />);
+  const click = () =>
+    fireEvent.click(
+      screen.getByRole("button", { name: "试一试：叙事短片导演分镜" }),
+    );
+  click();
+  expect(c.changeSettings).toHaveBeenCalledWith({
+    skills: [
+      existing,
+      {
+        skill_id: director.skill_id,
+        version: director.version,
+        resource_hash: director.resource_hash,
+        builtin_name: director.builtin_name,
+      },
+    ],
+  });
+  expect(c.changeDraft).not.toHaveBeenCalled();
+  useConversation.mockReturnValue({
+    ...c,
+    skills: [{ ...director, enabled: false }],
+  });
+  view.rerender(<ConversationWorkspace {...props} />);
+  click();
+  expect(draftText(mockedFunction(c.changeDraft).mock.calls[0]![0])).toContain(
+    "镜号、时长、摄影角度、景别、画面内容、场景、声音、备注和叙事目的",
+  );
+  expect(c.changeSettings).toHaveBeenCalledTimes(1);
+  expect(c.send).not.toHaveBeenCalled();
+});
+
 it("selects the exact enabled skill version without changing the draft or sending", () => {
   const c = setup({
     skills: [

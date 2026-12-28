@@ -164,7 +164,7 @@ export function ConversationWelcome({
   onSelect: (prompt: string, skill?: ConversationSkillPin) => void;
 }) {
   const [page, setPage] = useState(0);
-  const examples =
+  const examples: ConversationExample[] =
     mode === "agent" || mode === "image" || mode === "video"
       ? conversationExamples[mode]
       : [];
@@ -193,12 +193,24 @@ export function ConversationWelcome({
                 .map((example) => {
                   const matches =
                     mode === "agent"
-                      ? available.filter((skill) => skill.name === example.name)
+                      ? available.filter(
+                          (skill) =>
+                            skill.name === example.name ||
+                            (example.builtinName &&
+                              skill.builtin_name === example.builtinName),
+                        )
                       : [];
                   const chosen = matches.find((skill) =>
                     selected.some((pin) => isSameSkillVersion(pin, skill)),
                   );
-                  const skill = chosen ?? matches[0];
+                  const skill =
+                    chosen ??
+                    matches.find(
+                      (match) =>
+                        example.builtinName &&
+                        match.builtin_name === example.builtinName,
+                    ) ??
+                    matches[0];
                   return (
                     <li key={example.name} className="min-w-0">
                       <ExampleCard

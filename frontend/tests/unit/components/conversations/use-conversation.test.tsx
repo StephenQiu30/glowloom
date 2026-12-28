@@ -1634,6 +1634,38 @@ it("受理前明确拒绝不留下消息，原文仍可修改", async () => {
   expect(result.current.draft.document).toEqual(draft().document);
   expect(calls.rememberTurn).not.toHaveBeenCalled();
 });
+it("新对话在本页接续首轮时只订阅一次，后续草稿属于已受理的会话", async () => {
+  const admitted = mockFn();
+  calls.run.mockResolvedValue({
+    ...snapshot,
+    state: { ...snapshot.state, status: "running" },
+  });
+  const { result, rerender } = renderHook(
+    (retainedSessionID: string | undefined) =>
+      useConversation({
+        ownerKey: "actor/space",
+        projectID: pid,
+        enabled: true,
+        initialDraft: draft(),
+        retainedSessionID,
+        onAccepted: admitted,
+      }),
+    { initialProps: undefined as string | undefined },
+  );
+  await waitFor(() => expect(result.current.canSend).toBe(true));
+  await act(async () => {
+    await result.current.send();
+  });
+  expect(admitted.mock.calls[0]?.[0]).toBe(sid);
+  rerender(sid);
+  expect(result.current.sessionID).toBe(sid);
+  expect(calls.rememberTurn).not.toHaveBeenCalled();
+  expect(calls.run).toHaveBeenCalledTimes(1);
+  expect(calls.events).toHaveBeenCalledTimes(1);
+  const next = draft();
+  act(() => result.current.changeDraft(next));
+  expect(calls.saveDraft).toHaveBeenLastCalledWith(`${pid}/${sid}`, next);
+});
 it("受理后跳转没有完成时，当前页仅读取原任务，不再次提交", async () => {
   const { result } = renderHook(() =>
     useConversation({

@@ -29,3 +29,24 @@ export function shotHeading(node: CanvasNodeData, title: string) {
   const action = content?.match(/^画面描述[：:][ \t]*(.+)$/mu)?.[1]?.trim();
   return action && title === "分镜 · " + action ? "分镜" : title;
 }
+
+const compact = new Set(["景别", "运镜", "时长"]);
+const details = new Set(["首帧提示词", "视频提示词", "原文", "原文出处"]);
+export function shotScript(content: string) {
+  const info = new Map<string, string>();
+  const story: string[] = [];
+  const more: { label: string; value: string }[] = [];
+  for (const line of content.split(/\r?\n/u)) {
+    const entry = /^([^：:]{1,8})[：:]\s*(.+)$/u.exec(line);
+    if (!entry || info.has(entry[1])) {
+      if (line.trim()) story.push(line);
+      continue;
+    }
+    const [, label, value] = entry;
+    if (details.has(label)) more.push({ label, value });
+    else if (compact.has(label) || label === "对白" || label === "画面描述")
+      info.set(label, value);
+    else story.push(line);
+  }
+  return { info, story, more };
+}
