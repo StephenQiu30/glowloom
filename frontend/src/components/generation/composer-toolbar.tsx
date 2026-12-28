@@ -15,6 +15,7 @@ import {
   DropdownMenuContent,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
@@ -48,23 +49,27 @@ export function ComposerToolbarButton({
 export function ComposerChoiceMenu({
   trigger,
   label,
+  hideLabel = false,
   value,
   disabled,
   className,
   align,
   alignOffset,
   children,
+  footer,
   onChange,
   onOpen,
 }: {
   trigger: ReactElement;
   label: string;
+  hideLabel?: boolean;
   value: string;
   disabled?: boolean;
   className?: string;
   alignOffset?: number;
   align?: ComponentProps<typeof DropdownMenuContent>["align"];
   children: ReactNode;
+  footer?: ReactNode;
   onChange: (value: string) => void;
   onOpen?: () => void;
 }) {
@@ -90,18 +95,30 @@ export function ComposerChoiceMenu({
         side="bottom"
         sideOffset={8}
         collisionPadding={16}
-        className={cn(styles.choice, "w-52 rounded-xl ring-0", className)}
+        className={cn(
+          styles.choice,
+          "w-52 rounded-2xl border border-border/70 p-1.5 shadow-lg ring-0",
+          className,
+        )}
       >
-        <DropdownMenuLabel className="px-3 py-2 text-xs font-normal text-muted-foreground">
-          {label}
-        </DropdownMenuLabel>
+        {!hideLabel && (
+          <DropdownMenuLabel className="px-2.5 py-1.5 text-xs font-normal text-muted-foreground">
+            {label}
+          </DropdownMenuLabel>
+        )}
         <DropdownMenuRadioGroup
-          className="flex flex-col gap-1"
+          className="flex flex-col gap-0.5"
           value={value}
           onValueChange={onChange}
         >
           {children}
         </DropdownMenuRadioGroup>
+        {footer ? (
+          <>
+            <DropdownMenuSeparator className="my-1.5" />
+            {footer}
+          </>
+        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   );

@@ -1,13 +1,9 @@
 "use client";
 
 import type { ReactNode } from "react";
-import {
-  ChevronRightIcon,
-  CircleAlert,
-  LoaderCircle,
-  Sparkles,
-} from "lucide-react";
+import { ChevronRightIcon, CircleAlert, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { cn } from "cn";
 import {
   Collapsible,
@@ -69,9 +65,10 @@ export function RunActivity({
       ) : thinking ? (
         <Sparkles aria-hidden className="size-4 shrink-0" />
       ) : running ? (
-        <LoaderCircle
-          aria-hidden
-          className="size-4 shrink-0 animate-spin motion-reduce:animate-none"
+        <Spinner
+          role="presentation"
+          aria-hidden="true"
+          className="size-4 shrink-0"
         />
       ) : null}
       <ShimmerLabel

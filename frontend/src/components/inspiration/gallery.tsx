@@ -1,5 +1,5 @@
 "use client";
-import FadeContent from "@/components/ui/react-bits/FadeContent";
+import { FadeReveal } from "@/components/motion";
 import Image from "next/image";
 import { ReferenceCover } from "./reference-cover";
 import { BrandMark } from "@/components/brand/brand";
@@ -251,7 +251,7 @@ export function ExploreReferenceExamples({
   const galleryId = useId();
   return (
     <section aria-label="作品列表">
-      <FadeContent
+      <FadeReveal
         trigger="mount"
         duration={0.52}
         initialOpacity={0.28}
@@ -285,7 +285,7 @@ export function ExploreReferenceExamples({
             </Button>
           </InspirationPreview>
         ))}
-      </FadeContent>
+      </FadeReveal>
     </section>
   );
 }

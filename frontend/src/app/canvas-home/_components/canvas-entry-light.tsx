@@ -4,7 +4,7 @@ import styles from "./canvas-entry-light.module.css";
 export function CanvasEntryLight() {
   return (
     <span aria-hidden="true" className={styles.light}>
-      <span className={`${styles.wash} motion-breathe`} />
+      <span className={styles.wash} />
       <span className={styles.arcs} />
     </span>
   );

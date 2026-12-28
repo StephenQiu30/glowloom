@@ -1,5 +1,5 @@
 "use client";
-import RevealTitle from "@/components/ui/react-bits/RevealTitle";
+import { RevealTitle } from "@/components/motion";
 import { ProductFooter } from "@/components/layout/product-footer";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import {

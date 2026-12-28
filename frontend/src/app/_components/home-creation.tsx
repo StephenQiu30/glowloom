@@ -1,6 +1,6 @@
 "use client";
 
-import RevealTitle from "@/components/ui/react-bits/RevealTitle";
+import { ModeSegment, RevealTitle } from "@/components/motion";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -44,7 +44,6 @@ import {
   ComposerAttachments,
 } from "@/components/ui/assistant-ui/elements/composer";
 
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useSpaceSwitchGuard } from "@/components/spaces/space-switch-guard";
 import { useHomeDraftRecovery } from "./home-draft-recovery";
 import { CreationEntryPrompt } from "@/components/generation/creation-entry-prompt";
@@ -360,12 +359,16 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
       {error || scope.error ? (
         <FeedbackToast message={error || "创作空间暂不可用，请重试。"} />
       ) : null}
-      <ToggleGroup
-        type="single"
-        data-density="hero"
+      <ModeSegment
+        variant="hero"
+        aria-label="创作模式"
         value={mode}
         disabled={locked || switching}
-        onValueChange={(value) => {
+        items={[
+          { value: "generate", label: "生成" },
+          { value: "canvas", label: "画布" },
+        ]}
+        onChange={(value) => {
           if (value === "canvas" || value === "generate")
             void select(
               value === "canvas" ? "agent" : generationType,
@@ -374,12 +377,7 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
               value,
             );
         }}
-        className="creation-toggle"
-        aria-label="创作模式"
-      >
-        <ToggleGroupItem value="generate">生成</ToggleGroupItem>
-        <ToggleGroupItem value="canvas">画布</ToggleGroupItem>
-      </ToggleGroup>
+      />
       <div className="creation-stage" data-testid="creation-stage">
         {mode === "canvas" && (
           <div className="home-canvas-launch">

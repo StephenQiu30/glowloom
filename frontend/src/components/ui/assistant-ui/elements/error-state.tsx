@@ -3,6 +3,8 @@
 import type { ComponentProps } from "react";
 import { CircleAlertIcon, RefreshCwIcon } from "lucide-react";
 import { cn } from "cn";
+import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { ShimmerLabel } from "./surfaces";
 
 export interface ErrorStateProps extends Omit<
@@ -33,10 +35,13 @@ export function ErrorState({
           "flex w-full max-w-sm animate-in items-center gap-2.5 text-sm duration-300 fade-in motion-reduce:animate-none",
           className,
         )}
-
         {...props}
       >
-        <RefreshCwIcon className="size-3.5 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none" />
+        <Spinner
+          role="presentation"
+          aria-hidden="true"
+          className="size-3.5 shrink-0 text-muted-foreground"
+        />
         <ShimmerLabel className="relative inline-block text-muted-foreground">
           正在重试…
         </ShimmerLabel>
@@ -56,20 +61,22 @@ export function ErrorState({
       {...props}
     >
       <CircleAlertIcon className="mt-0.5 size-4 shrink-0 text-destructive/80" />
-      <div>
+      <div className="min-w-0 flex-1">
         <p className="font-medium text-destructive">{title}</p>
-        <p className="mt-0.5 text-[13px] leading-snug text-destructive/60">
+        <p className="mt-0.5 text-[13px] leading-snug text-destructive/70">
           {detail}
         </p>
       </div>
-      <button
+      <Button
         type="button"
+        variant="ghost"
+        size="sm"
         onClick={onRetry}
-        className="ms-auto flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium text-destructive transition-colors hover:bg-destructive/10"
+        className="ms-auto shrink-0 rounded-full text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
       >
-        <RefreshCwIcon className="size-3" />
+        <RefreshCwIcon data-icon="inline-start" aria-hidden="true" />
         重试
-      </button>
+      </Button>
     </div>
   );
 }

@@ -1,8 +1,10 @@
 "use client";
 
 import type { ComponentProps } from "react";
-import { CheckIcon, CloudOffIcon, Loader2Icon } from "lucide-react";
+import { CheckIcon, CloudOffIcon } from "lucide-react";
 import { cn } from "cn";
+import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { mono, paper } from "./surfaces";
 
 export type ConnectionPhase = "online" | "dropped" | "reconnecting" | "resumed";
@@ -39,19 +41,25 @@ export function ConnectionState({
         <>
           <CloudOffIcon className="size-3.5 shrink-0 text-muted-foreground" />
           <span className="min-w-0 flex-1 text-[13px]">消息连接已断开</span>
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="xs"
             onClick={onRetry}
-            className="shrink-0 rounded-full px-2.5 py-1 text-xs font-medium text-foreground/70 transition-[background-color,color,scale] duration-150 hover:bg-foreground/[0.06] hover:text-foreground/95 motion-safe:active:scale-[0.96]"
+            className="shrink-0 rounded-full"
           >
             重新连接
-          </button>
+          </Button>
         </>
       )}
 
       {phase === "reconnecting" && (
         <>
-          <Loader2Icon className="size-3.5 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none" />
+          <Spinner
+            role="presentation"
+            aria-hidden="true"
+            className="size-3.5 shrink-0 text-muted-foreground"
+          />
           <span className="min-w-0 flex-1 text-[13px]">正在恢复消息连接…</span>
           {attempt !== undefined && (
             <span

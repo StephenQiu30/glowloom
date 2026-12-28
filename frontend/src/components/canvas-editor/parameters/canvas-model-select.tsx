@@ -23,6 +23,8 @@ import {
   ModelSelectOption,
 } from "@/components/generation/model-picker";
 import { modelOptionLabel } from "@/components/canvas/runtime/components/generation/model/model-option";
+import { modelBrand } from "@/components/providers/model-brand";
+import { Spinner } from "@/components/ui/spinner";
 
 type Selection = NonNullable<
   CanvasContract.CanvasNodeParametersDTO["modelSelection"]
@@ -135,8 +137,15 @@ export function CanvasModelSelect({
           title={showStatus ? status : undefined}
           size="default"
           data-size="toolbar"
-          className="max-w-64 min-w-0 flex-1 text-sm"
+          className="max-w-64 min-w-0 flex-1 rounded-lg text-sm"
         >
+          {pending && (
+            <Spinner
+              role="presentation"
+              aria-hidden="true"
+              className="size-3.5 shrink-0 text-muted-foreground"
+            />
+          )}
           <SelectValue placeholder={showStatus ? status : "选择模型"} />
         </SelectTrigger>
         <ModelSelectList compact>
@@ -152,6 +161,7 @@ export function CanvasModelSelect({
                 key={modelKey(row)}
                 value={modelKey(row)}
                 name={modelOptionLabel(row, rows)}
+                providerAdapterKey={modelBrand(row.modelId)}
               />
             ))}
           {!rows.length && (

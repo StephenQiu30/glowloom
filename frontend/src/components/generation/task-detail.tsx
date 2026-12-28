@@ -27,7 +27,7 @@ import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { ContentState } from "@/components/layout/content-state";
 import { ProjectMediaPreview } from "@/components/media/project-media";
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
-import { GenerationLoader } from "@/components/ui/assistant-ui/elements/loading-state";
+import { GenerationProgress } from "@/components/motion";
 import { ErrorState } from "@/components/ui/assistant-ui/elements/error-state";
 import { TaskCard } from "@/components/ui/assistant-ui/elements/task-card";
 
@@ -625,10 +625,9 @@ function ScopedTaskDetail({
     visual && task && activeTask(task.status) && !outputs.length && !error ? (
       <ResultFrame kind={mediaKind} ratio={ratio}>
         {inThread ? (
-          <GenerationLoader
+          <GenerationProgress
             label={generationStatusLabel(task) ?? "正在生成"}
             role="status"
-            tick={task.outputs?.length ?? 0}
           />
         ) : (
           <GenerationPlaceholder task={task} />
@@ -1104,9 +1103,8 @@ function ScopedTaskDetail({
               }
             />
           ) : !task || activeTask(task.status) ? (
-            <GenerationLoader
+            <GenerationProgress
               role="status"
-              tick={task?.outputs?.length ?? 0}
               label={status ?? "正在读取结果"}
             />
           ) : (

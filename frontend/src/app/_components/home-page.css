@@ -19,66 +19,11 @@
   text-wrap: balance;
 }
 
-.creation-toggle[data-density="hero"],
-.creation-toggle[aria-hidden] {
-  --toggle-inset: calc(var(--spacing) / 2);
+.creation-toggle {
+  display: grid;
   width: min(100%, var(--home-toggle-width));
   height: var(--ui-control-size-large);
   margin: 0 auto var(--ui-control-size-default);
-  border-radius: 9999px;
-  padding: var(--toggle-inset);
-  gap: var(--toggle-inset);
-}
-
-.creation-toggle[data-density="hero"] [data-slot="toggle-group-item"] {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  border-radius: inherit;
-}
-
-.creation-toggle[data-density="hero"] {
-  position: relative;
-  isolation: isolate;
-  border: 0;
-  background: var(--home-switch-track);
-}
-
-.creation-toggle[data-density="hero"] [data-state="on"] {
-  background: transparent;
-  color: var(--home-switch-ink);
-}
-
-/* Both options stay in place while the highlight follows the selected mode. */
-.creation-toggle[data-density="hero"]::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  pointer-events: none;
-  inset-block: var(--toggle-inset);
-  left: var(--toggle-inset);
-  width: calc((100% - 3 * var(--toggle-inset)) / 2);
-  border-radius: inherit;
-  transition: transform var(--ui-motion-duration-layout)
-    var(--ui-motion-ease-out);
-  background:
-    radial-gradient(
-      ellipse 44% 90% at 67% 50%,
-      var(--home-switch-cool),
-      transparent 85%
-    ),
-    radial-gradient(
-      ellipse 35% 85% at 27% 50%,
-      var(--home-switch-warm),
-      transparent 85%
-    ),
-    var(--home-switch-base);
-}
-.creation-hero[data-mode="canvas"] .creation-toggle::before {
-  transform: translateX(calc(100% + var(--toggle-inset)));
-}
-.creation-toggle[data-density="hero"]:has([data-state="on"]:disabled)::before {
-  opacity: 0.5;
 }
 
 .creation-hero .creation-stage {
@@ -266,8 +211,7 @@
     margin-bottom: 1rem;
   }
 
-  .creation-toggle[data-density="hero"],
-  .creation-toggle[aria-hidden] {
+  .creation-toggle {
     height: calc(var(--ui-control-size-touch) + 0.25rem);
     margin-bottom: calc(var(--spacing) * 4);
   }

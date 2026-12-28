@@ -1,5 +1,4 @@
-import AnimatedContent from "@/components/ui/react-bits/AnimatedContent";
-import CardLight from "@/components/ui/react-bits/CardLight";
+import { CardLight, StaggerSection } from "@/components/motion";
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
@@ -91,7 +90,7 @@ export function HomePage({
               </Link>
             </Button>
           </div>
-          <AnimatedContent
+          <StaggerSection
             trigger="mount"
             distance={22}
             duration={0.58}
@@ -117,7 +116,7 @@ export function HomePage({
                 </li>
               ))}
             </ul>
-          </AnimatedContent>
+          </StaggerSection>
         </section>
         <InspirationGallery />
       </div>

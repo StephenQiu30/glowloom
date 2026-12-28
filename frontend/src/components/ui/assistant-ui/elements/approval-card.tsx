@@ -1,7 +1,8 @@
 "use client";
 
 import { useId, type ComponentProps, type ReactNode } from "react";
-import { CheckIcon, Loader2Icon, TerminalIcon, XIcon } from "lucide-react";
+import { CheckIcon, TerminalIcon, XIcon } from "lucide-react";
+import { Spinner } from "@/components/ui/spinner";
 import { cn } from "cn";
 import { field, ghostButton, inkButton, mono, paper } from "./surfaces";
 import { useReceiptFocus } from "./receipt-focus";
@@ -189,7 +190,11 @@ export function ApprovalCard({
           >
             {state === "running" ? (
               <>
-                <Loader2Icon className="size-3.5 animate-spin text-muted-foreground motion-reduce:animate-none" />
+                <Spinner
+                  role="presentation"
+                  aria-hidden="true"
+                  className="size-3.5 text-muted-foreground"
+                />
                 {statusLabel ?? receiptText.running}
               </>
             ) : state === "denied" ? (

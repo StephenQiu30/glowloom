@@ -1,6 +1,6 @@
 "use client";
 
-import CardLight from "@/components/ui/react-bits/CardLight";
+import { CardLight, ShineText } from "@/components/motion";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef } from "react";
@@ -79,7 +79,7 @@ export function ToolsDirectory() {
       <div className="tool-directory">
         <TopAtmosphere scrollFade />
         <h1 className="tool-directory-heading">
-          <span className="top-atmosphere-keyword">创作</span>所需 一应俱全
+          <ShineText variant="keyword">创作</ShineText>所需 一应俱全
         </h1>
         <Tabs
           ref={categoryGroup}

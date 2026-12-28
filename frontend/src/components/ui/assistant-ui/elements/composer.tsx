@@ -7,16 +7,15 @@ import {
   FileArchiveIcon,
   FileImageIcon,
   FileTextIcon,
-  Loader2Icon,
   SquareIcon,
   XIcon,
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "cn";
+import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import {
   field,
-  ghostButton,
   iconSwap,
   iconSwapIn,
   iconSwapOut,
@@ -116,16 +115,22 @@ export function ComposerAttachmentChip({
       </span>
       <span className="ms-1 flex w-5 items-center justify-end">
         {attachment.state === "uploading" ? (
-          <Loader2Icon className="size-3.5 animate-spin text-muted-foreground motion-reduce:animate-none" />
+          <Spinner
+            role="presentation"
+            aria-hidden="true"
+            className="size-3.5 text-muted-foreground"
+          />
         ) : attachment.state === "done" && onRemove ? (
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="icon-xs"
             aria-label={`移除${attachment.name}`}
             onClick={() => onRemove(attachment.name)}
-            className={cn(ghostButton, "size-5 [&_svg]:size-3")}
+            className="size-5 rounded-full [&_svg]:size-3"
           >
             <XIcon />
-          </button>
+          </Button>
         ) : attachment.state === "done" ? (
           <CheckIcon className="size-3.5 text-primary" />
         ) : null}

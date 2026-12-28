@@ -1,15 +1,13 @@
-import { SelectGroup } from "@/components/ui/select";
-import { Cpu } from "lucide-react";
+import { Box } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
-
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-} from "@/components/ui/select";
-
+import { Select, SelectItem, SelectTrigger } from "@/components/ui/select";
 import { cn } from "cn";
+import {
+  ModelSelectList,
+  ModelSelectOption,
+} from "@/components/generation/model-picker";
+import { modelBrand } from "@/components/providers/model-brand";
+import { ProviderLogo } from "@/components/providers/provider-logo";
 import {
   modelOptionLabel,
   selectableModelsByCapability,
@@ -53,6 +51,7 @@ export function ModelPicker({
     [capability, config, value],
   );
   const current = value || "";
+  const currentBrand = current ? modelBrand(current) : undefined;
   const pickerPlaceholder = placeholder || "选择模型";
 
   useEffect(() => {
@@ -80,8 +79,9 @@ export function ModelPicker({
       <SelectTrigger
         id={id}
         aria-label="生成模型"
+        data-model-picker-trigger=""
         className={cn(
-          "canvas-composer-model-picker max-w-full",
+          "canvas-composer-model-picker max-w-full rounded-lg",
           fullWidth
             ? "w-full min-w-0 justify-start"
             : "min-w-model-trigger justify-start",
@@ -90,39 +90,46 @@ export function ModelPicker({
         onMouseDown={(event) => event.stopPropagation()}
         title={current ? modelOptionLabel(config, current) : pickerPlaceholder}
       >
-        <Cpu aria-hidden="true" className="size-4 shrink-0 opacity-70" />
+        {currentBrand ? (
+          <ProviderLogo
+            adapterKey={currentBrand}
+            iconOnly
+            className="size-4 shrink-0"
+          />
+        ) : (
+          <Box
+            aria-hidden="true"
+            className="size-4 shrink-0 text-muted-foreground"
+          />
+        )}
         <span className="canvas-model-picker-text min-w-0 flex-1 truncate text-left">
           {current ? modelOptionLabel(config, current) : pickerPlaceholder}
         </span>
       </SelectTrigger>
-      <SelectContent
-        collisionPadding={8}
-        data-canvas-no-zoom
-        className="max-w-viewport-inset w-picker-panel"
-        position="popper"
-        align="start"
+      <ModelSelectList
+        compact
         side="bottom"
+        align="start"
         sideOffset={6}
+        collisionPadding={8}
+        data-canvas-no-zoom=""
         onMouseDown={(event) => event.stopPropagation()}
       >
-        <SelectGroup>
-          {options.length ? (
-            options.map((model) => (
-              <SelectItem
-                key={model}
-                value={model}
-                textValue={modelOptionLabel(config, model)}
-              >
-                <ModelLabel config={config} model={model} />
-              </SelectItem>
-            ))
-          ) : (
-            <SelectItem value="__empty__" disabled>
-              {emptyModelLabel(config, capability)}
-            </SelectItem>
-          )}
-        </SelectGroup>
-      </SelectContent>
+        {options.length ? (
+          options.map((model) => (
+            <ModelSelectOption
+              key={model}
+              value={model}
+              name={modelOptionLabel(config, model)}
+              providerAdapterKey={modelBrand(model)}
+            />
+          ))
+        ) : (
+          <SelectItem value="__empty__" disabled>
+            {emptyModelLabel(config, capability)}
+          </SelectItem>
+        )}
+      </ModelSelectList>
     </Select>
   );
 }
@@ -137,13 +144,4 @@ function emptyModelLabel(config: AiConfig, capability?: ModelCapability) {
       )[String(capability)] || String(capability)
     : "";
   return config.models.length ? `暂无可用的${label}模型` : "暂无可用模型";
-}
-
-function ModelLabel({ config, model }: { config: AiConfig; model: string }) {
-  return (
-    <span className="flex min-w-0 items-center gap-2">
-      <Cpu aria-hidden="true" className="size-4 shrink-0 opacity-70" />
-      <span className="truncate">{modelOptionLabel(config, model)}</span>
-    </span>
-  );
 }

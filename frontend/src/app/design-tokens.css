@@ -92,7 +92,6 @@
   --ui-motion-ease-cover: cubic-bezier(0.4, 0.95, 0.6, 1.1);
   --ui-motion-scale-subtle: 1.045;
   --ui-motion-scale-cover: 1.055;
-  --ui-motion-breathe: ui-breathe 20s ease-in-out infinite;
   --ui-ambient-strength: 5%;
 }
 
@@ -113,7 +112,6 @@
     --ui-motion-duration-standard: 0ms;
     --ui-motion-duration-layout: 0ms;
     --ui-motion-duration-emphasis: 0ms;
-    --ui-motion-breathe: none;
   }
 }
 
@@ -144,20 +142,4 @@
   .lucide[data-icon="inline-end"] {
   inline-size: var(--ui-icon-inline);
   block-size: var(--ui-icon-inline);
-}
-
-.motion-breathe {
-  opacity: 0.9;
-  animation: var(--ui-motion-breathe);
-}
-
-@keyframes ui-breathe {
-  0%,
-  100% {
-    opacity: 0.65;
-  }
-
-  50% {
-    opacity: 1;
-  }
 }

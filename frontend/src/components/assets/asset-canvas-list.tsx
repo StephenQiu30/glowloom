@@ -1,6 +1,6 @@
 "use client";
 
-import FadeContent from "@/components/ui/react-bits/FadeContent";
+import { FadeReveal } from "@/components/motion";
 import {
   DEFAULT_PAGE_SIZE,
   appendPageItems,
@@ -579,7 +579,7 @@ export function AssetCanvasList({
             }
           />
         )}
-      <FadeContent
+      <FadeReveal
         trigger="mount"
         duration={0.45}
         initialOpacity={0.35}
@@ -754,7 +754,7 @@ export function AssetCanvasList({
               }}
             />
           )}
-      </FadeContent>
+      </FadeReveal>
       {!recent && (
         <CollectionContinuation
           cursor={page?.next_cursor}

@@ -1,4 +1,4 @@
-import RevealTitle from "@/components/ui/react-bits/RevealTitle";
+import { RevealTitle } from "@/components/motion";
 import { useRef, useState } from "react";
 import { Check, ChevronLeft, ChevronRight } from "lucide-react";
 import type { CreationType } from "@/components/generation/creation-types";

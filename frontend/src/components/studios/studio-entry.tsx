@@ -1,4 +1,4 @@
-import RevealTitle from "@/components/ui/react-bits/RevealTitle";
+import { RevealTitle } from "@/components/motion";
 import type { ReactNode } from "react";
 import { cn } from "cn";
 import { Card, CardContent, CardFooter } from "@/components/ui/card";

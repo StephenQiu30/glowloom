@@ -1,14 +1,9 @@
 "use client";
 
 import { Children, type ComponentProps, type ReactNode, useState } from "react";
-import {
-  Ban,
-  CheckIcon,
-  ChevronRightIcon,
-  Loader2Icon,
-  XIcon,
-} from "lucide-react";
+import { ChevronRightIcon } from "lucide-react";
 import { cn } from "cn";
+import { TaskStatusMark } from "@/components/motion/task-status-mark";
 import { mono, paper } from "./surfaces";
 
 export type TaskCardState =
@@ -17,6 +12,14 @@ export type TaskCardState =
 const isRenderable = (node: ReactNode) =>
   node !== undefined && node !== null && node !== false && node !== true;
 
+const STATUS_MAP = {
+  working: "running",
+  waiting: "pending",
+  done: "done",
+  failed: "failed",
+  cancelled: "cancelled",
+} as const;
+
 export function TaskStateIcon({
   state,
   className,
@@ -24,48 +27,11 @@ export function TaskStateIcon({
   state: TaskCardState;
   className?: string;
 }) {
-  if (state === "done") {
-    return (
-      <CheckIcon
-        aria-hidden
-        className={cn("size-3.5 shrink-0 text-primary", className)}
-      />
-    );
-  }
-  if (state === "failed") {
-    return (
-      <XIcon
-        aria-hidden
-        className={cn("size-3.5 shrink-0 text-destructive", className)}
-      />
-    );
-  }
-  if (state === "cancelled") {
-    return (
-      <Ban
-        aria-hidden
-        className={cn("size-3.5 shrink-0 text-muted-foreground", className)}
-      />
-    );
-  }
-  if (state === "working") {
-    return (
-      <Loader2Icon
-        aria-hidden
-        className={cn(
-          "size-3.5 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none",
-          className,
-        )}
-      />
-    );
-  }
   return (
-    <span
-      aria-hidden
-      className={cn(
-        "m-1 size-1.5 shrink-0 rounded-full border border-foreground/35",
-        className,
-      )}
+    <TaskStatusMark
+      status={STATUS_MAP[state]}
+      size={15}
+      className={className}
     />
   );
 }

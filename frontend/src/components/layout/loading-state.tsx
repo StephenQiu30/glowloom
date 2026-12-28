@@ -1,4 +1,3 @@
-import { GenerationLoader } from "@/components/ui/assistant-ui/elements/loading-state";
 import type { ReactNode } from "react";
 import { cn } from "cn";
 import { Spinner } from "@/components/ui/spinner";
@@ -232,7 +231,14 @@ function LoadingBody({ layout }: { layout: Exclude<LoadingLayout, "canvas"> }) {
     case "conversation":
       return (
         <div className="mx-auto flex min-h-[min(60dvh,32rem)] w-full max-w-3xl flex-col justify-between gap-10">
-          <GenerationLoader label="正在读取对话…" tick={0} />
+          <div className="flex flex-col gap-6 pt-4">
+            <Skeleton className="ml-auto h-10 w-2/5 max-w-xs rounded-2xl" />
+            <div className="flex flex-col gap-2.5">
+              <Skeleton className="h-4 w-3/4 max-w-lg" />
+              <Skeleton className="h-4 w-2/3 max-w-md" />
+              <Skeleton className="h-4 w-1/2 max-w-sm" />
+            </div>
+          </div>
           <CreationComposerSkeleton />
         </div>
       );

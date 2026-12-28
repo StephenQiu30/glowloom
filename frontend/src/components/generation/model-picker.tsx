@@ -5,12 +5,12 @@ import { modelAvailableForMode } from "./model-availability";
 import { modelLogoProps } from "@/components/providers/model-brand";
 import { ProviderLogo } from "@/components/providers/provider-logo";
 
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { modelPickerLabel } from "./model-picker-label";
 import { Box, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
+import { Switch } from "@/components/ui/switch";
 import {
   ComposerChoiceMenu,
   ComposerHoverPopover,
@@ -52,15 +52,15 @@ export function ModelSelectList({
       sideOffset={8}
       collisionPadding={16}
       className={cn(
-        "max-h-[min(24.5rem,var(--radix-select-content-available-height))] max-w-[min(calc(100vw-2rem),var(--radix-select-content-available-width))]",
-        compact ? "w-70" : "w-110",
+        "max-h-[min(24.5rem,var(--radix-select-content-available-height))] max-w-[min(calc(100vw-2rem),var(--radix-select-content-available-width))] rounded-2xl border border-border/70 p-1.5 shadow-lg ring-0",
+        compact ? "w-72" : "w-88",
       )}
       onEscapeKeyDown={(event) => event.stopPropagation()}
       {...props}
     >
-      <SelectGroup>
+      <SelectGroup className="flex flex-col gap-0.5 p-0">
         {!compact && (
-          <SelectLabel className="wrap-anywhere">
+          <SelectLabel className="px-2.5 py-1.5 wrap-anywhere">
             选择模型{current ? `：${current}` : ""}
           </SelectLabel>
         )}
@@ -96,7 +96,10 @@ export function ModelSelectOption({
   return (
     <SelectItem
       textValue={name}
-      className={detailed ? "min-h-18" : "min-h-9"}
+      className={cn(
+        "rounded-lg px-2.5 py-2 data-[state=checked]:bg-accent data-[state=checked]:text-accent-foreground",
+        detailed ? "min-h-11" : "min-h-9",
+      )}
       {...props}
     >
       <ModelOptionContent
@@ -123,38 +126,45 @@ function ModelOptionContent({
   providerLogoAssetID,
   providerLogoUrl,
 }: ModelOptionContentProps) {
+  const hasLogo = Boolean(
+    providerAdapterKey || providerLogoAssetID || providerLogoUrl,
+  );
   return (
-    <span className="flex min-w-0 flex-1 items-center gap-3">
-      {detailed && (
-        <Avatar size="lg" aria-hidden="true">
-          <AvatarFallback>
-            <ProviderLogo
-              adapterKey={providerAdapterKey}
-              logoAssetID={providerLogoAssetID}
-              logoUrl={providerLogoUrl}
-              iconOnly
-            />
-          </AvatarFallback>
-        </Avatar>
-      )}
-      {!detailed &&
-        (providerAdapterKey || providerLogoAssetID || providerLogoUrl) && (
+    <span className="flex min-w-0 flex-1 items-center gap-2.5">
+      {hasLogo ? (
+        <span className="flex size-5 shrink-0 items-center justify-center">
           <ProviderLogo
             adapterKey={providerAdapterKey}
             logoAssetID={providerLogoAssetID}
             logoUrl={providerLogoUrl}
             iconOnly
+            className="size-4"
           />
-        )}
-      <span className="flex min-w-0 flex-1 flex-col gap-1">
-        <span className="block truncate font-medium" title={name}>
-          {name}
-          {unavailable && !description ? " · 当前不可用" : ""}
+        </span>
+      ) : null}
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className="min-w-0 truncate font-medium" title={name}>
+            {name}
+            {unavailable && !description ? " · 当前不可用" : ""}
+          </span>
+          {!detailed && features?.length ? (
+            <Badge
+              variant="secondary"
+              className="h-4.5 shrink-0 px-1.5 text-[11px] font-normal"
+            >
+              {features[0]}
+            </Badge>
+          ) : null}
         </span>
         {detailed && features?.length ? (
           <span className="flex min-w-0 flex-wrap items-center gap-1">
             {features.map((feature) => (
-              <Badge key={feature} variant="secondary">
+              <Badge
+                key={feature}
+                variant="secondary"
+                className="h-4.5 px-1.5 text-[11px] font-normal"
+              >
                 {feature}
               </Badge>
             ))}
@@ -169,6 +179,41 @@ function ModelOptionContent({
         ) : null}
       </span>
     </span>
+  );
+}
+
+/** Optional Jimeng-style footer switch slot (e.g. deep creation) inside a model menu. */
+export function ModelMenuToggleFooter({
+  title,
+  description,
+  checked,
+  disabled,
+  onCheckedChange,
+}: {
+  title: string;
+  description?: string;
+  checked: boolean;
+  disabled?: boolean;
+  onCheckedChange: (checked: boolean) => void;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-3 px-2.5 py-2">
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <span className="text-sm font-medium text-foreground">{title}</span>
+        {description ? (
+          <span className="text-xs leading-snug text-muted-foreground">
+            {description}
+          </span>
+        ) : null}
+      </div>
+      <Switch
+        size="sm"
+        checked={checked}
+        disabled={disabled}
+        aria-label={title}
+        onCheckedChange={onCheckedChange}
+      />
+    </div>
   );
 }
 
@@ -321,6 +366,7 @@ export function ModelPicker({
   compactRows = false,
   autoMode,
   textTrigger = !!autoMode,
+  footer,
   label = "生成模型",
   shortLabel,
   triggerClassName,
@@ -341,6 +387,7 @@ export function ModelPicker({
   compactRows?: boolean;
   autoMode?: { active: boolean; onSelect: () => void };
   textTrigger?: boolean;
+  footer?: ReactNode;
 }) {
   const choices = models.flatMap((model) => {
     const id = model.current_version?.id;
@@ -407,13 +454,15 @@ export function ModelPicker({
   return (
     <ComposerChoiceMenu
       label={label}
+      hideLabel={compactRows}
       value={automatic ? automaticOption : (current?.id ?? "")}
       disabled={disabled || (!choices.length && !onOpen)}
       align={compact ? "end" : "start"}
       className={cn(
         "max-h-[min(24.5rem,var(--radix-dropdown-menu-content-available-height))] max-w-[min(calc(100vw-2rem),var(--radix-dropdown-menu-content-available-width))]",
-        compactRows ? "w-70" : "w-110",
+        compactRows ? "w-72" : "w-88",
       )}
+      footer={footer}
       onOpen={onOpen}
       onChange={(next) => {
         if (autoMode && next === automaticOption && choices.length) {
@@ -427,10 +476,14 @@ export function ModelPicker({
         <ComposerToolbarButton
           aria-label={label}
           data-model-picker-trigger=""
-          className={cn("max-w-60", triggerClassName)}
+          className={cn(
+            "max-w-56 gap-1.5 rounded-lg",
+            (compact || textTrigger) && "bg-muted/50 hover:bg-muted",
+            triggerClassName,
+          )}
         >
           {textTrigger ? null : shortLabel && current ? (
-            <Box aria-hidden />
+            <Box aria-hidden="true" />
           ) : current ? (
             <ProviderLogo
               adapterKey={current.logo.providerAdapterKey}
@@ -453,21 +506,33 @@ export function ModelPicker({
                 : (current?.name ??
                   (choices.length ? "选择模型" : unavailableLabel))}
           </span>
-          {(!current || textTrigger) && (
-            <ChevronDown aria-hidden="true" data-icon="inline-end" />
-          )}
+          <ChevronDown
+            aria-hidden="true"
+            data-icon="inline-end"
+            className="text-muted-foreground transition-transform duration-150"
+          />
         </ComposerToolbarButton>
       }
     >
       {!choices.length && (
-        <DropdownMenuItem disabled>{unavailableLabel}</DropdownMenuItem>
+        <DropdownMenuItem disabled className="rounded-lg px-2.5 py-2">
+          {unavailableLabel}
+        </DropdownMenuItem>
       )}
       {autoMode && choices.length > 0 && (
         <DropdownMenuRadioItem
           value={automaticOption}
-          className="min-h-10 data-[state=checked]:bg-accent pointer-coarse:min-h-11"
+          className="min-h-9 rounded-lg px-2.5 py-2 data-[state=checked]:bg-accent data-[state=checked]:text-accent-foreground pointer-coarse:min-h-11"
         >
-          自动模式
+          <span className="flex min-w-0 flex-1 items-center gap-2.5">
+            <span className="flex size-5 shrink-0 items-center justify-center">
+              <Box
+                aria-hidden="true"
+                className="size-4 text-muted-foreground"
+              />
+            </span>
+            <span className="truncate font-medium">自动模式</span>
+          </span>
         </DropdownMenuRadioItem>
       )}
       {choices.map(({ id, logo, name, features }) => (
@@ -476,8 +541,10 @@ export function ModelPicker({
           value={id}
           textValue={name}
           className={cn(
-            "data-[state=checked]:bg-accent",
-            compactRows ? "min-h-10 pointer-coarse:min-h-11" : "min-h-18",
+            "rounded-lg px-2.5 py-2 data-[state=checked]:bg-accent data-[state=checked]:text-accent-foreground",
+            compactRows
+              ? "min-h-9 pointer-coarse:min-h-11"
+              : "min-h-11 pointer-coarse:min-h-11",
           )}
         >
           <ModelOptionContent

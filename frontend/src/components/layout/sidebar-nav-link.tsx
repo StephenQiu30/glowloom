@@ -1,4 +1,4 @@
-import Magnet from "@/components/ui/react-bits/Magnet";
+import { MagneticIcon } from "@/components/motion";
 import type { ComponentProps, ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import Link from "next/link";
@@ -47,16 +47,9 @@ export function SidebarNavLink({
           onClick={onNavigate}
         >
           {Icon && (
-            <Magnet
-              wrapperClassName="rb-nav-icon shrink-0"
-              padding={16}
-              magnetStrength={3}
-              maxOffset={4}
-              scale={1.16}
-              exclusive
-            >
+            <MagneticIcon>
               <Icon aria-hidden="true" />
-            </Magnet>
+            </MagneticIcon>
           )}
           <span className="min-w-0 truncate">{label}</span>
           {badge && (

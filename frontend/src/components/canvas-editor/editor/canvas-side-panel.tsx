@@ -1,4 +1,4 @@
-import AnimatedContent from "@/components/ui/react-bits/AnimatedContent";
+import { StaggerSection } from "@/components/motion";
 import { useCanvasPreviewOnly } from "../lib/canvas-media-context.ts";
 import { PreviewImage } from "@/components/canvas/runtime/components/media/preview-image";
 import { Button } from "@/components/ui/button";
@@ -210,12 +210,13 @@ export function CanvasSidePanel({
       }}
       className="canvas-asset-panel flex min-h-0 flex-1 flex-col"
     >
-      <AnimatedContent
+      <StaggerSection
         trigger="mount"
         distance={12}
         direction="horizontal"
         duration={0.36}
         initialOpacity={0.4}
+        stagger={0}
         className="canvas-panel-header"
       >
         <div ref={navigationRef} className="min-w-0 flex-1" />
@@ -236,7 +237,7 @@ export function CanvasSidePanel({
             <PanelLeft aria-hidden="true" />
           )}
         </CanvasToolbarButton>
-      </AnimatedContent>
+      </StaggerSection>
       <TabsList className="canvas-asset-tabs" aria-label="资产来源">
         <TabsTrigger value="canvas">画布资产</TabsTrigger>
         <TabsTrigger value="assets">参考素材</TabsTrigger>

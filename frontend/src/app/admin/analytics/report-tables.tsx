@@ -1,5 +1,5 @@
 "use client";
-import MetricValue from "@/components/ui/react-bits/MetricValue";
+import { MetricValue } from "@/components/motion";
 import { logHref } from "./log-href";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { useState, type ReactNode } from "react";

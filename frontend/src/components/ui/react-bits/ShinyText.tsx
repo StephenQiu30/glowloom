@@ -1,10 +1,8 @@
-/* React Bits · https://reactbits.dev/r/ShinyText-TS-CSS.json · see LICENSE.md */
+/* React Bits · https://reactbits.dev/r/ShinyText-TS-TW.json · see LICENSE.md */
 "use client";
 
 import { useEffect, useRef } from "react";
 import type { CSSProperties, ReactNode } from "react";
-
-import "./ShinyText.css";
 
 type Easing = "smooth" | "linear" | "snappy";
 type Trigger = "loop" | "hover" | "view";
@@ -63,15 +61,14 @@ const FALLOFF = [0, 0.2, 0.4, 0.6, 0.8, 1];
 const clamp = (value: number, min: number, max: number) =>
   Math.min(max, Math.max(min, value));
 
-// Keep token colors live across light/dark theme changes.
 const blend = (from: string, to: string, amount: number) =>
-  `color-mix(in srgb-linear, ${to} ${amount * 100}%, ${from})`;
+  `color-mix(in srgb-linear, ${to} ${(amount * 100).toFixed(2)}%, ${from})`;
 
 const ShinyText = ({
   text,
   children,
-  color = "var(--muted-foreground)",
-  shineColor = "var(--foreground)",
+  color = "#b5b5b5",
+  shineColor = "#ffffff",
   speed = 2,
   delay = 0,
   angle = 120,
@@ -91,34 +88,33 @@ const ShinyText = ({
 }: ShinyTextProps) => {
   const rootRef = useRef<HTMLSpanElement>(null);
   const glowRef = useRef<HTMLSpanElement>(null);
-  const settingsRef = useRef<Settings | null>(null);
   const syncRef = useRef<(() => void) | null>(null);
   const content = children ?? text;
 
-  useEffect(() => {
-    settingsRef.current = {
-      color,
-      shineColor,
-      speed: Math.max(0.1, speed),
-      delay: Math.max(0, delay),
-      angle,
-      shineWidth: clamp(shineWidth, 2, 200),
-      softness: clamp(softness, 0, 1),
-      bands: clamp(Math.round(bands), 1, 3),
-      glow: clamp(glow, 0, 1),
-      sign: direction === "right" ? 1 : -1,
-      ease: EASINGS[easing as Easing] ?? EASINGS.smooth,
-      trigger: TRIGGERS.includes(trigger as Trigger)
-        ? (trigger as Trigger)
-        : "loop",
-      yoyo,
-      followPointer,
-      pauseOnHover,
-      disabled,
-    };
-  });
+  const settings: Settings = {
+    color,
+    shineColor,
+    speed: Math.max(0.1, speed),
+    delay: Math.max(0, delay),
+    angle,
+    shineWidth: clamp(shineWidth, 2, 200),
+    softness: clamp(softness, 0, 1),
+    bands: clamp(Math.round(bands), 1, 3),
+    glow: clamp(glow, 0, 1),
+    sign: direction === "right" ? 1 : -1,
+    ease: EASINGS[easing as Easing] ?? EASINGS.smooth,
+    trigger: TRIGGERS.includes(trigger as Trigger)
+      ? (trigger as Trigger)
+      : "loop",
+    yoyo,
+    followPointer,
+    pauseOnHover,
+    disabled,
+  };
+  const settingsRef = useRef<Settings | null>(settings);
 
   useEffect(() => {
+    settingsRef.current = settings;
     syncRef.current?.();
   });
 
@@ -126,7 +122,6 @@ const ShinyText = ({
     const root = rootRef.current;
     if (!root) return undefined;
 
-    if (typeof IntersectionObserver === "undefined") return;
     const reduce =
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
     const state = {
@@ -143,6 +138,7 @@ const ShinyText = ({
       target: 0,
       visible: true,
       seen: false,
+      colors: "",
     };
     let raf = 0;
     let timer = 0;
@@ -159,7 +155,7 @@ const ShinyText = ({
       settingsRef.current!.sign > 0 ? 100 + extent() : -extent();
     const nearest = () => (state.target < 50 ? -extent() : 100 + extent());
 
-    const gradient = (pos: number, fill: string) => {
+    const gradient = (pos: number, fill: string, shineColor: string) => {
       const s = settingsRef.current!;
       const half = s.shineWidth / 2;
       const core = half * (1 - s.softness);
@@ -179,9 +175,9 @@ const ShinyText = ({
       stops.sort((a, b) => a[0] - b[0]);
       const list = stops.map(
         ([at, amount]) =>
-          `${blend(fill, s.shineColor, amount)} ${at.toFixed(2)}%`,
+          `${blend(fill, shineColor, amount)} ${at.toFixed(2)}%`,
       );
-      return `linear-gradient(${s.angle}deg, ${blend(fill, s.shineColor, 0)} 0%, ${list.join(", ")}, ${blend(fill, s.shineColor, 0)} 100%)`;
+      return `linear-gradient(${s.angle}deg, ${fill} 0%, ${list.join(", ")}, ${fill} 100%)`;
     };
 
     const draw = () => {
@@ -191,11 +187,12 @@ const ShinyText = ({
         if (glowRef.current) glowRef.current.style.backgroundImage = "none";
         return;
       }
-      root.style.backgroundImage = gradient(state.pos, s.color);
+      root.style.backgroundImage = gradient(state.pos, s.color, s.shineColor);
       if (glowRef.current) {
         glowRef.current.style.backgroundImage = gradient(
           state.pos,
           "transparent",
+          s.shineColor,
         );
         glowRef.current.style.opacity = String(s.glow);
       }
@@ -339,18 +336,21 @@ const ShinyText = ({
       wake();
     };
 
-    const observer = new IntersectionObserver((entries) => {
-      const visible = entries.some((item) => item.isIntersecting);
-      state.visible = visible;
-      const s = settingsRef.current!;
-      if (!visible) return;
-      if (s.trigger === "view" && !state.seen && !reduce && !s.disabled) {
-        state.seen = true;
-        sweep(entry(), exit(), performance.now());
-      }
-      wake();
-    });
-    observer.observe(root);
+    const observer =
+      typeof IntersectionObserver !== "undefined"
+        ? new IntersectionObserver((entries) => {
+            const visible = entries.some((item) => item.isIntersecting);
+            state.visible = visible;
+            const s = settingsRef.current!;
+            if (!visible) return;
+            if (s.trigger === "view" && !state.seen && !reduce && !s.disabled) {
+              state.seen = true;
+              sweep(entry(), exit(), performance.now());
+            }
+            wake();
+          })
+        : null;
+    observer?.observe(root);
 
     root.addEventListener("pointerenter", onEnter);
     root.addEventListener("pointermove", onMove);
@@ -375,7 +375,7 @@ const ShinyText = ({
       alive = false;
       cancelAnimationFrame(raf);
       window.clearTimeout(timer);
-      observer.disconnect();
+      observer?.disconnect();
       root.removeEventListener("pointerenter", onEnter);
       root.removeEventListener("pointermove", onMove);
       root.removeEventListener("pointerleave", onLeave);
@@ -386,7 +386,7 @@ const ShinyText = ({
   return (
     <span
       ref={rootRef}
-      className={`shiny-text${className ? ` ${className}` : ""}`}
+      className={`relative inline-block [background-size:100%_100%] bg-clip-text bg-no-repeat [-webkit-background-clip:text] [-webkit-text-fill-color:transparent] ${className}`}
       style={{
         backgroundImage: `linear-gradient(${color}, ${color})`,
         ...style,
@@ -394,7 +394,11 @@ const ShinyText = ({
     >
       {content}
       {glow > 0 ? (
-        <span ref={glowRef} className="shiny-text__glow" aria-hidden="true">
+        <span
+          ref={glowRef}
+          className="pointer-events-none absolute inset-0 [background-size:100%_100%] bg-clip-text bg-no-repeat [filter:blur(0.14em)] select-none [-webkit-background-clip:text]"
+          aria-hidden="true"
+        >
           {content}
         </span>
       ) : null}

@@ -5,7 +5,7 @@ import { readStyle } from "@/components/styles/style-api";
 import { studioStyleText } from "./studio-input";
 import dynamic from "next/dynamic";
 import { useRef, useState } from "react";
-import { LoaderCircle } from "lucide-react";
+import { LoadingState } from "@/components/layout/loading-state";
 import { isProjectID } from "@/components/projects/project";
 import { Button } from "@/components/ui/button";
 import {
@@ -25,13 +25,9 @@ const RichGeneration = dynamic(
     ),
   {
     loading: () => (
-      <div
-        role="status"
-        className="flex min-h-40 items-center justify-center gap-2 text-sm text-muted-foreground"
-      >
-        <LoaderCircle className="size-4 animate-spin" aria-hidden />
+      <LoadingState className="min-h-40 justify-center">
         正在打开生成工具…
-      </div>
+      </LoadingState>
     ),
   },
 );

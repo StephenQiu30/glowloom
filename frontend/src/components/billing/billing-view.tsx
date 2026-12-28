@@ -1,4 +1,4 @@
-import MetricValue from "@/components/ui/react-bits/MetricValue";
+import { MetricValue } from "@/components/motion";
 import Link from "next/link";
 import { ArrowRight, BadgeCheck, CreditCard, RefreshCw } from "lucide-react";
 import type { ReactNode } from "react";

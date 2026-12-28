@@ -9,6 +9,7 @@ import { useLoginDialog } from "@/components/layout/basic-layout";
 import { NewCanvasTile } from "@/components/projects/new-canvas-tile";
 import { ReadOnlyTeamState } from "@/components/spaces/read-only-team-state";
 import { useSpace } from "@/components/spaces/space-context";
+import { ShineText } from "@/components/motion";
 import { Button } from "@/components/ui/button";
 
 export function CanvasEntry({ decoration }: { decoration?: ReactNode }) {
@@ -38,7 +39,7 @@ export function CanvasEntry({ decoration }: { decoration?: ReactNode }) {
   return (
     <>
       <h1 id="canvas-home-title">
-        用<span className="top-atmosphere-keyword">画布</span>，开始创作
+        用<ShineText variant="keyword">画布</ShineText>，开始创作
       </h1>
       <div className="grid gap-[clamp(var(--layout-gap),3cqi,var(--ui-control-size-standard))] [&>button]:min-h-[clamp(calc(var(--ui-control-size-touch)*2.5),15cqi,calc(var(--ui-control-size-default)*3.8))]">
         <NewCanvasTile decoration={decoration} />

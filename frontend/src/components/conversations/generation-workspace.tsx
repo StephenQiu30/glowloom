@@ -17,7 +17,7 @@ import {
 import { validatePromptDraft } from "@/components/generation/prompt-document";
 import { RichGeneration } from "@/components/generation/rich-generation";
 import { TaskDetail } from "@/components/generation/task-detail";
-import { GenerationLoader } from "@/components/ui/assistant-ui/elements/loading-state";
+import { LoadingState } from "@/components/layout/loading-state";
 import { ErrorState } from "@/components/ui/assistant-ui/elements/error-state";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { Button } from "@/components/ui/button";
@@ -208,11 +208,9 @@ export function GenerationWorkspace({
                     onRetry={() => void project.mutate()}
                   />
                 ) : (
-                  <GenerationLoader
-                    role="status"
-                    label="正在打开创作"
-                    tick={0}
-                  />
+                  <LoadingState className="mx-auto py-8">
+                    正在打开创作
+                  </LoadingState>
                 ))}
             </MessageScrollerContent>
           </MessageScrollerViewport>

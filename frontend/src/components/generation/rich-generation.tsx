@@ -14,7 +14,7 @@ import type { Transaction } from "@tiptap/pm/state";
 import { TextIntentInput } from "./text-intent-input";
 
 import { toast } from "@/components/feedback/notification";
-import { GenerationLoader } from "@/components/ui/assistant-ui/elements/loading-state";
+import { LoadingState } from "@/components/layout/loading-state";
 import { ErrorState } from "@/components/ui/assistant-ui/elements/error-state";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -439,7 +439,7 @@ export function RichGeneration(props: Props) {
             }}
           />
         ) : (
-          <GenerationLoader role="status" tick={0} label="正在加载编辑器" />
+          <LoadingState className="py-4">正在加载编辑器</LoadingState>
         )}
         <ComposerToolbar
           role="group"
@@ -818,7 +818,9 @@ function EditorWorkspace({
   );
   const issues = editorIssues(draft, model);
   const estimateIssues = editorIssues(draft, model, {
-    allowEmptyPrompt: true,
+    // Text estimates need an actual input. Focusing a saved shot opens an
+    // empty generation draft, even when the node already has content.
+    allowEmptyPrompt: seed.capability !== "text",
     allowMissingReferences: [
       "image2image",
       "image_layers",
