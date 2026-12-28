@@ -564,7 +564,12 @@ function CollaborativeEditor({
   const isMobile = useIsMobile();
   const [conversation, setConversation] = useState<
     "unopened" | "open" | "closed"
-  >(initialAgentSession || sourceConversationHref ? "open" : "unopened");
+  >(() => {
+    // On phones the conversation covers the entire canvas. Keep the linked
+    // session available, but show the requested shot first.
+    if (isMobile && initialNodeID) return "unopened";
+    return initialAgentSession || sourceConversationHref ? "open" : "unopened";
+  });
   const [conversationWidth, setConversationWidth] = useState(
     CONVERSATION_DEFAULT_WIDTH,
   );
