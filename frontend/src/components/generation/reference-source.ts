@@ -84,6 +84,7 @@ export function modelInputs(
 export type CanvasMentionSource = {
   textNode?: boolean;
   shotNumber?: number;
+  shotTitle?: string;
   shotFields?: readonly string[];
   /** Display only. Keep script, dialogue and prompts in the editor. */
   shotSummary?: import("@/components/conversations/storyboard-table").ShotSummary;
@@ -98,6 +99,9 @@ export type CanvasMentionContext = {
   commitSeq: string;
   synced: boolean;
   nodes: readonly CanvasMentionSource[];
+  readShotDetails?: (
+    id: string,
+  ) => { picture?: string; dialogue?: string } | undefined;
 };
 export type CanvasReferenceSource = {
   nodeID: string;

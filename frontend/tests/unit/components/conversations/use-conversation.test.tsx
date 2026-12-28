@@ -1379,6 +1379,12 @@ it.each(["approve", "reject"] as const)(
   },
 );
 it("reads the final committed snapshot before closing on a terminal event", async () => {
+  calls.read.mockResolvedValue({
+    id: sid,
+    project_id: pid,
+    title: "灯塔归航 · 分镜",
+    execution_revision: 3,
+  });
   const running = {
     ...snapshot,
     state: {
@@ -1425,6 +1431,10 @@ it("reads the final committed snapshot before closing on a terminal event", asyn
     expect(
       result.current.runs[0]?.messages.map((part) => part.content),
     ).toContain("最终尾部文字"),
+  );
+  expect(calls.create.mock.calls[0]?.[1].title).toBe("新会话");
+  await waitFor(() =>
+    expect(result.current.session?.title).toBe("灯塔归航 · 分镜"),
   );
 });
 it("submits only the current proposal with Go's authorization revision", async () => {

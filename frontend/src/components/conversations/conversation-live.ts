@@ -1,7 +1,7 @@
 import type { ConversationStreamingState } from "./conversation-state";
 
-// A shot list already names the actions in order. Hide only verbatim
-// restatements, retaining any direction, timing or narrative explanation.
+// Keep direction and explanation. Collapse a single chronological recap only
+// when multiple delivered titles are represented in it.
 export function repeatsShotTitles(
   reply: string,
   shots?: readonly { title: string }[],
@@ -10,6 +10,21 @@ export function repeatsShotTitles(
   const compact = (text: string) => text.replace(/[，,。\s]/gu, "");
   const line = compact(reply);
   const titles = shots.map((shot) => compact(shot.title));
+  if (
+    shots.length >= 3 &&
+    /^先[^。！？\n]{1,90}[，,]再[^。！？\n]{1,90}[，,]最后[^。！？\n]{1,90}。?$/u.test(
+      reply.trim(),
+    )
+  ) {
+    const matches = titles.filter(
+      (title) =>
+        title.length >= 2 &&
+        Array.from(title).some(
+          (_, i) => i > 0 && line.includes(title.slice(i - 1, i + 1)),
+        ),
+    );
+    if (matches.length >= 3) return true;
+  }
   return (
     line === titles.join("") ||
     line === "先" + titles.join("再") ||

@@ -578,18 +578,19 @@ export function ConversationThread({
                       (node) => node.id === shotChanges[0].change.node_id,
                     )
                   : undefined;
-              const localBoard =
-                !!canvasScene?.storyboard &&
-                !!onOpenCanvasScene &&
-                c.canvasMentions?.canvasID === canvasScene.canvasId;
               const boardReply =
-                localBoard &&
-                canvasScene &&
-                c.canvasMentions &&
-                onOpenCanvasScene ? (
+                canvasScene?.storyboard &&
+                (!c.canvasMentions ||
+                  c.canvasMentions.canvasID === canvasScene.canvasId) ? (
                   <StoryboardReply
+                    key={JSON.stringify([
+                      s.root_run_id,
+                      canvasScene.canvasId,
+                      c.session?.scope_id,
+                    ])}
                     scene={canvasScene}
                     canvas={c.canvasMentions}
+                    scopeID={c.session?.scope_id}
                     projectID={projectID}
                     sessionID={s.session_id}
                     runID={s.root_run_id}
@@ -597,6 +598,7 @@ export function ConversationThread({
                     writable={writable}
                     selected={c.canvasDraft?.nodes.map((n) => n.id)}
                     edit={
+                      c.canvasDraft &&
                       writable &&
                       c.canStartSubmission &&
                       c.phase === "idle" &&
@@ -822,7 +824,7 @@ export function ConversationThread({
                       )}
                       <DraftDeliveryLinks
                         owner={c.ownerKey}
-                        hasStoryboard={localBoard}
+                        hasStoryboard={!!boardReply}
                         snapshot={s}
                         writable={writable}
                         projectID={projectID}

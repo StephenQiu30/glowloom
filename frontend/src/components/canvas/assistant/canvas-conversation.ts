@@ -7,6 +7,15 @@ export type CanvasConversationScope = {
   canvasID: string;
 };
 
+/** Let the canvas resolve its own project, while preserving this conversation. */
+export function canvasConversationHref(
+  canvasID: string,
+  sessionID: string,
+  scopeID: string,
+) {
+  return `/canvas?${new URLSearchParams({ canvas_id: canvasID, agent_session: sessionID, agent_scope: scopeID })}`;
+}
+
 export async function* canvasConversationPages(
   { projectID, scopeID, actorID, canvasID }: CanvasConversationScope,
   signal: AbortSignal,

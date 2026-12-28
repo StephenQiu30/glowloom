@@ -733,10 +733,17 @@ function CollaborativeEditor({
     revision,
     synced: canReview,
   });
-  const mentionNodes = nodesByID.mentions;
+  const { mentions: mentionNodes, readShotDetails } = nodesByID;
   const canvasMentions = useMemo(
-    () => ({ canvasID, revision, commitSeq, synced, nodes: mentionNodes }),
-    [canvasID, revision, commitSeq, synced, mentionNodes],
+    () => ({
+      canvasID,
+      revision,
+      commitSeq,
+      synced,
+      nodes: mentionNodes,
+      readShotDetails,
+    }),
+    [canvasID, revision, commitSeq, synced, mentionNodes, readShotDetails],
   );
   useEffect(() => {
     onCanvasMentionsChange?.(canvasMentions);

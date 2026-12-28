@@ -1,4 +1,5 @@
 "use client";
+import { canvasConversationHref } from "@/components/canvas/assistant/canvas-conversation";
 import {
   RunInputComposer,
   appendConversationDraft,
@@ -704,7 +705,11 @@ export function ConversationWorkspace({
         <div className="flex justify-end px-2">
           <Button asChild variant="ghost" size="sm">
             <a
-              href={`/canvas?${new URLSearchParams({ canvas_id: c.session.canvas_id })}`}
+              href={canvasConversationHref(
+                c.session.canvas_id,
+                c.session.id,
+                c.session.scope_id,
+              )}
             >
               打开画布
             </a>

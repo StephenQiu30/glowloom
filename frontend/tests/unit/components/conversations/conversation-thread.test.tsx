@@ -23,6 +23,8 @@ jest.doMock("@/components/conversations/conversation-result", () => ({
   ConversationResults: () => null,
 }));
 
+const getCanvas = mockFn();
+jest.doMock("@/api/canvases", () => ({ getCanvas }));
 const getOperation = mockFn();
 jest.doMock("@/api/operations", () => ({ getOperation }));
 jest.doMock("@/components/media/project-media", () => ({
@@ -46,6 +48,7 @@ const defaultResizeObserver = globalThis.ResizeObserver;
 afterEach(() => {
   cleanup();
   getOperation.mockReset();
+  getCanvas.mockReset();
   stubGlobal("ResizeObserver", defaultResizeObserver);
 });
 const source = {
@@ -243,7 +246,8 @@ it("镜头定位紧随创作摘要，失去分镜标记的节点仅能定位", (
     revision: "3",
     commitSeq: "4",
     synced: true,
-    nodes: [{ ...node, shotNumber: 1 }],
+    nodes: [{ ...node, title: "归船 · 1", shotTitle: "归船", shotNumber: 1 }],
+    readShotDetails: () => ({ picture: "一艘小船靠岸" }),
   };
   const focus = mockFn();
   const thread = () => (
@@ -258,13 +262,18 @@ it("镜头定位紧随创作摘要，失去分镜标记的节点仅能定位", (
   const article = screen.getByText("原来的回复").closest("article")!;
   const menu = screen.getByRole("navigation", { name: "本轮分镜" });
   expect(article.contains(menu)).toBe(true);
+  expect(menu.textContent).not.toContain("归船 · 1");
   expect(menu.nextElementSibling?.tagName).toBe("FOOTER");
   expect(
-    within(menu).getByRole("button", { name: "调整第 1 镜" }),
+    within(menu).getByRole("button", { name: /调整第 1 镜/ }),
   ).toBeTruthy();
+  fireEvent.click(within(menu).getByRole("button", { name: /调整第 1 镜/ }));
+  expect(within(menu).getByText("一艘小船靠岸")).toBeTruthy();
+  expect(getCanvas).not.toHaveBeenCalled();
+  expect(within(menu).queryByText("准备视频草稿")).toBeNull();
   c.canvasMentions = { ...c.canvasMentions, nodes: [node] };
   view.rerender(thread());
-  expect(screen.queryByRole("button", { name: "调整第 1 镜" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /调整第 1 镜/ })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: /定位第 1 镜/ }));
   expect(focus).toHaveBeenCalledWith(
     expect.objectContaining({ focusNodeId: "node" }),
@@ -2196,4 +2205,99 @@ it("纠偏之前的回答留在原位，工具说明收起，未确认追问位�
   );
   expect(screen.getByRole("button", { name: "放入草稿" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "已检索项目资料" })).toBeTruthy();
+});
+
+it("首页用已交付分镜替代草稿操作和重复摘要，定位链接保留会话", async () => {
+  const c = controller();
+  const run = c.runMap.old;
+  run.snapshot.state.status = "completed";
+  const canvasId = crypto.randomUUID(),
+    id = crypto.randomUUID(),
+    scope = crypto.randomUUID();
+  c.session = {
+    id: run.snapshot.session_id,
+    scope_id: scope,
+    canvas_id: canvasId,
+  } as NonNullable<typeof c.session>;
+  run.lastCanvasScene = {
+    canvasId,
+    createdNodeIds: [id],
+    createdCount: 1,
+    storyboard: [{ id, shotID: crypto.randomUUID(), title: "归船" }],
+  };
+  const receipt = {
+    canvas_id: canvasId,
+    status: "written",
+    content_revision: "1",
+    nodes: [
+      {
+        kind: "shot",
+        position: 0,
+        title: "归船",
+        node_id: id,
+        shot_id: run.lastCanvasScene.storyboard![0].shotID,
+      },
+    ],
+  };
+  run.snapshot.events = [
+    { event_type: "run.completed", payload: { canvas_draft: receipt } },
+  ] as NonNullable<API.RunSnapshot["events"]>;
+  getCanvas.mockResolvedValue({
+    id: canvasId,
+    project_id: "project",
+    permissions: { read: true },
+    revision: "1",
+    schema_version: 1,
+    operation_version: 1,
+    edges: [],
+    nodes: [
+      {
+        id,
+        node_type: "text",
+        x: 0,
+        y: 0,
+        width: 160,
+        height: 100,
+        title: "分镜 · 归船",
+        config: {
+          text: "画面描述：白帆从雾中浮现\n景别：远景\n对白：好久不见\n视频提示词：不要展示",
+          editor: {
+            parameters: {
+              values: {
+                storyboard: {
+                  version: 1,
+                  board: crypto.randomUUID(),
+                  position: 1,
+                  count: 1,
+                },
+              },
+            },
+          },
+        },
+      },
+    ],
+  });
+  run.messages[0].content = "归船";
+  render(<ConversationThread conversation={c} projectID="project" writable />);
+  const board = screen.getByRole("navigation", { name: "本轮分镜" });
+  const url = new URL(
+    within(board)
+      .getByRole("link", { name: /定位第 1 镜/ })
+      .getAttribute("href")!,
+    location.origin,
+  );
+  expect(url.searchParams.get("node_id")).toBe(id);
+  expect(url.searchParams.get("agent_scope")).toBe(scope);
+  expect(screen.getAllByText("归船")).toHaveLength(1);
+  expect(screen.queryByText(/准备首帧草稿|准备视频草稿/)).toBeNull();
+  expect(getCanvas).not.toHaveBeenCalled();
+  const toggle = within(board).getByRole("button", { name: /查看第 1 镜/ });
+  fireEvent.click(toggle);
+  expect(await within(board).findByText("白帆从雾中浮现")).toBeTruthy();
+  expect(within(board).getByText("对白：好久不见")).toBeTruthy();
+  expect(board.textContent).not.toContain("不要展示");
+  fireEvent.click(toggle);
+  expect(within(board).queryByText("白帆从雾中浮现")).toBeNull();
+  fireEvent.click(toggle);
+  expect(getCanvas).toHaveBeenCalledTimes(1);
 });

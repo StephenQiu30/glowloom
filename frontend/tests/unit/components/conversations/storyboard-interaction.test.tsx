@@ -197,3 +197,20 @@ it("renders an explicitly marked shot as a structured node with progressive deta
   fireEvent.click(screen.getByRole("button", { name: "编辑第 1 镜" }));
   expect(edit).toHaveBeenCalledTimes(1);
 });
+
+it("折叠按先后顺序复述分镜的单句，保留额外说明", () => {
+  const shots = [
+    "海岬灯塔清晨",
+    "守夜人拿出旧收音机",
+    "修好收音机",
+    "传来杂音",
+    "故友口信",
+    "守夜人怔住",
+    "远处归船",
+    "向归船挥手",
+  ].map((title) => ({ title }));
+  const summary =
+    "先清晨在海岬灯塔守夜人修好旧收音机，再收到故友留下的口信，最后向远处归船挥手。";
+  expect(repeatsShotTitles(summary, shots)).toBe(true);
+  expect(repeatsShotTitles(summary + "用逆光表现清晨。", shots)).toBe(false);
+});

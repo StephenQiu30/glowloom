@@ -823,6 +823,60 @@ export function useConversation({
       setView((old) => (old.identity === identity ? change(old) : old)),
     [identity],
   );
+  // Refresh the shared title once after a live turn, including a fast reply
+  // that was already complete when the first run snapshot arrived.
+  const titleRun = useRef<string | null>(null);
+  const titleRunID = activeRun?.snapshot.root_run_id;
+  const titleSettled =
+    !!activeRun && terminalStatuses.has(activeRun.snapshot.state.status);
+  const announceTitle = useEffectEvent(() => memory?.changed());
+  useEffect(() => {
+    const sessionID = state.sessionID;
+    if (!enabled || state.denied || !sessionID || !titleRunID || !projectID)
+      return;
+    if (!titleSettled) {
+      titleRun.current = titleRunID;
+      return;
+    }
+    if (titleRun.current !== titleRunID && state.session?.title !== "新会话")
+      return;
+    const controller = new AbortController();
+    const { isCurrent } = captureRequestContext();
+    void getAgentSession(
+      { pid: projectID, sid: sessionID },
+      { signal: controller.signal },
+    )
+      .then((session) => {
+        if (
+          controller.signal.aborted ||
+          !isCurrent() ||
+          session.id !== sessionID ||
+          session.project_id !== projectID
+        )
+          return;
+        titleRun.current = null;
+        announceTitle();
+        patch((old) =>
+          old.session?.id === sessionID && old.session.title !== session.title
+            ? { ...old, session: { ...old.session, title: session.title } }
+            : old,
+        );
+      })
+      .catch(() => {
+        /* A title refresh must not interrupt the conversation. */
+      });
+    return () => controller.abort();
+  }, [
+    enabled,
+    state.denied,
+    state.sessionID,
+    state.session?.title,
+    titleRunID,
+    titleSettled,
+    projectID,
+    patch,
+  ]);
+
   const settledSubmission =
     activeRun &&
     terminalStatuses.has(activeRun.snapshot.state.status) &&
@@ -1744,10 +1798,7 @@ export function useConversation({
         ...(sid.current ? { sessionID: sid.current } : {}),
         draft: frozen,
         ...(selectedQuote ? { quote: selectedQuote } : {}),
-        title:
-          Array.from(draftText(frozen).trim()).slice(0, 60).join("") ||
-          Array.from(draftText(mentioned.input).trim()).slice(0, 60).join("") ||
-          "图片创作",
+        title: "新会话",
         sent: false,
         body: {
           request_id: requestKey,

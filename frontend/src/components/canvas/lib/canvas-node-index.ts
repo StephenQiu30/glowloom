@@ -74,16 +74,23 @@ export function replaceNodeRows<T extends { id?: string }>(
   return next;
 }
 
-function shotMention(node: CanvasNodeData, position: number) {
+function shotText(node: CanvasNodeData) {
   const text =
     node.metadata?.texts?.find((t) => t.id === node.metadata?.primaryTextId)
       ?.content ||
     node.metadata?.texts?.[0]?.content ||
     node.metadata?.content ||
     "";
+  return text;
+}
+
+function shotMention(node: CanvasNodeData, position: number) {
+  const text = shotText(node);
   const { info } = shotScript(text);
   return {
     shotNumber: position,
+    // Search disambiguates duplicate names across the whole canvas. A board already numbers its shots.
+    shotTitle: node.title?.trim(),
     shotFields: editableShotFields(text),
     shotSummary: {
       framing: info.get("景别"),
@@ -111,6 +118,13 @@ export function canvasNodeDirectory(nodes: readonly CanvasNodeData[]) {
   }
   return {
     mentions: index.mentions,
+    readShotDetails(id: string) {
+      const slot = index.slots.get(id);
+      const node = slot === undefined ? undefined : nodes[slot];
+      if (!node || !shotPresentation(node)) return;
+      const { info } = shotScript(shotText(node));
+      return { picture: info.get("画面描述"), dialogue: info.get("对白") };
+    },
     get(id: string) {
       const slot = index.slots.get(id);
       return slot === undefined ? undefined : nodes[slot];

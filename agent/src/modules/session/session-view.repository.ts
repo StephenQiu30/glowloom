@@ -1,3 +1,4 @@
+import {sessionTitle, titleSource} from './session-title.js';
 import {z} from 'zod';
 import type {
   Prisma,
@@ -70,7 +71,7 @@ export function toSessionView(row: ServiceSession): SessionView {
     scope_id: row.scopeId,
     project_id: row.projectId,
     ...(row.canvasId ? {canvas_id: row.canvasId} : {}),
-    title: row.title,
+    title: sessionTitle(row),
     execution_revision: Number(row.executionRevision),
     pinned: row.pinned,
     ...(row.archivedAt ? {archived_at: row.archivedAt.toISOString()} : {}),
@@ -143,6 +144,7 @@ export class SessionViewRepository {
       throw new AgentError('invalid_cursor', 'Invalid session cursor');
     }
     const rows = await this.db.serviceSession.findMany({
+      include: titleSource,
       where,
       orderBy: [
         {pinned: 'desc'},
@@ -165,6 +167,7 @@ export class SessionViewRepository {
     sessionId: string,
   ): Promise<SessionView> {
     const row = await this.db.serviceSession.findFirst({
+      include: titleSource,
       where: {
         id: sessionId,
         ...visibleScope(identity),

@@ -1,5 +1,6 @@
+import {titleSource} from './session-title.js';
 import {RunInputRepository} from './run-input.repository.js';
-import {asRecord, sessionScope} from './session-data.helper.js';
+import {hashContent, asRecord, sessionScope} from './session-data.helper.js';
 import {
   SessionViewRepository,
   toSessionView,
@@ -23,7 +24,7 @@ import {
   approvalTargetSchema,
   type ApprovalTarget,
 } from '../../infrastructure/go-business/approval.client.js';
-import {createHash, randomUUID} from 'node:crypto';
+import {randomUUID} from 'node:crypto';
 import {Prisma, type PrismaClient} from '../../generated/prisma/client.js';
 import type {RunStatus} from './run-status.types.js';
 import {
@@ -51,9 +52,7 @@ import type {
   UpdateSessionInput,
 } from './session.types.js';
 
-export function hashContent(value: unknown): string {
-  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
-}
+export {hashContent} from './session-data.helper.js';
 
 function asStringArray(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
@@ -243,6 +242,7 @@ export class SessionStore {
     }
 
     const existing = await this.db.serviceSession.findFirst({
+      include: titleSource,
       where: {
         ...scope,
         requestId: input.requestId,
@@ -362,6 +362,14 @@ export class SessionStore {
             'run_already_active',
             '请先处理尚未结束的任务。',
           );
+      }
+      if (input.title === undefined && !input.archived) {
+        return toSessionView(
+          await tx.serviceSession.findUniqueOrThrow({
+            where: {id: row.id},
+            include: titleSource,
+          }),
+        );
       }
       return toSessionView(row);
     });

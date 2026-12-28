@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import type {Identity} from './session.types.js';
 
 export function sessionScope(identity: Identity) {
@@ -14,4 +15,8 @@ export function asRecord(value: unknown): Record<string, unknown> {
     return value as Record<string, unknown>;
   }
   return {};
+}
+
+export function hashContent(value: unknown): string {
+  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
 }

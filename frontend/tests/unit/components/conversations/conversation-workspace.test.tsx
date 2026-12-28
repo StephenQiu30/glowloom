@@ -203,13 +203,14 @@ it("opens the target canvas by its ID without treating the source project as the
       id: "session",
       project_id: props.projectID,
       canvas_id: "target",
+      scope_id: "scope",
       execution_revision: 0,
     } as API.SessionView,
   });
   render(<ConversationWorkspace {...props} />);
   expect(
     screen.getByRole("link", { name: "打开画布" }).getAttribute("href"),
-  ).toBe("/canvas?canvas_id=target");
+  ).toBe("/canvas?canvas_id=target&agent_session=session&agent_scope=scope");
 });
 
 it("工作室在消息未受理时拦截意外刷新，受理后解除保护", () => {
