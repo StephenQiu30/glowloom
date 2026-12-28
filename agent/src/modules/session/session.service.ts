@@ -389,6 +389,7 @@ export class SessionService implements AgentApplication {
     ) {
       throw new AgentError('invalid_request', 'Invalid run content hash');
     }
+    input = await this.options.store.studioContinuation(input);
     const parsedWorkflow = canvasWorkflowSchema
       .optional()
       .safeParse(input.manifest.workflow);

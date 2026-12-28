@@ -218,7 +218,7 @@ export function studioDigest(raw: unknown) {
 }
 
 export function needsStudioSnapshot(goal: string) {
-  return /^(?:请|帮我|我们)?(?:继续上次|接着上次|接着之前|接上次|延续上次)|(?:动机|指代|前者|后者|真实身份|身份揭晓|假扮|冒充|到底是谁|为什么要|人物关系|角色关系|人物出场|角色出场|道具流转|谁拿着|谁持有|状态变化|全剧|整部剧|整本剧本|整个剧本|全本剧本|跨集|各集|每一集|全部分集|剧本解析|解析剧本|剧本核对|剧本拆解|拆解剧本)/u.test(
+  return /^(?:请|帮我|我们)?(?:继续上次|接着上次|接着之前|接上次|延续上次)|(?:动机|指代|前者|后者|真实身份|身份揭晓|假扮|冒充|到底是谁|为什么要|人物.{0,12}关系|角色.{0,12}关系|有哪些人物|有哪些角色|人物出场|角色出场|道具流转|谁拿着|谁持有|状态变化|全剧|整部剧|整本剧本|整个剧本|全本剧本|跨集|各集|每一集|全部分集|剧本解析|解析剧本|剧本核对|剧本拆解|拆解剧本)/u.test(
     goal.trim(),
   );
 }
@@ -254,11 +254,55 @@ export async function episodeReading(
   const match = /^请?解析剧本第\s*([1-9]\d{0,3})\s*集(?:[，。,.\s]|$)/u.exec(
     question.trim(),
   );
-  if (!match) return;
-  const n = Number(match[1]);
+  const page = studioPage(initial);
+  const mentions = [...question.matchAll(/第\s*([1-9]\d{0,3})\s*集/gu)];
+  const wholeWork =
+    /(?:全剧|整部剧|整本剧本|整个剧本|全本剧本|跨集|各集|每一集|全部分集)/u.test(
+      question,
+    );
+  const localFollowup =
+    expectedID && needsStudioSnapshot(question) && !wholeWork;
+  let selectedNumber = page?.episode_progress?.find(
+    e => e.episode_id === expectedID,
+  )?.episode_no;
+  // Studio status pages contain at most 12 episodes. Follow the pinned
+  // revision's cursor when the selected episode is on a later page.
+  if (localFollowup && !mentions.length && selectedNumber === undefined) {
+    let cursor = page?.next_episode_offset;
+    const revision = page?.script?.revision;
+    const version = page?.script?.version_id;
+    for (let i = 0; revision && version && cursor && i < 12; i++) {
+      const next = studioPage(
+        await read('studio_status', {
+          episode_offset: cursor,
+          revision,
+        }),
+      );
+      if (
+        next?.script?.revision !== revision ||
+        next.script.version_id !== version
+      )
+        break;
+      selectedNumber = next.episode_progress?.find(
+        e => e.episode_id === expectedID,
+      )?.episode_no;
+      if (selectedNumber !== undefined) break;
+      if (!next.next_episode_offset || next.next_episode_offset <= cursor)
+        break;
+      cursor = next.next_episode_offset;
+    }
+  }
+  // A follow-up can refer to the selected episode without repeating its number.
+  const n = match
+    ? Number(match[1])
+    : mentions.length === 1 && needsStudioSnapshot(question) && !wholeWork
+      ? Number(mentions[0]![1])
+      : mentions.length === 0 && localFollowup
+        ? selectedNumber
+        : undefined;
   const unavailable =
     '本次无法核实该集当前版本或完整原文，请提示检查采用状态和索引，不得根据历史猜测剧情。';
-  const page = studioPage(initial);
+  if (!n) return localFollowup && !mentions.length ? unavailable : undefined;
   const version = page?.script?.version_id;
   if (!page?.script || !version || n > (page?.script?.episodes ?? 0))
     return unavailable;

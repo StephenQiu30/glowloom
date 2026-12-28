@@ -4,6 +4,7 @@ import {randomUUID} from 'node:crypto';
 import {
   studioDigest,
   episodeReading,
+  needsStudioSnapshot,
   studioExperts,
   studioSkillExpert,
   studioSpecialists,
@@ -135,6 +136,50 @@ it('reads only current adopted passages in order and rejects stale or incomplete
     script: {...snapshot.script, revision},
     episode_progress: [],
   };
+  const followup = '有哪些人物呢，人物之前的关系是什么呢';
+  expect(needsStudioSnapshot(followup)).toBe(true);
+  expect(
+    await episodeReading(
+      followup,
+      {...pinned, episode_progress: snapshot.episode_progress},
+      async (name, args) => {
+        expect(name).toBe('studio_status');
+        expect(args).toEqual({read_episode: 16, revision});
+        return {
+          episode_id,
+          episode_no: 16,
+          version_id,
+          revision,
+          body: '第十六集原文',
+        };
+      },
+      episode_id,
+    ),
+  ).toEqual({episode: 16, body: '第十六集原文'});
+  const calls: Record<string, unknown>[] = [];
+  expect(
+    await episodeReading(
+      followup,
+      {...pinned, next_episode_offset: 12},
+      async (_name, args) => {
+        calls.push(args);
+        return args.episode_offset
+          ? {...pinned, episode_progress: snapshot.episode_progress}
+          : {
+              episode_id,
+              episode_no: 16,
+              version_id,
+              revision,
+              body: '第十六集原文',
+            };
+      },
+      episode_id,
+    ),
+  ).toEqual({episode: 16, body: '第十六集原文'});
+  expect(calls).toEqual([
+    {episode_offset: 12, revision},
+    {read_episode: 16, revision},
+  ]);
   for (const v of [version_id, randomUUID()]) {
     const result = await episodeReading(goal, pinned, async (name, args) => {
       expect(name).toBe('studio_status');

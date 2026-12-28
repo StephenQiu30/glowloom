@@ -257,6 +257,115 @@ afterAll(async () => {
     return {identity, session};
   }
 
+  it('continues an authorized episode without transferring other selections', async () => {
+    const {identity, session} = await createSession();
+    const episode = randomUUID();
+    const original = await db.db.serviceRun.create({
+      data: {
+        id: randomUUID(),
+        sessionId: session.id,
+        requestId: randomUUID(),
+        submissionId: randomUUID(),
+        contentHash: 'a'.repeat(64),
+        goal: '解析本集',
+        acceptedRevision: 1n,
+        status: 'completed',
+        promptRevisions: {},
+        manifest: {studio_context: {episode_id: episode}},
+      },
+    });
+    const followup = {
+      identity,
+      sessionId: session.id,
+      requestId: randomUUID(),
+      expectedExecutionRevision: 1,
+      goal: '有哪些人物，关系是什么',
+      manifest: {supports_pi_tools: false},
+    };
+    expect((await store.studioContinuation(followup)).manifest).toEqual({
+      supports_pi_tools: false,
+      studio_context: {episode_id: episode},
+    });
+    const foreign = {
+      ...followup,
+      identity: {...identity, projectId: randomUUID()},
+    };
+    expect((await store.studioContinuation(foreign)).manifest).toEqual(
+      followup.manifest,
+    );
+    const selected = {
+      ...followup,
+      manifest: {script_excerpt: {id: randomUUID()}},
+    };
+    expect(await store.studioContinuation(selected)).toBe(selected);
+    const changed = {
+      ...followup,
+      manifest: {studio_context: {episode_id: randomUUID()}},
+    };
+    expect(await store.studioContinuation(changed)).toBe(changed);
+    const stale = {...followup, expectedExecutionRevision: 0};
+    expect((await store.studioContinuation(stale)).manifest).toEqual(
+      followup.manifest,
+    );
+    const failed = await db.db.serviceRun.create({
+      data: {
+        id: randomUUID(),
+        sessionId: session.id,
+        requestId: randomUUID(),
+        submissionId: randomUUID(),
+        contentHash: 'b'.repeat(64),
+        goal: followup.goal,
+        acceptedRevision: 2n,
+        status: 'failed',
+        promptRevisions: {},
+        manifest: followup.manifest,
+      },
+    });
+    await db.db.serviceRunEvent.create({
+      data: {
+        runId: failed.id,
+        seq: 1n,
+        eventType: 'run.accepted',
+        payload: {parent_run_id: original.id},
+      },
+    });
+    const retry = {
+      ...followup,
+      expectedExecutionRevision: 2,
+      retryOfRunId: failed.id,
+    };
+    expect((await store.studioContinuation(retry)).manifest).toEqual({
+      ...followup.manifest,
+      studio_context: {episode_id: episode},
+    });
+    const nextEpisode = {...followup, goal: '解析第 61 集'};
+    expect(
+      (await store.studioContinuation(nextEpisode)).manifest.studio_context,
+    ).toEqual({});
+  });
+
+  it('omits tool declarations for a text-only model on a conversation follow-up', async () => {
+    const {identity, session} = await createSession();
+    const accepted = await service.startRun({
+      identity,
+      sessionId: session.id,
+      requestId: randomUUID(),
+      expectedExecutionRevision: 0,
+      goal: '有哪些人物，关系是什么',
+      manifest: {model_key: 'test-model', supports_pi_tools: false},
+    });
+    const runId = String(accepted.root_run_id);
+    await retryAssertion(
+      async () =>
+        expect((await service.getRun(identity, runId)).state.status).toBe(
+          'completed',
+        ),
+      {timeout: 6000},
+    );
+    expect(requests.length).toBeGreaterThan(0);
+    expect(requests.every(request => !request.tools?.length)).toBe(true);
+  });
+
   it.each([1, 2])(
     'sends the frozen media version and quoted message on the first model request for variant %i',
     async revision => {

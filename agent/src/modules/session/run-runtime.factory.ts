@@ -409,21 +409,7 @@ export class RunRuntimeFactory {
           delivery.output?.type === 'shot-field');
       const modelOptions = {
         ...(modelKey ? {modelKey} : {}),
-        ...(textOnly ||
-        textShot ||
-        (input.manifest.supports_pi_tools === false &&
-          input.manifest.studio_context &&
-          !explicitlySelected &&
-          !graph &&
-          !resumedPlan &&
-          !input.manifest.pipeline_id &&
-          !delivery.draftTarget &&
-          !shotProduction &&
-          !characterSheet &&
-          (!tools.limit ||
-            tools.linkCanvasText ||
-            tools.limit === 'draft' ||
-            tools.limit === 'media-only'))
+        ...(textOnly || textShot || input.manifest.supports_pi_tools === false
           ? {supportsPiTools: false}
           : {}),
         reserveModelRequest: async () => {

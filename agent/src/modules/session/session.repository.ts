@@ -44,6 +44,7 @@ import {
 } from '@/infrastructure/observability/prompt-registry.service.js';
 import {
   domainSnapshotSchema,
+  studioContext,
   type DomainSnapshot,
 } from '@/modules/skill/skill-domains.loader.js';
 import type {PinnedSkill} from '@/modules/skill/skill-definition.loader.js';
@@ -380,6 +381,106 @@ export class SessionStore {
       }
       return toSessionView(row);
     });
+  }
+
+  // Follow-up turns opened from conversation history may omit the studio
+  // selection. Resolve only the episode from the same authorized branch.
+  async studioContinuation(input: StartRunInput): Promise<StartRunInput> {
+    const explicitContext = [
+      'studio_context',
+      'script_episode',
+      'script_excerpt',
+      'canvas_selection',
+      'canvas_references',
+      'creation_flow',
+      'workflow',
+      'pipeline_id',
+      'project_evidence',
+      'domain_package',
+      'builtin_skills',
+      'skill_names',
+      'shot_production',
+      'character_turnaround',
+      'creative_brief_id',
+      'approval_operation_id',
+      'approval_batch_id',
+      'turn_mode',
+    ];
+    if (
+      !Number.isSafeInteger(input.expectedExecutionRevision) ||
+      input.expectedExecutionRevision < 0 ||
+      explicitContext.some(key => input.manifest[key] !== undefined) ||
+      input.input?.quote ||
+      (Array.isArray(input.manifest.skills) && input.manifest.skills.length)
+    )
+      return input;
+
+    const {orgId, scopeId} = sessionScope(input.identity);
+    let previous = await this.db.serviceRun.findFirst({
+      where: {
+        sessionId: input.sessionId,
+        session: {
+          actorId: input.identity.actorId,
+          orgId,
+          scopeId,
+          projectId: input.identity.projectId,
+          archivedAt: null,
+        },
+        ...(input.retryOfRunId
+          ? {id: input.retryOfRunId}
+          : {
+              status: 'completed',
+              acceptedRevision: {lte: BigInt(input.expectedExecutionRevision)},
+            }),
+      },
+      orderBy: {acceptedRevision: 'desc'},
+      select: {id: true, manifest: true},
+    });
+    // Older failed turns may have omitted the studio reference. Retries use
+    // the original accepted parent, matching the conversation history branch.
+    if (
+      input.retryOfRunId &&
+      previous &&
+      asRecord(previous.manifest).studio_context === undefined
+    ) {
+      const accepted = await this.db.serviceRunEvent.findFirst({
+        where: {runId: previous.id, eventType: 'run.accepted'},
+        select: {payload: true},
+        orderBy: {seq: 'asc'},
+      });
+      const parent = z
+        .uuid()
+        .safeParse(asRecord(accepted?.payload).parent_run_id);
+      if (parent.success) {
+        previous = await this.db.serviceRun.findFirst({
+          where: {
+            id: parent.data,
+            sessionId: input.sessionId,
+            status: 'completed',
+          },
+          select: {id: true, manifest: true},
+        });
+      }
+    }
+    const studio = studioContext.safeParse(
+      asRecord(previous?.manifest).studio_context,
+    );
+    // Source video segments require a fresh explicit selection. An episode ID
+    // is a reference only and its access and revision are checked on read.
+    if (!studio.success || !studio.data.episode_id) return input;
+    return {
+      ...input,
+      manifest: {
+        ...input.manifest,
+        studio_context: /第\s*[1-9]\d{0,3}\s*集/u.test(
+          typeof input.input?.plain_text === 'string'
+            ? input.input.plain_text
+            : input.goal,
+        )
+          ? {}
+          : {episode_id: studio.data.episode_id},
+      },
+    };
   }
 
   async admitRun(
