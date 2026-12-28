@@ -25,7 +25,7 @@ import {
   type TaskId,
   type UsageState,
 } from '@earendil-works/pi-durable';
-import {ApprovalDecisionSignal} from './glowloom-extensions.factory.js';
+import {ApprovalDecisionSignal} from './harness-extensions.factory.js';
 import type {GlowloomModelBindingContext} from './gateway-models.adapter.js';
 import {extractAssistantText} from './harness-event-projector.helper.js';
 import {

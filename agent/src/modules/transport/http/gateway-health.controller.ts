@@ -3,7 +3,7 @@ import type {FastifyReply} from 'fastify';
 import {
   AGENT_HEALTH_STATE_TOKEN,
   GATEWAY_READINESS_CHECK_TOKEN,
-} from '../../../common/tokens.js';
+} from '../../../common/injection.tokens.js';
 import type {HealthDrainState} from './health.controller.js';
 
 export type GatewayReadinessCheck = () => Promise<boolean> | boolean;

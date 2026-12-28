@@ -1,5 +1,5 @@
 import {expect, it} from '@jest/globals';
-import {hashContent} from '../src/modules/session/session-data.helper.js';
+import {hashContent} from '../src/modules/session/session-identity.helper.js';
 import {sessionTitle} from '../src/modules/session/session-title.helper.js';
 
 const instruction =

@@ -1,7 +1,7 @@
 import {z} from 'zod';
 import type {Prisma, PrismaClient} from '../../generated/prisma/client.js';
 import {AgentError} from '../../common/errors/agent.errors.js';
-import type {InteractionScope} from '../hitl/interaction.helper.js';
+import type {InteractionScope} from '../hitl/hitl-interaction.helper.js';
 import type {PiLiveInput} from '../pi/pi-conversation.helper.js';
 import {activeLease} from './run-runtime.repository.js';
 import type {RunEvent} from './session.types.js';

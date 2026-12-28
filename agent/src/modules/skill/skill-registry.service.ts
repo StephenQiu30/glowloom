@@ -1,4 +1,4 @@
-import {flowMethod} from './creation-flow.helper.js';
+import {flowMethod} from './skill-flow-eligibility.helper.js';
 import {Injectable} from '@nestjs/common';
 import type {
   DynamicSkillPackage,

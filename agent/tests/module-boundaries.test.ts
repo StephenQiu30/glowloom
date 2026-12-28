@@ -67,6 +67,7 @@ const allowedRoleSuffixes = [
   '.bundler.ts',
   '.config.ts',
   '.cli.ts',
+  '.tokens.ts',
 ];
 
 const kebabFilePattern = /^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.[a-z0-9-]+)?\.ts$/;
@@ -76,7 +77,7 @@ function moduleOf(file: string): string {
 }
 
 function hasValidNestRoleNaming(file: string): boolean {
-  if (file === 'main.ts' || file === 'common/tokens.ts') {
+  if (file === 'main.ts') {
     return true;
   }
   const base = path.basename(file);
@@ -303,6 +304,52 @@ it('forbids hardcoded business Skill names in delivery and session modules', () 
       ts.forEachChild(node, visit);
     };
     visit(sf);
+  }
+
+  expect(violations).toEqual([]);
+});
+
+it('enforces unique, semantic filenames without doc numbers or temporal prefixes', () => {
+  const testsRoot = fileURLToPath(new URL('./', import.meta.url));
+  const srcFiles = readdirSync(sourceRoot, {encoding: 'utf8', recursive: true})
+    .filter(file => file.endsWith('.ts') && !file.startsWith('generated/'))
+    .sort();
+  const testFiles = readdirSync(testsRoot, {encoding: 'utf8', recursive: true})
+    .filter(file => file.endsWith('.ts'))
+    .sort();
+
+  const violations: string[] = [];
+  const forbiddenPattern =
+    /(?:^|-)(?:design\d+|legacy|old|new|temp|tmp|v\d+)(?=[-._])/i;
+
+  const byBasename = new Map<string, string[]>();
+  for (const file of srcFiles) {
+    const base = path.basename(file);
+    if (forbiddenPattern.test(base)) {
+      violations.push(
+        `src/${file}: use a domain-semantic filename without doc numbers or temporal markers`,
+      );
+    }
+    if (file.startsWith('modules/')) {
+      const list = byBasename.get(base) ?? [];
+      list.push(file);
+      byBasename.set(base, list);
+    }
+  }
+  for (const [base, paths] of byBasename) {
+    if (paths.length > 1) {
+      violations.push(
+        `duplicate module filename "${base}": ${paths.join(', ')}`,
+      );
+    }
+  }
+  for (const file of testFiles) {
+    const base = path.basename(file);
+    if (forbiddenPattern.test(base)) {
+      violations.push(
+        `tests/${file}: use a domain-semantic test filename without doc numbers or temporal markers`,
+      );
+    }
   }
 
   expect(violations).toEqual([]);

@@ -11,13 +11,13 @@ import {
   type RunRuntime,
 } from './run-runtime.factory.js';
 import {createContextServices} from '../context/run-context.service.js';
-import {UserPreferencesService} from '../context/user-preferences.service.js';
+import {UserPreferencesService} from '../context/user-preference.service.js';
 import {pinRunTools} from '../mcp/run-tools.service.js';
 import {
   type InteractionScope,
   type InteractionResponse,
   type InteractionResume,
-} from '../hitl/interaction.helper.js';
+} from '../hitl/hitl-interaction.helper.js';
 import {SessionRecoveryService} from './session-recovery.service.js';
 import {planProgress} from './plan-progress.helper.js';
 import type {ContextAssemblerService} from '../context/context-assembler.service.js';
@@ -27,7 +27,7 @@ import {McpSessionManagerService} from '../mcp/mcp-session.service.js';
 import {
   compileCreationFlow,
   readCreationFlow,
-} from '../orchestration/pipelines/creation-flow.helper.js';
+} from '../orchestration/pipelines/creation-flow-compiler.helper.js';
 import {canvasWorkflowSchema} from '../orchestration/pipelines/canvas-delivery.workflow.js';
 import {
   type GatewayTextGenerator,

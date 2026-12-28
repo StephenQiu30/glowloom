@@ -1,5 +1,5 @@
 import {Module, type DynamicModule, type Provider} from '@nestjs/common';
-import {AGENT_SERVICE_TOKEN} from '../../common/tokens.js';
+import {AGENT_SERVICE_TOKEN} from '../../common/injection.tokens.js';
 import type {RedisQuotaClient} from '../../infrastructure/redis/redis-client.factory.js';
 import type {PrismaClient} from '../../generated/prisma/client.js';
 import {HttpClientModule} from '../../infrastructure/http/http-client.module.js';

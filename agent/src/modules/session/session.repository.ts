@@ -1,6 +1,10 @@
 import {titleSource} from './session-title.helper.js';
 import {RunInputRepository} from './run-input.repository.js';
-import {hashContent, asRecord, sessionScope} from './session-data.helper.js';
+import {
+  hashContent,
+  asRecord,
+  sessionScope,
+} from './session-identity.helper.js';
 import {
   SessionViewRepository,
   toSessionView,
@@ -52,7 +56,7 @@ import type {
   UpdateSessionInput,
 } from './session.types.js';
 
-export {hashContent} from './session-data.helper.js';
+export {hashContent} from './session-identity.helper.js';
 
 function asStringArray(value: unknown): string[] {
   if (!Array.isArray(value)) return [];

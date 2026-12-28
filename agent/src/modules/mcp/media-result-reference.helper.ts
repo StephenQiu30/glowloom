@@ -1,6 +1,6 @@
-import {positiveNumber} from '../tool-calling/quantity.helper.js';
+import {positiveNumber} from '../tool-calling/positive-quantity.helper.js';
 import {referenceResult} from '../tool-calling/reference-content.helper.js';
-import {imageFrame, matchesFrame} from './image-frame.helper.js';
+import {imageFrame, matchesFrame} from './image-aspect-ratio.helper.js';
 import {z} from 'zod';
 import {runIdentifier} from '../../infrastructure/identity/run-identifier.helper.js';
 import type {

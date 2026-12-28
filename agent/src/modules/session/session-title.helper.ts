@@ -1,4 +1,4 @@
-import {hashContent} from './session-data.helper.js';
+import {hashContent} from './session-identity.helper.js';
 
 // Fetch only the opening turn and its first public reply. Private reasoning,
 // tool arguments, and later follow-ups never become sidebar text.

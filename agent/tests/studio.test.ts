@@ -7,7 +7,7 @@ import {
   studioExperts,
   studioSkillExpert,
   studioSpecialists,
-} from '../src/modules/agent/studio.helper.js';
+} from '../src/modules/agent/studio-specialist.helper.js';
 import {turnLimit} from '../src/modules/tool-calling/media-turn.policy.js';
 it('projects scoped receipts without private drafts', () => {
   const operation_id = randomUUID();
@@ -198,7 +198,7 @@ it('reads only current adopted passages in order and rejects stale or incomplete
 
 it('isolates script and storyboard steps while preserving scene retry identity', async () => {
   const {studioAssignment} =
-    await import('../src/modules/agent/studio.helper.js');
+    await import('../src/modules/agent/studio-specialist.helper.js');
   const {runIdentifier} =
     await import('../src/infrastructure/identity/run-identifier.helper.js');
   const run = randomUUID();

@@ -1,6 +1,6 @@
 import {expect, it, jest} from '@jest/globals';
 import {randomUUID} from 'node:crypto';
-import {prepareStudioCanvas} from '../src/modules/agent/studio-canvas.helper.js';
+import {prepareStudioCanvas} from '../src/modules/agent/studio-canvas-delivery.helper.js';
 import {
   canvasContinuationPlanner,
   canvasTextPlanner,

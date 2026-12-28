@@ -3,7 +3,7 @@ import {canvasDraftLengthHint} from '../tool-calling/media-turn.policy.js';
 import {canvasReadData} from '../tool-calling/canvas-read-projection.helper.js';
 import {readDetails} from '../tool-calling/canvas-receipt.helper.js';
 import type {CanvasTextReference} from './canvas-image-quote.helper.js';
-import {executable} from './result-reference.helper.js';
+import {executable} from './media-result-reference.helper.js';
 
 export const canvasTextDraft = z.strictObject({
   title: z.string().trim().min(1).max(128),

@@ -3,7 +3,7 @@ import {
   AGENT_HEALTH_STATE_TOKEN,
   AGENT_SERVICE_TOKEN,
   GATEWAY_READINESS_CHECK_TOKEN,
-} from '../../common/tokens.js';
+} from '../../common/injection.tokens.js';
 import {
   GatewayModule,
   type GatewayModuleOptions,

@@ -25,7 +25,7 @@ import {
   type InteractionResponse,
   type InteractionResume,
   type InteractionScope,
-} from '../hitl/interaction.helper.js';
+} from '../hitl/hitl-interaction.helper.js';
 import {activeLease} from './run-runtime.repository.js';
 import type {RunEvent, StartRunInput} from './session.types.js';
 

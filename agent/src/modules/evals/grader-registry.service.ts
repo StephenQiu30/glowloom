@@ -1,7 +1,7 @@
 import {z} from 'zod';
 import {rubricJudge} from './eval-budget.helper.js';
 import {toolingGrader} from './tooling-grader.helper.js';
-import {sceneCoverage, subjectOccurrences} from './evidence-graders.helper.js';
+import {sceneCoverage, subjectOccurrences} from './evidence-grader.helper.js';
 import {Injectable} from '@nestjs/common';
 import {HitlPolicyEngineService} from '../hitl/hitl-policy.service.js';
 import type {HitlPolicyRecord} from '../hitl/hitl.types.js';

@@ -24,12 +24,12 @@ import {AgentError} from '../../../common/errors/agent.errors.js';
 import {AgentHttpExceptionFilter} from '../../../common/errors/http-exception.filter.js';
 import {ServiceAuthGuard} from '../../../common/guards/service-auth.guard.js';
 import {TraceContextInterceptor} from '../../../common/interceptors/trace-context.interceptor.js';
-import {AGENT_APPLICATION_TOKEN} from '../../../common/tokens.js';
+import {AGENT_APPLICATION_TOKEN} from '../../../common/injection.tokens.js';
 import {getTraceContext} from '../../../infrastructure/observability/trace-context.store.js';
 import {
   interactionScope,
   responseSchema,
-} from '../../hitl/interaction.helper.js';
+} from '../../hitl/hitl-interaction.helper.js';
 import {runInputSchema} from '../../session/run-input.types.js';
 import type {
   AgentApplication,

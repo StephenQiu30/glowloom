@@ -2,7 +2,7 @@ import {it, expect, jest} from '@jest/globals';
 import {randomUUID} from 'node:crypto';
 import type {OperationJournal} from '../src/infrastructure/go-business/operation-receipt.client.js';
 import {bindCanvasImageQuote} from '../src/modules/mcp/canvas-image-quote.helper.js';
-import {executable} from '../src/modules/mcp/result-reference.helper.js';
+import {executable} from '../src/modules/mcp/media-result-reference.helper.js';
 import {bindToolDelivery} from '../src/modules/tool-calling/tool-delivery.helper.js';
 import {
   turnLimit,

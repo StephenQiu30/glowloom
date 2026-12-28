@@ -1,6 +1,6 @@
 import {prepareRunInput} from '../src/modules/session/run-input.helper.js';
 import {randomUUID} from 'node:crypto';
-import {prepareStudioCanvas} from '../src/modules/agent/studio-canvas.helper.js';
+import {prepareStudioCanvas} from '../src/modules/agent/studio-canvas-delivery.helper.js';
 import {RunLoopBudget} from '../src/modules/pi/run-loop-budget.service.js';
 import {
   pinSkill,

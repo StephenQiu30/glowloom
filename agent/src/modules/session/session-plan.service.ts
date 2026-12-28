@@ -20,7 +20,7 @@ import {
 import type {
   InteractionRequest,
   InteractionResume,
-} from '../hitl/interaction.helper.js';
+} from '../hitl/hitl-interaction.helper.js';
 
 interface SessionPlanOptions {
   review?: {

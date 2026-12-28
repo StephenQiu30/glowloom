@@ -11,7 +11,7 @@ import {
 } from '../src/modules/context/context-compactor.service.js';
 import {TokenBudgetService} from '../src/modules/context/token-budget.service.js';
 import {RunRuntimeRepository} from '../src/modules/session/run-runtime.repository.js';
-import {UserPreferencesService} from '../src/modules/context/user-preferences.service.js';
+import {UserPreferencesService} from '../src/modules/context/user-preference.service.js';
 import {ReasoningSanitizerService} from '../src/modules/reasoning/reasoning-sanitizer.service.js';
 
 const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;

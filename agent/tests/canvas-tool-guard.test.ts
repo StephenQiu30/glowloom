@@ -5,7 +5,7 @@ import {
   deterministicOperationId,
   projectCanvasReadView,
   wrapMcpToolsetWithHarness,
-} from '../src/modules/tool-calling/canvas-tool-harness.adapter.js';
+} from '../src/modules/tool-calling/canvas-tool-guard.adapter.js';
 
 import {describe, expect, it} from '@jest/globals';
 

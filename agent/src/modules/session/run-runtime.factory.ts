@@ -10,7 +10,7 @@ import {
   extractProjectMemorySnapshot,
   type createContextServices,
 } from '../context/run-context.service.js';
-import type {UserPreferencesService} from '../context/user-preferences.service.js';
+import type {UserPreferencesService} from '../context/user-preference.service.js';
 import {openRunTools, type RunTools} from '../mcp/run-tools.service.js';
 import type {McpSessionManagerService} from '../mcp/mcp-session.service.js';
 import type {McpServiceRegistry} from '../mcp/mcp-registry.loader.js';
@@ -35,7 +35,7 @@ import type {ContextMemoryRepository} from '../context/context-memory.repository
 import {
   compileCreationFlow,
   readCreationFlow,
-} from '../orchestration/pipelines/creation-flow.helper.js';
+} from '../orchestration/pipelines/creation-flow-compiler.helper.js';
 import {canvasWorkflowSchema} from '../orchestration/pipelines/canvas-delivery.workflow.js';
 import type {DynamicSkillRegistryService} from '../skill/skill-registry.service.js';
 import type {SessionSummarizerService} from '../context/session-summarizer.service.js';
@@ -105,7 +105,7 @@ interface RuntimeDependencies {
 import {
   type InteractionRequest,
   type InteractionResume,
-} from '../hitl/interaction.helper.js';
+} from '../hitl/hitl-interaction.helper.js';
 interface RunSetup {
   interaction?: InteractionResume | undefined;
   runId: string;

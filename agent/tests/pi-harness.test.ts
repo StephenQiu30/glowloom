@@ -23,7 +23,7 @@ import {
   createGlowloomToolsExtension,
   createSubagentExtension,
   type PendingApprovalNotice,
-} from '../src/modules/harness/glowloom-extensions.factory.js';
+} from '../src/modules/harness/harness-extensions.factory.js';
 import {
   PiHarnessEventProjector,
   type HarnessProjectedEvent,

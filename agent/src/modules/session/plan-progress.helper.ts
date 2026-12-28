@@ -1,4 +1,4 @@
-import {asRecord} from './session-data.helper.js';
+import {asRecord} from './session-identity.helper.js';
 import type {
   TaskPlanSnapshot,
   TaskPlanStep,

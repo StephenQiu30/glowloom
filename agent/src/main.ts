@@ -45,7 +45,7 @@ import {
 } from './modules/gateway/gateway.types.js';
 import {createModels} from '@earendil-works/pi-ai/models';
 import {createGlowloomModelsProvider} from './modules/harness/gateway-models.adapter.js';
-import {createSubagentExtension} from './modules/harness/glowloom-extensions.factory.js';
+import {createSubagentExtension} from './modules/harness/harness-extensions.factory.js';
 import {PiHarnessPoolService} from './modules/harness/pi-harness-pool.service.js';
 import {PrismaHarnessStorageRepository} from './modules/harness/prisma-harness-storage.repository.js';
 import {ToolPolicyService} from './modules/tool-calling/tool-policy.service.js';

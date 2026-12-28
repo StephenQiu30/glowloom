@@ -1,4 +1,4 @@
-import type {InteractionResume} from '../hitl/interaction.helper.js';
+import type {InteractionResume} from '../hitl/hitl-interaction.helper.js';
 import type {Logger} from 'pino';
 import {
   createCanvasMcpClient,

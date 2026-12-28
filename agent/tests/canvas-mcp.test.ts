@@ -8,7 +8,7 @@ import {
   projectCanvasReadView,
   wrapMcpToolsetWithHarness,
   type CanvasSceneAppliedEvent,
-} from '../src/modules/tool-calling/canvas-tool-harness.adapter.js';
+} from '../src/modules/tool-calling/canvas-tool-guard.adapter.js';
 import {ToolPolicyService} from '../src/modules/tool-calling/tool-policy.service.js';
 
 describe('Canvas MCP Harness & ToolPolicy Integration', () => {

@@ -10,7 +10,7 @@ import {
 import {Reflector} from '@nestjs/core';
 import type {FastifyRequest} from 'fastify';
 import {AgentError} from '../errors/agent.errors.js';
-import {AGENT_SERVICE_TOKEN} from '../tokens.js';
+import {AGENT_SERVICE_TOKEN} from '../injection.tokens.js';
 
 export const ALLOW_BEARER_ONLY_KEY = 'glowloom:allow_bearer_only';
 export const AllowBearerOnly = () => SetMetadata(ALLOW_BEARER_ONLY_KEY, true);

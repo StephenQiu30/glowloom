@@ -5,7 +5,7 @@ import {
   executable,
   matchesPinnedSource,
   type BoundImage,
-} from './result-reference.helper.js';
+} from './media-result-reference.helper.js';
 
 type VideoSegment = NonNullable<
   NonNullable<DomainSnapshot['studioContext']>['source_segment']

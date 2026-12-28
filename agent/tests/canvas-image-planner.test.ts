@@ -5,7 +5,7 @@ import {requestedImageFrame} from '../src/modules/tool-calling/media-turn.policy
 import {
   bindSingleImage,
   executable,
-} from '../src/modules/mcp/result-reference.helper.js';
+} from '../src/modules/mcp/media-result-reference.helper.js';
 
 const model = {
   Key: 'portrait',

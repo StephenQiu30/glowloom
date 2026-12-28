@@ -3,7 +3,7 @@ import {
   publicResearchTopic,
   allowsResearch,
 } from './public-research.helper.js';
-import {sceneSurface} from './scene-surface.helper.js';
+import {sceneSurface} from './canvas-node-actions.helper.js';
 import {
   bindCanvasImageQuote,
   canvasPromptReference,
@@ -76,7 +76,7 @@ import {
   wrapMcpToolsetWithHarness,
   canvasReadData,
   type CanvasBridgeOptions,
-} from '../tool-calling/canvas-tool-harness.adapter.js';
+} from '../tool-calling/canvas-tool-guard.adapter.js';
 import {
   resolveToolEffect,
   isConfirmationTool,
@@ -96,7 +96,7 @@ import {
   bindSingleImage,
   resultReferenceTool,
   selectImage,
-} from './result-reference.helper.js';
+} from './media-result-reference.helper.js';
 
 interface RunToolOptions {
   canvasId?: string;

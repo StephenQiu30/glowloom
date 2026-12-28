@@ -14,7 +14,7 @@ import {
   asRunStatus,
   isTerminalStatus,
 } from './run-transition.policy.js';
-import {asRecord, sessionScope} from './session-data.helper.js';
+import {asRecord, sessionScope} from './session-identity.helper.js';
 import type {
   ConversationPage,
   Identity,

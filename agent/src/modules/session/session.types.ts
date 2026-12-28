@@ -2,7 +2,7 @@ import type {RunInput} from './run-input.types.js';
 import type {
   UserPreferenceView,
   UpsertUserPreferenceInput,
-} from '../context/user-preferences.service.js';
+} from '../context/user-preference.service.js';
 export type {UserPreferenceView, UpsertUserPreferenceInput};
 import type {RunStatus} from './run-status.types.js';
 import type {BuiltinSkill} from '../skill/skill-catalog.service.js';
@@ -136,7 +136,7 @@ import type {
   InteractionScope,
   InteractionResponse,
   InteractionView,
-} from '../hitl/interaction.helper.js';
+} from '../hitl/hitl-interaction.helper.js';
 export interface AgentApplication {
   submitRunInput?(
     scope: InteractionScope,

@@ -13,7 +13,7 @@ import {
 } from '../src/modules/pi/pi-producer.service.js';
 import {RunLoopBudget} from '../src/modules/pi/run-loop-budget.service.js';
 import {createCanvasMcpClient} from '../src/infrastructure/go-business/business-mcp.client.js';
-import {wrapMcpToolsetWithHarness} from '../src/modules/tool-calling/canvas-tool-harness.adapter.js';
+import {wrapMcpToolsetWithHarness} from '../src/modules/tool-calling/canvas-tool-guard.adapter.js';
 import {
   filterToolsByAllowlist,
   pinnedSkillSchema,

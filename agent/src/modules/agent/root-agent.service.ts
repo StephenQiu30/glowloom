@@ -6,12 +6,12 @@ import {
   studioExperts,
   studioAssignment,
   studioSkillExpert,
-} from './studio.helper.js';
+} from './studio-specialist.helper.js';
 import type {PiTurn} from '../pi/pi-conversation.helper.js';
 import {
   prepareStudioCanvas,
   type StudioCanvasPlan,
-} from './studio-canvas.helper.js';
+} from './studio-canvas-delivery.helper.js';
 import type {RunIdentityHeaders} from '../../infrastructure/go-business/run-identity.types.js';
 import type {
   AgentRunTracer,
@@ -35,7 +35,7 @@ import {
   executeTaskPlan,
   type PlanProgress,
 } from '../orchestration/plan-execution.service.js';
-import type {CompiledFlow} from '../orchestration/pipelines/creation-flow.helper.js';
+import type {CompiledFlow} from '../orchestration/pipelines/creation-flow-compiler.helper.js';
 import type {CanvasWorkflow} from '../orchestration/pipelines/canvas-delivery.workflow.js';
 import type {PipelineRegistry} from '../orchestration/pipelines/pipeline-engine.service.js';
 import type {

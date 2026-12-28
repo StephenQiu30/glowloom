@@ -4,7 +4,7 @@ import {
   type DomainSnapshot,
 } from '../skill/skill-domains.loader.js';
 import {resolveToolEffect} from '../tool-calling/tool-policy.service.js';
-import {executable, receipt} from './result-reference.helper.js';
+import {executable, receipt} from './media-result-reference.helper.js';
 
 // First-party, explicitly selected methods may request one mandatory project
 // read before reasoning. Only the owner knows the resource chosen at admission.

@@ -11,8 +11,8 @@ import type {
 import type {CanvasImageAgent} from '../delegation/canvas-image-agent.client.js';
 import {canvasRevision} from '../tool-calling/canvas-receipt.helper.js';
 import {canvasReadData} from '../tool-calling/canvas-read-projection.helper.js';
-import {executable, receipt} from './result-reference.helper.js';
-import {imageFrame} from './image-frame.helper.js';
+import {executable, receipt} from './media-result-reference.helper.js';
+import {imageFrame} from './image-aspect-ratio.helper.js';
 
 const singleImage = z.object({
   capability: z.literal('image.generate'),

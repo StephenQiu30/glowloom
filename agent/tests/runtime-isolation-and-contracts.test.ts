@@ -12,7 +12,7 @@ import type {GatewayOrchestratorLike} from '../src/modules/gateway/gateway.types
 import {
   deterministicOperationId,
   wrapMcpToolsetWithHarness,
-} from '../src/modules/tool-calling/canvas-tool-harness.adapter.js';
+} from '../src/modules/tool-calling/canvas-tool-guard.adapter.js';
 import {observeStepToolExecution} from '../src/modules/tool-calling/step-execution.service.js';
 import {selectedDraftKinds} from '../src/modules/delivery/canvas-drafts.helper.js';
 import {DeliveryRegistryService} from '../src/modules/delivery/delivery-registry.service.js';

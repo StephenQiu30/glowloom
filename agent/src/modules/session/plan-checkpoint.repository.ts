@@ -10,7 +10,7 @@ import type {
   TaskPlanSnapshot,
   TaskPlanStep,
 } from '../orchestration/orchestration.types.js';
-import {asRecord} from './session-data.helper.js';
+import {asRecord} from './session-identity.helper.js';
 import {
   planProgress,
   planStepProgress,

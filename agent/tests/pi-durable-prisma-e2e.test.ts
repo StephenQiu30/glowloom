@@ -23,7 +23,7 @@ import {
   createBudgetGuardExtension,
   createGlowloomToolsExtension,
   type PendingApprovalNotice,
-} from '../src/modules/harness/glowloom-extensions.factory.js';
+} from '../src/modules/harness/harness-extensions.factory.js';
 import {PiHarnessPoolService} from '../src/modules/harness/pi-harness-pool.service.js';
 import {PrismaHarnessStorageRepository} from '../src/modules/harness/prisma-harness-storage.repository.js';
 

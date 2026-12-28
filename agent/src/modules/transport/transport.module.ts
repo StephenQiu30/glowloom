@@ -3,7 +3,7 @@ import {
   AGENT_APPLICATION_TOKEN,
   AGENT_HEALTH_STATE_TOKEN,
   AGENT_SERVICE_TOKEN,
-} from '../../common/tokens.js';
+} from '../../common/injection.tokens.js';
 import type {DirectCreationAdmission} from '../../infrastructure/go-business/business-http.client.js';
 import type {AgentApplication} from '../session/session.types.js';
 import {

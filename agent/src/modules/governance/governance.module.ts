@@ -1,6 +1,6 @@
 import type {PromptRegistry} from '../../infrastructure/observability/prompt-registry.service.js';
 import {Module, type DynamicModule} from '@nestjs/common';
-import {AGENT_SERVICE_TOKEN} from '../../common/tokens.js';
+import {AGENT_SERVICE_TOKEN} from '../../common/injection.tokens.js';
 import {PrismaService} from '../../infrastructure/prisma/prisma.service.js';
 import {ContextMemoryRepository} from '../context/context-memory.repository.js';
 import {ContextModule} from '../context/context.module.js';

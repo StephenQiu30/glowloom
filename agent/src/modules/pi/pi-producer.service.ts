@@ -25,7 +25,7 @@ import {
   canReplayRead,
 } from '../tool-calling/tool-policy.service.js';
 import type {PiLiveInputs, PiTurn} from './pi-conversation.helper.js';
-import {runPiAgent} from './pi-agent.helper.js';
+import {runPiAgent} from './pi-turn-runner.runtime.js';
 import type {PiSharedCounters} from './pi-guard-hooks.helper.js';
 import {buildPiTools} from './pi-tool-bridge.helper.js';
 import type {

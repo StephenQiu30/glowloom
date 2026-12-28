@@ -11,7 +11,7 @@ import {DynamicSkillRegistryService} from '../src/modules/skill/skill-registry.s
 import {
   readCreationFlow,
   compileCreationFlow,
-} from '../src/modules/orchestration/pipelines/creation-flow.helper.js';
+} from '../src/modules/orchestration/pipelines/creation-flow-compiler.helper.js';
 import {PlanCapabilities} from '../src/modules/orchestration/plan-capabilities.service.js';
 import {ToolPolicyService} from '../src/modules/tool-calling/tool-policy.service.js';
 import {executeTaskPlan} from '../src/modules/orchestration/plan-execution.service.js';

@@ -1,5 +1,5 @@
 import {Module, type DynamicModule} from '@nestjs/common';
-import {AGENT_APPLICATION_TOKEN} from '../../common/tokens.js';
+import {AGENT_APPLICATION_TOKEN} from '../../common/injection.tokens.js';
 import {ContextModule} from '../context/context.module.js';
 import {DeliveryModule} from '../delivery/delivery.module.js';
 import {HarnessModule} from '../harness/harness.module.js';

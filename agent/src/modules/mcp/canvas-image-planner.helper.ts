@@ -1,11 +1,11 @@
 import {z} from 'zod';
-import {executable, receipt} from './result-reference.helper.js';
+import {executable, receipt} from './media-result-reference.helper.js';
 import {
   frameField,
   imageFrame,
   matchesFrame,
   pixelRatio,
-} from './image-frame.helper.js';
+} from './image-aspect-ratio.helper.js';
 import {resolveToolEffect} from '../tool-calling/tool-policy.service.js';
 import type {SingleImageLimit} from '../tool-calling/media-turn.policy.js';
 import {runIdentifier} from '../../infrastructure/identity/run-identifier.helper.js';

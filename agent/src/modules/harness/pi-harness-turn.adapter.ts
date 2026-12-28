@@ -8,7 +8,7 @@ import {
   createApprovalGateExtension,
   createGlowloomToolsExtension,
   type PendingApprovalNotice,
-} from './glowloom-extensions.factory.js';
+} from './harness-extensions.factory.js';
 import {
   PiHarnessEventProjector,
   type HarnessProjectedEvent,
