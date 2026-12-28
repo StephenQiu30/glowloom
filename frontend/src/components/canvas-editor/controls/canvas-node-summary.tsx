@@ -20,12 +20,17 @@ import {
 } from "@/components/ui/popover";
 import type { CanvasNodeData } from "../types/canvas.ts";
 import { canvasNodeStatistics } from "../information/node-statistics.ts";
+import { LoadingState } from "@/components/layout/loading-state";
 export const InformationDialog = dynamic(
   () =>
     import("../information/canvas-information-dialog.tsx").then(
       (m) => m.CanvasInformationDialog,
     ),
-  { loading: () => <span role="status">正在加载项目信息…</span> },
+  {
+    loading: () => (
+      <LoadingState className="p-4">正在加载项目信息…</LoadingState>
+    ),
+  },
 );
 const icons = {
   text: Type,

@@ -11,11 +11,11 @@ export function NearViewport({
   inline = false,
   releaseOnExit = false,
   placeholder = inline ? (
-    <Skeleton asChild className="block size-full" aria-hidden>
+    <Skeleton asChild className="block size-full rounded-[inherit]" aria-hidden>
       <span />
     </Skeleton>
   ) : (
-    <Skeleton className="size-full" aria-hidden />
+    <Skeleton className="size-full rounded-[inherit]" aria-hidden />
   ),
 }: {
   children: ReactNode;

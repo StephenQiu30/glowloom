@@ -25,7 +25,7 @@ const CreditFlow = dynamic(
     import("@/components/ai-service/credit-flow").then((m) => ({
       default: m.CreditFlow,
     })),
-  { loading: () => <Skeleton className="h-72" /> },
+  { loading: () => <Skeleton className="h-72 w-full rounded-xl" /> },
 );
 
 const OrderChart = dynamic(
@@ -33,7 +33,7 @@ const OrderChart = dynamic(
     import("@/components/ai-service/credit-flow-chart").then(
       (m) => m.CreditOrderChart,
     ),
-  { loading: () => <Skeleton className="h-56" /> },
+  { loading: () => <Skeleton className="h-56 w-full rounded-xl" /> },
 );
 
 function CreditOrderAnalysis({ actorID }: { actorID: string }) {

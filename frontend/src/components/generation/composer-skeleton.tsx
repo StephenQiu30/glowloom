@@ -9,7 +9,7 @@ export function CreationComposerSkeleton({ label }: { label?: string }) {
       aria-busy={label ? "true" : undefined}
       aria-label={label}
       aria-hidden={label ? undefined : true}
-      className="flex min-h-(--home-composer-height) w-full flex-col justify-between gap-2 rounded-[24px] border border-border/60 bg-card p-2.5 dark:bg-popover"
+      className="flex min-h-(--home-composer-height) w-full flex-col justify-between gap-2 rounded-[24px] border border-(--creation-border) bg-card p-3"
     >
       <div
         aria-hidden="true"
@@ -22,17 +22,16 @@ export function CreationComposerSkeleton({ label }: { label?: string }) {
           <Skeleton className="h-4 w-3/5 max-w-md rounded-md" />
           <Skeleton className="h-4 w-2/5 max-w-xs rounded-md" />
         </div>
-        <Skeleton className="hidden size-7 shrink-0 rounded-md opacity-60 md:block" />
       </div>
       <div
         data-slot="composer-toolbar"
         aria-hidden="true"
-        className="flex flex-nowrap items-center justify-between overflow-hidden"
+        className="flex flex-nowrap items-center gap-2 overflow-hidden"
       >
-        <Skeleton className="h-(--toolbar-control-size) w-24 rounded-lg" />
-        <Skeleton className="h-(--toolbar-control-size) w-28 rounded-lg" />
-        <Skeleton className="h-(--toolbar-control-size) w-16 rounded-lg" />
-        <Skeleton className="size-(--toolbar-control-size) rounded-lg" />
+        <Skeleton className="h-(--toolbar-control-size) w-20 shrink-0 rounded-lg" />
+        <Skeleton className="h-(--toolbar-control-size) w-28 shrink-0 rounded-lg" />
+        <Skeleton className="h-(--toolbar-control-size) w-24 shrink-0 rounded-lg" />
+        <Skeleton className="hidden h-(--toolbar-control-size) w-16 shrink-0 rounded-lg sm:block" />
         <Skeleton className="ml-auto size-(--toolbar-control-size) shrink-0 rounded-full" />
       </div>
     </div>

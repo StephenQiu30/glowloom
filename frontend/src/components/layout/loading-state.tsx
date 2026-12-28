@@ -98,8 +98,9 @@ function MediaGrid() {
     <div className="resource-card-grid">
       {placeholderRows.map((index) => (
         <div key={index} className="flex min-w-0 flex-col gap-2">
-          <Skeleton className="aspect-video w-full rounded-xl" />
+          <Skeleton className="aspect-video w-full rounded-2xl" />
           <Skeleton className="h-4 w-2/3" />
+          <Skeleton className="h-3 w-2/5" />
         </div>
       ))}
     </div>
@@ -115,10 +116,9 @@ function LoadingBody({ layout }: { layout: Exclude<LoadingLayout, "canvas"> }) {
             <Skeleton className="mb-4 h-[calc(var(--home-title-size)*var(--ui-leading-display))] w-64 max-w-full rounded-xl md:mb-6 md:w-80" />
             <div
               aria-hidden="true"
-              className="creation-toggle flex items-center rounded-full border border-border/50 bg-secondary/75"
+              className="creation-toggle flex items-center rounded-full bg-secondary/70 p-0.5"
             >
-              <Skeleton className="h-full flex-1 rounded-full bg-card/90" />
-              <Skeleton className="h-full flex-1 rounded-full bg-transparent" />
+              <Skeleton className="h-full w-1/2 rounded-full bg-card/90" />
             </div>
             <div className="creation-stage">
               <CreationComposerSkeleton />
@@ -130,12 +130,13 @@ function LoadingBody({ layout }: { layout: Exclude<LoadingLayout, "canvas"> }) {
               <Skeleton className="h-8 w-20 rounded-md max-md:h-11" />
             </div>
             <div className="home-destination-grid">
-              <div className="home-feature flex flex-col justify-end p-5">
-                <Skeleton className="h-5 w-32 rounded-md bg-background/70" />
-              </div>
+              <Skeleton className="home-feature rounded-2xl" />
               <div className="home-destination-links">
                 {placeholderRows.map((index) => (
-                  <div key={index} className="home-destination-link">
+                  <div
+                    key={index}
+                    className="home-destination-link bg-surface-1"
+                  >
                     <Skeleton className="home-destination-cover" />
                     <div className="home-destination-copy">
                       <Skeleton className="h-4 w-20 max-w-full rounded-md" />
@@ -150,18 +151,18 @@ function LoadingBody({ layout }: { layout: Exclude<LoadingLayout, "canvas"> }) {
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-(--product-floating-inset) pb-3">
               <div className="flex min-w-0 flex-[1_1_32rem] gap-3">
                 {placeholderRows.map((index) => (
-                  <Skeleton key={index} className="h-8 w-20 rounded-full" />
+                  <Skeleton key={index} className="h-8 w-16 rounded-md" />
                 ))}
               </div>
-              <Skeleton className="ml-auto h-(--ui-control-size-default) w-full rounded-xl max-md:h-8 @min-[52rem]/home-page:w-60" />
+              <Skeleton className="ml-auto h-(--ui-control-size-default) w-full rounded-xl max-md:h-11 @min-[52rem]/home-page:w-60" />
             </div>
             <div className="inspiration-grid">
               {placeholderRows.map((index) => (
                 <div key={index} className="work-card">
                   <Skeleton className="work-cover" />
                   <div className="work-caption">
-                    <Skeleton className="h-5 w-2/3" />
-                    <Skeleton className="h-(--ui-leading-caption) w-2/5" />
+                    <Skeleton className="h-4 w-2/3" />
+                    <Skeleton className="h-3 w-2/5" />
                   </div>
                 </div>
               ))}
@@ -171,15 +172,17 @@ function LoadingBody({ layout }: { layout: Exclude<LoadingLayout, "canvas"> }) {
       );
     case "explore":
       return (
-        <div className="flex flex-col gap-2">
-          <Skeleton className="size-9 self-end rounded-lg max-md:size-11" />
+        <div className="flex flex-col gap-3">
           <div className={gallery.grid}>
             {Array.from({ length: 8 }, (_, index) => (
               <div key={index} className={gallery.entry}>
-                <Skeleton className="aspect-video w-full rounded-none" />
+                <Skeleton className="aspect-video w-full rounded-xl" />
                 <div className={gallery.details}>
-                  <Skeleton className="h-(--ui-leading-control) w-2/3" />
-                  <Skeleton className="h-(--ui-leading-caption) w-1/3" />
+                  <Skeleton className="h-4 w-2/3" />
+                  <div className="flex items-center gap-1.5">
+                    <Skeleton className="size-4 shrink-0 rounded-full" />
+                    <Skeleton className="h-3 w-1/3" />
+                  </div>
                 </div>
               </div>
             ))}
@@ -190,21 +193,27 @@ function LoadingBody({ layout }: { layout: Exclude<LoadingLayout, "canvas"> }) {
       return <MediaGrid />;
     case "table":
       return (
-        <div className="flex flex-col divide-y">
-          <div className="grid grid-cols-3 gap-4 bg-muted/40 px-4 py-4 md:grid-cols-4">
+        <div className="flex flex-col divide-y divide-border/60">
+          <div className="grid grid-cols-3 gap-4 py-3 md:grid-cols-4">
             {placeholderRows.map((index) => (
-              <Skeleton key={index} className="h-3 w-2/3 last:max-md:hidden" />
+              <Skeleton key={index} className="h-3 w-1/2 last:max-md:hidden" />
             ))}
           </div>
-          {placeholderRows.map((index) => (
+          {[
+            ["w-4/5", "w-2/3", "w-1/2", "w-3/5"],
+            ["w-3/5", "w-3/4", "w-2/5", "w-1/2"],
+            ["w-2/3", "w-1/2", "w-3/5", "w-2/3"],
+            ["w-3/4", "w-3/5", "w-1/2", "w-2/5"],
+            ["w-1/2", "w-2/3", "w-3/4", "w-3/5"],
+          ].map((widths, index) => (
             <div
               key={index}
-              className="grid grid-cols-3 gap-4 px-4 py-4 md:grid-cols-4"
+              className="grid grid-cols-3 gap-4 py-3.5 md:grid-cols-4"
             >
-              <Skeleton className="h-4 w-4/5" />
-              <Skeleton className="h-4 w-2/3" />
-              <Skeleton className="h-4 w-1/2" />
-              <Skeleton className="hidden h-4 w-1/2 md:block" />
+              <Skeleton className={`h-4 ${widths[0]}`} />
+              <Skeleton className={`h-4 ${widths[1]}`} />
+              <Skeleton className={`h-4 ${widths[2]}`} />
+              <Skeleton className={`hidden h-4 md:block ${widths[3]}`} />
             </div>
           ))}
         </div>
@@ -244,13 +253,13 @@ function LoadingBody({ layout }: { layout: Exclude<LoadingLayout, "canvas"> }) {
       );
     case "list":
       return (
-        <div className="flex flex-col divide-y">
+        <div className="flex flex-col divide-y divide-border/60">
           {placeholderRows.slice(0, 3).map((index) => (
             <div
               key={index}
               className="flex min-w-0 items-center gap-3 px-2 py-3.5"
             >
-              <Skeleton className="size-9 shrink-0" />
+              <Skeleton className="size-9 shrink-0 rounded-lg" />
               <div className="flex min-w-0 flex-1 flex-col gap-2">
                 <Skeleton className="h-4 w-3/5" />
                 <Skeleton className="h-3 w-4/5" />

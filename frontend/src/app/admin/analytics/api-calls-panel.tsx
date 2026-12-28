@@ -58,7 +58,7 @@ const ReportBars = dynamic(
     import("@/components/insights/report-charts").then((m) => ({
       default: m.ReportBars,
     })),
-  { loading: () => <Skeleton className="h-56" /> },
+  { loading: () => <Skeleton className="h-56 w-full rounded-xl" /> },
 );
 
 const timelineConfig = {

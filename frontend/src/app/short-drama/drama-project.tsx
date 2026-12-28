@@ -106,6 +106,7 @@ import { createStudioDraft, productReference } from "./studio-draft";
 import { CommerceVersion } from "./commerce-version";
 import { useBriefs } from "@/components/studios/product";
 import { useStudioReferenceCopy } from "./use-studio-reference-copy";
+import { LoadingState } from "@/components/layout/loading-state";
 
 const ConversationWorkspace = dynamic(
   () =>
@@ -113,7 +114,9 @@ const ConversationWorkspace = dynamic(
       (m) => m.ConversationWorkspace,
     ),
   {
-    loading: () => <p role="status">正在打开短剧 Agent…</p>,
+    loading: () => (
+      <LoadingState className="p-4">正在打开短剧 Agent…</LoadingState>
+    ),
   },
 );
 

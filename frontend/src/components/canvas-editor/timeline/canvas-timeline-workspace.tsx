@@ -116,12 +116,13 @@ import {
   audioDropTarget,
 } from "./timeline-trim-handle.tsx";
 import "./timeline.css";
+import { LoadingState } from "@/components/layout/loading-state";
 const ProjectAssetDialog = dynamic(
   () =>
     import("@/components/media/project-asset-dialog").then(
       (m) => m.ProjectAssetDialog,
     ),
-  { loading: () => <p role="status">正在读取资产…</p> },
+  { loading: () => <LoadingState className="p-4">正在读取资产…</LoadingState> },
 );
 function TimelineCutIcon({ trim }: { trim?: "left" | "right" }) {
   return (

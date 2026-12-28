@@ -1,5 +1,30 @@
+@keyframes skeleton-shimmer {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
 /* Keep the first frame readable and leave structural entrance animations to React Bits wrappers. */
 @media (prefers-reduced-motion: no-preference) {
+  [data-slot="skeleton"]:not(.animate-none)::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      color-mix(in srgb, var(--foreground) 7%, transparent) 50%,
+      transparent 100%
+    );
+    transform: translateX(-100%);
+    animation: skeleton-shimmer 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    will-change: transform;
+  }
+
   @layer components {
     :where([data-slot="empty-icon"], [data-slot="checkbox-indicator"])
       > .lucide {

@@ -27,9 +27,14 @@ import {
   CinemaToolMark,
   cinemaPreviewAsset,
 } from "./cinema-preview.tsx";
+import { LoadingState } from "@/components/layout/loading-state";
 export const CinemaKitPicker = dynamic(
   () => import("./cinema-kit-picker.tsx").then((m) => m.CinemaKitPicker),
-  { loading: () => <p role="status">正在打开导演工具箱…</p> },
+  {
+    loading: () => (
+      <LoadingState className="p-4">正在打开导演工具箱…</LoadingState>
+    ),
+  },
 );
 type Editing = {
   kind: CinemaKind;

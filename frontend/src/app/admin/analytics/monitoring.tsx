@@ -36,7 +36,10 @@ import {
 
 const Trend = dynamic(
   () => import("./monitoring-trend").then((m) => m.MonitoringTrend),
-  { ssr: false, loading: () => <Skeleton className="h-48" /> },
+  {
+    ssr: false,
+    loading: () => <Skeleton className="h-48 w-full rounded-xl" />,
+  },
 );
 
 function Summary({

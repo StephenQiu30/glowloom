@@ -61,10 +61,11 @@ import {
   type CharacterPlacement,
 } from "./character-placement";
 import "./character-studio.css";
+import { LoadingState } from "@/components/layout/loading-state";
 
 const CharacterEditor = dynamic(
   () => import("./character-editor").then((m) => m.CharacterEditor),
-  { loading: () => <p role="status">正在打开精修…</p> },
+  { loading: () => <LoadingState className="p-4">正在打开精修…</LoadingState> },
 );
 type Stage =
   | "library"

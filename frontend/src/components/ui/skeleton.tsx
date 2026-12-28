@@ -11,7 +11,7 @@ function Skeleton({
     <Component
       data-slot="skeleton"
       className={cn(
-        "animate-pulse rounded-md bg-muted motion-reduce:animate-none",
+        "relative overflow-hidden rounded-md bg-foreground/[0.07]",
         className,
       )}
       {...props}

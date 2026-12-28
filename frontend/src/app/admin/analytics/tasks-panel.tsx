@@ -29,12 +29,12 @@ const OutputTrendChart = dynamic(
     import("@/components/insights/report-charts").then(
       (m) => m.OutputTrendChart,
     ),
-  { loading: () => <Skeleton className="h-60" /> },
+  { loading: () => <Skeleton className="h-60 w-full rounded-xl" /> },
 );
 
 const TrendChart = dynamic(
   () => import("@/components/insights/report-charts").then((m) => m.TrendChart),
-  { loading: () => <Skeleton className="h-60" /> },
+  { loading: () => <Skeleton className="h-60 w-full rounded-xl" /> },
 );
 
 export function OutputMetrics({

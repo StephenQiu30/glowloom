@@ -162,16 +162,23 @@ import {
   CanvasDirectorCard,
   type CanvasDirectorProps as Props,
 } from "./canvas-director-card.tsx";
+import { LoadingState } from "@/components/layout/loading-state";
 const DirectorStageDialog = dynamic(
   () => import("./director-stage-dialog").then((m) => m.DirectorStageDialog),
-  { loading: () => <div role="status">正在打开 AI 搭景…</div> },
+  {
+    loading: () => (
+      <LoadingState className="p-4">正在打开 AI 搭景…</LoadingState>
+    ),
+  },
 );
 const ProjectAssetDialog = dynamic(
   () =>
     import("@/components/media/project-asset-dialog").then(
       (m) => m.ProjectAssetDialog,
     ),
-  { loading: () => <div role="status">正在打开素材库…</div> },
+  {
+    loading: () => <LoadingState className="p-4">正在打开素材库…</LoadingState>,
+  },
 );
 type DirectorPlacementScope = {
   epoch: string | null;

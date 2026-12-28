@@ -3,6 +3,7 @@
 import styles from "./project-workspace.module.css";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
+import { LoadingState } from "@/components/layout/loading-state";
 
 import Link from "next/link";
 import dynamic from "next/dynamic";
@@ -42,7 +43,9 @@ const RichGeneration = dynamic(
       (m) => m.RichGeneration,
     ),
   {
-    loading: () => <p role="status">正在读取模型和生成配置…</p>,
+    loading: () => (
+      <LoadingState className="py-4">正在读取模型和生成配置…</LoadingState>
+    ),
   },
 );
 

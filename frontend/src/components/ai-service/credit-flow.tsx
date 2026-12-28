@@ -20,7 +20,7 @@ import { RequestError, getSessionGeneration } from "@/lib/request";
 const Trend = dynamic(
   () => import("./credit-flow-chart").then((m) => m.default),
   {
-    loading: () => <Skeleton className="h-56" />,
+    loading: () => <Skeleton className="h-56 w-full rounded-xl" />,
   },
 );
 const dateFormat = new Intl.DateTimeFormat("zh-CN", {

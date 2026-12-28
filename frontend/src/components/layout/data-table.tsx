@@ -178,38 +178,65 @@ export function DataTable<TData extends RowData>({
           ))}
         </TableHeader>
         <TableBody>
-          {loading ? (
-            <TableRow>
-              {table.getVisibleLeafColumns().map((column) => (
-                <TableCell
-                  key={column.id}
-                  className={columnClass(column.columnDef.meta, "cell")}
+          {loading
+            ? [0, 1, 2, 3, 4].map((rowIndex) => (
+                <TableRow key={`skeleton-${rowIndex}`} aria-hidden="true">
+                  {table.getVisibleLeafColumns().map((column, colIndex) => {
+                    const widths = [
+                      "w-4/5",
+                      "w-2/3",
+                      "w-3/4",
+                      "w-1/2",
+                      "w-3/5",
+                    ];
+                    return (
+                      <TableCell
+                        key={column.id}
+                        className={cn(
+                          "first:pl-0 last:pr-0",
+                          columnClass(column.columnDef.meta, "cell"),
+                        )}
+                      >
+                        {column.id === "selection" ? (
+                          <div className="flex size-8 items-center justify-center max-md:size-11">
+                            <Skeleton className="size-4 rounded-sm" />
+                          </div>
+                        ) : (
+                          <Skeleton
+                            className={cn(
+                              "h-4",
+                              widths[(rowIndex + colIndex) % widths.length],
+                              (
+                                column.columnDef.meta as
+                                  ColumnLayout | undefined
+                              )?.align === "right" && "ml-auto",
+                            )}
+                          />
+                        )}
+                      </TableCell>
+                    );
+                  })}
+                </TableRow>
+              ))
+            : rows.map((row) => (
+                <TableRow
+                  key={row.id}
+                  data-state={row.getIsSelected() ? "selected" : undefined}
                 >
-                  <Skeleton className="h-4 w-full" />
-                </TableCell>
+                  {row.getVisibleCells().map((cell) => (
+                    <TableCell
+                      key={cell.id}
+                      className={cn(
+                        "first:pl-0 last:pr-0",
+                        wrapCells && "max-w-64 wrap-anywhere whitespace-normal",
+                        columnClass(cell.column.columnDef.meta, "cell"),
+                      )}
+                    >
+                      <table.FlexRender cell={cell} />
+                    </TableCell>
+                  ))}
+                </TableRow>
               ))}
-            </TableRow>
-          ) : (
-            rows.map((row) => (
-              <TableRow
-                key={row.id}
-                data-state={row.getIsSelected() ? "selected" : undefined}
-              >
-                {row.getVisibleCells().map((cell) => (
-                  <TableCell
-                    key={cell.id}
-                    className={cn(
-                      "first:pl-0 last:pr-0",
-                      wrapCells && "max-w-64 wrap-anywhere whitespace-normal",
-                      columnClass(cell.column.columnDef.meta, "cell"),
-                    )}
-                  >
-                    <table.FlexRender cell={cell} />
-                  </TableCell>
-                ))}
-              </TableRow>
-            ))
-          )}
         </TableBody>
       </Table>
       {!loading && rows.length === 0 ? (

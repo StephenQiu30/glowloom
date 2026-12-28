@@ -50,19 +50,24 @@ import {
 } from "./subject-node-voice.tsx";
 import { SubjectNodeMedia } from "./subject-node-media.tsx";
 import { subjectSaveMatches, type SubjectSaveFields } from "./subject-save";
+import { LoadingState } from "@/components/layout/loading-state";
 const CharacterGenerationDialog = dynamic(
   () =>
     import("./character-generation-dialog").then(
       (module) => module.CharacterGenerationDialog,
     ),
-  { loading: () => <p role="status">正在打开角色造型…</p> },
+  {
+    loading: () => (
+      <LoadingState className="p-4">正在打开角色造型…</LoadingState>
+    ),
+  },
 );
 const ProjectAssetDialog = dynamic(
   () =>
     import("@/components/media/project-asset-dialog").then(
       (module) => module.ProjectAssetDialog,
     ),
-  { loading: () => <p role="status">正在读取资产…</p> },
+  { loading: () => <LoadingState className="p-4">正在读取资产…</LoadingState> },
 );
 export type SubjectMediaTarget = "primary" | "reference" | "voice";
 const MEDIA_KINDS = {
