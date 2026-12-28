@@ -4,7 +4,7 @@ import type {
   EvalResultRecord,
   EvalRunRecord,
   EvalSuiteRecord,
-} from './eval.types.js';
+} from '@/modules/evals/eval.types.js';
 
 export type CaseResult = Omit<
   EvalResultRecord,

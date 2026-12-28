@@ -9,14 +9,14 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import {z} from 'zod';
-import {AgentHttpExceptionFilter} from '../../common/errors/http-exception.filter.js';
+import {AgentHttpExceptionFilter} from '@/common/errors/http-exception.filter.js';
 import {
   AllowBearerOnly,
   ServiceAuthGuard,
-} from '../../common/guards/service-auth.guard.js';
-import {TraceContextInterceptor} from '../../common/interceptors/trace-context.interceptor.js';
-import {ZodValidationPipe} from '../../common/pipes/zod-validation.pipe.js';
-import {PiCatalogService} from './pi-catalog.service.js';
+} from '@/common/guards/service-auth.guard.js';
+import {TraceContextInterceptor} from '@/common/interceptors/trace-context.interceptor.js';
+import {ZodValidationPipe} from '@/common/pipes/zod-validation.pipe.js';
+import {PiCatalogService} from '@/modules/gateway/pi-catalog.service.js';
 
 const smokeTestSchema = z.object({
   provider: z.string().default(''),

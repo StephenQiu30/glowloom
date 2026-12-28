@@ -12,14 +12,14 @@ import {
 } from '@nestjs/common';
 import type {FastifyReply, FastifyRequest} from 'fastify';
 import {z} from 'zod';
-import {AgentError} from '../../../common/errors/agent.errors.js';
-import {AgentHttpExceptionFilter} from '../../../common/errors/http-exception.filter.js';
-import {ServiceAuthGuard} from '../../../common/guards/service-auth.guard.js';
-import {TraceContextInterceptor} from '../../../common/interceptors/trace-context.interceptor.js';
-import {HttpClientService} from '../../../infrastructure/http/http-client.service.js';
-import {createAgentLogger} from '../../../infrastructure/observability/agent-logger.factory.js';
-import {GatewayDispatchRepository} from '../../gateway/gateway-dispatch.repository.js';
-import {GatewayOrchestratorService} from '../../gateway/gateway-orchestrator.service.js';
+import {AgentError} from '@/common/errors/agent.errors.js';
+import {AgentHttpExceptionFilter} from '@/common/errors/http-exception.filter.js';
+import {ServiceAuthGuard} from '@/common/guards/service-auth.guard.js';
+import {TraceContextInterceptor} from '@/common/interceptors/trace-context.interceptor.js';
+import {HttpClientService} from '@/infrastructure/http/http-client.service.js';
+import {createAgentLogger} from '@/infrastructure/observability/agent-logger.factory.js';
+import {GatewayDispatchRepository} from '@/modules/gateway/gateway-dispatch.repository.js';
+import {GatewayOrchestratorService} from '@/modules/gateway/gateway-orchestrator.service.js';
 import type {
   GatewayCandidateChannel,
   GatewayDispatchPlan,
@@ -28,24 +28,24 @@ import type {
   GatewayMessage,
   GatewayTextInput,
   GatewayToolSpec,
-} from '../../gateway/gateway.types.js';
+} from '@/modules/gateway/gateway.types.js';
 import {
   fromWireCandidates,
   gatewayTimeout,
-} from '../../gateway/gateway-candidates.adapter.js';
-import type {WireCandidateChannel} from '../../../infrastructure/go-business/business-http.client.js';
+} from '@/modules/gateway/gateway-candidates.adapter.js';
+import type {WireCandidateChannel} from '@/infrastructure/go-business/business-http.client.js';
 import {
   imageFailureHint,
   ImageResponseError,
-} from '../../gateway/image-gateway.service.js';
+} from '@/modules/gateway/image-gateway.service.js';
 import {
   dispatchMedia,
   MediaNotSent,
   mediaIdentity,
-} from '../../gateway/media-dispatch.service.js';
-import {RouteSelectorService} from '../../gateway/route-selector.service.js';
-import {estimateVideoTokens} from '../../gateway/video-metering.service.js';
-import type {ReasoningEffort} from '../../reasoning/reasoning.types.js';
+} from '@/modules/gateway/media-dispatch.service.js';
+import {RouteSelectorService} from '@/modules/gateway/route-selector.service.js';
+import {estimateVideoTokens} from '@/modules/gateway/video-metering.service.js';
+import type {ReasoningEffort} from '@/modules/reasoning/reasoning.types.js';
 
 const gatewayIdentitySchema = z.object({
   actor_id: z.string().default(''),

@@ -1,29 +1,29 @@
-import {fixtureProvider} from './pi-provider-fixture.js';
-import {historyAssistant} from '../src/modules/pi/pi-history.helper.js';
-import {resourceDirectory} from '../src/config/agent.config.js';
+import {fixtureProvider} from '@tests/pi-provider-fixture.js';
+import {historyAssistant} from '@/modules/pi/pi-history.helper.js';
+import {resourceDirectory} from '@/config/agent.config.js';
 import {z} from 'zod';
 import {createAssistantMessageEventStream} from '@earendil-works/pi-ai';
-import type {StreamFn} from '../src/modules/pi/pi-runtime.types.js';
-import {assistantMessage} from '../src/modules/pi/pi-gateway.adapter.js';
-import {PromptRegistry} from '../src/infrastructure/observability/prompt-registry.service.js';
-import {createAgentLogger} from '../src/infrastructure/observability/agent-logger.factory.js';
+import type {StreamFn} from '@/modules/pi/pi-runtime.types.js';
+import {assistantMessage} from '@/modules/pi/pi-gateway.adapter.js';
+import {PromptRegistry} from '@/infrastructure/observability/prompt-registry.service.js';
+import {createAgentLogger} from '@/infrastructure/observability/agent-logger.factory.js';
 import {
   createScopedPiProducer,
   type PiDelegationEvent,
-} from '../src/modules/pi/pi-producer.service.js';
-import {RunLoopBudget} from '../src/modules/pi/run-loop-budget.service.js';
-import {createCanvasMcpClient} from '../src/infrastructure/go-business/business-mcp.client.js';
-import {wrapMcpToolsetWithHarness} from '../src/modules/tool-calling/canvas-tool-guard.adapter.js';
+} from '@/modules/pi/pi-producer.service.js';
+import {RunLoopBudget} from '@/modules/pi/run-loop-budget.service.js';
+import {createCanvasMcpClient} from '@/infrastructure/go-business/business-mcp.client.js';
+import {wrapMcpToolsetWithHarness} from '@/modules/tool-calling/canvas-tool-guard.adapter.js';
 import {
   filterToolsByAllowlist,
   pinnedSkillSchema,
   SkillRegistry,
   skillWorkspace,
-} from '../src/modules/skill/skill-definition.loader.js';
+} from '@/modules/skill/skill-definition.loader.js';
 
 import {afterEach, describe, expect, it} from '@jest/globals';
 
-import {mockFn, restoreGlobals, stubGlobal} from './test-mocks.js';
+import {mockFn, restoreGlobals, stubGlobal} from '@tests/test-mocks.js';
 
 const identity = {
   actorId: 'actor',

@@ -17,15 +17,15 @@ import {
   createPrismaDatabaseBundle,
   PrismaService,
   type PrismaDatabaseBundle,
-} from '../src/infrastructure/prisma/prisma.service.js';
+} from '@/infrastructure/prisma/prisma.service.js';
 import {
   createApprovalGateExtension,
   createBudgetGuardExtension,
   createGlowloomToolsExtension,
   type PendingApprovalNotice,
-} from '../src/modules/harness/harness-extensions.factory.js';
-import {PiHarnessPoolService} from '../src/modules/harness/pi-harness-pool.service.js';
-import {PrismaHarnessStorageRepository} from '../src/modules/harness/prisma-harness-storage.repository.js';
+} from '@/modules/harness/harness-extensions.factory.js';
+import {PiHarnessPoolService} from '@/modules/harness/pi-harness-pool.service.js';
+import {PrismaHarnessStorageRepository} from '@/modules/harness/prisma-harness-storage.repository.js';
 
 const dsn = process.env['GLOWLOOM_TEST_PI_STORAGE_DB_DSN'];
 const describeDb = dsn ? describe : describe.skip;

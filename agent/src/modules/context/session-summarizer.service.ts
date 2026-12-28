@@ -4,7 +4,7 @@ import {
   GATEWAY_ORCHESTRATOR_TOKEN,
   type GatewayDispatchIdentity,
   type GatewayOrchestratorLike,
-} from '../gateway/gateway.types.js';
+} from '@/modules/gateway/gateway.types.js';
 const SUMMARY_TIMEOUT_MS = 10_000;
 
 @Injectable()

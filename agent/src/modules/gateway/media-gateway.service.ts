@@ -1,10 +1,14 @@
 import {z} from 'zod';
-import type {GatewayMediaRequest} from './gateway.types.js';
-import {readReceipt, runGatewayImage} from './image-gateway.service.js';
+import type {GatewayMediaRequest} from '@/modules/gateway/gateway.types.js';
 import {
+  readReceipt,
+  runGatewayImage,
+} from '@/modules/gateway/image-gateway.service.js';
+import {
+  getAudioProtocolProfile,
   getNativeMediaProfile,
   getVideoProtocolProfile,
-} from './media-protocol-profile.helper.js';
+} from '@/modules/gateway/media-protocol-profile.helper.js';
 
 const taskSchema = z.string().regex(/^[a-zA-Z0-9_-]{1,256}$/);
 const videoReply = z.object({
@@ -131,7 +135,8 @@ export async function runGatewayMedia(
   }
   try {
     if (r.operation === 'audio.generate') {
-      if (r.adapter !== 'volcengine_speech' || r.task_id) {
+      const audioProfile = getAudioProtocolProfile(r.adapter);
+      if (!audioProfile || r.task_id) {
         throw new Error('Invalid speech route');
       }
       // Dispatch by payload contract rather than hardcoded model IDs.
@@ -146,15 +151,15 @@ export async function runGatewayMedia(
         );
       }
       const headers: Record<string, string> = {
-        'X-Api-Key': r.api_key,
-        'X-Api-Request-Id': z.uuid().parse(r.request_id),
+        [audioProfile.apiKeyHeader]: r.api_key,
+        [audioProfile.requestIdHeader]: z.uuid().parse(r.request_id),
       };
       if (!isOmniPrompt) {
-        headers['X-Api-Resource-Id'] = r.model_id;
-        headers['X-Control-Require-Usage-Tokens-Return'] = '*';
+        headers[audioProfile.resourceIdHeader] = r.model_id;
+        headers[audioProfile.usageReturnHeader] = '*';
       }
       const raw = await request(
-        isOmniPrompt ? '/tts/create' : '/tts/unidirectional/sse',
+        isOmniPrompt ? audioProfile.omniPromptPath : audioProfile.sseStreamPath,
         headers,
       );
       if (isOmniPrompt) {

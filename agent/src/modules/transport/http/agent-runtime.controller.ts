@@ -20,28 +20,28 @@ import {
 } from '@nestjs/common';
 import type {FastifyReply, FastifyRequest} from 'fastify';
 import {z} from 'zod';
-import {AgentError} from '../../../common/errors/agent.errors.js';
-import {AgentHttpExceptionFilter} from '../../../common/errors/http-exception.filter.js';
-import {ServiceAuthGuard} from '../../../common/guards/service-auth.guard.js';
-import {TraceContextInterceptor} from '../../../common/interceptors/trace-context.interceptor.js';
-import {AGENT_APPLICATION_TOKEN} from '../../../common/injection.tokens.js';
-import {getTraceContext} from '../../../infrastructure/observability/trace-context.store.js';
+import {AgentError} from '@/common/errors/agent.errors.js';
+import {AgentHttpExceptionFilter} from '@/common/errors/http-exception.filter.js';
+import {ServiceAuthGuard} from '@/common/guards/service-auth.guard.js';
+import {TraceContextInterceptor} from '@/common/interceptors/trace-context.interceptor.js';
+import {AGENT_APPLICATION_TOKEN} from '@/common/injection.tokens.js';
+import {getTraceContext} from '@/infrastructure/observability/trace-context.store.js';
 import {
   interactionScope,
   responseSchema,
-} from '../../hitl/hitl-interaction.helper.js';
-import {runInputSchema} from '../../session/run-input.types.js';
+} from '@/modules/hitl/hitl-interaction.helper.js';
+import {runInputSchema} from '@/modules/session/run-input.types.js';
 import type {
   AgentApplication,
   Identity,
   RunEvent,
-} from '../../session/session.types.js';
-import {DIRECT_CREATION_ADMISSION} from '../../gateway/gateway.types.js';
+} from '@/modules/session/session.types.js';
+import {DIRECT_CREATION_ADMISSION} from '@/modules/gateway/gateway.types.js';
 import {
   DirectCreationAction,
   type DirectCreationActionValue,
   type DirectCreationAdmission,
-} from '../../../infrastructure/go-business/business-http.client.js';
+} from '@/infrastructure/go-business/business-http.client.js';
 
 const historyQuerySchema = z.strictObject({
   actor_id: z.uuid(),

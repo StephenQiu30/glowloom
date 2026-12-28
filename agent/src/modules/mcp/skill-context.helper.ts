@@ -1,10 +1,15 @@
-import {runIdentifier} from '../../infrastructure/identity/run-identifier.helper.js';
+import {AGENT_RUNTIME_DEFAULTS} from '@/config/agent-defaults.config.js';
+import {runIdentifier} from '@/infrastructure/identity/run-identifier.helper.js';
 import {
   DomainError,
   type DomainSnapshot,
-} from '../skill/skill-domains.loader.js';
-import {resolveToolEffect} from '../tool-calling/tool-policy.service.js';
-import {executable, receipt} from './media-result-reference.helper.js';
+} from '@/modules/skill/skill-domains.loader.js';
+import {findToolByCanonicalName} from '@/modules/tool-calling/tool-capability.policy.js';
+import {resolveToolEffect} from '@/modules/tool-calling/tool-policy.service.js';
+import {
+  executable,
+  receipt,
+} from '@/modules/mcp/media-result-reference.helper.js';
 
 // First-party, explicitly selected methods may request one mandatory project
 // read before reasoning. Only the owner knows the resource chosen at admission.
@@ -19,7 +24,7 @@ export async function readSkillContext(
   const binding = domain.contract.tools.find(
     t => t.name === name && (!t.server || t.server === 'glowloom'),
   );
-  const reader = tools['glowloom_' + name];
+  const reader = findToolByCanonicalName(tools, name)?.tool;
   if (
     !domain.catalogDigest ||
     !binding ||
@@ -56,7 +61,7 @@ export async function readSkillContext(
   const text = JSON.stringify(data)
     .replaceAll('<', '\\u003c')
     .replaceAll('>', '\\u003e');
-  if (text.length > 16384)
+  if (text.length > AGENT_RUNTIME_DEFAULTS.skillContextMaxChars)
     throw new DomainError(
       'domain_dependency_unavailable',
       '项目资料过长，请缩短后重试。',

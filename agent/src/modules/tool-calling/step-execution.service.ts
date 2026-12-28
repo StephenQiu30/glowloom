@@ -1,23 +1,25 @@
-import {canvasRevision} from './canvas-receipt.helper.js';
-import type {OperationJournal} from '../../infrastructure/go-business/operation-receipt.client.js';
+import {
+  asRecord,
+  isMcpToolError,
+  mcpToolEnvelopeSchema,
+  parseMcpCompletedReceipt,
+} from '@/common/mcp-envelope.helper.js';
+import {canvasRevision} from '@/modules/tool-calling/canvas-receipt.helper.js';
+import type {OperationJournal} from '@/infrastructure/go-business/operation-receipt.client.js';
 import {createHash} from 'node:crypto';
 import {z} from 'zod';
-import {resolveToolEffect} from './tool-policy.service.js';
+import {canonicalToolName} from '@/modules/tool-calling/tool-capability.policy.js';
+import {resolveToolEffect} from '@/modules/tool-calling/tool-policy.service.js';
 
 const object = z.record(z.string(), z.unknown());
-const envelope = z.object({
-  isError: z.boolean().optional(),
-  structuredContent: object.optional(),
-  content: z.array(z.object({text: z.string().optional()})).optional(),
-});
 
 function hasReceipt(toolName: string, result: unknown): boolean {
-  const parsed = envelope.safeParse(result);
+  const parsed = mcpToolEnvelopeSchema.safeParse(result);
   if (!parsed.success || parsed.data.isError) return false;
-  const {content, structuredContent} = parsed.data;
+  const structuredContent = asRecord(parsed.data.structuredContent);
   const record = object.safeParse(result);
   if (!record.success) return false;
-  const name = toolName.replace(/^glowloom_/, '');
+  const name = canonicalToolName(toolName);
   if (name === 'remember_user_preference') {
     return (
       record.data.status === 'saved' &&
@@ -42,25 +44,14 @@ function hasReceipt(toolName: string, result: unknown): boolean {
         (typeof operation_id === 'string' && operation_id.trim().length > 0))
     );
   }
-  const text = content?.[0]?.text;
-  if (!text) return false;
-  try {
-    const receipt = object.safeParse(JSON.parse(text));
-    return (
-      receipt.success &&
-      receipt.data.status === 'completed' &&
-      object.safeParse(receipt.data.result).success
-    );
-  } catch {
-    return false;
-  }
+  return parseMcpCompletedReceipt(parsed.data) !== undefined;
 }
 
 const citation = z.string().regex(/^E[1-9]\d*$/);
 function confirmedRead(name: string, result: unknown): string[] | undefined {
   const value = object.safeParse(result);
   if (!value.success || value.data.isError) return;
-  const key = name.replace(/^glowloom_/, '');
+  const key = canonicalToolName(name);
   if (key === 'read_project_evidence')
     return value.data.status === 'ok' &&
       Array.isArray(value.data.items) &&
@@ -150,12 +141,11 @@ export function observeStepToolExecution<T>(
           unconfirmed = true;
           throw error;
         });
+        const resultRecord = asRecord(result);
         if (
-          result &&
-          typeof result === 'object' &&
-          (result as Record<string, unknown>).isError === true &&
-          (result as Record<string, unknown>).status === 'validation_error' &&
-          (result as Record<string, unknown>).retryable === true
+          isMcpToolError(resultRecord) &&
+          resultRecord?.status === 'validation_error' &&
+          resultRecord?.retryable === true
         ) {
           attempted -= 1;
           return result;

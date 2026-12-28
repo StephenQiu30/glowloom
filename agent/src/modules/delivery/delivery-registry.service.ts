@@ -2,11 +2,11 @@ import {Injectable} from '@nestjs/common';
 import {
   type parseDraftResult,
   validateDeliveryOutput,
-} from '../skill/skill-draft-result.parser.js';
+} from '@/modules/skill/skill-draft-result.parser.js';
 import type {
   SkillDeliveryKind,
   SkillRuntimeMetadata,
-} from '../skill/skill.types.js';
+} from '@/modules/skill/skill.types.js';
 
 type DeliveryMetadata = Pick<
   SkillRuntimeMetadata,

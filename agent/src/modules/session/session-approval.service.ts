@@ -4,20 +4,23 @@ import {
   type ApprovalConfirmation,
   type BusinessApproval,
   type ApprovalTarget,
-} from '../../infrastructure/go-business/approval.client.js';
+} from '@/infrastructure/go-business/approval.client.js';
 import {
   approvalWorkflowId,
   type ApprovalDecision,
   type DeclinedAction,
-} from './run-transition.policy.js';
+} from '@/modules/session/run-transition.policy.js';
 import type {Logger} from 'pino';
-import type {ApprovalDispatch, SessionStore} from './session.repository.js';
+import type {
+  ApprovalDispatch,
+  SessionStore,
+} from '@/modules/session/session.repository.js';
 import type {
   ApplyDecisionInput,
   Identity,
   RunEvent,
   RunView,
-} from './session.types.js';
+} from '@/modules/session/session.types.js';
 
 export type ApprovalClient = Pick<
   BusinessApproval,

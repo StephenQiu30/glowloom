@@ -1,11 +1,11 @@
-import {runIdentifier} from '../../infrastructure/identity/run-identifier.helper.js';
-import {referenceResult} from '../tool-calling/reference-content.helper.js';
-import {type DomainSnapshot} from '../skill/skill-domains.loader.js';
+import {runIdentifier} from '@/infrastructure/identity/run-identifier.helper.js';
+import {referenceResult} from '@/modules/tool-calling/reference-content.helper.js';
+import {type DomainSnapshot} from '@/modules/skill/skill-domains.loader.js';
 import {
   executable,
   matchesPinnedSource,
   type BoundImage,
-} from './media-result-reference.helper.js';
+} from '@/modules/mcp/media-result-reference.helper.js';
 
 type VideoSegment = NonNullable<
   NonNullable<DomainSnapshot['studioContext']>['source_segment']
@@ -49,7 +49,7 @@ export function bindSegmentReview(
       });
       signal.throwIfAborted();
       const result = referenceResult(
-        'glowloom_media_reference_inspect',
+        'media_reference_inspect',
         request,
         payload,
         targets,

@@ -3,10 +3,12 @@ import {isUtf8} from 'node:buffer';
 import {readFile, readdir} from 'node:fs/promises';
 import path from 'node:path';
 import {parse, parseDocument} from 'yaml';
+import {agentRoleSchema} from '@/common/agent-role.types.js';
 import {
   BUILTIN_SKILL_DIRECTORY,
   resourceDirectory,
-} from '../../config/agent.config.js';
+} from '@/config/agent.config.js';
+import {canonicalToolName} from '@/modules/tool-calling/tool-capability.policy.js';
 import {z} from 'zod';
 
 export const declarativeSkillSchema = z.object({
@@ -27,13 +29,7 @@ const fileSchema = z.object({
   encoding: z.enum(['utf-8', 'base64']).optional(),
 });
 
-export const skillRoleSchema = z.enum([
-  'producer',
-  'scriptwriter',
-  'asset_director',
-  'production',
-  'continuity_reviewer',
-]);
+export const skillRoleSchema = agentRoleSchema;
 export const skillDeliveryKindSchema = z.enum([
   'text',
   'json-string-list',
@@ -607,8 +603,7 @@ export function filterToolsByAllowlist<T>(
   const allowSet = new Set(allowedTools);
   return Object.fromEntries(
     Object.entries(tools).filter(
-      ([key]) =>
-        allowSet.has(key) || allowSet.has(key.replace(/^glowloom_/, '')),
+      ([key]) => allowSet.has(key) || allowSet.has(canonicalToolName(key)),
     ),
   );
 }

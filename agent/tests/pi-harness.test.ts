@@ -13,23 +13,23 @@ import {
   fauxToolCall,
 } from '@earendil-works/pi-ai/providers/faux';
 import {z} from 'zod';
-import type {GatewayOrchestratorService} from '../src/modules/gateway/gateway-orchestrator.service.js';
+import type {GatewayOrchestratorService} from '@/modules/gateway/gateway-orchestrator.service.js';
 import {
   createGlowloomModelsProvider,
   GLOWLOOM_PROVIDER_ID,
-} from '../src/modules/harness/gateway-models.adapter.js';
+} from '@/modules/harness/gateway-models.adapter.js';
 import {
   createApprovalGateExtension,
   createGlowloomToolsExtension,
   createSubagentExtension,
   type PendingApprovalNotice,
-} from '../src/modules/harness/harness-extensions.factory.js';
+} from '@/modules/harness/harness-extensions.factory.js';
 import {
   PiHarnessEventProjector,
   type HarnessProjectedEvent,
-} from '../src/modules/harness/harness-event-projector.helper.js';
-import {runPiHarnessTurn} from '../src/modules/harness/pi-harness-turn.adapter.js';
-import {PiHarnessService} from '../src/modules/harness/pi-harness.service.js';
+} from '@/modules/harness/harness-event-projector.helper.js';
+import {runPiHarnessTurn} from '@/modules/harness/pi-harness-turn.adapter.js';
+import {PiHarnessService} from '@/modules/harness/pi-harness.service.js';
 
 /**
  * Deterministic in-realm `pi-ai` provider for Jest (`--experimental-vm-modules`).

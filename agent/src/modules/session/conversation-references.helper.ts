@@ -1,5 +1,6 @@
+import {canonicalToolName} from '@/modules/tool-calling/tool-capability.policy.js';
 import {z} from 'zod';
-import {DomainError} from '../skill/skill-domains.loader.js';
+import {DomainError} from '@/modules/skill/skill-domains.loader.js';
 
 const physical = z.object({
   sourceId: z.uuid(),
@@ -104,7 +105,7 @@ export function conversationReferences(
       references: map.get(sourceId + '/' + sourceVersion) ?? [],
     }));
     const canInspect = toolNames.some(
-      n => n.replace(/^glowloom_/, '') === 'media_reference_inspect',
+      n => canonicalToolName(n) === 'media_reference_inspect',
     );
     parts.push(
       '本轮素材索引。按标签定位对应版本，不按数组下标猜测。引用角色只说明原输入，生成时再核对本轮要求与目标模型支持的角色。不要向用户显示内部编号。',

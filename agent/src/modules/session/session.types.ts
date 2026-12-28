@@ -1,11 +1,11 @@
-import type {RunInput} from './run-input.types.js';
+import type {RunInput} from '@/modules/session/run-input.types.js';
 import type {
   UserPreferenceView,
   UpsertUserPreferenceInput,
-} from '../context/user-preference.service.js';
+} from '@/modules/context/user-preference.service.js';
 export type {UserPreferenceView, UpsertUserPreferenceInput};
-import type {RunStatus} from './run-status.types.js';
-import type {BuiltinSkill} from '../skill/skill-catalog.service.js';
+import type {RunStatus} from '@/modules/session/run-status.types.js';
+import type {BuiltinSkill} from '@/modules/skill/skill-catalog.service.js';
 
 export interface Identity {
   actorId: string;
@@ -136,7 +136,7 @@ import type {
   InteractionScope,
   InteractionResponse,
   InteractionView,
-} from '../hitl/hitl-interaction.helper.js';
+} from '@/modules/hitl/hitl-interaction.helper.js';
 export interface AgentApplication {
   submitRunInput?(
     scope: InteractionScope,

@@ -3,8 +3,8 @@ import {randomUUID} from 'node:crypto';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {gunzipSync} from 'node:zlib';
-import {PromptRegistry} from '../src/infrastructure/observability/prompt-registry.service.js';
-import {createAgentLogger} from '../src/infrastructure/observability/agent-logger.factory.js';
+import {PromptRegistry} from '@/infrastructure/observability/prompt-registry.service.js';
+import {createAgentLogger} from '@/infrastructure/observability/agent-logger.factory.js';
 
 it('sends only numeric signals and opaque run references to an isolated telemetry listener', async () => {
   const bodies: string[] = [];

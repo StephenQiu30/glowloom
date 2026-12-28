@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import type {RegisteredGrader} from './eval.types.js';
+import type {RegisteredGrader} from '@/modules/evals/eval.types.js';
 
 const id = z.string().trim().min(1).max(128);
 const line = z.strictObject({

@@ -1,41 +1,44 @@
-import {PauseRequested} from '../../common/errors/agent.errors.js';
+import {PauseRequested} from '@/common/errors/agent.errors.js';
 import {createHash} from 'node:crypto';
-import type {AgentTool, StreamFn} from './pi-runtime.types.js';
+import type {AgentTool, StreamFn} from '@/modules/pi/pi-runtime.types.js';
 import {type Api, type Message, type Model} from '@earendil-works/pi-ai';
 import type {Storage} from '@earendil-works/pi-durable';
 import {z} from 'zod';
-import {AGENT_RUNTIME_DEFAULTS} from '../../config/agent-defaults.config.js';
-import {promptByRole} from '../../config/agent-prompts.config.js';
-import type {PromptSnapshot} from '../../infrastructure/observability/prompt-registry.service.js';
-import {ContextCompactorService} from '../context/context-compactor.service.js';
-import {TokenBudgetService} from '../context/token-budget.service.js';
+import {AGENT_RUNTIME_DEFAULTS} from '@/config/agent-defaults.config.js';
+import {promptByRole} from '@/config/agent-prompts.config.js';
+import type {PromptSnapshot} from '@/infrastructure/observability/prompt-registry.service.js';
+import {ContextCompactorService} from '@/modules/context/context-compactor.service.js';
+import {TokenBudgetService} from '@/modules/context/token-budget.service.js';
 import {
   createSkillTools,
   type SkillWorkspace,
-} from '../skill/skill-definition.loader.js';
-import type {DomainExpert} from '../skill/skill-domains.loader.js';
+} from '@/modules/skill/skill-definition.loader.js';
+import type {DomainExpert} from '@/modules/skill/skill-domains.loader.js';
 import {
   bindToolDelivery,
   isRepeatableLookup,
-} from '../tool-calling/tool-delivery.helper.js';
-import {delegationTools} from './pi-delegate.helper.js';
+} from '@/modules/tool-calling/tool-delivery.helper.js';
+import {delegationTools} from '@/modules/pi/pi-delegate.helper.js';
 import {
   ToolPolicyService,
   allowsRole,
   canReplayRead,
-} from '../tool-calling/tool-policy.service.js';
-import type {PiLiveInputs, PiTurn} from './pi-conversation.helper.js';
-import {runPiAgent} from './pi-turn-runner.runtime.js';
-import type {PiSharedCounters} from './pi-guard-hooks.helper.js';
-import {buildPiTools} from './pi-tool-bridge.helper.js';
+} from '@/modules/tool-calling/tool-policy.service.js';
+import type {
+  PiLiveInputs,
+  PiTurn,
+} from '@/modules/pi/pi-conversation.helper.js';
+import {runPiAgent} from '@/modules/pi/pi-turn-runner.runtime.js';
+import type {PiSharedCounters} from '@/modules/pi/pi-guard-hooks.helper.js';
+import {buildPiTools} from '@/modules/pi/pi-tool-bridge.helper.js';
 import type {
   PiAgentRole,
   PiDelegationEvent,
   ObserveAgent,
   PiSubAgentAssignment,
   PromptRole,
-} from './pi-runtime.types.js';
-import type {RunLoopBudget} from './run-loop-budget.service.js';
+} from '@/modules/pi/pi-runtime.types.js';
+import type {RunLoopBudget} from '@/modules/pi/run-loop-budget.service.js';
 
 export {allowsRole};
 export type {

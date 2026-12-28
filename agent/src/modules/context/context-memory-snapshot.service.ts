@@ -1,14 +1,14 @@
-import {memorySourceRevision} from './summary-source.helper.js';
+import {memorySourceRevision} from '@/modules/context/summary-source.helper.js';
 import type {Logger} from 'pino';
-import type {CrossSessionMemorySlice} from './context-assembler.service.js';
+import type {CrossSessionMemorySlice} from '@/modules/context/context-assembler.service.js';
 import {
   resolveEffectivePreferences,
   type ContextMemoryRepository,
-} from './context-memory.repository.js';
+} from '@/modules/context/context-memory.repository.js';
 import {
   rankMemories,
   type MemoryIndexDocument,
-} from './lexical-ranking.helper.js';
+} from '@/modules/context/lexical-ranking.helper.js';
 
 // Only a standalone request can resume without a matching subject.
 const resumePrevious =

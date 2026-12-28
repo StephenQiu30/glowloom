@@ -1,6 +1,6 @@
 import {z} from 'zod';
-import type {GatewayMediaRequest} from './gateway.types.js';
-import {getImageProtocolProfile} from './media-protocol-profile.helper.js';
+import type {GatewayMediaRequest} from '@/modules/gateway/gateway.types.js';
+import {getImageProtocolProfile} from '@/modules/gateway/media-protocol-profile.helper.js';
 
 // Only fixed protocol categories may reach the attempt ledger. Never carry
 // through a provider's free-text error, response body, prompt or credentials.

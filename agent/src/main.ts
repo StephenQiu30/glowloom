@@ -6,49 +6,49 @@ import {
   FastifyAdapter,
   type NestFastifyApplication,
 } from '@nestjs/platform-fastify';
-import {AppModule, type RemoteGatewayConfig} from './app.module.js';
-import {GatewayAppModule} from './gateway-app.module.js';
-import {BusinessApproval} from './infrastructure/go-business/approval.client.js';
-import {loadConfig, loadGatewayConfig} from './config/agent.config.js';
-import {createPrismaDatabaseBundle} from './infrastructure/prisma/prisma.service.js';
+import {AppModule, type RemoteGatewayConfig} from '@/app.module.js';
+import {GatewayAppModule} from '@/gateway-app.module.js';
+import {BusinessApproval} from '@/infrastructure/go-business/approval.client.js';
+import {loadConfig, loadGatewayConfig} from '@/config/agent.config.js';
+import {createPrismaDatabaseBundle} from '@/infrastructure/prisma/prisma.service.js';
 import {
   BusinessHttpClient,
   type DirectCreationAdmission,
-} from './infrastructure/go-business/business-http.client.js';
-import type {PrismaModuleOptions} from './infrastructure/prisma/prisma.module.js';
-import type {GatewayModuleOptions} from './modules/gateway/gateway.module.js';
-import {createGatewayBusinessBridge} from './modules/gateway/gateway-business-bridge.factory.js';
-import {PipelineRegistry} from './modules/orchestration/pipelines/pipeline-engine.service.js';
-import {SessionSummarizerService} from './modules/context/session-summarizer.service.js';
-import {DbSkillProvider} from './modules/skill/providers/db-skill.provider.js';
-import {FsSkillProvider} from './modules/skill/providers/fs-skill.provider.js';
-import {SkillParserService} from './modules/skill/skill-parser.service.js';
-import {DynamicSkillRegistryService} from './modules/skill/skill-registry.service.js';
-import type {SkillModuleOptions} from './modules/skill/skill.module.js';
-import type {HealthDrainState} from './modules/transport/http/health.controller.js';
-import type {GatewayReadinessCheck} from './modules/transport/http/gateway-health.controller.js';
-import {PromptRegistry} from './infrastructure/observability/prompt-registry.service.js';
-import {createAgentLogger} from './infrastructure/observability/agent-logger.factory.js';
-import {createAgentTeam} from './modules/pi/pi-team.service.js';
-import {createRedisClient} from './infrastructure/redis/redis-client.factory.js';
-import {createEventBus} from './modules/session/session-event-bus.service.js';
-import {SessionService} from './modules/session/session.service.js';
-import {SessionStore} from './modules/session/session.repository.js';
-import type {AgentApplication} from './modules/session/session.types.js';
-import {SkillRegistry} from './modules/skill/skill-definition.loader.js';
-import {ContextMemoryRepository} from './modules/context/context-memory.repository.js';
-import {ContextCompactorService} from './modules/context/context-compactor.service.js';
-import {TokenBudgetService} from './modules/context/token-budget.service.js';
+} from '@/infrastructure/go-business/business-http.client.js';
+import type {PrismaModuleOptions} from '@/infrastructure/prisma/prisma.module.js';
+import type {GatewayModuleOptions} from '@/modules/gateway/gateway.module.js';
+import {createGatewayBusinessBridge} from '@/modules/gateway/gateway-business-bridge.factory.js';
+import {PipelineRegistry} from '@/modules/orchestration/pipelines/pipeline-engine.service.js';
+import {SessionSummarizerService} from '@/modules/context/session-summarizer.service.js';
+import {DbSkillProvider} from '@/modules/skill/providers/db-skill.provider.js';
+import {FsSkillProvider} from '@/modules/skill/providers/fs-skill.provider.js';
+import {SkillParserService} from '@/modules/skill/skill-parser.service.js';
+import {DynamicSkillRegistryService} from '@/modules/skill/skill-registry.service.js';
+import type {SkillModuleOptions} from '@/modules/skill/skill.module.js';
+import type {HealthDrainState} from '@/modules/transport/http/health.controller.js';
+import type {GatewayReadinessCheck} from '@/modules/transport/http/gateway-health.controller.js';
+import {PromptRegistry} from '@/infrastructure/observability/prompt-registry.service.js';
+import {createAgentLogger} from '@/infrastructure/observability/agent-logger.factory.js';
+import {createAgentTeam} from '@/modules/pi/pi-team.service.js';
+import {createRedisClient} from '@/infrastructure/redis/redis-client.factory.js';
+import {createEventBus} from '@/modules/session/session-event-bus.service.js';
+import {SessionService} from '@/modules/session/session.service.js';
+import {SessionStore} from '@/modules/session/session.repository.js';
+import type {AgentApplication} from '@/modules/session/session.types.js';
+import {SkillRegistry} from '@/modules/skill/skill-definition.loader.js';
+import {ContextMemoryRepository} from '@/modules/context/context-memory.repository.js';
+import {ContextCompactorService} from '@/modules/context/context-compactor.service.js';
+import {TokenBudgetService} from '@/modules/context/token-budget.service.js';
 import {
   GATEWAY_ORCHESTRATOR_TOKEN,
   type GatewayOrchestratorLike,
-} from './modules/gateway/gateway.types.js';
+} from '@/modules/gateway/gateway.types.js';
 import {createModels} from '@earendil-works/pi-ai/models';
-import {createGlowloomModelsProvider} from './modules/harness/gateway-models.adapter.js';
-import {createSubagentExtension} from './modules/harness/harness-extensions.factory.js';
-import {PiHarnessPoolService} from './modules/harness/pi-harness-pool.service.js';
-import {PrismaHarnessStorageRepository} from './modules/harness/prisma-harness-storage.repository.js';
-import {ToolPolicyService} from './modules/tool-calling/tool-policy.service.js';
+import {createGlowloomModelsProvider} from '@/modules/harness/gateway-models.adapter.js';
+import {createSubagentExtension} from '@/modules/harness/harness-extensions.factory.js';
+import {PiHarnessPoolService} from '@/modules/harness/pi-harness-pool.service.js';
+import {PrismaHarnessStorageRepository} from '@/modules/harness/prisma-harness-storage.repository.js';
+import {ToolPolicyService} from '@/modules/tool-calling/tool-policy.service.js';
 
 export interface AgentHttpServer {
   app: NestFastifyApplication;
@@ -392,7 +392,7 @@ export async function bootstrapAgentProcess(
     }
     eventBus = createEventBus(config.redisUrl, logger);
     const agentTeam = createAgentTeam({
-      defaultModel: config.defaultModel,
+      ...(config.defaultModel ? {defaultModel: config.defaultModel} : {}),
       prompts,
       skills,
       pipelines,
@@ -492,7 +492,9 @@ export async function bootstrapAgentProcess(
               };
             },
             {
-              initialModelKeys: [config.defaultModel],
+              initialModelKeys: config.defaultModel
+                ? [config.defaultModel]
+                : [],
               defaultStepMs: config.stepTimeoutMs,
               defaultContextWindow: config.piHarnessDefaultContextWindow,
               defaultMaxTokens: config.piHarnessDefaultMaxTokens,

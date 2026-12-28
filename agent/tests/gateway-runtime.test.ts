@@ -1,7 +1,7 @@
 import {Redis} from 'ioredis';
 import {randomUUID} from 'node:crypto';
-import {BusinessHttpError} from '../src/infrastructure/go-business/business-http.client.js';
-import {GatewayDispatchRepository} from '../src/modules/gateway/gateway-dispatch.repository.js';
+import {BusinessHttpError} from '@/infrastructure/go-business/business-http.client.js';
+import {GatewayDispatchRepository} from '@/modules/gateway/gateway-dispatch.repository.js';
 import {describe, expect, it, jest} from '@jest/globals';
 import {
   createServer,
@@ -12,20 +12,20 @@ import type {AddressInfo} from 'node:net';
 import {
   HttpClientService,
   isPrivateOrReservedIp,
-} from '../src/infrastructure/http/http-client.service.js';
-import {runWithTraceContext} from '../src/infrastructure/observability/trace-context.store.js';
-import {GatewayOrchestratorService} from '../src/modules/gateway/gateway-orchestrator.service.js';
+} from '@/infrastructure/http/http-client.service.js';
+import {runWithTraceContext} from '@/infrastructure/observability/trace-context.store.js';
+import {GatewayOrchestratorService} from '@/modules/gateway/gateway-orchestrator.service.js';
 import type {
   GatewayBusinessBridge,
   GatewayCandidateChannel,
-} from '../src/modules/gateway/gateway.types.js';
-import {ProviderFactoryService} from '../src/modules/gateway/provider-factory.service.js';
-import {RouteSelectorService} from '../src/modules/gateway/route-selector.service.js';
+} from '@/modules/gateway/gateway.types.js';
+import {ProviderFactoryService} from '@/modules/gateway/provider-factory.service.js';
+import {RouteSelectorService} from '@/modules/gateway/route-selector.service.js';
 import {
   OpenAIChatReceipt,
   UsageNormalizerService,
-} from '../src/modules/gateway/usage-normalizer.service.js';
-import {ReasoningPolicyService} from '../src/modules/reasoning/reasoning-policy.service.js';
+} from '@/modules/gateway/usage-normalizer.service.js';
+import {ReasoningPolicyService} from '@/modules/reasoning/reasoning-policy.service.js';
 
 function makeCandidate(
   overrides: Partial<GatewayCandidateChannel> = {},

@@ -1,7 +1,7 @@
-import {createRunProgress} from '../src/modules/session/run-progress.helper.js';
-import type {GatewayTextInput} from '../src/modules/gateway/gateway.types.js';
-import {createDelegationRecorder} from '../src/modules/session/delegation-recorder.helper.js';
-import type {RunEvent} from '../src/modules/session/session.types.js';
+import {createRunProgress} from '@/modules/session/run-progress.helper.js';
+import type {GatewayTextInput} from '@/modules/gateway/gateway.types.js';
+import {createDelegationRecorder} from '@/modules/session/delegation-recorder.helper.js';
+import type {RunEvent} from '@/modules/session/session.types.js';
 import {describe, expect, it, jest} from '@jest/globals';
 import {z} from 'zod';
 import {
@@ -12,23 +12,23 @@ import {
   type Message,
   type ToolCall,
 } from '@earendil-works/pi-ai';
-import type {StreamFn} from '../src/modules/pi/pi-runtime.types.js';
-import {PromptRegistry} from '../src/infrastructure/observability/prompt-registry.service.js';
-import {createAgentLogger} from '../src/infrastructure/observability/agent-logger.factory.js';
-import type {ContextMemoryRepository} from '../src/modules/context/context-memory.repository.js';
-import {ContextCompactorService} from '../src/modules/context/context-compactor.service.js';
-import {TokenBudgetService} from '../src/modules/context/token-budget.service.js';
-import type {GatewayOrchestratorService} from '../src/modules/gateway/gateway-orchestrator.service.js';
+import type {StreamFn} from '@/modules/pi/pi-runtime.types.js';
+import {PromptRegistry} from '@/infrastructure/observability/prompt-registry.service.js';
+import {createAgentLogger} from '@/infrastructure/observability/agent-logger.factory.js';
+import type {ContextMemoryRepository} from '@/modules/context/context-memory.repository.js';
+import {ContextCompactorService} from '@/modules/context/context-compactor.service.js';
+import {TokenBudgetService} from '@/modules/context/token-budget.service.js';
+import type {GatewayOrchestratorService} from '@/modules/gateway/gateway-orchestrator.service.js';
 import {
   assistantMessage,
   createOrchestratorStreamFn,
   piModelFromKey,
-} from '../src/modules/pi/pi-gateway.adapter.js';
+} from '@/modules/pi/pi-gateway.adapter.js';
 import {
   createScopedPiProducer,
   type PiDelegationEvent,
   type ScopedPiStreamFactoryInput,
-} from '../src/modules/pi/pi-producer.service.js';
+} from '@/modules/pi/pi-producer.service.js';
 
 const prompts = await new PromptRegistry(
   undefined,

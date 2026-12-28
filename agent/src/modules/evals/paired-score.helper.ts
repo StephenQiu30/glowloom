@@ -5,12 +5,12 @@ import {
   type Side,
   type Study,
   type Task,
-} from './paired-study.helper.js';
+} from '@/modules/evals/paired-study.helper.js';
 import {
   unblind,
   type BlindKey,
   type Evaluated,
-} from './paired-review.helper.js';
+} from '@/modules/evals/paired-review.helper.js';
 
 const metrics = {
   two_drafts: ['editableAcceptance'],

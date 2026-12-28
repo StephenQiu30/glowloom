@@ -1,4 +1,4 @@
-import type {CanvasSceneChange} from '../tool-calling/canvas-receipt.helper.js';
+import type {CanvasSceneChange} from '@/modules/tool-calling/canvas-receipt.helper.js';
 
 // Only the verified tool result can propose controls. The client resolves
 // labels, eligibility and handlers from the current authorized canvas.

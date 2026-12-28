@@ -1,18 +1,18 @@
-import {historyAssistant} from '../src/modules/pi/pi-history.helper.js';
+import {historyAssistant} from '@/modules/pi/pi-history.helper.js';
 import {describe, expect, it, jest} from '@jest/globals';
-import {FsSkillProvider} from '../src/modules/skill/providers/fs-skill.provider.js';
-import {SkillParserService} from '../src/modules/skill/skill-parser.service.js';
-import type {DynamicSkillPackage} from '../src/modules/skill/skill.types.js';
-import {createAgentLogger} from '../src/infrastructure/observability/agent-logger.factory.js';
+import {FsSkillProvider} from '@/modules/skill/providers/fs-skill.provider.js';
+import {SkillParserService} from '@/modules/skill/skill-parser.service.js';
+import type {DynamicSkillPackage} from '@/modules/skill/skill.types.js';
+import {createAgentLogger} from '@/infrastructure/observability/agent-logger.factory.js';
 import {
   createContextServices,
   RunContext,
-} from '../src/modules/context/run-context.service.js';
-import {ContextAssemblerService} from '../src/modules/context/context-assembler.service.js';
-import {TokenBudgetService} from '../src/modules/context/token-budget.service.js';
-import {ReasoningPolicyService} from '../src/modules/reasoning/reasoning-policy.service.js';
-import {ReasoningSanitizerService} from '../src/modules/reasoning/reasoning-sanitizer.service.js';
-import {ToolPolicyService} from '../src/modules/tool-calling/tool-policy.service.js';
+} from '@/modules/context/run-context.service.js';
+import {ContextAssemblerService} from '@/modules/context/context-assembler.service.js';
+import {TokenBudgetService} from '@/modules/context/token-budget.service.js';
+import {ReasoningPolicyService} from '@/modules/reasoning/reasoning-policy.service.js';
+import {ReasoningSanitizerService} from '@/modules/reasoning/reasoning-sanitizer.service.js';
+import {ToolPolicyService} from '@/modules/tool-calling/tool-policy.service.js';
 
 function createContext(
   discover: () => Promise<DynamicSkillPackage[]>,

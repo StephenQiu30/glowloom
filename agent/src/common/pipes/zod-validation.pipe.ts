@@ -1,6 +1,6 @@
 import {type PipeTransform} from '@nestjs/common';
 import type {ZodType} from 'zod';
-import {AgentError} from '../errors/agent.errors.js';
+import {AgentError} from '@/common/errors/agent.errors.js';
 
 /**
  * Native NestJS validation pipe backed by Zod v4.

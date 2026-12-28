@@ -3,12 +3,9 @@ import type {
   AssistantMessageEvent,
   ToolCall,
 } from '@earendil-works/pi-ai';
-import {
-  AgentError,
-  type AgentErrorCode,
-} from '../../common/errors/agent.errors.js';
-import type {HttpClientService} from '../../infrastructure/http/http-client.service.js';
-import type {GatewaySettlementStatus} from './dispatch-status.types.js';
+import {AgentError, type AgentErrorCode} from '@/common/errors/agent.errors.js';
+import type {HttpClientService} from '@/infrastructure/http/http-client.service.js';
+import type {GatewaySettlementStatus} from '@/modules/gateway/dispatch-status.types.js';
 import type {
   GatewayEmbeddingInput,
   GatewayEmbeddingResult,
@@ -18,7 +15,7 @@ import type {
   GatewayTextInput,
   GatewayTextResult,
   GatewayToolCallResult,
-} from './gateway.types.js';
+} from '@/modules/gateway/gateway.types.js';
 
 export interface RemoteGatewayClientOptions {
   origin: string;

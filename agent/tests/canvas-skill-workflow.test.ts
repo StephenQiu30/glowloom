@@ -2,19 +2,19 @@ import {randomUUID} from 'node:crypto';
 import {mkdtemp, mkdir, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {resourceDirectory} from '../src/config/agent.config.js';
+import {resourceDirectory} from '@/config/agent.config.js';
 import {
   canvasStageStepId,
   canvasWorkflowSchema,
   createCanvasWorkflow,
-} from '../src/modules/orchestration/pipelines/canvas-delivery.workflow.js';
-import {PipelineRegistry} from '../src/modules/orchestration/pipelines/pipeline-engine.service.js';
+} from '@/modules/orchestration/pipelines/canvas-delivery.workflow.js';
+import {PipelineRegistry} from '@/modules/orchestration/pipelines/pipeline-engine.service.js';
 import {
   pinnedSkillSchema,
   pinSkill,
   SkillRegistry,
   skillWorkspace,
-} from '../src/modules/skill/skill-definition.loader.js';
+} from '@/modules/skill/skill-definition.loader.js';
 
 import {describe, expect, it} from '@jest/globals';
 

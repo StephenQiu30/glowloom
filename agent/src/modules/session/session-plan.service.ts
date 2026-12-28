@@ -1,26 +1,26 @@
-import type {OperationJournal} from '../../infrastructure/go-business/operation-receipt.client.js';
-import type {ReviewWait} from '../delegation/review-state.helper.js';
-import type {ReviewCheckpoint} from '../delegation/review-agent.client.js';
-import type {PlanProgress} from '../orchestration/plan-execution.service.js';
-import type {PlanCapabilities} from '../orchestration/plan-capabilities.service.js';
+import type {OperationJournal} from '@/infrastructure/go-business/operation-receipt.client.js';
+import type {ReviewWait} from '@/modules/delegation/review-state.helper.js';
+import type {ReviewCheckpoint} from '@/modules/delegation/review-agent.client.js';
+import type {PlanProgress} from '@/modules/orchestration/plan-execution.service.js';
+import type {PlanCapabilities} from '@/modules/orchestration/plan-capabilities.service.js';
 
 import {createHash} from 'node:crypto';
 import type {
   TaskPlanStep,
   TaskPlanSnapshot,
-} from '../orchestration/orchestration.types.js';
-import type {PlanCheckpointRepository} from './plan-checkpoint.repository.js';
-import type {RunEvent} from './session.types.js';
+} from '@/modules/orchestration/orchestration.types.js';
+import type {PlanCheckpointRepository} from '@/modules/session/plan-checkpoint.repository.js';
+import type {RunEvent} from '@/modules/session/session.types.js';
 
-import {evaluateHitlGate} from '../hitl/hitl-policy.service.js';
+import {evaluateHitlGate} from '@/modules/hitl/hitl-policy.service.js';
 import {
   canonicalHitlToolName,
   type HitlPolicyRecord,
-} from '../hitl/hitl.types.js';
+} from '@/modules/hitl/hitl.types.js';
 import type {
   InteractionRequest,
   InteractionResume,
-} from '../hitl/hitl-interaction.helper.js';
+} from '@/modules/hitl/hitl-interaction.helper.js';
 
 interface SessionPlanOptions {
   review?: {

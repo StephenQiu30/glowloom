@@ -3,7 +3,7 @@ import type {Message} from '@earendil-works/pi-ai';
 import {
   evaluateMemoryWriteHygiene,
   normalizeMemoryText,
-} from './context-memory-hygiene.helper.js';
+} from '@/modules/context/context-memory-hygiene.helper.js';
 export interface StructuredSummaryJson {
   schemaVersion: 1;
   text: string;

@@ -2,11 +2,11 @@ import {expect, it, jest} from '@jest/globals';
 import {
   createRuntimePool,
   createSkillSyncPool,
-} from '../src/infrastructure/postgres/postgres-pool.factory.js';
+} from '@/infrastructure/postgres/postgres-pool.factory.js';
 import {
   PrismaService,
   type PrismaDatabaseBundle,
-} from '../src/infrastructure/prisma/prisma.service.js';
+} from '@/infrastructure/prisma/prisma.service.js';
 
 it('keeps runtime pool timeouts and UTC independent of the offline sync pool', async () => {
   const url = 'postgresql://localhost/unused';
@@ -39,7 +39,7 @@ it('only releases a Prisma bundle owned by the service', async () => {
 const redis = jest.fn().mockImplementation(() => ({quit: jest.fn()}));
 jest.unstable_mockModule('ioredis', () => ({Redis: redis}));
 const {createRedisClient} =
-  await import('../src/infrastructure/redis/redis-client.factory.js');
+  await import('@/infrastructure/redis/redis-client.factory.js');
 
 it('creates independent Redis connections with bounded request retries', () => {
   const url = 'redis://localhost';

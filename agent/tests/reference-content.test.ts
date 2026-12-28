@@ -4,9 +4,9 @@ import type {ToolResultMessage} from '@earendil-works/pi-ai';
 import {
   referenceResult,
   projectReferenceFrames,
-} from '../src/modules/tool-calling/reference-content.helper.js';
-import {ContextCompactorService} from '../src/modules/context/context-compactor.service.js';
-import {TokenBudgetService} from '../src/modules/context/token-budget.service.js';
+} from '@/modules/tool-calling/reference-content.helper.js';
+import {ContextCompactorService} from '@/modules/context/context-compactor.service.js';
+import {TokenBudgetService} from '@/modules/context/token-budget.service.js';
 
 const name = 'glowloom_media_reference_inspect';
 const image = {type: 'image', mimeType: 'image/jpeg', data: '/9j/2Q=='};

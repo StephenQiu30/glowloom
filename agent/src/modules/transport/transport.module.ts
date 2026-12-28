@@ -3,20 +3,20 @@ import {
   AGENT_APPLICATION_TOKEN,
   AGENT_HEALTH_STATE_TOKEN,
   AGENT_SERVICE_TOKEN,
-} from '../../common/injection.tokens.js';
-import type {DirectCreationAdmission} from '../../infrastructure/go-business/business-http.client.js';
-import type {AgentApplication} from '../session/session.types.js';
+} from '@/common/injection.tokens.js';
+import type {DirectCreationAdmission} from '@/infrastructure/go-business/business-http.client.js';
+import type {AgentApplication} from '@/modules/session/session.types.js';
 import {
   GatewayModule,
   type GatewayModuleOptions,
-} from '../gateway/gateway.module.js';
-import {DIRECT_CREATION_ADMISSION} from '../gateway/gateway.types.js';
-import {AgentRuntimeHttpController} from './http/agent-runtime.controller.js';
-import {AiGatewayHttpController} from './http/ai-gateway.controller.js';
+} from '@/modules/gateway/gateway.module.js';
+import {DIRECT_CREATION_ADMISSION} from '@/modules/gateway/gateway.types.js';
+import {AgentRuntimeHttpController} from '@/modules/transport/http/agent-runtime.controller.js';
+import {AiGatewayHttpController} from '@/modules/transport/http/ai-gateway.controller.js';
 import {
   HealthController,
   type HealthDrainState,
-} from './http/health.controller.js';
+} from '@/modules/transport/http/health.controller.js';
 
 export interface TransportModuleOptions {
   service: AgentApplication;

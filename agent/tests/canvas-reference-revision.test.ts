@@ -1,7 +1,7 @@
-import {referenceRevisionChoice} from '../src/modules/tool-calling/reference-revision.policy.js';
+import {referenceRevisionChoice} from '@/modules/tool-calling/reference-revision.policy.js';
 import {randomUUID} from 'node:crypto';
 import {expect, it, jest} from '@jest/globals';
-import {readCanvasSelection} from '../src/modules/delivery/canvas-drafts.helper.js';
+import {readCanvasSelection} from '@/modules/delivery/canvas-drafts.helper.js';
 
 const old = {
   canvas_id: randomUUID(),

@@ -1,37 +1,37 @@
-import type {StreamFn} from './pi-runtime.types.js';
+import type {StreamFn} from '@/modules/pi/pi-runtime.types.js';
 import type {Api, Model} from '@earendil-works/pi-ai';
 import type {Storage} from '@earendil-works/pi-durable';
-import type {RunIdentityHeaders} from '../../infrastructure/go-business/run-identity.types.js';
-import type {DomainExpert} from '../skill/skill-domains.loader.js';
-import type {GatewayOrchestratorLike} from '../gateway/gateway.types.js';
-import type {CreateGatewayModelOptions} from '../gateway/gateway.types.js';
-import type {ReasoningEffort} from '../reasoning/reasoning.types.js';
+import type {RunIdentityHeaders} from '@/infrastructure/go-business/run-identity.types.js';
+import type {DomainExpert} from '@/modules/skill/skill-domains.loader.js';
+import type {GatewayOrchestratorLike} from '@/modules/gateway/gateway.types.js';
+import type {CreateGatewayModelOptions} from '@/modules/gateway/gateway.types.js';
+import type {ReasoningEffort} from '@/modules/reasoning/reasoning.types.js';
 import {
   createOrchestratorStreamFn,
   piModelFromKey,
-} from './pi-gateway.adapter.js';
+} from '@/modules/pi/pi-gateway.adapter.js';
 import {
   createScopedPiProducer,
   type ScopedPiProducer,
   type ScopedPiStreamFactoryInput,
-} from './pi-producer.service.js';
+} from '@/modules/pi/pi-producer.service.js';
 import {
   canvasStageStepId,
   createCanvasWorkflow,
   type CanvasStageRunner,
   type CanvasWorkflow,
-} from '../orchestration/pipelines/canvas-delivery.workflow.js';
+} from '@/modules/orchestration/pipelines/canvas-delivery.workflow.js';
 import type {
   PromptRegistry,
   PromptSnapshot,
-} from '../../infrastructure/observability/prompt-registry.service.js';
+} from '@/infrastructure/observability/prompt-registry.service.js';
 import type {
   SkillRegistry,
   SkillWorkspace,
-} from '../skill/skill-definition.loader.js';
-import type {PipelineRegistry} from '../orchestration/pipelines/pipeline-engine.service.js';
-import type {ContextCompactorService} from '../context/context-compactor.service.js';
-import type {ToolPolicyService} from '../tool-calling/tool-policy.service.js';
+} from '@/modules/skill/skill-definition.loader.js';
+import type {PipelineRegistry} from '@/modules/orchestration/pipelines/pipeline-engine.service.js';
+import type {ContextCompactorService} from '@/modules/context/context-compactor.service.js';
+import type {ToolPolicyService} from '@/modules/tool-calling/tool-policy.service.js';
 
 export type DefaultStreamFactory = (
   identity: RunIdentityHeaders,
@@ -40,7 +40,7 @@ export type DefaultStreamFactory = (
 ) => {descriptor: Model<Api>; streamFn: StreamFn};
 
 export interface AgentTeamOptions {
-  defaultModel: string;
+  defaultModel?: string | undefined;
   prompts: PromptRegistry;
   skills: SkillRegistry;
   pipelines: PipelineRegistry;
@@ -146,6 +146,11 @@ export function createAgentTeam(options: AgentTeamOptions): AgentTeam {
           return options.defaultStreamFactory(identity, modelOptions, input);
         }
         if (orchestrator) {
+          if (!modelKey) {
+            throw new Error(
+              'Missing modelKey: provide model_key in the run manifest or set GLOWLOOM_AGENT_DEFAULT_MODEL',
+            );
+          }
           return {
             descriptor: piModelFromKey(modelKey),
             streamFn: createOrchestratorStreamFn(orchestrator, {

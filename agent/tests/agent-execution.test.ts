@@ -2,33 +2,33 @@ import type {JsonObject} from '@earendil-works/pi-ai';
 import {it, expect, jest} from '@jest/globals';
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
-import {createAgentTeam} from '../src/modules/pi/pi-team.service.js';
-import type {GatewayOrchestratorService} from '../src/modules/gateway/gateway-orchestrator.service.js';
+import {createAgentTeam} from '@/modules/pi/pi-team.service.js';
+import type {GatewayOrchestratorService} from '@/modules/gateway/gateway-orchestrator.service.js';
 import {
   assistantMessage,
   piModelFromKey,
-} from '../src/modules/pi/pi-gateway.adapter.js';
+} from '@/modules/pi/pi-gateway.adapter.js';
 import type {
   GatewayTextInput,
   GatewayTextResult,
-} from '../src/modules/gateway/gateway.types.js';
-import {ToolOrchestratorService} from '../src/modules/tool-calling/tool-orchestrator.service.js';
+} from '@/modules/gateway/gateway.types.js';
+import {ToolOrchestratorService} from '@/modules/tool-calling/tool-orchestrator.service.js';
 import {
   skillWorkspace,
   pinnedSkillSchema,
   skillToolScope,
-} from '../src/modules/skill/skill-definition.loader.js';
-import {ToolPolicyService} from '../src/modules/tool-calling/tool-policy.service.js';
+} from '@/modules/skill/skill-definition.loader.js';
+import {ToolPolicyService} from '@/modules/tool-calling/tool-policy.service.js';
 import {
   ReasoningProgress,
   InlineThinkingFilter,
-} from '../src/modules/reasoning/reasoning-sanitizer.service.js';
-import {SkillParserService} from '../src/modules/skill/skill-parser.service.js';
-import {dynamicSkillToDomainSnapshot} from '../src/modules/skill/skill-contract.adapter.js';
-import {createAgentLogger} from '../src/infrastructure/observability/agent-logger.factory.js';
-import {PromptRegistry} from '../src/infrastructure/observability/prompt-registry.service.js';
-import {PipelineRegistry} from '../src/modules/orchestration/pipelines/pipeline-engine.service.js';
-import {SkillRegistry} from '../src/modules/skill/skill-definition.loader.js';
+} from '@/modules/reasoning/reasoning-sanitizer.service.js';
+import {SkillParserService} from '@/modules/skill/skill-parser.service.js';
+import {dynamicSkillToDomainSnapshot} from '@/modules/skill/skill-contract.adapter.js';
+import {createAgentLogger} from '@/infrastructure/observability/agent-logger.factory.js';
+import {PromptRegistry} from '@/infrastructure/observability/prompt-registry.service.js';
+import {PipelineRegistry} from '@/modules/orchestration/pipelines/pipeline-engine.service.js';
+import {SkillRegistry} from '@/modules/skill/skill-definition.loader.js';
 const identity = {
   runId: randomUUID(),
   actorId: randomUUID(),

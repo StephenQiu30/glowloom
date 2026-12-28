@@ -5,8 +5,8 @@ import {
   canAnswerFromTurn,
   canOmitDefaultSkills,
   prepareRunInput,
-} from '../src/modules/session/run-input.helper.js';
-import {observeInput} from '../src/modules/context/input-observation.helper.js';
+} from '@/modules/session/run-input.helper.js';
+import {observeInput} from '@/modules/context/input-observation.helper.js';
 
 const id = randomUUID();
 it('only skips automatic skill pinning for unassisted writing from the current message', () => {

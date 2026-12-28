@@ -1,5 +1,8 @@
 import {Injectable} from '@nestjs/common';
-import type {ReasoningEffort, ReasoningPolicyInput} from './reasoning.types.js';
+import type {
+  ReasoningEffort,
+  ReasoningPolicyInput,
+} from '@/modules/reasoning/reasoning.types.js';
 
 const DEFAULT_BUDGET_BY_EFFORT: Record<ReasoningEffort, number> = {
   none: 0,

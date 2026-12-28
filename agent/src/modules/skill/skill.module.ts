@@ -1,10 +1,10 @@
 import {Module, type DynamicModule, type OnModuleInit} from '@nestjs/common';
-import {FsSkillProvider} from './providers/fs-skill.provider.js';
-import {SkillParserService} from './skill-parser.service.js';
+import {FsSkillProvider} from '@/modules/skill/providers/fs-skill.provider.js';
+import {SkillParserService} from '@/modules/skill/skill-parser.service.js';
 import {
   DynamicSkillRegistryService,
   type SkillRegistryOptions,
-} from './skill-registry.service.js';
+} from '@/modules/skill/skill-registry.service.js';
 
 export interface SkillModuleOptions {
   builtinDirs: readonly string[];

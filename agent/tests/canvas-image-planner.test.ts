@@ -1,11 +1,11 @@
 import {expect, it, jest} from '@jest/globals';
 import {randomUUID} from 'node:crypto';
-import {canvasImagePlanner} from '../src/modules/mcp/canvas-image-planner.helper.js';
-import {requestedImageFrame} from '../src/modules/tool-calling/media-turn.policy.js';
+import {canvasImagePlanner} from '@/modules/mcp/canvas-image-planner.helper.js';
+import {requestedImageFrame} from '@/modules/tool-calling/media-turn.policy.js';
 import {
   bindSingleImage,
   executable,
-} from '../src/modules/mcp/media-result-reference.helper.js';
+} from '@/modules/mcp/media-result-reference.helper.js';
 
 const model = {
   Key: 'portrait',

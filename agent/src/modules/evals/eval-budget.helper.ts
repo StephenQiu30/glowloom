@@ -1,6 +1,7 @@
 import {randomUUID} from 'node:crypto';
+import {AGENT_RUNTIME_DEFAULTS} from '@/config/agent-defaults.config.js';
 import {z} from 'zod';
-import type {RegisteredGrader} from './eval.types.js';
+import type {RegisteredGrader} from '@/modules/evals/eval.types.js';
 
 export class EvalStop extends Error {
   constructor(readonly code: string) {
@@ -86,7 +87,7 @@ export const rubricJudge: RegisteredGrader = {
       maxOutputTokens: output,
       reasoningEffort: 'none',
       temperature: judgeConfig.temperature,
-      timeoutMs: 30000,
+      timeoutMs: AGENT_RUNTIME_DEFAULTS.evalJudgeTimeoutMs,
     });
     const billed = usage.safeParse(response.usage);
     if (!billed.success) throw new EvalStop('judge_usage_unknown');

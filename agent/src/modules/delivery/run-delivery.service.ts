@@ -8,15 +8,15 @@ import {
   requestsStoryboard,
   storyboardDiscussion,
   type TurnLimit,
-} from '../tool-calling/media-turn.policy.js';
-import {CitationVerifierService} from '../context/citation-verifier.service.js';
-import type {RunTools} from '../mcp/run-tools.service.js';
+} from '@/modules/tool-calling/media-turn.policy.js';
+import {CitationVerifierService} from '@/modules/context/citation-verifier.service.js';
+import type {RunTools} from '@/modules/mcp/run-tools.service.js';
 import {
   DomainError,
   type DomainSnapshot,
-} from '../skill/skill-domains.loader.js';
-import type {PinnedSkill} from '../skill/skill-definition.loader.js';
-import type {DeliveryRegistryService} from './delivery-registry.service.js';
+} from '@/modules/skill/skill-domains.loader.js';
+import type {PinnedSkill} from '@/modules/skill/skill-definition.loader.js';
+import type {DeliveryRegistryService} from '@/modules/delivery/delivery-registry.service.js';
 import {
   type recoverDraft,
   type ScriptExcerptPin,
@@ -29,7 +29,7 @@ import {
   orderedShotChanges,
   validShotList,
   writeCanvasDrafts,
-} from './canvas-drafts.helper.js';
+} from '@/modules/delivery/canvas-drafts.helper.js';
 
 type CanvasTarget = {canvas_id: string; source_run_id: string};
 const citationVerifier = new CitationVerifierService();

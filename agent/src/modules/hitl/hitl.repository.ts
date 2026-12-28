@@ -1,9 +1,9 @@
 import {isDeepStrictEqual} from 'node:util';
 import {randomUUID} from 'node:crypto';
 import {Inject, Injectable, Optional} from '@nestjs/common';
-import {AgentError} from '../../common/errors/agent.errors.js';
-import type {Prisma} from '../../generated/prisma/client.js';
-import {PrismaService} from '../../infrastructure/prisma/prisma.service.js';
+import {AgentError} from '@/common/errors/agent.errors.js';
+import type {Prisma} from '@/generated/prisma/client.js';
+import {PrismaService} from '@/infrastructure/prisma/prisma.service.js';
 import {
   canonicalHitlToolName,
   interruptActionSchema,
@@ -23,7 +23,7 @@ import {
   type InterruptSchemaSpec,
   type InterruptStatus,
   type UpsertHitlPolicyInput,
-} from './hitl.types.js';
+} from '@/modules/hitl/hitl.types.js';
 
 const DEFAULT_GLOBAL_POLICY: HitlPolicyRecord = {
   id: '00000000-0000-4000-8000-000000000001',

@@ -1,6 +1,6 @@
 import {z} from 'zod';
-import type {HttpClientService} from '../http/http-client.service.js';
-import type {BusinessClientConfig} from './business-client.config.js';
+import type {HttpClientService} from '@/infrastructure/http/http-client.service.js';
+import type {BusinessClientConfig} from '@/infrastructure/go-business/business-client.config.js';
 
 // The business credential never leaves the authority. Each authorized Canvas
 // request obtains its own short-lived grant for this run.

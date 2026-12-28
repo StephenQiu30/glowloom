@@ -1,8 +1,8 @@
 import {Module} from '@nestjs/common';
-import {ReasoningModule} from '../reasoning/reasoning.module.js';
-import {ContextAssemblerService} from './context-assembler.service.js';
-import {ContextCompactorService} from './context-compactor.service.js';
-import {TokenBudgetService} from './token-budget.service.js';
+import {ReasoningModule} from '@/modules/reasoning/reasoning.module.js';
+import {ContextAssemblerService} from '@/modules/context/context-assembler.service.js';
+import {ContextCompactorService} from '@/modules/context/context-compactor.service.js';
+import {TokenBudgetService} from '@/modules/context/token-budget.service.js';
 
 @Module({
   imports: [ReasoningModule],

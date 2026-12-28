@@ -132,6 +132,38 @@ export function getVideoProtocolProfile(
     : undefined;
 }
 
+export interface AudioProtocolProfile {
+  readonly adapter: string;
+  readonly omniPromptPath: string;
+  readonly sseStreamPath: string;
+  readonly apiKeyHeader: string;
+  readonly requestIdHeader: string;
+  readonly resourceIdHeader: string;
+  readonly usageReturnHeader: string;
+}
+
+const AUDIO_PROTOCOL_PROFILES: Readonly<Record<string, AudioProtocolProfile>> =
+  {
+    volcengine_speech: {
+      adapter: 'volcengine_speech',
+      omniPromptPath: '/tts/create',
+      sseStreamPath: '/tts/unidirectional/sse',
+      apiKeyHeader: 'X-Api-Key',
+      requestIdHeader: 'X-Api-Request-Id',
+      resourceIdHeader: 'X-Api-Resource-Id',
+      usageReturnHeader: 'X-Control-Require-Usage-Tokens-Return',
+    },
+  };
+
+export function getAudioProtocolProfile(
+  adapter: string,
+): AudioProtocolProfile | undefined {
+  const key = adapter.trim().toLowerCase();
+  return Object.hasOwn(AUDIO_PROTOCOL_PROFILES, key)
+    ? AUDIO_PROTOCOL_PROFILES[key]
+    : undefined;
+}
+
 export function getNativeMediaProfile(
   adapter: string,
 ): NativeMediaProfile | undefined {

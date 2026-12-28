@@ -25,15 +25,15 @@ import {
   type TaskId,
   type UsageState,
 } from '@earendil-works/pi-durable';
-import {ApprovalDecisionSignal} from './harness-extensions.factory.js';
-import type {GlowloomModelBindingContext} from './gateway-models.adapter.js';
-import {extractAssistantText} from './harness-event-projector.helper.js';
+import {ApprovalDecisionSignal} from '@/modules/harness/harness-extensions.factory.js';
+import type {GlowloomModelBindingContext} from '@/modules/harness/gateway-models.adapter.js';
+import {extractAssistantText} from '@/modules/harness/harness-event-projector.helper.js';
 import {
   openHarnessStorage,
   type HarnessStorageConfig,
-} from './harness-storage.factory.js';
+} from '@/modules/harness/harness-storage.factory.js';
 
-import {SessionIndexDoc} from '../../common/pi-contract.types.js';
+import {SessionIndexDoc} from '@/common/pi-contract.types.js';
 export {SessionIndexDoc};
 export type {EntryId, HarnessStorageConfig, TaskId};
 

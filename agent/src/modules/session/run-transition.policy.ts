@@ -1,5 +1,5 @@
-import {AgentError} from '../../common/errors/agent.errors.js';
-import type {RunStatus} from './run-status.types.js';
+import {AgentError} from '@/common/errors/agent.errors.js';
+import type {RunStatus} from '@/modules/session/run-status.types.js';
 
 export type DeclinedAction = 'reject' | 'cancel' | 'stop';
 export type ApprovalDecision = 'approve' | DeclinedAction | 'ignore';

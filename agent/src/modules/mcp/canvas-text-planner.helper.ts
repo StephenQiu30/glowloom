@@ -1,10 +1,10 @@
 import {z} from 'zod';
-import {findToolByCanonicalName} from '../tool-calling/tool-capability.policy.js';
-import {canvasDraftLengthHint} from '../tool-calling/media-turn.policy.js';
-import {canvasReadData} from '../tool-calling/canvas-read-projection.helper.js';
-import {readDetails} from '../tool-calling/canvas-receipt.helper.js';
-import type {CanvasTextReference} from './canvas-image-quote.helper.js';
-import {executable} from './media-result-reference.helper.js';
+import {findToolByCanonicalName} from '@/modules/tool-calling/tool-capability.policy.js';
+import {canvasDraftLengthHint} from '@/modules/tool-calling/media-turn.policy.js';
+import {canvasReadData} from '@/modules/tool-calling/canvas-read-projection.helper.js';
+import {readDetails} from '@/modules/tool-calling/canvas-receipt.helper.js';
+import type {CanvasTextReference} from '@/modules/mcp/canvas-image-quote.helper.js';
+import {executable} from '@/modules/mcp/media-result-reference.helper.js';
 
 export const canvasTextDraft = z.strictObject({
   title: z.string().trim().min(1).max(128),

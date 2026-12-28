@@ -1,8 +1,11 @@
 import type {Message} from '@earendil-works/pi-ai';
 import {z} from 'zod';
-import type {HistoryTurn} from '../context/summary-source.helper.js';
-import {piTurnSchema} from './pi-conversation.helper.js';
-import {assistantMessage, piModelFromKey} from './pi-gateway.adapter.js';
+import type {HistoryTurn} from '@/modules/context/summary-source.helper.js';
+import {piTurnSchema} from '@/modules/pi/pi-conversation.helper.js';
+import {
+  assistantMessage,
+  piModelFromKey,
+} from '@/modules/pi/pi-gateway.adapter.js';
 
 const stored = z.object({
   version: z.literal(1),

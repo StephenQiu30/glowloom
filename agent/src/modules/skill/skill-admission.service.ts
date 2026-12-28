@@ -1,11 +1,11 @@
 import {z} from 'zod';
-import {AgentError} from '../../common/errors/agent.errors.js';
-import type {PinnedSkill} from './skill-definition.loader.js';
-import type {DynamicSkillPackage} from './skill.types.js';
+import {AgentError} from '@/common/errors/agent.errors.js';
+import type {PinnedSkill} from '@/modules/skill/skill-definition.loader.js';
+import type {DynamicSkillPackage} from '@/modules/skill/skill.types.js';
 import {
   dynamicSkillToDomainSnapshot,
   hasRuntimeContract,
-} from './skill-contract.adapter.js';
+} from '@/modules/skill/skill-contract.adapter.js';
 import {
   checkDomainSelection,
   domainSelectionSchema,
@@ -13,12 +13,12 @@ import {
   validateDomainValue,
   studioContext,
   type DomainSnapshot,
-} from './skill-domains.loader.js';
-import {resolveBuiltinSkills} from './skill-catalog.service.js';
+} from '@/modules/skill/skill-domains.loader.js';
+import {resolveBuiltinSkills} from '@/modules/skill/skill-catalog.service.js';
 import {
   matchStudioSkill,
   type DynamicSkillRegistryService,
-} from './skill-registry.service.js';
+} from '@/modules/skill/skill-registry.service.js';
 
 export async function resolveAdmissionSkills(input: {
   registry: Pick<DynamicSkillRegistryService, 'discover'>;

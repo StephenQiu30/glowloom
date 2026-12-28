@@ -3,16 +3,16 @@ import {describe, expect, it, jest} from '@jest/globals';
 import {
   evaluateMemoryWriteHygiene,
   sanitizeSummaryDecisions,
-} from '../src/modules/context/context-memory-hygiene.helper.js';
-import {EvalCaptureService} from '../src/modules/evals/eval-capture.service.js';
-import {EvalRepository} from '../src/modules/evals/eval.repository.js';
-import {EvalRunnerService} from '../src/modules/evals/eval-runner.service.js';
-import {GraderRegistryService} from '../src/modules/evals/grader-registry.service.js';
-import {HitlCheckpointService} from '../src/modules/hitl/hitl-checkpoint.service.js';
-import {HitlPolicyEngineService} from '../src/modules/hitl/hitl-policy.service.js';
-import {HitlRepository} from '../src/modules/hitl/hitl.repository.js';
-import type {GatewayTextGenerator} from '../src/modules/orchestration/orchestration.types.js';
-import {CitationVerifierService} from '../src/modules/context/citation-verifier.service.js';
+} from '@/modules/context/context-memory-hygiene.helper.js';
+import {EvalCaptureService} from '@/modules/evals/eval-capture.service.js';
+import {EvalRepository} from '@/modules/evals/eval.repository.js';
+import {EvalRunnerService} from '@/modules/evals/eval-runner.service.js';
+import {GraderRegistryService} from '@/modules/evals/grader-registry.service.js';
+import {HitlCheckpointService} from '@/modules/hitl/hitl-checkpoint.service.js';
+import {HitlPolicyEngineService} from '@/modules/hitl/hitl-policy.service.js';
+import {HitlRepository} from '@/modules/hitl/hitl.repository.js';
+import type {GatewayTextGenerator} from '@/modules/orchestration/orchestration.types.js';
+import {CitationVerifierService} from '@/modules/context/citation-verifier.service.js';
 
 describe('Design 58 M1: Unified HITL Kernel (Policy, Interrupts, Checkpoint & Resume)', () => {
   it('enforces Tier 2 hard guardrails across all modes and rejects Tier 2 auto-approval config', async () => {

@@ -1,11 +1,13 @@
 import {z} from 'zod';
-import {runIdentifier} from '../../infrastructure/identity/run-identifier.helper.js';
-import {canvasImageDraft} from '../mcp/canvas-image-planner.helper.js';
-import {canvasTextDraft} from '../mcp/canvas-text-planner.helper.js';
-import {executable} from '../mcp/media-result-reference.helper.js';
-import type {RunLoopBudget} from '../pi/run-loop-budget.service.js';
-import {canvasReadData} from '../tool-calling/canvas-read-projection.helper.js';
-import {canvasSceneContext} from '../tool-calling/canvas-receipt.helper.js';
+import {isMcpToolError} from '@/common/mcp-envelope.helper.js';
+import {findToolByCanonicalName} from '@/modules/tool-calling/tool-capability.policy.js';
+import {runIdentifier} from '@/infrastructure/identity/run-identifier.helper.js';
+import {canvasImageDraft} from '@/modules/mcp/canvas-image-planner.helper.js';
+import {canvasTextDraft} from '@/modules/mcp/canvas-text-planner.helper.js';
+import {executable} from '@/modules/mcp/media-result-reference.helper.js';
+import type {RunLoopBudget} from '@/modules/pi/run-loop-budget.service.js';
+import {canvasReadData} from '@/modules/tool-calling/canvas-read-projection.helper.js';
+import {canvasSceneContext} from '@/modules/tool-calling/canvas-receipt.helper.js';
 
 type StudioCanvas = {
   runId: string;
@@ -81,8 +83,9 @@ export async function prepareStudioCanvas(
   const {kind, tools, signal, budget, publish, runId, canvasId} = input;
   const attempt = runIdentifier(runId, 'studio:canvas');
   const tool = (name: string) => {
-    const key = Object.hasOwn(tools, name) ? name : 'glowloom_' + name;
-    const fn = tools[key];
+    const found = findToolByCanonicalName(tools, name);
+    const key = found?.key ?? name;
+    const fn = found?.tool;
     if (!executable(fn) || ('requireApproval' in fn && fn.requireApproval))
       throw new Error('studio_tool_unavailable');
     return async (data: unknown, extra: Record<string, unknown> = {}) => {
@@ -106,8 +109,7 @@ export async function prepareStudioCanvas(
           ...extra,
         });
         signal.throwIfAborted();
-        if (z.object({isError: z.literal(true)}).safeParse(output).success)
-          throw new Error('studio_tool_failed');
+        if (isMcpToolError(output)) throw new Error('studio_tool_failed');
         failed = false;
         return output;
       } finally {

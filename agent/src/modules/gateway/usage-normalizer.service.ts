@@ -1,5 +1,5 @@
 import {Injectable} from '@nestjs/common';
-import type {GatewayNormalizedUsage} from './gateway.types.js';
+import type {GatewayNormalizedUsage} from '@/modules/gateway/gateway.types.js';
 
 function isTokenCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;

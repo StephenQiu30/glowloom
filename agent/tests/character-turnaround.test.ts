@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {expect, it} from '@jest/globals';
-import {resolveAdmissionSkills} from '../src/modules/skill/skill-admission.service.js';
-import {mediaPlanningContext} from '../src/modules/session/media-planning.helper.js';
+import {resolveAdmissionSkills} from '@/modules/skill/skill-admission.service.js';
+import {mediaPlanningContext} from '@/modules/session/media-planning.helper.js';
 
 const target = {
   entry_id: randomUUID(),

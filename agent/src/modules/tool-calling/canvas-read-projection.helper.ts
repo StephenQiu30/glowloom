@@ -1,34 +1,26 @@
-import {canvasRevision} from './canvas-receipt.helper.js';
+import {
+  asRecord,
+  isMcpToolError,
+  parseMcpCompletedReceipt,
+  readMcpStructuredContent,
+  type UnknownRecord,
+} from '@/common/mcp-envelope.helper.js';
+import {canvasRevision} from '@/modules/tool-calling/canvas-receipt.helper.js';
+
+export {asRecord, type UnknownRecord};
 
 export const MAX_CANVAS_VIEW_BYTES = 39_000;
 const MAX_INLINE_FIELD_BYTES = 1_500;
-
-export type UnknownRecord = Record<string, unknown>;
-
-export function asRecord(value: unknown): UnknownRecord | undefined {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? (value as UnknownRecord)
-    : undefined;
-}
 
 // Go MCP wraps a completed business read in a text receipt; direct harness
 // callers already return the graph itself.
 export function canvasReadData(value: unknown): UnknownRecord | undefined {
   const record = asRecord(value);
-  if (!record || record.isError === true) return undefined;
-  const structured = asRecord(record.structuredContent);
+  if (!record || isMcpToolError(record)) return undefined;
+  const structured = asRecord(readMcpStructuredContent(record));
   if (structured) return structured;
   if (!Array.isArray(record.content)) return record;
-  const first = asRecord(record.content[0]);
-  if (typeof first?.text !== 'string') return undefined;
-  try {
-    const receipt = asRecord(JSON.parse(first.text));
-    return receipt?.status === 'completed'
-      ? asRecord(receipt.result)
-      : undefined;
-  } catch {
-    return undefined;
-  }
+  return parseMcpCompletedReceipt(record);
 }
 
 export function extractRevision(payload: unknown): number | undefined {

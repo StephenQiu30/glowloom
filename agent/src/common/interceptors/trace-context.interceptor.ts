@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import type {FastifyRequest} from 'fastify';
 import {Observable} from 'rxjs';
-import {runWithTraceContext} from '../../infrastructure/observability/trace-context.store.js';
+import {runWithTraceContext} from '@/infrastructure/observability/trace-context.store.js';
 
 @Injectable()
 export class TraceContextInterceptor implements NestInterceptor {

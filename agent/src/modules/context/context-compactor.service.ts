@@ -1,19 +1,20 @@
+import {canonicalToolName} from '@/modules/tool-calling/tool-capability.policy.js';
 import {
   mergeSummaries,
   summarizeSource,
   type HistoryTurn,
   type MemorySource,
   type StructuredSummaryJson,
-} from './summary-source.helper.js';
-import {AgentError} from '../../common/errors/agent.errors.js';
+} from '@/modules/context/summary-source.helper.js';
+import {AgentError} from '@/common/errors/agent.errors.js';
 import {Injectable} from '@nestjs/common';
 import {createHash} from 'node:crypto';
 import type {Message, ToolResultMessage} from '@earendil-works/pi-ai';
 import type {
   ActiveSummaryRecord,
   ContextMemoryRepository,
-} from './context-memory.repository.js';
-import {TokenBudgetService} from './token-budget.service.js';
+} from '@/modules/context/context-memory.repository.js';
+import {TokenBudgetService} from '@/modules/context/token-budget.service.js';
 
 const PROTECTED_TAIL_MESSAGES = 6;
 const MAX_FOLDED_TOOL_CHARS = 400;
@@ -184,7 +185,7 @@ export class ContextCompactorService {
           m.content.some(p => p.type === 'image')) ||
         (m.role === 'toolResult' &&
           !m.isError &&
-          /^(?:glowloom_)?media_reference_inspect$/.test(m.toolName)),
+          canonicalToolName(m.toolName) === 'media_reference_inspect'),
     );
 
     // Only drop complete historical turns. Keep the current request and

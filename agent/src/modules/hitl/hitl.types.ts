@@ -3,9 +3,9 @@ import {
   canonicalToolName,
   isBillableTool,
   TIER2_PROTECTED_TOOLS,
-} from '../tool-calling/tool-capability.policy.js';
+} from '@/modules/tool-calling/tool-capability.policy.js';
 export {TIER2_PROTECTED_TOOLS};
-import type {TaskPlanSnapshot} from '../orchestration/orchestration.types.js';
+import type {TaskPlanSnapshot} from '@/modules/orchestration/orchestration.types.js';
 
 export const interruptKindSchema = z.enum([
   'clarification',

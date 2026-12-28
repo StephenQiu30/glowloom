@@ -2,9 +2,9 @@ import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {z} from 'zod';
 import {describe, expect, it} from '@jest/globals';
-import {HttpClientService} from '../src/infrastructure/http/http-client.service.js';
-import {UpstreamHttpError} from '../src/infrastructure/http/http.errors.js';
-import {runWithTraceContext} from '../src/infrastructure/observability/trace-context.store.js';
+import {HttpClientService} from '@/infrastructure/http/http-client.service.js';
+import {UpstreamHttpError} from '@/infrastructure/http/http.errors.js';
+import {runWithTraceContext} from '@/infrastructure/observability/trace-context.store.js';
 
 describe('Outbound HttpClientService (undici)', () => {
   it('propagates AsyncLocalStorage traceparent, validates JSON via Zod, and rejects redirects (SSRF guard)', async () => {

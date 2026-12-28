@@ -1,18 +1,18 @@
-import {canvasGrantHeaders} from './canvas-grant.client.js';
+import {canvasGrantHeaders} from '@/infrastructure/go-business/canvas-grant.client.js';
 import {
   operationCheckpoint,
   sceneProjectionDigest,
   lookupOperation,
   type OperationJournal,
   type OperationCheckpoint,
-} from './operation-receipt.client.js';
+} from '@/infrastructure/go-business/operation-receipt.client.js';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import {z} from 'zod';
-import {HttpClientService} from '../http/http-client.service.js';
-import type {RunIdentityHeaders} from './run-identity.types.js';
+import {HttpClientService} from '@/infrastructure/http/http-client.service.js';
+import type {RunIdentityHeaders} from '@/infrastructure/go-business/run-identity.types.js';
 
-import type {BusinessClientConfig} from './business-client.config.js';
+import type {BusinessClientConfig} from '@/infrastructure/go-business/business-client.config.js';
 
 const capabilityKey = 'glowloom.dev/capability';
 const capabilitySchema = z.strictObject({

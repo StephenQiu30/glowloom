@@ -1,10 +1,10 @@
 import {z} from 'zod';
-import {canvasGrantHeaders} from '../../infrastructure/go-business/canvas-grant.client.js';
-import type {BusinessMcpConfig} from '../../infrastructure/go-business/business-mcp.client.js';
-import type {OperationCheckpoint} from '../../infrastructure/go-business/operation-receipt.client.js';
-import {AGENT_RUNTIME_DEFAULTS} from '../../config/agent-defaults.config.js';
-import {HttpClientService} from '../../infrastructure/http/http-client.service.js';
-import {UpstreamHttpError} from '../../infrastructure/http/http.errors.js';
+import {canvasGrantHeaders} from '@/infrastructure/go-business/canvas-grant.client.js';
+import type {BusinessMcpConfig} from '@/infrastructure/go-business/business-mcp.client.js';
+import type {OperationCheckpoint} from '@/infrastructure/go-business/operation-receipt.client.js';
+import {AGENT_RUNTIME_DEFAULTS} from '@/config/agent-defaults.config.js';
+import {HttpClientService} from '@/infrastructure/http/http-client.service.js';
+import {UpstreamHttpError} from '@/infrastructure/http/http.errors.js';
 
 const base = '/internal/canvas-a2a';
 const skill = 'resolve-image-target';

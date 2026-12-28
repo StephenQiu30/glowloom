@@ -11,8 +11,8 @@ import {
   getBuiltinProviders,
   type BuiltinProvider,
 } from '@earendil-works/pi-ai/providers/all';
-import {HttpClientService} from '../../infrastructure/http/http-client.service.js';
-import {resolveBuiltinProviders} from './pi-ai-model.adapter.js';
+import {HttpClientService} from '@/infrastructure/http/http-client.service.js';
+import {resolveBuiltinProviders} from '@/modules/gateway/pi-ai-model.adapter.js';
 
 export interface PiCatalogPriceReference {
   currency: string;

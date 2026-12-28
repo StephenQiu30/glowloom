@@ -1,4 +1,4 @@
-import {PauseRequested} from '../../common/errors/agent.errors.js';
+import {PauseRequested} from '@/common/errors/agent.errors.js';
 import {z} from 'zod';
 
 export const reviewWaitSchema = z.strictObject({

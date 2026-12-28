@@ -1,5 +1,5 @@
 import {expect, it} from '@jest/globals';
-import {sceneSurface} from '../src/modules/mcp/canvas-node-actions.helper.js';
+import {sceneSurface} from '@/modules/mcp/canvas-node-actions.helper.js';
 const create = {
   version: 1,
   kind: 'create',

@@ -1,22 +1,22 @@
-import {terminalReview} from '../delegation/review-state.helper.js';
+import {terminalReview} from '@/modules/delegation/review-state.helper.js';
 import {
   reviewCheckpoint,
   remoteCheckpoint,
   type ReviewCheckpoint,
-} from '../delegation/review-agent.client.js';
-import type {OperationCheckpoint} from '../../infrastructure/go-business/operation-receipt.client.js';
-import type {Prisma, PrismaClient} from '../../generated/prisma/client.js';
+} from '@/modules/delegation/review-agent.client.js';
+import type {OperationCheckpoint} from '@/infrastructure/go-business/operation-receipt.client.js';
+import type {Prisma, PrismaClient} from '@/generated/prisma/client.js';
 import type {
   TaskPlanSnapshot,
   TaskPlanStep,
-} from '../orchestration/orchestration.types.js';
-import {asRecord} from './session-identity.helper.js';
+} from '@/modules/orchestration/orchestration.types.js';
+import {asRecord} from '@/modules/session/session-identity.helper.js';
 import {
   planProgress,
   planStepProgress,
   partialDelivery,
-} from './plan-progress.helper.js';
-import type {RunEvent, StartRunInput} from './session.types.js';
+} from '@/modules/session/plan-progress.helper.js';
+import type {RunEvent, StartRunInput} from '@/modules/session/session.types.js';
 
 type Append = (
   tx: Prisma.TransactionClient,

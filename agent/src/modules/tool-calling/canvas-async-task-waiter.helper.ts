@@ -1,6 +1,9 @@
 import {setTimeout as delay} from 'node:timers/promises';
-import {resolveToolEffect} from './tool-policy.service.js';
-import {asRecord, type UnknownRecord} from './canvas-read-projection.helper.js';
+import {resolveToolEffect} from '@/modules/tool-calling/tool-policy.service.js';
+import {
+  asRecord,
+  type UnknownRecord,
+} from '@/modules/tool-calling/canvas-read-projection.helper.js';
 
 const DEFAULT_WAIT_SLICE_MS = 25_000;
 const DEFAULT_MAX_WAIT_MS = 120_000;

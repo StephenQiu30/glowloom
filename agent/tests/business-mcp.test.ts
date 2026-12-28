@@ -1,14 +1,14 @@
 import {randomUUID} from 'node:crypto';
 import {createServer} from 'node:http';
 import type {AddressInfo} from 'node:net';
-import {operationCheckpoint} from '../src/infrastructure/go-business/operation-receipt.client.js';
-import {runIdentifier} from '../src/infrastructure/identity/run-identifier.helper.js';
+import {operationCheckpoint} from '@/infrastructure/go-business/operation-receipt.client.js';
+import {runIdentifier} from '@/infrastructure/identity/run-identifier.helper.js';
 import {expect, it} from '@jest/globals';
 import {
   OfficialMcpClient,
   type McpClientOptions,
-} from '../src/infrastructure/go-business/business-mcp.client.js';
-import {observeStepToolExecution} from '../src/modules/tool-calling/step-execution.service.js';
+} from '@/infrastructure/go-business/business-mcp.client.js';
+import {observeStepToolExecution} from '@/modules/tool-calling/step-execution.service.js';
 
 const capability = {
   capability_id: 'script_save',

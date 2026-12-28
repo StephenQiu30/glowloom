@@ -1,4 +1,4 @@
-import {DomainError} from '../skill/skill-domains.loader.js';
+import {DomainError} from '@/modules/skill/skill-domains.loader.js';
 
 const inputKinds = {
   destination: '目标画布',

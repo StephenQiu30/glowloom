@@ -1,8 +1,8 @@
-import {asRecord} from './session-identity.helper.js';
+import {asRecord} from '@/modules/session/session-identity.helper.js';
 import type {
   TaskPlanSnapshot,
   TaskPlanStep,
-} from '../orchestration/orchestration.types.js';
+} from '@/modules/orchestration/orchestration.types.js';
 
 export function planStepProgress(step: TaskPlanStep) {
   return {

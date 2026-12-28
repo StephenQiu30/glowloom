@@ -1,12 +1,12 @@
 import {expect, it, jest} from '@jest/globals';
 import {randomUUID} from 'node:crypto';
-import {prepareStudioCanvas} from '../src/modules/agent/studio-canvas-delivery.helper.js';
+import {prepareStudioCanvas} from '@/modules/agent/studio-canvas-delivery.helper.js';
 import {
   canvasContinuationPlanner,
   canvasTextPlanner,
-} from '../src/modules/mcp/canvas-text-planner.helper.js';
-import {canvasImagePlanner} from '../src/modules/mcp/canvas-image-planner.helper.js';
-import {RunLoopBudget} from '../src/modules/pi/run-loop-budget.service.js';
+} from '@/modules/mcp/canvas-text-planner.helper.js';
+import {canvasImagePlanner} from '@/modules/mcp/canvas-image-planner.helper.js';
+import {RunLoopBudget} from '@/modules/pi/run-loop-budget.service.js';
 
 const body = {title: '检票员', text: '磨旧的袖口滑落，露出铜钥匙。'};
 const owner = randomUUID();

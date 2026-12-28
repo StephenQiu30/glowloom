@@ -3,7 +3,7 @@ import {
   getBuiltinModels,
   getBuiltinProviders,
 } from '@earendil-works/pi-ai/providers/all';
-import {AGENT_RUNTIME_DEFAULTS} from '../../config/agent-defaults.config.js';
+import {AGENT_RUNTIME_DEFAULTS} from '@/config/agent-defaults.config.js';
 
 export interface TokenBudgetConfig {
   contextWindow: number;

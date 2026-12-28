@@ -1,11 +1,11 @@
 import {randomUUID} from 'node:crypto';
 import {Inject, Injectable, Optional} from '@nestjs/common';
-import type {RedisQuotaClient} from '../../infrastructure/redis/redis-client.factory.js';
+import type {RedisQuotaClient} from '@/infrastructure/redis/redis-client.factory.js';
 import {
   GATEWAY_REDIS_TOKEN,
   type GatewayCandidateChannel,
   type RouteFailureCategory,
-} from './gateway.types.js';
+} from '@/modules/gateway/gateway.types.js';
 
 export interface RouteLease {
   candidate: GatewayCandidateChannel;

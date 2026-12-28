@@ -4,26 +4,26 @@ import type {
   SimpleStreamOptions,
 } from '@earendil-works/pi-ai';
 import {z} from 'zod';
-import {HttpClientService} from '../../infrastructure/http/http-client.service.js';
-import type {ReasoningEffort} from '../reasoning/reasoning.types.js';
-import {getTextDriverProfile} from './text-driver-profile.helper.js';
+import {HttpClientService} from '@/infrastructure/http/http-client.service.js';
+import type {ReasoningEffort} from '@/modules/reasoning/reasoning.types.js';
+import {getTextDriverProfile} from '@/modules/gateway/text-driver-profile.helper.js';
 import {
   extractRetryAfterFromHeaders,
   type UpstreamHttpFailure,
-} from './gateway-failure.adapter.js';
+} from '@/modules/gateway/gateway-failure.adapter.js';
 import type {
   GatewayCandidateChannel,
   GatewayDispatchIdentity,
   GatewayMessage,
   GatewayTextInput,
   GatewayToolSpec,
-} from './gateway.types.js';
+} from '@/modules/gateway/gateway.types.js';
 import {
   buildPiModelForCandidate,
   mapReasoningEffortToPi,
   streamPiProvider,
   toPiTranscriptContext,
-} from './pi-ai-model.adapter.js';
+} from '@/modules/gateway/pi-ai-model.adapter.js';
 
 const arkEmbeddingResponseSchema = z.object({
   id: z.string().min(1).max(256),

@@ -14,9 +14,9 @@ import {
   type EntryId,
   type SubmitHarnessInput,
   type TaskId,
-} from './pi-harness.service.js';
-import {PrismaHarnessStorageRepository} from './prisma-harness-storage.repository.js';
-import type {GlowloomModelBindingContext} from './gateway-models.adapter.js';
+} from '@/modules/harness/pi-harness.service.js';
+import {PrismaHarnessStorageRepository} from '@/modules/harness/prisma-harness-storage.repository.js';
+import type {GlowloomModelBindingContext} from '@/modules/harness/gateway-models.adapter.js';
 import type {WatchCall} from '@earendil-works/chord/watch';
 import type {
   AgentChange,

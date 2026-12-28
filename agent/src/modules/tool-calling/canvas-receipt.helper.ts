@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import {sceneProjectionDigest} from '../../infrastructure/go-business/operation-receipt.client.js';
+import {sceneProjectionDigest} from '@/infrastructure/go-business/operation-receipt.client.js';
 
 // Go serializes 64-bit Canvas revisions as decimal strings.
 export function canvasRevision(input: unknown) {

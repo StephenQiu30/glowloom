@@ -1,6 +1,6 @@
 import {Injectable} from '@nestjs/common';
-import {HitlPolicyEngineService} from './hitl-policy.service.js';
-import {HitlRepository} from './hitl.repository.js';
+import {HitlPolicyEngineService} from '@/modules/hitl/hitl-policy.service.js';
+import {HitlRepository} from '@/modules/hitl/hitl.repository.js';
 import {
   respondInterruptSchema,
   type AgentInterruptRecord,
@@ -10,7 +10,7 @@ import {
   type InterruptStatus,
   type RespondInterruptInput,
   type RespondInterruptResult,
-} from './hitl.types.js';
+} from '@/modules/hitl/hitl.types.js';
 
 export interface InterruptLifecycleHooks {
   onInterrupted?: (record: AgentInterruptRecord) => Promise<void> | void;

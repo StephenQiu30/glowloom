@@ -1,12 +1,12 @@
 import {Injectable} from '@nestjs/common';
 import {z} from 'zod';
-import {AgentError} from '../../common/errors/agent.errors.js';
-import {EvalRepository} from './eval.repository.js';
+import {AgentError} from '@/common/errors/agent.errors.js';
+import {EvalRepository} from '@/modules/evals/eval.repository.js';
 import {
   captureAuthoritySchema,
   type CaptureAuthority,
-} from './eval-case.helper.js';
-import type {EvalCaseRecord} from './eval.types.js';
+} from '@/modules/evals/eval-case.helper.js';
+import type {EvalCaseRecord} from '@/modules/evals/eval.types.js';
 
 export const captureRunCaseSchema = z.strictObject({datasetId: z.uuid()});
 

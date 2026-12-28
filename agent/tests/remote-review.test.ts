@@ -1,8 +1,8 @@
 import {randomUUID} from 'node:crypto';
 import {it, expect, jest} from '@jest/globals';
-import {RunEvidence} from '../src/modules/context/run-evidence.store.js';
-import {executeRemoteReview} from '../src/modules/delegation/remote-review.service.js';
-import {RunLoopBudget} from '../src/modules/pi/run-loop-budget.service.js';
+import {RunEvidence} from '@/modules/context/run-evidence.store.js';
+import {executeRemoteReview} from '@/modules/delegation/remote-review.service.js';
+import {RunLoopBudget} from '@/modules/pi/run-loop-budget.service.js';
 
 it.each([true, false, 'cancel'])(
   'rechecks sources after remote review before reporting success (changed=%s)',

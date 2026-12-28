@@ -1,13 +1,13 @@
 import {it, expect, jest} from '@jest/globals';
 import {randomUUID} from 'node:crypto';
-import type {OperationJournal} from '../src/infrastructure/go-business/operation-receipt.client.js';
-import {bindCanvasImageQuote} from '../src/modules/mcp/canvas-image-quote.helper.js';
-import {executable} from '../src/modules/mcp/media-result-reference.helper.js';
-import {bindToolDelivery} from '../src/modules/tool-calling/tool-delivery.helper.js';
+import type {OperationJournal} from '@/infrastructure/go-business/operation-receipt.client.js';
+import {bindCanvasImageQuote} from '@/modules/mcp/canvas-image-quote.helper.js';
+import {executable} from '@/modules/mcp/media-result-reference.helper.js';
+import {bindToolDelivery} from '@/modules/tool-calling/tool-delivery.helper.js';
 import {
   turnLimit,
   requestsCanvasImage,
-} from '../src/modules/tool-calling/media-turn.policy.js';
+} from '@/modules/tool-calling/media-turn.policy.js';
 
 const input = {
   model_key: 'portrait',

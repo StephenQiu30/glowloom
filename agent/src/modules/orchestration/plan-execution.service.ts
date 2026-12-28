@@ -1,15 +1,18 @@
-import type {AgentRunTracer} from '../../infrastructure/observability/prompt-registry.service.js';
-import type {TaskPlanSnapshot, TaskPlanStep} from './orchestration.types.js';
+import type {AgentRunTracer} from '@/infrastructure/observability/prompt-registry.service.js';
+import type {
+  TaskPlanSnapshot,
+  TaskPlanStep,
+} from '@/modules/orchestration/orchestration.types.js';
 import type {
   PlanCapabilities,
   StepCapabilities,
-} from './plan-capabilities.service.js';
+} from '@/modules/orchestration/plan-capabilities.service.js';
 import {
   TaskOrchestratorService,
   type ReleasedSteps,
   type TaskStepRunner,
   type StepExecutionOutput,
-} from './task-orchestrator.service.js';
+} from '@/modules/orchestration/task-orchestrator.service.js';
 
 export interface PlanProgress {
   released?: ReleasedSteps | undefined;

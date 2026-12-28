@@ -1,4 +1,7 @@
-import {sessionTitle, titleSource} from './session-title.helper.js';
+import {
+  sessionTitle,
+  titleSource,
+} from '@/modules/session/session-title.helper.js';
 import {z} from 'zod';
 import type {
   Prisma,
@@ -6,15 +9,18 @@ import type {
   ServiceRun,
   ServiceSession,
   ServicePublicMessage,
-} from '../../generated/prisma/client.js';
-import {AgentError} from '../../common/errors/agent.errors.js';
-import {approvalProposalSchema} from '../../infrastructure/go-business/approval.client.js';
+} from '@/generated/prisma/client.js';
+import {AgentError} from '@/common/errors/agent.errors.js';
+import {approvalProposalSchema} from '@/infrastructure/go-business/approval.client.js';
 import {
   approvalWorkflowId,
   asRunStatus,
   isTerminalStatus,
-} from './run-transition.policy.js';
-import {asRecord, sessionScope} from './session-identity.helper.js';
+} from '@/modules/session/run-transition.policy.js';
+import {
+  asRecord,
+  sessionScope,
+} from '@/modules/session/session-identity.helper.js';
 import type {
   ConversationPage,
   Identity,
@@ -22,7 +28,7 @@ import type {
   RunEvent,
   RunView,
   SessionView,
-} from './session.types.js';
+} from '@/modules/session/session.types.js';
 
 function visibleScope(identity: Identity) {
   return {...sessionScope(identity), archivedAt: null};

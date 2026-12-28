@@ -2,8 +2,8 @@ import {expect, it} from '@jest/globals';
 import {randomUUID} from 'node:crypto';
 import {once} from 'node:events';
 import {createServer} from 'node:http';
-import {createCanvasImageAgent} from '../src/modules/delegation/canvas-image-agent.client.js';
-import type {OperationCheckpoint} from '../src/infrastructure/go-business/operation-receipt.client.js';
+import {createCanvasImageAgent} from '@/modules/delegation/canvas-image-agent.client.js';
+import type {OperationCheckpoint} from '@/infrastructure/go-business/operation-receipt.client.js';
 
 const extension = 'https://glowloom.dev/extensions/canvas-image-target/v1';
 const skill = 'resolve-image-target';

@@ -3,17 +3,17 @@ import type {EntryId, Extension, TaskId} from '@earendil-works/pi-durable';
 import {
   GLOWLOOM_PROVIDER_ID,
   type GlowloomModelBindingContext,
-} from './gateway-models.adapter.js';
+} from '@/modules/harness/gateway-models.adapter.js';
 import {
   createApprovalGateExtension,
   createGlowloomToolsExtension,
   type PendingApprovalNotice,
-} from './harness-extensions.factory.js';
+} from '@/modules/harness/harness-extensions.factory.js';
 import {
   PiHarnessEventProjector,
   type HarnessProjectedEvent,
-} from './harness-event-projector.helper.js';
-import type {PiHarnessService} from './pi-harness.service.js';
+} from '@/modules/harness/harness-event-projector.helper.js';
+import type {PiHarnessService} from '@/modules/harness/pi-harness.service.js';
 
 export interface PiHarnessTurnInput {
   sessionKey: string;

@@ -1,21 +1,18 @@
-import {prepareRunInput} from '../src/modules/session/run-input.helper.js';
+import {prepareRunInput} from '@/modules/session/run-input.helper.js';
 import {randomUUID} from 'node:crypto';
-import {prepareStudioCanvas} from '../src/modules/agent/studio-canvas-delivery.helper.js';
-import {RunLoopBudget} from '../src/modules/pi/run-loop-budget.service.js';
+import {prepareStudioCanvas} from '@/modules/agent/studio-canvas-delivery.helper.js';
+import {RunLoopBudget} from '@/modules/pi/run-loop-budget.service.js';
 import {
   pinSkill,
   pinnedToolScope,
   restorePinnedSkill,
-} from '../src/modules/skill/skill-definition.loader.js';
+} from '@/modules/skill/skill-definition.loader.js';
 import {expect, it, jest} from '@jest/globals';
-import {createAgentLogger} from '../src/infrastructure/observability/agent-logger.factory.js';
-import {
-  openRunTools,
-  pinRunTools,
-} from '../src/modules/mcp/run-tools.service.js';
-import type {DomainSnapshot} from '../src/modules/skill/skill-domains.loader.js';
-import {ToolOrchestratorService} from '../src/modules/tool-calling/tool-orchestrator.service.js';
-import {ToolPolicyService} from '../src/modules/tool-calling/tool-policy.service.js';
+import {createAgentLogger} from '@/infrastructure/observability/agent-logger.factory.js';
+import {openRunTools, pinRunTools} from '@/modules/mcp/run-tools.service.js';
+import type {DomainSnapshot} from '@/modules/skill/skill-domains.loader.js';
+import {ToolOrchestratorService} from '@/modules/tool-calling/tool-orchestrator.service.js';
+import {ToolPolicyService} from '@/modules/tool-calling/tool-policy.service.js';
 
 const schema = {type: 'object' as const, properties: {}};
 const domain: DomainSnapshot = {

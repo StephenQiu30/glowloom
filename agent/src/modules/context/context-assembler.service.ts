@@ -1,13 +1,13 @@
-import {summaryGoalLine} from './summary-source.helper.js';
+import {summaryGoalLine} from '@/modules/context/summary-source.helper.js';
 import type {Message} from '@earendil-works/pi-ai';
 import {Injectable} from '@nestjs/common';
-import {ReasoningSanitizerService} from '../reasoning/reasoning-sanitizer.service.js';
-import type {PublicHistoryTurn} from '../reasoning/reasoning-sanitizer.service.js';
+import {ReasoningSanitizerService} from '@/modules/reasoning/reasoning-sanitizer.service.js';
+import type {PublicHistoryTurn} from '@/modules/reasoning/reasoning-sanitizer.service.js';
 import {
   TokenBudgetService,
   type TokenBudgetConfig,
   type TokenBudgetPlan,
-} from './token-budget.service.js';
+} from '@/modules/context/token-budget.service.js';
 
 const EVIDENCE_HEADER = '已授权项目证据：\n';
 const UNTRUSTED_EVIDENCE_GUARD =

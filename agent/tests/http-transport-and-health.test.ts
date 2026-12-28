@@ -1,6 +1,6 @@
 import {describe, expect, it} from '@jest/globals';
-import {startAgentHttpServer} from '../src/main.js';
-import type {AgentApplication} from '../src/modules/session/session.types.js';
+import {startAgentHttpServer} from '@/main.js';
+import type {AgentApplication} from '@/modules/session/session.types.js';
 
 function stubService(): AgentApplication {
   return {

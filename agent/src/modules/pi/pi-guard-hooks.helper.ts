@@ -1,7 +1,7 @@
-import type {AgentTool, PiAgentRole} from './pi-runtime.types.js';
-import type {SkillSummary} from '../skill/skill-definition.loader.js';
-import type {ToolDelivery} from '../tool-calling/tool-delivery.helper.js';
-import type {RunLoopBudget} from './run-loop-budget.service.js';
+import type {AgentTool, PiAgentRole} from '@/modules/pi/pi-runtime.types.js';
+import type {SkillSummary} from '@/modules/skill/skill-definition.loader.js';
+import type {ToolDelivery} from '@/modules/tool-calling/tool-delivery.helper.js';
+import type {RunLoopBudget} from '@/modules/pi/run-loop-budget.service.js';
 
 export interface PiSharedCounters {
   writeUnknown: boolean;

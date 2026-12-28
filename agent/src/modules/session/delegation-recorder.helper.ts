@@ -1,6 +1,6 @@
-import type {PiDelegationEvent} from '../pi/pi-producer.service.js';
-import type {SessionStore} from './session.repository.js';
-import type {RunEventBus} from './session-event-bus.service.js';
+import type {PiDelegationEvent} from '@/modules/pi/pi-producer.service.js';
+import type {SessionStore} from '@/modules/session/session.repository.js';
+import type {RunEventBus} from '@/modules/session/session-event-bus.service.js';
 
 export function createDelegationRecorder(
   runId: string,

@@ -1,9 +1,9 @@
 import {createHash} from 'node:crypto';
 import {z} from 'zod';
-import {HttpClientService} from '../http/http-client.service.js';
-import {UpstreamHttpError} from '../http/http.errors.js';
-import {runIdentifier} from '../identity/run-identifier.helper.js';
-import type {BusinessClientConfig} from './business-client.config.js';
+import {HttpClientService} from '@/infrastructure/http/http-client.service.js';
+import {UpstreamHttpError} from '@/infrastructure/http/http.errors.js';
+import {runIdentifier} from '@/infrastructure/identity/run-identifier.helper.js';
+import type {BusinessClientConfig} from '@/infrastructure/go-business/business-client.config.js';
 
 const uuid = z.uuid();
 const digest = z.string().regex(/^[a-f0-9]{64}$/);

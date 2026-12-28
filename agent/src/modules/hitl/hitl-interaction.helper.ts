@@ -2,16 +2,16 @@ import {z} from 'zod';
 import {
   reviewWaitSchema,
   type ReviewWait,
-} from '../delegation/review-state.helper.js';
-import {AgentError} from '../../common/errors/agent.errors.js';
-import {validateDagPlan} from '../orchestration/plan-dag.helper.js';
-import type {TaskPlanSnapshot} from '../orchestration/orchestration.types.js';
+} from '@/modules/delegation/review-state.helper.js';
+import {AgentError} from '@/common/errors/agent.errors.js';
+import {validateDagPlan} from '@/modules/orchestration/plan-dag.helper.js';
+import type {TaskPlanSnapshot} from '@/modules/orchestration/orchestration.types.js';
 import {
   interruptActionSchema,
   type AgentInterruptRecord,
   type InterruptKind,
   type InterruptAction,
-} from './hitl.types.js';
+} from '@/modules/hitl/hitl.types.js';
 
 export const interactionScope = z.strictObject({
   actorId: z.uuid(),

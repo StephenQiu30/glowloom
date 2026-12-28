@@ -5,18 +5,18 @@ import {describe, expect, it} from '@jest/globals';
 import {
   BUILTIN_SKILL_DIRECTORY,
   resourceDirectory,
-} from '../src/config/agent.config.js';
-import {DeliveryRegistryService} from '../src/modules/delivery/delivery-registry.service.js';
-import {DbSkillProvider} from '../src/modules/skill/providers/db-skill.provider.js';
-import {FsSkillProvider} from '../src/modules/skill/providers/fs-skill.provider.js';
-import {SkillParserService} from '../src/modules/skill/skill-parser.service.js';
-import {resolveAdmissionSkills} from '../src/modules/skill/skill-admission.service.js';
-import {DynamicSkillRegistryService} from '../src/modules/skill/skill-registry.service.js';
-import {buildBuiltinSkillSyncRecords} from '../src/modules/skill/skill-sync.cli.js';
+} from '@/config/agent.config.js';
+import {DeliveryRegistryService} from '@/modules/delivery/delivery-registry.service.js';
+import {DbSkillProvider} from '@/modules/skill/providers/db-skill.provider.js';
+import {FsSkillProvider} from '@/modules/skill/providers/fs-skill.provider.js';
+import {SkillParserService} from '@/modules/skill/skill-parser.service.js';
+import {resolveAdmissionSkills} from '@/modules/skill/skill-admission.service.js';
+import {DynamicSkillRegistryService} from '@/modules/skill/skill-registry.service.js';
+import {buildBuiltinSkillSyncRecords} from '@/modules/skill/skill-sync.cli.js';
 import type {
   DynamicSkillPackage,
   SkillProvider,
-} from '../src/modules/skill/skill.types.js';
+} from '@/modules/skill/skill.types.js';
 
 describe('Zero-hardcoding Dynamic SkillModule & DeliveryModule', () => {
   const parser = new SkillParserService();

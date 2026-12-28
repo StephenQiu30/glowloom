@@ -1,19 +1,19 @@
-import {ToolPolicyService} from '../src/modules/tool-calling/tool-policy.service.js';
+import {ToolPolicyService} from '@/modules/tool-calling/tool-policy.service.js';
 import {describe, expect, it, jest} from '@jest/globals';
 import {
   buildPlanFromPipeline,
   replanDegradedStep,
   validateDagPlan,
-} from '../src/modules/orchestration/plan-dag.helper.js';
-import {TaskOrchestratorService} from '../src/modules/orchestration/task-orchestrator.service.js';
+} from '@/modules/orchestration/plan-dag.helper.js';
+import {TaskOrchestratorService} from '@/modules/orchestration/task-orchestrator.service.js';
 import type {
   TaskPlanSnapshot,
   TaskPlanStep,
-} from '../src/modules/orchestration/orchestration.types.js';
+} from '@/modules/orchestration/orchestration.types.js';
 import {
   classifyToolError,
   ToolOrchestratorService,
-} from '../src/modules/tool-calling/tool-orchestrator.service.js';
+} from '@/modules/tool-calling/tool-orchestrator.service.js';
 
 function makeStep(
   overrides: Partial<TaskPlanStep> & {stepId: string},

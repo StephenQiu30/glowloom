@@ -31,8 +31,8 @@ import {
   type TaskQuery,
   type TaskRecord,
 } from '@earendil-works/pi-durable';
-import {Prisma, type PrismaClient} from '../../generated/prisma/client.js';
-import {PrismaService} from '../../infrastructure/prisma/prisma.service.js';
+import {Prisma, type PrismaClient} from '@/generated/prisma/client.js';
+import {PrismaService} from '@/infrastructure/prisma/prisma.service.js';
 import {
   addressColumnsKey,
   addressParts,
@@ -52,7 +52,7 @@ import {
   type DocumentAction,
   type EntrySegment,
   type RecordTable,
-} from './prisma-harness-commit.helper.js';
+} from '@/modules/harness/prisma-harness-commit.helper.js';
 
 type PrismaExecutor = PrismaClient | Prisma.TransactionClient;
 

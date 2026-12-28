@@ -1,4 +1,5 @@
-import {HttpClientService} from '../../infrastructure/http/http-client.service.js';
+import {AGENT_RUNTIME_DEFAULTS} from '@/config/agent-defaults.config.js';
+import {HttpClientService} from '@/infrastructure/http/http-client.service.js';
 
 /**
  * Dynamic CLI for running database-backed Eval Suites via Agent Governance API
@@ -38,7 +39,7 @@ async function main(): Promise<void> {
       url: `${baseUrl}/internal/admin/governance/evals/suites/${encodeURIComponent(suite)}/run`,
       headers: {authorization: `Bearer ${token}`},
       body: {triggerSource: 'ci_api'},
-      timeoutMs: 120_000,
+      timeoutMs: AGENT_RUNTIME_DEFAULTS.evalCliTimeoutMs,
     });
     process.stdout.write(`${JSON.stringify(body, null, 2)}\n`);
     if (!body || body.status !== 'passed' || body.gateResult?.passed !== true) {

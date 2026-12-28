@@ -1,10 +1,13 @@
-import {restorePiHistory, type PiHistoryRow} from '../pi/pi-history.helper.js';
-import {Prisma, type PrismaClient} from '../../generated/prisma/client.js';
-import {AgentError} from '../../common/errors/agent.errors.js';
-import {promptSnapshotSchema} from '../../infrastructure/observability/prompt-registry.service.js';
-import {restorePinnedSkill} from '../skill/skill-definition.loader.js';
-import {asRunStatus} from './run-transition.policy.js';
-import type {RunStatus} from './run-status.types.js';
+import {
+  restorePiHistory,
+  type PiHistoryRow,
+} from '@/modules/pi/pi-history.helper.js';
+import {Prisma, type PrismaClient} from '@/generated/prisma/client.js';
+import {AgentError} from '@/common/errors/agent.errors.js';
+import {promptSnapshotSchema} from '@/infrastructure/observability/prompt-registry.service.js';
+import {restorePinnedSkill} from '@/modules/skill/skill-definition.loader.js';
+import {asRunStatus} from '@/modules/session/run-transition.policy.js';
+import type {RunStatus} from '@/modules/session/run-status.types.js';
 import {z} from 'zod';
 
 export function activeLease(ownerId: string) {

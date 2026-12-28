@@ -1,23 +1,23 @@
 import {randomUUID} from 'node:crypto';
-import {createAgentLogger} from '../src/infrastructure/observability/agent-logger.factory.js';
-import {RunEvidence} from '../src/modules/context/run-evidence.store.js';
-import {DeliveryRegistryService} from '../src/modules/delivery/delivery-registry.service.js';
+import {createAgentLogger} from '@/infrastructure/observability/agent-logger.factory.js';
+import {RunEvidence} from '@/modules/context/run-evidence.store.js';
+import {DeliveryRegistryService} from '@/modules/delivery/delivery-registry.service.js';
 import {
   deliverEpisode,
   deliverReply,
   prepareDelivery,
-} from '../src/modules/delivery/run-delivery.service.js';
-import type {DomainSnapshot} from '../src/modules/skill/skill-domains.loader.js';
+} from '@/modules/delivery/run-delivery.service.js';
+import type {DomainSnapshot} from '@/modules/skill/skill-domains.loader.js';
 import {
   orderedShotChanges,
   parseDraftResult,
   runEpisodeStoryboards,
   writeCanvasDrafts,
-} from '../src/modules/delivery/canvas-drafts.helper.js';
+} from '@/modules/delivery/canvas-drafts.helper.js';
 
 import {expect, it} from '@jest/globals';
 
-import {mockFn} from './test-mocks.js';
+import {mockFn} from '@tests/test-mocks.js';
 
 const card = {
   kind: 'script' as const,
@@ -462,7 +462,7 @@ it('validates required card counts before writing and only reports completed Can
       mcpServers: [],
       studioPhrases: [],
     },
-  } as unknown as import('../src/modules/skill/skill-definition.loader.js').PinnedSkill;
+  } as unknown as import('@/modules/skill/skill-definition.loader.js').PinnedSkill;
   const selected = await prepareDelivery(
     {builtin_skills: [named]},
     [namedPkg],

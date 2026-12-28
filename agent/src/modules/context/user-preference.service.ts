@@ -1,14 +1,14 @@
 import {
   normalizeMemoryText,
   preferenceIntent,
-} from './context-memory-hygiene.helper.js';
+} from '@/modules/context/context-memory-hygiene.helper.js';
 import {z} from 'zod';
-import {AgentError} from '../../common/errors/agent.errors.js';
+import {AgentError} from '@/common/errors/agent.errors.js';
 import type {
   ContextMemoryRepository,
   UserPreferenceRecord,
-} from './context-memory.repository.js';
-import type {ReasoningSanitizerService} from '../reasoning/reasoning-sanitizer.service.js';
+} from '@/modules/context/context-memory.repository.js';
+import type {ReasoningSanitizerService} from '@/modules/reasoning/reasoning-sanitizer.service.js';
 
 interface Identity {
   actorId: string;

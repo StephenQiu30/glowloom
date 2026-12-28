@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import type {EvalCaseRecord} from './eval.types.js';
+import type {EvalCaseRecord} from '@/modules/evals/eval.types.js';
 
 export const captureAuthoritySchema = z.strictObject({
   actorId: z.uuid(),

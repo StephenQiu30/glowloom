@@ -2,10 +2,10 @@ import {mkdtemp, mkdir, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {expect, it, jest} from '@jest/globals';
-import {DbSkillProvider} from '../src/modules/skill/providers/db-skill.provider.js';
-import {FsSkillProvider} from '../src/modules/skill/providers/fs-skill.provider.js';
-import {SkillParserService} from '../src/modules/skill/skill-parser.service.js';
-import {DynamicSkillRegistryService} from '../src/modules/skill/skill-registry.service.js';
+import {DbSkillProvider} from '@/modules/skill/providers/db-skill.provider.js';
+import {FsSkillProvider} from '@/modules/skill/providers/fs-skill.provider.js';
+import {SkillParserService} from '@/modules/skill/skill-parser.service.js';
+import {DynamicSkillRegistryService} from '@/modules/skill/skill-registry.service.js';
 
 const body = (name: string, description = 'A test skill') =>
   `---\nname: ${name}\ndescription: ${description}\nmetadata:\n  glowloom.entries: canvas\n---\n# Review\nCheck the shot.\n`;

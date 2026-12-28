@@ -19,11 +19,15 @@ import {
   type ToolRegistration,
 } from '@earendil-works/pi-durable';
 import {bool, obj, opt, str} from '@earendil-works/pi-schema';
-import {AGENT_RUNTIME_DEFAULTS} from '../../config/agent-defaults.config.js';
-import {resolveJsonSchema} from '../../common/json-schema.helper.js';
-import {truncateToolText} from '../pi/pi-tool-bridge.helper.js';
-import {canReplayRead} from '../tool-calling/tool-policy.service.js';
-import {extractAssistantText} from './harness-event-projector.helper.js';
+import {AGENT_RUNTIME_DEFAULTS} from '@/config/agent-defaults.config.js';
+import {
+  isMcpToolError,
+  readMcpStructuredContent,
+} from '@/common/mcp-envelope.helper.js';
+import {resolveJsonSchema} from '@/common/json-schema.helper.js';
+import {truncateToolText} from '@/modules/pi/pi-tool-bridge.helper.js';
+import {canReplayRead} from '@/modules/tool-calling/tool-policy.service.js';
+import {extractAssistantText} from '@/modules/harness/harness-event-projector.helper.js';
 
 const DEFAULT_EXPIRED_MESSAGE =
   'Approval timed out; operation was not executed.';
@@ -195,18 +199,9 @@ export function createGlowloomToolsExtension(
               ? result
               : (JSON.stringify(result) ?? '');
           const text = truncateToolText(rawText, name);
-          const isError =
-            !!result &&
-            typeof result === 'object' &&
-            'isError' in result &&
-            result.isError === true;
-          const structuredOutput =
-            result &&
-            typeof result === 'object' &&
-            'structuredContent' in result &&
-            result.structuredContent !== undefined
-              ? (result.structuredContent as JsonValue)
-              : undefined;
+          const isError = isMcpToolError(result);
+          const structuredOutput = readMcpStructuredContent(result) as
+            JsonValue | undefined;
           return {
             output: [{type: 'text', text}],
             ...(structuredOutput !== undefined ? {structuredOutput} : {}),

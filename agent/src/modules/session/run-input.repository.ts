@@ -1,12 +1,15 @@
 import {z} from 'zod';
-import type {Prisma, PrismaClient} from '../../generated/prisma/client.js';
-import {AgentError} from '../../common/errors/agent.errors.js';
-import type {InteractionScope} from '../hitl/hitl-interaction.helper.js';
-import type {PiLiveInput} from '../pi/pi-conversation.helper.js';
-import {activeLease} from './run-runtime.repository.js';
-import type {RunEvent} from './session.types.js';
+import type {Prisma, PrismaClient} from '@/generated/prisma/client.js';
+import {AgentError} from '@/common/errors/agent.errors.js';
+import type {InteractionScope} from '@/modules/hitl/hitl-interaction.helper.js';
+import type {PiLiveInput} from '@/modules/pi/pi-conversation.helper.js';
+import {activeLease} from '@/modules/session/run-runtime.repository.js';
+import type {RunEvent} from '@/modules/session/session.types.js';
 
-import {runInputSchema, type RunInput} from './run-input.types.js';
+import {
+  runInputSchema,
+  type RunInput,
+} from '@/modules/session/run-input.types.js';
 const queued = runInputSchema.extend({root_run_id: z.uuid()});
 const unavailable = () =>
   new AgentError(

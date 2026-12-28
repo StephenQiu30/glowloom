@@ -1,65 +1,65 @@
-import {studioContext} from '../skill/skill-domains.loader.js';
-import {WaitingForCreator} from '../../common/errors/agent.errors.js';
+import {studioContext} from '@/modules/skill/skill-domains.loader.js';
+import {WaitingForCreator} from '@/common/errors/agent.errors.js';
 import {
   parseExplicitTurnMode,
   permitsCanvasWrite,
   requestsStoryboard,
-} from '../tool-calling/media-turn.policy.js';
-import {RootAgent} from '../agent/root-agent.service.js';
+} from '@/modules/tool-calling/media-turn.policy.js';
+import {RootAgent} from '@/modules/agent/root-agent.service.js';
 import {
   RunContext,
   extractProjectMemorySnapshot,
   type createContextServices,
-} from '../context/run-context.service.js';
-import type {UserPreferencesService} from '../context/user-preference.service.js';
-import {openRunTools, type RunTools} from '../mcp/run-tools.service.js';
-import type {McpSessionManagerService} from '../mcp/mcp-session.service.js';
-import type {McpServiceRegistry} from '../mcp/mcp-registry.loader.js';
+} from '@/modules/context/run-context.service.js';
+import type {UserPreferencesService} from '@/modules/context/user-preference.service.js';
+import {openRunTools, type RunTools} from '@/modules/mcp/run-tools.service.js';
+import type {McpSessionManagerService} from '@/modules/mcp/mcp-session.service.js';
+import type {McpServiceRegistry} from '@/modules/mcp/mcp-registry.loader.js';
 import type {
   GatewayTextGenerator,
   TaskPlanSnapshot,
-} from '../orchestration/orchestration.types.js';
-import {prepareDelivery} from '../delivery/run-delivery.service.js';
-import type {AgentTeam} from '../pi/pi-team.service.js';
+} from '@/modules/orchestration/orchestration.types.js';
+import {prepareDelivery} from '@/modules/delivery/run-delivery.service.js';
+import type {AgentTeam} from '@/modules/pi/pi-team.service.js';
 import {
   DomainError,
   type DomainSnapshot,
-} from '../skill/skill-domains.loader.js';
-import type {SessionApprovalService} from './session-approval.service.js';
+} from '@/modules/skill/skill-domains.loader.js';
+import type {SessionApprovalService} from '@/modules/session/session-approval.service.js';
 import type {
   RunEvent,
   StartRunInput,
   UserPreferenceView,
-} from './session.types.js';
+} from '@/modules/session/session.types.js';
 import type {Logger} from 'pino';
-import type {ContextMemoryRepository} from '../context/context-memory.repository.js';
+import type {ContextMemoryRepository} from '@/modules/context/context-memory.repository.js';
 import {
   compileCreationFlow,
   readCreationFlow,
-} from '../orchestration/pipelines/creation-flow-compiler.helper.js';
-import {canvasWorkflowSchema} from '../orchestration/pipelines/canvas-delivery.workflow.js';
-import type {DynamicSkillRegistryService} from '../skill/skill-registry.service.js';
-import type {SessionSummarizerService} from '../context/session-summarizer.service.js';
-import type {SessionStore} from './session.repository.js';
-import {ReviewPaused} from '../delegation/review-state.helper.js';
-import {collaboration} from '../delegation/collaboration.service.js';
-import {ReviewAgentClient} from '../delegation/review-agent.client.js';
-import {SessionPlanService} from './session-plan.service.js';
-import {createDelegationRecorder} from './delegation-recorder.helper.js';
-import {recoverDraft} from '../delivery/canvas-drafts.helper.js';
+} from '@/modules/orchestration/pipelines/creation-flow-compiler.helper.js';
+import {canvasWorkflowSchema} from '@/modules/orchestration/pipelines/canvas-delivery.workflow.js';
+import type {DynamicSkillRegistryService} from '@/modules/skill/skill-registry.service.js';
+import type {SessionSummarizerService} from '@/modules/context/session-summarizer.service.js';
+import type {SessionStore} from '@/modules/session/session.repository.js';
+import {ReviewPaused} from '@/modules/delegation/review-state.helper.js';
+import {collaboration} from '@/modules/delegation/collaboration.service.js';
+import {ReviewAgentClient} from '@/modules/delegation/review-agent.client.js';
+import {SessionPlanService} from '@/modules/session/session-plan.service.js';
+import {createDelegationRecorder} from '@/modules/session/delegation-recorder.helper.js';
+import {recoverDraft} from '@/modules/delivery/canvas-drafts.helper.js';
 import {
   canvasClarification,
   canAnswerFromTurn,
   prepareRunInput,
-} from './run-input.helper.js';
-import {createRunProgress} from './run-progress.helper.js';
-import {RunLoopBudget} from '../pi/run-loop-budget.service.js';
-import {ToolOrchestratorService} from '../tool-calling/tool-orchestrator.service.js';
-import {ToolPolicyService} from '../tool-calling/tool-policy.service.js';
-import type {PipelineRegistry} from '../orchestration/pipelines/pipeline-engine.service.js';
-import type {PromptRegistry} from '../../infrastructure/observability/prompt-registry.service.js';
-import type {BusinessMcpConfig} from '../../infrastructure/go-business/business-mcp.client.js';
-import type {RunEventBus} from './session-event-bus.service.js';
+} from '@/modules/session/run-input.helper.js';
+import {createRunProgress} from '@/modules/session/run-progress.helper.js';
+import {RunLoopBudget} from '@/modules/pi/run-loop-budget.service.js';
+import {ToolOrchestratorService} from '@/modules/tool-calling/tool-orchestrator.service.js';
+import {ToolPolicyService} from '@/modules/tool-calling/tool-policy.service.js';
+import type {PipelineRegistry} from '@/modules/orchestration/pipelines/pipeline-engine.service.js';
+import type {PromptRegistry} from '@/infrastructure/observability/prompt-registry.service.js';
+import type {BusinessMcpConfig} from '@/infrastructure/go-business/business-mcp.client.js';
+import type {RunEventBus} from '@/modules/session/session-event-bus.service.js';
 
 export function runIdentity(input: StartRunInput, runId: string) {
   return {
@@ -106,7 +106,7 @@ interface RuntimeDependencies {
 import {
   type InteractionRequest,
   type InteractionResume,
-} from '../hitl/hitl-interaction.helper.js';
+} from '@/modules/hitl/hitl-interaction.helper.js';
 interface RunSetup {
   interaction?: InteractionResume | undefined;
   runId: string;

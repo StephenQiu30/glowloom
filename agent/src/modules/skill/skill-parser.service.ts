@@ -2,12 +2,15 @@ import {createHash} from 'node:crypto';
 import {Injectable} from '@nestjs/common';
 import {parse} from 'yaml';
 import {z} from 'zod';
-import {pinSkill, skillToolBinding} from './skill-definition.loader.js';
+import {
+  pinSkill,
+  skillToolBinding,
+} from '@/modules/skill/skill-definition.loader.js';
 import {
   skillRuntimeMetadataSchema,
   type DynamicSkillPackage,
   type SkillSourceKind,
-} from './skill.types.js';
+} from '@/modules/skill/skill.types.js';
 
 function csvList(value: unknown): string[] {
   if (Array.isArray(value)) {

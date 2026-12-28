@@ -1,20 +1,23 @@
 import {
   classifyFailure,
   type UpstreamHttpFailure,
-} from './gateway-failure.adapter.js';
+} from '@/modules/gateway/gateway-failure.adapter.js';
 import {Inject, Injectable, Optional} from '@nestjs/common';
 import type {AssistantMessage, Usage as PiUsage} from '@earendil-works/pi-ai';
 import {createHash, randomUUID} from 'node:crypto';
-import {BusinessHttpError} from '../../infrastructure/go-business/business-http.client.js';
+import {BusinessHttpError} from '@/infrastructure/go-business/business-http.client.js';
 import type {
   GatewayAttemptStatus,
   GatewaySettlementStatus,
-} from './dispatch-status.types.js';
-import {AgentError} from '../../common/errors/agent.errors.js';
-import {ReasoningPolicyService} from '../reasoning/reasoning-policy.service.js';
-import type {ReasoningEffort} from '../reasoning/reasoning.types.js';
-import {reportDispatch, unroutedReport} from './gateway-settlement.service.js';
-import {GatewayDispatchRepository} from './gateway-dispatch.repository.js';
+} from '@/modules/gateway/dispatch-status.types.js';
+import {AgentError} from '@/common/errors/agent.errors.js';
+import {ReasoningPolicyService} from '@/modules/reasoning/reasoning-policy.service.js';
+import type {ReasoningEffort} from '@/modules/reasoning/reasoning.types.js';
+import {
+  reportDispatch,
+  unroutedReport,
+} from '@/modules/gateway/gateway-settlement.service.js';
+import {GatewayDispatchRepository} from '@/modules/gateway/gateway-dispatch.repository.js';
 import {
   GATEWAY_BUSINESS_BRIDGE_TOKEN,
   type GatewayBusinessBridge,
@@ -27,17 +30,17 @@ import {
   type GatewayTextInput,
   type GatewayTextResult,
   type GatewayToolCallResult,
-} from './gateway.types.js';
-import {ProviderFactoryService} from './provider-factory.service.js';
+} from '@/modules/gateway/gateway.types.js';
+import {ProviderFactoryService} from '@/modules/gateway/provider-factory.service.js';
 import {
   candidateExclusionKey,
   RouteSelectorService,
-} from './route-selector.service.js';
+} from '@/modules/gateway/route-selector.service.js';
 import {
   OpenAIChatReceipt,
   UsageNormalizerService,
-} from './usage-normalizer.service.js';
-import {getTextDriverProfile} from './text-driver-profile.helper.js';
+} from '@/modules/gateway/usage-normalizer.service.js';
+import {getTextDriverProfile} from '@/modules/gateway/text-driver-profile.helper.js';
 
 const MAX_SAFE_FALLBACK_ATTEMPTS = 2;
 

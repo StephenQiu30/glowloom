@@ -93,8 +93,17 @@ const IDEMPOTENT_CANVAS_MCP_WRITES: ReadonlySet<string> = new Set([
   'canvas_delete_elements',
 ]);
 
+export const GLOWLOOM_TOOL_PREFIX = 'glowloom_';
+
 export function canonicalToolName(name: string): string {
-  return name.trim().replace(/^glowloom_/, '');
+  const trimmed = name.trim();
+  return trimmed.startsWith(GLOWLOOM_TOOL_PREFIX)
+    ? trimmed.slice(GLOWLOOM_TOOL_PREFIX.length)
+    : trimmed;
+}
+
+export function prefixedToolName(canonicalName: string): string {
+  return `${GLOWLOOM_TOOL_PREFIX}${canonicalToolName(canonicalName)}`;
 }
 
 export function findToolByCanonicalName<T>(
@@ -105,7 +114,7 @@ export function findToolByCanonicalName<T>(
   if (Object.hasOwn(tools, canon)) {
     return {key: canon, tool: tools[canon]!};
   }
-  const prefixed = `glowloom_${canon}`;
+  const prefixed = prefixedToolName(canon);
   if (Object.hasOwn(tools, prefixed)) {
     return {key: prefixed, tool: tools[prefixed]!};
   }

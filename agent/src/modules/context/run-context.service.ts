@@ -1,29 +1,29 @@
 import type {Logger} from 'pino';
-import type {RunIdentityHeaders} from '../../infrastructure/go-business/run-identity.types.js';
-import type {AgentRunTracer} from '../../infrastructure/observability/prompt-registry.service.js';
-import {ReasoningPolicyService} from '../reasoning/reasoning-policy.service.js';
-import {ReasoningSanitizerService} from '../reasoning/reasoning-sanitizer.service.js';
-import type {DomainSnapshot} from '../skill/skill-domains.loader.js';
-import type {PinnedSkill} from '../skill/skill-definition.loader.js';
-import type {DynamicSkillRegistryService} from '../skill/skill-registry.service.js';
+import type {RunIdentityHeaders} from '@/infrastructure/go-business/run-identity.types.js';
+import type {AgentRunTracer} from '@/infrastructure/observability/prompt-registry.service.js';
+import {ReasoningPolicyService} from '@/modules/reasoning/reasoning-policy.service.js';
+import {ReasoningSanitizerService} from '@/modules/reasoning/reasoning-sanitizer.service.js';
+import type {DomainSnapshot} from '@/modules/skill/skill-domains.loader.js';
+import type {PinnedSkill} from '@/modules/skill/skill-definition.loader.js';
+import type {DynamicSkillRegistryService} from '@/modules/skill/skill-registry.service.js';
 import {
   ContextAssemblerService,
   type ContextManifest,
-} from './context-assembler.service.js';
-import type {ContextMemoryRepository} from './context-memory.repository.js';
-import {ContextMemorySnapshotService} from './context-memory-snapshot.service.js';
+} from '@/modules/context/context-assembler.service.js';
+import type {ContextMemoryRepository} from '@/modules/context/context-memory.repository.js';
+import {ContextMemorySnapshotService} from '@/modules/context/context-memory-snapshot.service.js';
 import {
   ensureSha256Hex,
   ContextCompactorService,
-} from './context-compactor.service.js';
-import {TokenBudgetService} from './token-budget.service.js';
-import type {SessionSummarizerService} from './session-summarizer.service.js';
-import {evidenceReviewInstructions} from './run-evidence.store.js';
+} from '@/modules/context/context-compactor.service.js';
+import {TokenBudgetService} from '@/modules/context/token-budget.service.js';
+import type {SessionSummarizerService} from '@/modules/context/session-summarizer.service.js';
+import {evidenceReviewInstructions} from '@/modules/context/run-evidence.store.js';
 
 import {
   memorySourceRevision,
   type HistoryTurn,
-} from './summary-source.helper.js';
+} from '@/modules/context/summary-source.helper.js';
 type History = HistoryTurn[];
 export function createContextServices(options: {
   reasoningPolicy?: ReasoningPolicyService;

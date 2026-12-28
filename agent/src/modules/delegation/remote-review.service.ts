@@ -1,17 +1,20 @@
-import {ReviewPaused, type ReviewReply} from './review-state.helper.js';
-import type {BudgetReservation} from '../../common/run-budget.types.js';
-import type {RunIdentityHeaders} from '../../infrastructure/go-business/run-identity.types.js';
-import {runIdentifier} from '../../infrastructure/identity/run-identifier.helper.js';
+import {
+  ReviewPaused,
+  type ReviewReply,
+} from '@/modules/delegation/review-state.helper.js';
+import type {BudgetReservation} from '@/common/run-budget.types.js';
+import type {RunIdentityHeaders} from '@/infrastructure/go-business/run-identity.types.js';
+import {runIdentifier} from '@/infrastructure/identity/run-identifier.helper.js';
 import {
   openPinnedEvidence,
   type RunEvidence,
-} from '../context/run-evidence.store.js';
-import type {PiDelegationEvent} from '../pi/pi-producer.service.js';
-import type {RunLoopBudget} from '../pi/run-loop-budget.service.js';
+} from '@/modules/context/run-evidence.store.js';
+import type {PiDelegationEvent} from '@/modules/pi/pi-producer.service.js';
+import type {RunLoopBudget} from '@/modules/pi/run-loop-budget.service.js';
 import type {
   ReviewAgentClient,
   ReviewCheckpoint,
-} from './review-agent.client.js';
+} from '@/modules/delegation/review-agent.client.js';
 
 export async function executeRemoteReview(input: {
   client: Pick<ReviewAgentClient, 'run'>;

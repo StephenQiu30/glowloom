@@ -5,11 +5,11 @@ import type {
   AssistantMessageEvent,
 } from '@earendil-works/pi-ai';
 import {describe, expect, it} from '@jest/globals';
-import {HttpClientService} from '../src/infrastructure/http/http-client.service.js';
-import {startAgentHttpServer} from '../src/main.js';
-import {SessionSummarizerService} from '../src/modules/context/session-summarizer.service.js';
-import {RemoteGatewayClient} from '../src/modules/gateway/remote-gateway.client.js';
-import type {AgentApplication} from '../src/modules/session/session.types.js';
+import {HttpClientService} from '@/infrastructure/http/http-client.service.js';
+import {startAgentHttpServer} from '@/main.js';
+import {SessionSummarizerService} from '@/modules/context/session-summarizer.service.js';
+import {RemoteGatewayClient} from '@/modules/gateway/remote-gateway.client.js';
+import type {AgentApplication} from '@/modules/session/session.types.js';
 
 function startMockGatewayServer(token: string) {
   const seenHeaders: Array<http.IncomingHttpHeaders> = [];

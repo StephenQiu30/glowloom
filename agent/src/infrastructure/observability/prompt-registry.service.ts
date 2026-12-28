@@ -3,7 +3,7 @@ import {
   projectMeasurements,
   recordDatasetRun,
   type SuiteObservation,
-} from './trace-projection.helper.js';
+} from '@/infrastructure/observability/trace-projection.helper.js';
 import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import path from 'node:path';
@@ -11,10 +11,7 @@ import {Langfuse} from 'langfuse';
 import type {Logger} from 'pino';
 import {z} from 'zod';
 
-import {
-  promptNames,
-  hostInstructions,
-} from '../../config/agent-prompts.config.js';
+import {promptNames, hostInstructions} from '@/config/agent-prompts.config.js';
 
 const promptRevisionSchema = z.object({
   text: z.string().min(1),

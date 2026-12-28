@@ -1,15 +1,15 @@
-import {ToolOrchestratorService} from '../src/modules/tool-calling/tool-orchestrator.service.js';
+import {ToolOrchestratorService} from '@/modules/tool-calling/tool-orchestrator.service.js';
 import {randomUUID} from 'node:crypto';
-import {sceneProjectionDigest} from '../src/infrastructure/go-business/operation-receipt.client.js';
-import {restoreScene} from '../src/modules/tool-calling/canvas-receipt.helper.js';
+import {sceneProjectionDigest} from '@/infrastructure/go-business/operation-receipt.client.js';
+import {restoreScene} from '@/modules/tool-calling/canvas-receipt.helper.js';
 import {describe, expect, it, jest} from '@jest/globals';
 import {
   CanvasConflictCircuitOpenError,
   projectCanvasReadView,
   wrapMcpToolsetWithHarness,
   type CanvasSceneAppliedEvent,
-} from '../src/modules/tool-calling/canvas-tool-guard.adapter.js';
-import {ToolPolicyService} from '../src/modules/tool-calling/tool-policy.service.js';
+} from '@/modules/tool-calling/canvas-tool-guard.adapter.js';
+import {ToolPolicyService} from '@/modules/tool-calling/tool-policy.service.js';
 
 describe('Canvas MCP Harness & ToolPolicy Integration', () => {
   it('projects Go node_type into nodeIndex instead of unknown', () => {

@@ -7,16 +7,16 @@ import {
   type TranscriptContext,
 } from '@earendil-works/pi-ai';
 import type {Provider} from '@earendil-works/pi-ai/models';
-import {AGENT_RUNTIME_DEFAULTS} from '../../config/agent-defaults.config.js';
+import {AGENT_RUNTIME_DEFAULTS} from '@/config/agent-defaults.config.js';
 import type {
   GatewayDispatchIdentity,
   GatewayOrchestratorLike,
-} from '../gateway/gateway.types.js';
+} from '@/modules/gateway/gateway.types.js';
 import {
   createOrchestratorStreamFn,
   piModelFromKey,
-} from '../pi/pi-gateway.adapter.js';
-import type {ReasoningEffort} from '../reasoning/reasoning.types.js';
+} from '@/modules/pi/pi-gateway.adapter.js';
+import type {ReasoningEffort} from '@/modules/reasoning/reasoning.types.js';
 
 export const GLOWLOOM_PROVIDER_ID = 'glowloom';
 

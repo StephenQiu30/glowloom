@@ -10,10 +10,10 @@ import {
   sides,
   type Study,
   type Submission,
-} from '../src/modules/evals/paired-study.helper.js';
-import {prepare} from '../src/modules/evals/paired-review.helper.js';
-import {scoreStudy} from '../src/modules/evals/paired-score.helper.js';
-import {pairedCLI} from '../src/modules/evals/paired-study.cli.js';
+} from '@/modules/evals/paired-study.helper.js';
+import {prepare} from '@/modules/evals/paired-review.helper.js';
+import {scoreStudy} from '@/modules/evals/paired-score.helper.js';
+import {pairedCLI} from '@/modules/evals/paired-study.cli.js';
 
 function sample() {
   const blobs = new Map<string, string>();

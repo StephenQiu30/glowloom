@@ -7,8 +7,8 @@ import {
   type Dispatcher,
 } from 'undici';
 import type {z} from 'zod';
-import {getTraceContext} from '../observability/trace-context.store.js';
-import {UpstreamHttpError} from './http.errors.js';
+import {getTraceContext} from '@/infrastructure/observability/trace-context.store.js';
+import {UpstreamHttpError} from '@/infrastructure/http/http.errors.js';
 
 export const HTTP_FETCH_IMPL_TOKEN = Symbol('HTTP_FETCH_IMPL');
 

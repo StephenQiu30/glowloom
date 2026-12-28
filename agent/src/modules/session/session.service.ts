@@ -1,81 +1,81 @@
-import {BusinessHttpError} from '../../infrastructure/go-business/business-http.client.js';
-import type {RunInput} from './run-input.types.js';
-import {canOmitDefaultSkills} from './run-input.helper.js';
-import {InputIssue} from '../context/input-observation.helper.js';
-import {ReviewPaused} from '../delegation/review-state.helper.js';
-import {ReviewAgentClient} from '../delegation/review-agent.client.js';
+import {BusinessHttpError} from '@/infrastructure/go-business/business-http.client.js';
+import type {RunInput} from '@/modules/session/run-input.types.js';
+import {canOmitDefaultSkills} from '@/modules/session/run-input.helper.js';
+import {InputIssue} from '@/modules/context/input-observation.helper.js';
+import {ReviewPaused} from '@/modules/delegation/review-state.helper.js';
+import {ReviewAgentClient} from '@/modules/delegation/review-agent.client.js';
 import {
   RunRuntimeFactory,
   runIdentity,
   type RunRuntimeOptions,
   type RunRuntime,
-} from './run-runtime.factory.js';
-import {createContextServices} from '../context/run-context.service.js';
-import {UserPreferencesService} from '../context/user-preference.service.js';
-import {pinRunTools} from '../mcp/run-tools.service.js';
+} from '@/modules/session/run-runtime.factory.js';
+import {createContextServices} from '@/modules/context/run-context.service.js';
+import {UserPreferencesService} from '@/modules/context/user-preference.service.js';
+import {pinRunTools} from '@/modules/mcp/run-tools.service.js';
 import {
   type InteractionScope,
   type InteractionResponse,
   type InteractionResume,
-} from '../hitl/hitl-interaction.helper.js';
-import {SessionRecoveryService} from './session-recovery.service.js';
-import {planProgress} from './plan-progress.helper.js';
-import type {ContextAssemblerService} from '../context/context-assembler.service.js';
-import type {ContextMemoryRepository} from '../context/context-memory.repository.js';
-import {DeliveryRegistryService} from '../delivery/delivery-registry.service.js';
-import {McpSessionManagerService} from '../mcp/mcp-session.service.js';
+} from '@/modules/hitl/hitl-interaction.helper.js';
+import {SessionRecoveryService} from '@/modules/session/session-recovery.service.js';
+import {planProgress} from '@/modules/session/plan-progress.helper.js';
+import type {ContextAssemblerService} from '@/modules/context/context-assembler.service.js';
+import type {ContextMemoryRepository} from '@/modules/context/context-memory.repository.js';
+import {DeliveryRegistryService} from '@/modules/delivery/delivery-registry.service.js';
+import {McpSessionManagerService} from '@/modules/mcp/mcp-session.service.js';
 import {
   compileCreationFlow,
   readCreationFlow,
-} from '../orchestration/pipelines/creation-flow-compiler.helper.js';
-import {canvasWorkflowSchema} from '../orchestration/pipelines/canvas-delivery.workflow.js';
+} from '@/modules/orchestration/pipelines/creation-flow-compiler.helper.js';
+import {canvasWorkflowSchema} from '@/modules/orchestration/pipelines/canvas-delivery.workflow.js';
 import {
   type GatewayTextGenerator,
   type TaskPlanSnapshot,
-} from '../orchestration/orchestration.types.js';
-import type {ReasoningPolicyService} from '../reasoning/reasoning-policy.service.js';
-import type {ReasoningSanitizerService} from '../reasoning/reasoning-sanitizer.service.js';
-import {FsSkillProvider} from '../skill/providers/fs-skill.provider.js';
-import {resolveAdmissionSkills} from '../skill/skill-admission.service.js';
-import {SkillParserService} from '../skill/skill-parser.service.js';
-import {DynamicSkillRegistryService} from '../skill/skill-registry.service.js';
-import {McpServiceRegistry} from '../mcp/mcp-registry.loader.js';
-import type {SessionSummarizerService} from '../context/session-summarizer.service.js';
+} from '@/modules/orchestration/orchestration.types.js';
+import type {ReasoningPolicyService} from '@/modules/reasoning/reasoning-policy.service.js';
+import type {ReasoningSanitizerService} from '@/modules/reasoning/reasoning-sanitizer.service.js';
+import {FsSkillProvider} from '@/modules/skill/providers/fs-skill.provider.js';
+import {resolveAdmissionSkills} from '@/modules/skill/skill-admission.service.js';
+import {SkillParserService} from '@/modules/skill/skill-parser.service.js';
+import {DynamicSkillRegistryService} from '@/modules/skill/skill-registry.service.js';
+import {McpServiceRegistry} from '@/modules/mcp/mcp-registry.loader.js';
+import type {SessionSummarizerService} from '@/modules/context/session-summarizer.service.js';
 import {randomUUID} from 'node:crypto';
 import {
   checkDomainSelection,
   DomainError,
   validateDomainValue,
   type DomainSnapshot,
-} from '../skill/skill-domains.loader.js';
-import {loadPrivateSkills} from '../skill/providers/run-skills.resolver.js';
+} from '@/modules/skill/skill-domains.loader.js';
+import {loadPrivateSkills} from '@/modules/skill/providers/run-skills.resolver.js';
 import {
   SessionApprovalService,
   type ApprovalClient,
-} from './session-approval.service.js';
+} from '@/modules/session/session-approval.service.js';
 import {
   approvalWorkflowId,
   type DeclinedAction,
-} from './run-transition.policy.js';
-import {
-  AgentError,
-  WaitingForCreator,
-} from '../../common/errors/agent.errors.js';
+} from '@/modules/session/run-transition.policy.js';
+import {AgentError, WaitingForCreator} from '@/common/errors/agent.errors.js';
 import {
   deliverReply,
   deliverEpisode,
-} from '../delivery/run-delivery.service.js';
-import {CanvasNodeExecutionError} from '../pi/pi-team.service.js';
-import type {PiHarnessPoolService} from '../harness/pi-harness-pool.service.js';
-import type {EntryId, PiHarnessService} from '../harness/pi-harness.service.js';
+} from '@/modules/delivery/run-delivery.service.js';
+import {CanvasNodeExecutionError} from '@/modules/pi/pi-team.service.js';
+import type {PiHarnessPoolService} from '@/modules/harness/pi-harness-pool.service.js';
+import type {
+  EntryId,
+  PiHarnessService,
+} from '@/modules/harness/pi-harness.service.js';
 import {
   runPiHarnessTurn,
   type ParkedHarnessApprovalRef,
   type PiHarnessTurnInput,
   type PiHarnessTurnResult,
-} from '../harness/pi-harness-turn.adapter.js';
-import type {SkillRegistry} from '../skill/skill-definition.loader.js';
-import type {SessionStore} from './session.repository.js';
+} from '@/modules/harness/pi-harness-turn.adapter.js';
+import type {SkillRegistry} from '@/modules/skill/skill-definition.loader.js';
+import type {SessionStore} from '@/modules/session/session.repository.js';
 import type {
   AgentApplication,
   AttachOperationInput,
@@ -90,7 +90,7 @@ import type {
   StartRunInput,
   UpdateSessionInput,
   UpsertUserPreferenceInput,
-} from './session.types.js';
+} from '@/modules/session/session.types.js';
 
 export interface SessionServiceOptions extends RunRuntimeOptions {
   store: SessionStore;

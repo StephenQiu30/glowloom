@@ -1,10 +1,11 @@
+import {canonicalToolName} from '@/modules/tool-calling/tool-capability.policy.js';
 import {createHash, randomUUID} from 'node:crypto';
 import type {
   AgentEvent,
   AgentTool,
   ObserveAgent,
   StreamFn,
-} from './pi-runtime.types.js';
+} from '@/modules/pi/pi-runtime.types.js';
 import {
   createAssistantMessageEventStream,
   isContextOverflow,
@@ -40,26 +41,26 @@ import {
   type ToolRegistration,
   type UserInput,
 } from '@earendil-works/pi-durable';
-import {SessionIndexDoc} from '../../common/pi-contract.types.js';
+import {SessionIndexDoc} from '@/common/pi-contract.types.js';
 import {z} from 'zod';
-import {AGENT_RUNTIME_DEFAULTS} from '../../config/agent-defaults.config.js';
-import {AgentError, PauseRequested} from '../../common/errors/agent.errors.js';
-import type {ContextCompactorService} from '../context/context-compactor.service.js';
+import {AGENT_RUNTIME_DEFAULTS} from '@/config/agent-defaults.config.js';
+import {AgentError, PauseRequested} from '@/common/errors/agent.errors.js';
+import type {ContextCompactorService} from '@/modules/context/context-compactor.service.js';
 import {
   isReference,
   projectReferenceFrames,
-} from '../tool-calling/reference-content.helper.js';
+} from '@/modules/tool-calling/reference-content.helper.js';
 import type {
   PiLiveInput,
   PiLiveInputs,
   PiTurn,
-} from './pi-conversation.helper.js';
-import type {PiGuardHooksInput} from './pi-guard-hooks.helper.js';
+} from '@/modules/pi/pi-conversation.helper.js';
+import type {PiGuardHooksInput} from '@/modules/pi/pi-guard-hooks.helper.js';
 import {
   collectAssistantText,
   stableReadKey,
   truncateToolText,
-} from './pi-tool-bridge.helper.js';
+} from '@/modules/pi/pi-tool-bridge.helper.js';
 
 interface PiExecution {
   descriptor: Model<Api>;
@@ -549,7 +550,11 @@ export async function runPiAgent(input: PiExecution) {
             !input.guard.safeAfterAdvice?.has(call.name)
           )
             return {block: '外部资料只可用于参考，不能据此执行修改。'};
-          if (/^(?:glowloom_)?web_(search|fetch)$/.test(call.name))
+          const canonicalCallName = canonicalToolName(call.name);
+          if (
+            canonicalCallName === 'web_search' ||
+            canonicalCallName === 'web_fetch'
+          )
             counters.externalAdvice = true;
           if (counters.writeUnknown) {
             terminateRound = true;

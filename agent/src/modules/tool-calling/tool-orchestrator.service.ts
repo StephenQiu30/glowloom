@@ -1,11 +1,13 @@
 import {Injectable} from '@nestjs/common';
 import {ZodError} from 'zod';
 import {setTimeout as delay} from 'node:timers/promises';
+import {isMcpToolError} from '@/common/mcp-envelope.helper.js';
+import {canonicalToolName} from '@/modules/tool-calling/tool-capability.policy.js';
 import {
   canReplayRead,
   resolveToolEffect,
   type ToolEffect,
-} from './tool-policy.service.js';
+} from '@/modules/tool-calling/tool-policy.service.js';
 
 export type ToolErrorCategory =
   | 'validation_error'
@@ -162,11 +164,7 @@ export class ToolOrchestratorService {
             }
             try {
               const result = await originalExecute(input, context);
-              const failed =
-                !!result &&
-                typeof result === 'object' &&
-                'isError' in result &&
-                result.isError === true;
+              const failed = isMcpToolError(result);
               report({
                 toolName: name,
                 effect: effect ?? 'unknown',
@@ -188,7 +186,7 @@ export class ToolOrchestratorService {
                 // a committed write and the read that verifies it. Keep the
                 // normal retry cap, cancellation and fresh grant per attempt.
                 const backoff =
-                  name.replace(/^glowloom_/, '') === 'canvas_inspect' &&
+                  canonicalToolName(name) === 'canvas_inspect' &&
                   options.baseRetryDelayMs === undefined &&
                   lostConnection(error)
                     ? 5_000

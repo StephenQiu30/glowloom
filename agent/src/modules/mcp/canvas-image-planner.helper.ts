@@ -1,14 +1,21 @@
 import {z} from 'zod';
-import {executable, receipt} from './media-result-reference.helper.js';
+import {
+  executable,
+  receipt,
+} from '@/modules/mcp/media-result-reference.helper.js';
 import {
   frameField,
   imageFrame,
   matchesFrame,
   pixelRatio,
-} from './image-aspect-ratio.helper.js';
-import {resolveToolEffect} from '../tool-calling/tool-policy.service.js';
-import type {SingleImageLimit} from '../tool-calling/media-turn.policy.js';
-import {runIdentifier} from '../../infrastructure/identity/run-identifier.helper.js';
+} from '@/modules/mcp/image-aspect-ratio.helper.js';
+import {
+  canonicalToolName,
+  findToolByCanonicalName,
+} from '@/modules/tool-calling/tool-capability.policy.js';
+import {resolveToolEffect} from '@/modules/tool-calling/tool-policy.service.js';
+import type {SingleImageLimit} from '@/modules/tool-calling/media-turn.policy.js';
+import {runIdentifier} from '@/infrastructure/identity/run-identifier.helper.js';
 
 const value = z.union([z.string().max(300), z.number(), z.boolean()]);
 const parameter = z.object({
@@ -70,29 +77,34 @@ export function canvasImagePlanner(
     frame?: Pick<SingleImageLimit, 'ratio' | 'orientation' | 'conflict'>;
   } = {},
 ) {
-  const catalogName = Object.hasOwn(tools, 'glowloom_catalog_models')
-    ? 'glowloom_catalog_models'
-    : 'catalog_models';
-  const quoteName = Object.hasOwn(tools, 'glowloom_operation_quote')
-    ? 'glowloom_operation_quote'
-    : 'operation_quote';
-  const read = tools[catalogName],
-    quote = tools[quoteName];
+  const catalogEntry = findToolByCanonicalName(tools, 'catalog_models');
+  const quoteEntry = findToolByCanonicalName(tools, 'operation_quote');
+  const catalogName = catalogEntry?.key ?? 'catalog_models';
+  const quoteName = quoteEntry?.key ?? 'operation_quote';
+  const read = catalogEntry?.tool,
+    quote = quoteEntry?.tool;
+  const linkedReadTools = new Set([
+    'canvas_inspect',
+    'studio_status',
+    'subject_get',
+    'subject_list',
+    'search_project_evidence',
+    'read_project_evidence',
+  ]);
   // In a linked turn the host exclusively owns scene writes and hand-off.
   // Keep existing authorized project reads, without sending the full canvas
   // command schema or giving the planner an independent way to write or buy.
   const reads = Object.fromEntries(
     Object.entries(tools).filter(
       ([key, tool]) =>
-        /^(?:glowloom_)?(?:canvas_inspect|studio_status|subject_get|subject_list|search_project_evidence|read_project_evidence)$/.test(
-          key,
-        ) && resolveToolEffect(tool) === 'read',
+        linkedReadTools.has(canonicalToolName(key)) &&
+        resolveToolEffect(tool) === 'read',
     ),
   );
   if (
     !executable(read) ||
     !executable(quote) ||
-    !executable(tools.glowloom_operation_propose ?? tools.operation_propose)
+    !executable(findToolByCanonicalName(tools, 'operation_propose')?.tool)
   )
     return reads;
   const known = new Map<

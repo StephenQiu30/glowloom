@@ -1,41 +1,49 @@
 import {describe, expect, it, jest} from '@jest/globals';
 import {normalizeContext, type Model, type Api} from '@earendil-works/pi-ai';
 import {createModels} from '@earendil-works/pi-ai/models';
-import {PiHarnessService} from '../src/modules/harness/pi-harness.service.js';
-import {PiHarnessPoolService} from '../src/modules/harness/pi-harness-pool.service.js';
-import {runPiHarnessTurn} from '../src/modules/harness/pi-harness-turn.adapter.js';
+import {PiHarnessService} from '@/modules/harness/pi-harness.service.js';
+import {PiHarnessPoolService} from '@/modules/harness/pi-harness-pool.service.js';
+import {runPiHarnessTurn} from '@/modules/harness/pi-harness-turn.adapter.js';
 import {
   createGlowloomModelsProvider,
   GLOWLOOM_PROVIDER_ID,
-} from '../src/modules/harness/gateway-models.adapter.js';
-import type {GatewayOrchestratorLike} from '../src/modules/gateway/gateway.types.js';
+} from '@/modules/harness/gateway-models.adapter.js';
+import type {GatewayOrchestratorLike} from '@/modules/gateway/gateway.types.js';
 import {
   deterministicOperationId,
   wrapMcpToolsetWithHarness,
-} from '../src/modules/tool-calling/canvas-tool-guard.adapter.js';
-import {observeStepToolExecution} from '../src/modules/tool-calling/step-execution.service.js';
-import {selectedDraftKinds} from '../src/modules/delivery/canvas-drafts.helper.js';
-import {DeliveryRegistryService} from '../src/modules/delivery/delivery-registry.service.js';
-import {validateDomainValue} from '../src/modules/skill/skill-domains.loader.js';
-import {resolveBuiltinProviders} from '../src/modules/gateway/pi-ai-model.adapter.js';
+} from '@/modules/tool-calling/canvas-tool-guard.adapter.js';
+import {observeStepToolExecution} from '@/modules/tool-calling/step-execution.service.js';
+import {selectedDraftKinds} from '@/modules/delivery/canvas-drafts.helper.js';
+import {DeliveryRegistryService} from '@/modules/delivery/delivery-registry.service.js';
+import {validateDomainValue} from '@/modules/skill/skill-domains.loader.js';
+import {resolveBuiltinProviders} from '@/modules/gateway/pi-ai-model.adapter.js';
 import {
   getTextDriverProfile,
   parseTextDriver,
-} from '../src/modules/gateway/text-driver-profile.helper.js';
+} from '@/modules/gateway/text-driver-profile.helper.js';
 import {
+  isMcpToolError,
+  parseMcpCompletedReceipt,
+  readMcpFirstText,
+  readMcpStructuredContent,
+  unwrapMcpToolPayload,
+} from '@/common/mcp-envelope.helper.js';
+import {
+  getAudioProtocolProfile,
   getImageProtocolProfile,
   getNativeMediaProfile,
   getVideoProtocolProfile,
-} from '../src/modules/gateway/media-protocol-profile.helper.js';
-import {positiveNumber} from '../src/modules/tool-calling/positive-quantity.helper.js';
+} from '@/modules/gateway/media-protocol-profile.helper.js';
+import {positiveNumber} from '@/modules/tool-calling/positive-quantity.helper.js';
 import {
   parseExplicitTurnMode,
   resolveTurnLimit,
-} from '../src/modules/tool-calling/media-turn.policy.js';
+} from '@/modules/tool-calling/media-turn.policy.js';
 import {
   canAnswerFromTurn,
   canOmitDefaultSkills,
-} from '../src/modules/session/run-input.helper.js';
+} from '@/modules/session/run-input.helper.js';
 import {
   canonicalToolName,
   findToolByCanonicalName,
@@ -43,8 +51,9 @@ import {
   isConfirmationTool,
   isIdempotentCanvasWrite,
   isRebasableCanvasWrite,
-} from '../src/modules/tool-calling/tool-capability.policy.js';
-import type {PinnedSkill} from '../src/modules/skill/skill-definition.loader.js';
+  prefixedToolName,
+} from '@/modules/tool-calling/tool-capability.policy.js';
+import type {PinnedSkill} from '@/modules/skill/skill-definition.loader.js';
 
 describe('Legacy hardening & zero-hardcoding regressions', () => {
   it('never leaks another session context when sessionKey is missing or mismatched', () => {
@@ -395,7 +404,44 @@ describe('Legacy hardening & zero-hardcoding regressions', () => {
     expect(getNativeMediaProfile('volcengine_music')?.signedQueryAction).toBe(
       true,
     );
+    expect(getAudioProtocolProfile('volcengine_speech')?.sseStreamPath).toBe(
+      '/tts/unidirectional/sse',
+    );
     expect(getNativeMediaProfile('unknown_vendor')).toBeUndefined();
+  });
+
+  it('unifies MCP envelope parsing and glowloom_ tool-name canonicalization', () => {
+    expect(isMcpToolError({isError: true})).toBe(true);
+    expect(isMcpToolError({isError: false})).toBe(false);
+    expect(readMcpStructuredContent({structuredContent: {rev: 3}})).toEqual({
+      rev: 3,
+    });
+    expect(
+      readMcpFirstText({
+        content: [
+          {type: 'text', text: '{"status":"completed","result":{"ok":1}}'},
+        ],
+      }),
+    ).toBe('{"status":"completed","result":{"ok":1}}');
+    expect(
+      unwrapMcpToolPayload({
+        content: [{type: 'text', text: '{"skill_id":"abc"}'}],
+      }),
+    ).toEqual({skill_id: 'abc'});
+    expect(
+      parseMcpCompletedReceipt({
+        content: [
+          {type: 'text', text: '{"status":"completed","result":{"ok":1}}'},
+        ],
+      }),
+    ).toEqual({ok: 1});
+    expect(canonicalToolName('glowloom_canvas_inspect')).toBe('canvas_inspect');
+    expect(prefixedToolName('canvas_inspect')).toBe('glowloom_canvas_inspect');
+    const found = findToolByCanonicalName(
+      {glowloom_studio_status: {ok: true}},
+      'studio_status',
+    );
+    expect(found).toEqual({key: 'glowloom_studio_status', tool: {ok: true}});
   });
 
   it('parses Arabic, English, and Chinese numerals up to 999 without inline 100-hacks', () => {

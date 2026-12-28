@@ -1,6 +1,9 @@
-import type {AgentTool, PiSubAgentAssignment} from './pi-runtime.types.js';
+import type {
+  AgentTool,
+  PiSubAgentAssignment,
+} from '@/modules/pi/pi-runtime.types.js';
 import {z} from 'zod';
-import type {DomainExpert} from '../skill/skill-domains.loader.js';
+import type {DomainExpert} from '@/modules/skill/skill-domains.loader.js';
 
 // A pinned roster is the authority. Neither a role guessed from a prompt nor
 // model-supplied configuration may create an expert or grant more tools.

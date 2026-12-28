@@ -1,13 +1,16 @@
 import {
   pinnedToolScope,
   type PinnedSkill,
-} from '../skill/skill-definition.loader.js';
+} from '@/modules/skill/skill-definition.loader.js';
 import {
   canReplayRead,
   resolveToolEffect,
   type ToolPolicyService,
-} from '../tool-calling/tool-policy.service.js';
-import type {TaskPlanSnapshot, TaskPlanStep} from './orchestration.types.js';
+} from '@/modules/tool-calling/tool-policy.service.js';
+import type {
+  TaskPlanSnapshot,
+  TaskPlanStep,
+} from '@/modules/orchestration/orchestration.types.js';
 
 export interface StepCapabilities {
   skill: PinnedSkill | undefined;

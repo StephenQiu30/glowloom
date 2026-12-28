@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import {randomUUID} from 'node:crypto';
 import {once} from 'node:events';
 import {createServer} from 'node:http';
-import {retryAssertion} from './test-mocks.js';
+import {retryAssertion} from '@tests/test-mocks.js';
 import {afterAll, beforeAll, describe, expect, it} from '@jest/globals';
 import {NestFactory} from '@nestjs/core';
 import {createModels} from '@earendil-works/pi-ai/models';
@@ -10,18 +10,18 @@ import {
   FastifyAdapter,
   type NestFastifyApplication,
 } from '@nestjs/platform-fastify';
-import {AppModule} from '../src/app.module.js';
-import {createPrismaDatabaseBundle} from '../src/infrastructure/prisma/prisma.service.js';
-import {createAgentLogger} from '../src/infrastructure/observability/agent-logger.factory.js';
-import {PromptRegistry} from '../src/infrastructure/observability/prompt-registry.service.js';
-import {PipelineRegistry} from '../src/modules/orchestration/pipelines/pipeline-engine.service.js';
-import {createAgentTeam} from '../src/modules/pi/pi-team.service.js';
-import {PiHarnessPoolService} from '../src/modules/harness/pi-harness-pool.service.js';
-import {InMemoryEventBus} from '../src/modules/session/session-event-bus.service.js';
-import {SessionStore} from '../src/modules/session/session.repository.js';
-import {SessionService} from '../src/modules/session/session.service.js';
-import {SkillRegistry} from '../src/modules/skill/skill-definition.loader.js';
-import {fixtureProvider} from './pi-provider-fixture.js';
+import {AppModule} from '@/app.module.js';
+import {createPrismaDatabaseBundle} from '@/infrastructure/prisma/prisma.service.js';
+import {createAgentLogger} from '@/infrastructure/observability/agent-logger.factory.js';
+import {PromptRegistry} from '@/infrastructure/observability/prompt-registry.service.js';
+import {PipelineRegistry} from '@/modules/orchestration/pipelines/pipeline-engine.service.js';
+import {createAgentTeam} from '@/modules/pi/pi-team.service.js';
+import {PiHarnessPoolService} from '@/modules/harness/pi-harness-pool.service.js';
+import {InMemoryEventBus} from '@/modules/session/session-event-bus.service.js';
+import {SessionStore} from '@/modules/session/session.repository.js';
+import {SessionService} from '@/modules/session/session.service.js';
+import {SkillRegistry} from '@/modules/skill/skill-definition.loader.js';
+import {fixtureProvider} from '@tests/pi-provider-fixture.js';
 
 const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
 (dsn ? describe : describe.skip)('Owner-scoped conversation history', () => {

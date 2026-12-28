@@ -1,5 +1,6 @@
-import type {BudgetReservation} from '../../common/run-budget.types.js';
-import type {GatewayDispatchIdentity} from '../gateway/gateway.types.js';
+import type {AgentRole} from '@/common/agent-role.types.js';
+import type {BudgetReservation} from '@/common/run-budget.types.js';
+import type {GatewayDispatchIdentity} from '@/modules/gateway/gateway.types.js';
 
 export type PlanStepDomain =
   | 'qa_chat'
@@ -13,12 +14,7 @@ export type PlanStepDomain =
 export type PlanStepKind =
   'retrieve' | 'reason' | 'tool' | 'delegate' | 'review' | 'approval';
 
-export type PlanStepRole =
-  | 'producer'
-  | 'scriptwriter'
-  | 'asset_director'
-  | 'production'
-  | 'continuity_reviewer';
+export type PlanStepRole = AgentRole;
 
 export type PlanStepStatus =
   | 'pending'

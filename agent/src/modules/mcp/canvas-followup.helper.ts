@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import {InputIssue} from '../context/input-observation.helper.js';
+import {InputIssue} from '@/modules/context/input-observation.helper.js';
 
 // Only references from a verified scene in the conversation branch can
 // nominate a node. Names, message bodies and agent-provided IDs cannot.

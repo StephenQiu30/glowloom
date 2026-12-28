@@ -3,11 +3,11 @@ import {
   buildPiModelForCandidate,
   streamPiProvider,
   toPiTranscriptContext,
-} from '../src/modules/gateway/pi-ai-model.adapter.js';
+} from '@/modules/gateway/pi-ai-model.adapter.js';
 import {
   imageFailureHint,
   runGatewayImage,
-} from '../src/modules/gateway/image-gateway.service.js';
+} from '@/modules/gateway/image-gateway.service.js';
 
 describe('pi-ai & direct media gateway contracts with stubbed transport', () => {
   it.each([

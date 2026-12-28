@@ -1,25 +1,22 @@
-import {reasoningEffortSchema} from '../reasoning/reasoning.types.js';
+import {reasoningEffortSchema} from '@/modules/reasoning/reasoning.types.js';
 import {createHash} from 'node:crypto';
 import {z} from 'zod';
-import {resolveJsonSchema} from '../../common/json-schema.helper.js';
+import {specialistRoleSchema} from '@/common/agent-role.types.js';
+import {resolveJsonSchema} from '@/common/json-schema.helper.js';
 import {
+  canonicalToolName,
   DOMAIN_APPROVAL_TOOLS,
   isBillableTool,
-} from '../tool-calling/tool-capability.policy.js';
+} from '@/modules/tool-calling/tool-capability.policy.js';
 import {
   draftCardKind,
   validateDeliveryOutput,
-} from './skill-draft-result.parser.js';
+} from '@/modules/skill/skill-draft-result.parser.js';
 
 const name = z.string().regex(/^[a-z][a-z0-9_-]{0,79}$/);
 const version = z.string().regex(/^[0-9]+\.[0-9]+\.[0-9]+$/);
 const description = z.string().trim().min(1).max(500);
-const role = z.enum([
-  'scriptwriter',
-  'asset_director',
-  'production',
-  'continuity_reviewer',
-]);
+const role = specialistRoleSchema;
 const expert = z.strictObject({
   id: name,
   role,
@@ -309,9 +306,7 @@ export async function domainTools<T>(
     const binding = domainToolName(requirement);
     const external = requirement.server && requirement.server !== 'glowloom';
     const actual = Object.entries(discovered).find(([key]) =>
-      external
-        ? key === binding
-        : key === binding || key === 'glowloom_' + binding,
+      external ? key === binding : canonicalToolName(key) === binding,
     );
     const policy = metadata.safeParse(actual?.[1]);
     const stillAllowed = grantsDomainTool(current, requirement);

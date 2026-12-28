@@ -1,7 +1,7 @@
-import {runIdentifier} from '../../infrastructure/identity/run-identifier.helper.js';
-import type {PiSubAgentAssignment} from '../pi/pi-runtime.types.js';
+import {runIdentifier} from '@/infrastructure/identity/run-identifier.helper.js';
+import type {PiSubAgentAssignment} from '@/modules/pi/pi-runtime.types.js';
 import {z} from 'zod';
-import type {DomainExpert} from '../skill/skill-domains.loader.js';
+import type {DomainExpert} from '@/modules/skill/skill-domains.loader.js';
 
 type Specialist = DomainExpert & {stages: number[]};
 export const studioSpecialists: readonly Specialist[] = [

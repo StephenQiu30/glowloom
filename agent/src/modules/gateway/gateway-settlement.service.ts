@@ -5,15 +5,15 @@ import {
   type OnModuleDestroy,
   type OnModuleInit,
 } from '@nestjs/common';
-import {GatewayDispatchRepository} from './gateway-dispatch.repository.js';
+import {GatewayDispatchRepository} from '@/modules/gateway/gateway-dispatch.repository.js';
 import {
   GATEWAY_BUSINESS_BRIDGE_TOKEN,
   type GatewayBusinessBridge,
   type GatewayDispatchSettlementInput,
   type GatewayNormalizedUsage,
-} from './gateway.types.js';
-import {UsageNormalizerService} from './usage-normalizer.service.js';
-import type {GatewaySettlementStatus} from './dispatch-status.types.js';
+} from '@/modules/gateway/gateway.types.js';
+import {UsageNormalizerService} from '@/modules/gateway/usage-normalizer.service.js';
+import type {GatewaySettlementStatus} from '@/modules/gateway/dispatch-status.types.js';
 
 // Only Go may close a hold. Persist the technical outcome first and let
 // an acknowledgement clear the report, including when Go keeps it for review.

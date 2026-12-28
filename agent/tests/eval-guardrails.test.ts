@@ -1,17 +1,17 @@
 import {randomUUID} from 'node:crypto';
 import {describe, expect, it, jest} from '@jest/globals';
-import {CitationVerifierService} from '../src/modules/context/citation-verifier.service.js';
-import {EvalRepository} from '../src/modules/evals/eval.repository.js';
+import {CitationVerifierService} from '@/modules/context/citation-verifier.service.js';
+import {EvalRepository} from '@/modules/evals/eval.repository.js';
 import {
   createEvalCaseSchema,
   createEvalDatasetSchema,
   createEvalSuiteSchema,
-} from '../src/modules/evals/eval.types.js';
-import {EvalRunnerService} from '../src/modules/evals/eval-runner.service.js';
-import {GraderRegistryService} from '../src/modules/evals/grader-registry.service.js';
-import {HitlPolicyEngineService} from '../src/modules/hitl/hitl-policy.service.js';
-import {HitlRepository} from '../src/modules/hitl/hitl.repository.js';
-import type {GatewayTextGenerator} from '../src/modules/orchestration/orchestration.types.js';
+} from '@/modules/evals/eval.types.js';
+import {EvalRunnerService} from '@/modules/evals/eval-runner.service.js';
+import {GraderRegistryService} from '@/modules/evals/grader-registry.service.js';
+import {HitlPolicyEngineService} from '@/modules/hitl/hitl-policy.service.js';
+import {HitlRepository} from '@/modules/hitl/hitl.repository.js';
+import type {GatewayTextGenerator} from '@/modules/orchestration/orchestration.types.js';
 
 type Fields = Record<string, unknown>;
 const identity = {

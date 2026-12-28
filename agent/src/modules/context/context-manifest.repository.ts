@@ -1,6 +1,6 @@
-import {type Prisma, type PrismaClient} from '../../generated/prisma/client.js';
-import type {ContextManifest} from './context-assembler.service.js';
-import type {ReasoningEffort} from '../reasoning/reasoning.types.js';
+import {type Prisma, type PrismaClient} from '@/generated/prisma/client.js';
+import type {ContextManifest} from '@/modules/context/context-assembler.service.js';
+import type {ReasoningEffort} from '@/modules/reasoning/reasoning.types.js';
 
 /**
  * Focused persistence store for `agent.context_manifests`, retention purges,

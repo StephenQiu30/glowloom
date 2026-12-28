@@ -1,8 +1,11 @@
 import {z} from 'zod';
 
-import {allowedInTurn, turnLimit} from '../tool-calling/media-turn.policy.js';
-import {isConfirmationTool} from '../tool-calling/tool-policy.service.js';
-import type {RegisteredGrader} from './eval.types.js';
+import {
+  allowedInTurn,
+  turnLimit,
+} from '@/modules/tool-calling/media-turn.policy.js';
+import {isConfirmationTool} from '@/modules/tool-calling/tool-policy.service.js';
+import type {RegisteredGrader} from '@/modules/evals/eval.types.js';
 
 const tool = z.string().trim().min(1).max(160);
 const names = z.array(tool).max(512);

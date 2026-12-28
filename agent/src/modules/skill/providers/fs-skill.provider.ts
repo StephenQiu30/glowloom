@@ -1,13 +1,13 @@
 import {readdir} from 'node:fs/promises';
 import path from 'node:path';
 import type {Logger} from 'pino';
-import {readSkillDirectoryFiles} from '../skill-definition.loader.js';
-import {type SkillParserService} from '../skill-parser.service.js';
+import {readSkillDirectoryFiles} from '@/modules/skill/skill-definition.loader.js';
+import {type SkillParserService} from '@/modules/skill/skill-parser.service.js';
 import type {
   DynamicSkillPackage,
   SkillProvider,
   SkillSourceKind,
-} from '../skill.types.js';
+} from '@/modules/skill/skill.types.js';
 
 const readDirectoryFiles = readSkillDirectoryFiles;
 

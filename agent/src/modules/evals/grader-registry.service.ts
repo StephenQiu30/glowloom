@@ -1,14 +1,17 @@
 import {z} from 'zod';
-import {rubricJudge} from './eval-budget.helper.js';
-import {toolingGrader} from './tooling-grader.helper.js';
-import {sceneCoverage, subjectOccurrences} from './evidence-grader.helper.js';
+import {rubricJudge} from '@/modules/evals/eval-budget.helper.js';
+import {toolingGrader} from '@/modules/evals/tooling-grader.helper.js';
+import {
+  sceneCoverage,
+  subjectOccurrences,
+} from '@/modules/evals/evidence-grader.helper.js';
 import {Injectable} from '@nestjs/common';
-import {HitlPolicyEngineService} from '../hitl/hitl-policy.service.js';
-import type {HitlPolicyRecord} from '../hitl/hitl.types.js';
+import {HitlPolicyEngineService} from '@/modules/hitl/hitl-policy.service.js';
+import type {HitlPolicyRecord} from '@/modules/hitl/hitl.types.js';
 
-import {CitationVerifierService} from '../context/citation-verifier.service.js';
+import {CitationVerifierService} from '@/modules/context/citation-verifier.service.js';
 
-import type {RegisteredGrader} from './eval.types.js';
+import type {RegisteredGrader} from '@/modules/evals/eval.types.js';
 
 function asStringArray(value: unknown): string[] {
   return Array.isArray(value)

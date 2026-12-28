@@ -1,6 +1,6 @@
 /// <reference lib="esnext.error" />
-import {OutboundTargetError} from '../../infrastructure/http/http-client.service.js';
-import type {RouteFailureCategory} from './gateway.types.js';
+import {OutboundTargetError} from '@/infrastructure/http/http-client.service.js';
+import type {RouteFailureCategory} from '@/modules/gateway/gateway.types.js';
 
 const PRE_SEND_ERROR_CODES = new Set([
   'ECONNREFUSED',

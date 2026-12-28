@@ -1,6 +1,6 @@
-import {RunEvidence} from '../src/modules/context/run-evidence.store.js';
-import {RunLoopBudget} from '../src/modules/pi/run-loop-budget.service.js';
-import {collaboration} from '../src/modules/delegation/collaboration.service.js';
+import {RunEvidence} from '@/modules/context/run-evidence.store.js';
+import {RunLoopBudget} from '@/modules/pi/run-loop-budget.service.js';
+import {collaboration} from '@/modules/delegation/collaboration.service.js';
 import {fork} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {once} from 'node:events';
@@ -11,7 +11,7 @@ import {it, expect} from '@jest/globals';
 import {
   ReviewAgentClient,
   type ReviewCheckpoint,
-} from '../src/modules/delegation/review-agent.client.js';
+} from '@/modules/delegation/review-agent.client.js';
 
 it('recovers one external review after reply loss, verifies binding, rejects drift and cancels by original Task', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'gl-review-'));

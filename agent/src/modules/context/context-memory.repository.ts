@@ -1,12 +1,12 @@
 import {Injectable} from '@nestjs/common';
-import {type PrismaClient} from '../../generated/prisma/client.js';
-import type {ContextManifest} from './context-assembler.service.js';
-import type {ReasoningEffort} from '../reasoning/reasoning.types.js';
-import type {MemorySource} from './summary-source.helper.js';
+import {type PrismaClient} from '@/generated/prisma/client.js';
+import type {ContextManifest} from '@/modules/context/context-assembler.service.js';
+import type {ReasoningEffort} from '@/modules/reasoning/reasoning.types.js';
+import type {MemorySource} from '@/modules/context/summary-source.helper.js';
 import {
   ContextSummaryStore,
   type ActiveSummaryRecord,
-} from './context-summary.repository.js';
+} from '@/modules/context/context-summary.repository.js';
 import {
   MAX_ACTOR_PREFERENCES,
   MAX_PREF_KEY_LENGTH,
@@ -15,8 +15,8 @@ import {
   resolveEffectivePreferences,
   UserPreferenceStore,
   type UserPreferenceRecord,
-} from './user-preference.repository.js';
-import {ContextManifestStore} from './context-manifest.repository.js';
+} from '@/modules/context/user-preference.repository.js';
+import {ContextManifestStore} from '@/modules/context/context-manifest.repository.js';
 
 export {
   MAX_ACTOR_PREFERENCES,

@@ -159,6 +159,7 @@ it('enforces NestJS 5-layer boundaries, kebab-case role naming, and banned legac
       }
       if (
         file.endsWith('.policy.ts') &&
+        !fileName.startsWith('@/') &&
         !fileName.startsWith('.') &&
         fileName !== 'zod'
       ) {
@@ -176,13 +177,21 @@ it('enforces NestJS 5-layer boundaries, kebab-case role naming, and banned legac
           );
         }
       }
-      if (!fileName.startsWith('.')) continue;
-      const target = path
-        .join(path.dirname(file), fileName)
-        .replace(/\.js$/, '.ts');
+      if (fileName.startsWith('.')) {
+        violations.push(
+          `${file} -> ${fileName}: use @/ root path alias instead of relative import`,
+        );
+        continue;
+      }
+      if (!fileName.startsWith('@/')) continue;
+      const target = fileName
+        .slice(2)
+        .replace(/\.js$/, '.ts')
+        .split('/')
+        .join(path.sep);
       if (!importsByFile.has(target)) {
         violations.push(
-          `${file} -> ${fileName}: local import must resolve inside src`,
+          `${file} -> ${fileName}: @/ import must resolve inside src`,
         );
         continue;
       }
@@ -382,6 +391,103 @@ it('enforces unique, semantic filenames without doc numbers or temporal prefixes
         `tests/${file}: use a domain-semantic test filename without doc numbers or temporal markers`,
       );
     }
+  }
+
+  expect(violations).toEqual([]);
+});
+
+it('forbids relative imports across src/ and tests/ TypeScript files', () => {
+  const testsRoot = fileURLToPath(new URL('./', import.meta.url));
+  const srcSet = new Set(
+    readdirSync(sourceRoot, {encoding: 'utf8', recursive: true})
+      .filter(file => file.endsWith('.ts'))
+      .map(file => file.split(path.sep).join('/')),
+  );
+  const testFiles = readdirSync(testsRoot, {encoding: 'utf8', recursive: true})
+    .filter(file => file.endsWith('.ts'))
+    .sort();
+  const testSet = new Set(
+    testFiles.map(file => file.split(path.sep).join('/')),
+  );
+  const violations: string[] = [];
+
+  for (const file of testFiles) {
+    const source = readFileSync(path.join(testsRoot, file), 'utf8');
+    const {importedFiles} = ts.preProcessFile(source, true, true);
+    for (const {fileName} of importedFiles) {
+      if (fileName.startsWith('.')) {
+        violations.push(
+          `tests/${file} -> ${fileName}: use @/ or @tests/ root path alias instead of relative import`,
+        );
+      } else if (fileName.startsWith('@/')) {
+        const target = fileName.slice(2).replace(/\.js$/, '.ts');
+        if (!srcSet.has(target)) {
+          violations.push(
+            `tests/${file} -> ${fileName}: @/ import must resolve inside src`,
+          );
+        }
+      } else if (fileName.startsWith('@tests/')) {
+        const target = fileName.slice('@tests/'.length).replace(/\.js$/, '.ts');
+        if (!testSet.has(target)) {
+          violations.push(
+            `tests/${file} -> ${fileName}: @tests/ import must resolve inside tests`,
+          );
+        }
+      }
+    }
+  }
+
+  expect(violations).toEqual([]);
+});
+
+it('centralizes glowloom_ tool prefix handling and forbids hardcoded vendor default models in config', () => {
+  const files = readdirSync(sourceRoot, {encoding: 'utf8', recursive: true})
+    .filter(file => file.endsWith('.ts') && !file.startsWith('generated/'))
+    .sort();
+  const violations: string[] = [];
+  const prefixOwner = 'modules/tool-calling/tool-capability.policy.ts';
+  const vendorModelPattern =
+    /^(?:gpt-|claude-|gemini-|doubao-|deepseek-|qwen)/i;
+
+  for (const file of files) {
+    const normalized = file.split(path.sep).join('/');
+    const source = readFileSync(path.join(sourceRoot, file), 'utf8');
+    const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+    const visit = (node: ts.Node) => {
+      if (normalized !== prefixOwner) {
+        if (
+          (ts.isStringLiteral(node) ||
+            ts.isNoSubstitutionTemplateLiteral(node)) &&
+          node.text.includes('glowloom_')
+        ) {
+          const {line} = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+          violations.push(
+            `${normalized}:${line + 1}: hardcoded glowloom_ tool prefix "${node.text}" — use canonicalToolName / findToolByCanonicalName / prefixedToolName from tool-capability.policy.ts`,
+          );
+        } else if (
+          ts.isRegularExpressionLiteral(node) &&
+          node.text.includes('glowloom_')
+        ) {
+          const {line} = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+          violations.push(
+            `${normalized}:${line + 1}: hardcoded glowloom_ regex ${node.text} — use canonicalToolName from tool-capability.policy.ts`,
+          );
+        }
+      }
+      if (
+        normalized.startsWith('config/') &&
+        (ts.isStringLiteral(node) ||
+          ts.isNoSubstitutionTemplateLiteral(node)) &&
+        vendorModelPattern.test(node.text)
+      ) {
+        const {line} = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+        violations.push(
+          `${normalized}:${line + 1}: hardcoded vendor model "${node.text}" in config — resolve model_key from release catalog or explicit env`,
+        );
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sf);
   }
 
   expect(violations).toEqual([]);

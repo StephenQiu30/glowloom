@@ -34,6 +34,34 @@ export default [
       eqeqeq: ['error', 'always'],
       'no-var': 'error',
       'prefer-const': 'error',
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['./*', '../*', '.', '..'],
+              message: 'Use @/ root path aliases instead of relative imports.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['tests/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['./*', '../*', '.', '..'],
+              message:
+                'Use @/ (src) or @tests/ (tests) root path aliases instead of relative imports.',
+            },
+          ],
+        },
+      ],
     },
   },
   {

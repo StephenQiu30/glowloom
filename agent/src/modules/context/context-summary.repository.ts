@@ -1,11 +1,11 @@
 import {randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
-import {Prisma, type PrismaClient} from '../../generated/prisma/client.js';
-import {AgentError} from '../../common/errors/agent.errors.js';
+import {Prisma, type PrismaClient} from '@/generated/prisma/client.js';
+import {AgentError} from '@/common/errors/agent.errors.js';
 import {
   memorySourceRevision,
   type MemorySource,
-} from './summary-source.helper.js';
+} from '@/modules/context/summary-source.helper.js';
 
 export interface ActiveSummaryRecord {
   id: string;

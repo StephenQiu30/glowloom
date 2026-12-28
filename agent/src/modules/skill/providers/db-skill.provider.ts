@@ -1,10 +1,10 @@
 import type {Logger} from 'pino';
-import {type SkillParserService} from '../skill-parser.service.js';
+import {type SkillParserService} from '@/modules/skill/skill-parser.service.js';
 import type {
   DynamicSkillPackage,
   SkillProvider,
   SkillSourceKind,
-} from '../skill.types.js';
+} from '@/modules/skill/skill.types.js';
 
 export interface RemoteSkillRecord {
   name: string;

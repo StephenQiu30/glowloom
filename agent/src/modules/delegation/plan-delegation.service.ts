@@ -1,27 +1,27 @@
-import type {BudgetReservation} from '../../common/run-budget.types.js';
-import type {RunIdentityHeaders} from '../../infrastructure/go-business/run-identity.types.js';
-import type {OperationJournal} from '../../infrastructure/go-business/operation-receipt.client.js';
-import {runIdentifier} from '../../infrastructure/identity/run-identifier.helper.js';
-import type {RunEvidence} from '../context/run-evidence.store.js';
-import type {PlanStepRequest} from '../orchestration/plan-execution.service.js';
-import type {StepExecutionOutput} from '../orchestration/task-orchestrator.service.js';
+import type {BudgetReservation} from '@/common/run-budget.types.js';
+import type {RunIdentityHeaders} from '@/infrastructure/go-business/run-identity.types.js';
+import type {OperationJournal} from '@/infrastructure/go-business/operation-receipt.client.js';
+import {runIdentifier} from '@/infrastructure/identity/run-identifier.helper.js';
+import type {RunEvidence} from '@/modules/context/run-evidence.store.js';
+import type {PlanStepRequest} from '@/modules/orchestration/plan-execution.service.js';
+import type {StepExecutionOutput} from '@/modules/orchestration/task-orchestrator.service.js';
 import type {
   GenerateOptions,
   ScopedPiProducer,
-} from '../pi/pi-producer.service.js';
-import type {RunLoopBudget} from '../pi/run-loop-budget.service.js';
-import type {PinnedSkill} from '../skill/skill-definition.loader.js';
-import {observeStepToolExecution} from '../tool-calling/step-execution.service.js';
+} from '@/modules/pi/pi-producer.service.js';
+import type {RunLoopBudget} from '@/modules/pi/run-loop-budget.service.js';
+import type {PinnedSkill} from '@/modules/skill/skill-definition.loader.js';
+import {observeStepToolExecution} from '@/modules/tool-calling/step-execution.service.js';
 import type {
   ReviewAgentClient,
   ReviewCheckpoint,
-} from './review-agent.client.js';
+} from '@/modules/delegation/review-agent.client.js';
 import {
   ReviewPaused,
   type ReviewReply,
   type ReviewWait,
-} from './review-state.helper.js';
-import {executeRemoteReview} from './remote-review.service.js';
+} from '@/modules/delegation/review-state.helper.js';
+import {executeRemoteReview} from '@/modules/delegation/remote-review.service.js';
 
 export interface PlanDelegationOptions {
   identity: RunIdentityHeaders & {runId: string};

@@ -7,8 +7,8 @@ import {
 import {
   createPrismaDatabaseBundle,
   type PrismaDatabaseBundle,
-} from '../src/infrastructure/prisma/prisma.service.js';
-import {openPrismaHarnessStorage} from '../src/modules/harness/prisma-harness-storage.repository.js';
+} from '@/infrastructure/prisma/prisma.service.js';
+import {openPrismaHarnessStorage} from '@/modules/harness/prisma-harness-storage.repository.js';
 
 const dsn = process.env['GLOWLOOM_TEST_PI_STORAGE_DB_DSN'];
 const describeDb = dsn ? describe : describe.skip;

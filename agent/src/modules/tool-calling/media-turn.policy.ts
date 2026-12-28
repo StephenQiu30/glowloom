@@ -1,6 +1,9 @@
-import {positiveNumber} from './positive-quantity.helper.js';
+import {positiveNumber} from '@/modules/tool-calling/positive-quantity.helper.js';
 import {z} from 'zod';
-import {isBillableTool} from './tool-capability.policy.js';
+import {
+  canonicalToolName,
+  isBillableTool,
+} from '@/modules/tool-calling/tool-capability.policy.js';
 
 export type MediaRead = 'draft' | 'estimate' | 'status' | 'pause';
 
@@ -804,7 +807,7 @@ export function allowedInTurn(
   effect: string | undefined,
   limit: TurnLimit | undefined,
 ) {
-  const key = name.replace(/^glowloom_/, '');
+  const key = canonicalToolName(name);
   if (effect === 'billable' || isBillableTool(key) || limit === 'pause')
     return false;
   if (!limit) return true;

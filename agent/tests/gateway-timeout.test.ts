@@ -1,5 +1,5 @@
 import {expect, it} from '@jest/globals';
-import {gatewayTimeout} from '../src/modules/gateway/gateway-candidates.adapter.js';
+import {gatewayTimeout} from '@/modules/gateway/gateway-candidates.adapter.js';
 
 it('normalizes gateway deadlines before SDK timer arithmetic', () => {
   expect(gatewayTimeout('180000')).toBe(180000);

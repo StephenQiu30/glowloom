@@ -1,4 +1,4 @@
-import type {SingleImageLimit} from '../tool-calling/media-turn.policy.js';
+import type {SingleImageLimit} from '@/modules/tool-calling/media-turn.policy.js';
 
 // Pixel-only models expose a finite catalog of sizes. Only use a size from
 // that catalog, and never send a second, synthetic ratio to the provider.

@@ -1,12 +1,13 @@
 import {randomUUID} from 'node:crypto';
-import {AGENT_RUNTIME_DEFAULTS} from '../../config/agent-defaults.config.js';
-import type {PipelineDefinition} from './pipelines/pipeline-engine.service.js';
+import {canonicalToolName} from '@/modules/tool-calling/tool-capability.policy.js';
+import {AGENT_RUNTIME_DEFAULTS} from '@/config/agent-defaults.config.js';
+import type {PipelineDefinition} from '@/modules/orchestration/pipelines/pipeline-engine.service.js';
 import type {
   PlanStepKind,
   PlanStepRole,
   TaskPlanSnapshot,
   TaskPlanStep,
-} from './orchestration.types.js';
+} from '@/modules/orchestration/orchestration.types.js';
 
 export const MAX_PLAN_STEPS = AGENT_RUNTIME_DEFAULTS.planMaxSteps;
 
@@ -102,9 +103,7 @@ export function buildPlanFromPipeline(
   goal: string,
   availableToolNames: readonly string[],
 ): TaskPlanSnapshot {
-  const availableSet = new Set(
-    availableToolNames.map(name => name.replace(/^glowloom_/, '')),
-  );
+  const availableSet = new Set(availableToolNames.map(canonicalToolName));
   if (!pipeline.stages.length || pipeline.stages.length > MAX_PLAN_STEPS) {
     throw new Error('invalid_pipeline_stage_count');
   }
@@ -126,9 +125,7 @@ export function buildPlanFromPipeline(
     allowedTools: stage.remoteReview
       ? ['read_project_evidence']
       : stage.approvalGate?.quoteTool &&
-          availableSet.has(
-            stage.approvalGate.quoteTool.replace(/^glowloom_/, ''),
-          )
+          availableSet.has(canonicalToolName(stage.approvalGate.quoteTool))
         ? [stage.approvalGate.quoteTool]
         : [],
     optional: false,

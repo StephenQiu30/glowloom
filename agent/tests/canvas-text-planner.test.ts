@@ -1,11 +1,11 @@
 import {expect, it, jest} from '@jest/globals';
 import {randomUUID} from 'node:crypto';
-import {canvasTextPlanner} from '../src/modules/mcp/canvas-text-planner.helper.js';
+import {canvasTextPlanner} from '@/modules/mcp/canvas-text-planner.helper.js';
 import {
   permitsCanvasWrite,
   requestsCanvasText,
   turnLimit,
-} from '../src/modules/tool-calling/media-turn.policy.js';
+} from '@/modules/tool-calling/media-turn.policy.js';
 
 const body = {title: '末班车', text: '公交车驶过湿漉漉的站台。'};
 function setup(goal?: string) {

@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import type {Identity} from './session.types.js';
+import type {Identity} from '@/modules/session/session.types.js';
 
 export function sessionScope(identity: Identity) {
   return {

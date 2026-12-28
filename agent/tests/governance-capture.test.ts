@@ -3,16 +3,16 @@ import {describe, expect, it} from '@jest/globals';
 import {
   createPrismaDatabaseBundle,
   PrismaService,
-} from '../src/infrastructure/prisma/prisma.service.js';
+} from '@/infrastructure/prisma/prisma.service.js';
 import {
   EvalCaptureService,
   captureRunCaseSchema,
-} from '../src/modules/evals/eval-capture.service.js';
-import {EvalRepository} from '../src/modules/evals/eval.repository.js';
+} from '@/modules/evals/eval-capture.service.js';
+import {EvalRepository} from '@/modules/evals/eval.repository.js';
 import {
   createEvalCaseSchema,
   updateEvalCaseSchema,
-} from '../src/modules/evals/eval.types.js';
+} from '@/modules/evals/eval.types.js';
 
 const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
 const access = () => ({

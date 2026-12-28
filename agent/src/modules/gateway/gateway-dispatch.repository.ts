@@ -4,14 +4,14 @@ import type {
   GatewayAttemptStatus,
   GatewayDispatchStatus,
   GatewaySettlementStatus,
-} from './dispatch-status.types.js';
+} from '@/modules/gateway/dispatch-status.types.js';
 import {
   Prisma,
   type GatewayAttempt,
   type GatewayDispatch,
   type PrismaClient,
-} from '../../generated/prisma/client.js';
-import {AgentError} from '../../common/errors/agent.errors.js';
+} from '@/generated/prisma/client.js';
+import {AgentError} from '@/common/errors/agent.errors.js';
 import type {
   GatewayAttemptRecord,
   GatewayCandidateChannel,
@@ -19,7 +19,7 @@ import type {
   GatewayDispatchSettlementInput,
   GatewayDispatchRecord,
   GatewayNormalizedUsage,
-} from './gateway.types.js';
+} from '@/modules/gateway/gateway.types.js';
 
 interface MediaIdentity {
   dispatchId: string;

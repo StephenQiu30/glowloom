@@ -1,15 +1,24 @@
-import {positiveNumber} from '../tool-calling/positive-quantity.helper.js';
-import {referenceResult} from '../tool-calling/reference-content.helper.js';
-import {imageFrame, matchesFrame} from './image-aspect-ratio.helper.js';
+import {positiveNumber} from '@/modules/tool-calling/positive-quantity.helper.js';
+import {referenceResult} from '@/modules/tool-calling/reference-content.helper.js';
+import {
+  imageFrame,
+  matchesFrame,
+} from '@/modules/mcp/image-aspect-ratio.helper.js';
 import {z} from 'zod';
-import {findToolByCanonicalName} from '../tool-calling/tool-capability.policy.js';
-import {runIdentifier} from '../../infrastructure/identity/run-identifier.helper.js';
+import {
+  canonicalToolName,
+  findToolByCanonicalName,
+  prefixedToolName,
+} from '@/modules/tool-calling/tool-capability.policy.js';
+import {runIdentifier} from '@/infrastructure/identity/run-identifier.helper.js';
 import type {
   TurnLimit,
   SingleImageLimit,
-} from '../tool-calling/media-turn.policy.js';
+} from '@/modules/tool-calling/media-turn.policy.js';
 
-export const resultReferenceTool = 'glowloom_operation_result_reference';
+export const resultReferenceTool = prefixedToolName(
+  'operation_result_reference',
+);
 
 const mediaPins = z
   .array(
@@ -309,7 +318,7 @@ export function bindSingleImage(
   let id: string | undefined;
   for (const [key, tool] of Object.entries(tools)) {
     if (!executable(tool)) continue;
-    const name = key.replace(/^glowloom_/, '');
+    const name = canonicalToolName(key);
     if (name === 'operation_quote') {
       scoped[key] = {
         ...tool,
@@ -457,7 +466,7 @@ export async function bindImageReference(
     const asset = assets[0]!;
     const foundRead = findToolByCanonicalName(tools, 'media_reference_inspect');
     const read = foundRead?.tool;
-    const readName = foundRead?.key ?? 'glowloom_media_reference_inspect';
+    const readName = foundRead?.key ?? 'media_reference_inspect';
     if (!executable(read)) return unavailable;
     review = async () => {
       reviewed = false;
@@ -514,7 +523,7 @@ export async function bindImageReference(
   const scoped: Record<string, unknown> = {};
   for (const [key, tool] of Object.entries(tools)) {
     if (!executable(tool)) continue;
-    const name = key.replace(/^glowloom_/, '');
+    const name = canonicalToolName(key);
     if (name === 'catalog_models') scoped[key] = tool;
     else if (name === 'media_reference_inspect' && canReview) {
       scoped[key] = {

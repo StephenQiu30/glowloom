@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import type {BudgetReservation} from '../../common/run-budget.types.js';
+import type {BudgetReservation} from '@/common/run-budget.types.js';
 import {
   canonicalToolName,
   isBillableTool,
@@ -7,28 +7,28 @@ import {
   isIdempotentCanvasWrite,
   isRebasableCanvasWrite,
   REBASABLE_CANVAS_WRITES,
-} from './tool-capability.policy.js';
+} from '@/modules/tool-calling/tool-capability.policy.js';
 import {
   canvasContentChanges,
   canvasRevision,
   type FrozenSceneSource,
-} from './canvas-receipt.helper.js';
+} from '@/modules/tool-calling/canvas-receipt.helper.js';
 import {
   asRecord,
   canvasReadData,
   extractRevision,
   MAX_CANVAS_VIEW_BYTES,
   projectCanvasReadView,
-} from './canvas-read-projection.helper.js';
+} from '@/modules/tool-calling/canvas-read-projection.helper.js';
 import {
   createExternalTaskWaiter,
   extractPendingTaskIds,
   type TaskProgressUpdate,
-} from './canvas-async-task-waiter.helper.js';
+} from '@/modules/tool-calling/canvas-async-task-waiter.helper.js';
 import {
   verifyAndEmitSceneApplied,
   type CanvasSceneAppliedEvent,
-} from './canvas-scene-sync.helper.js';
+} from '@/modules/tool-calling/canvas-scene-sync.helper.js';
 
 export {
   canvasReadData,

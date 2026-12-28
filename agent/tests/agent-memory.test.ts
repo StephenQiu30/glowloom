@@ -1,20 +1,20 @@
 import pino from 'pino';
-import {ContextMemorySnapshotService} from '../src/modules/context/context-memory-snapshot.service.js';
+import {ContextMemorySnapshotService} from '@/modules/context/context-memory-snapshot.service.js';
 import {describe, expect, it} from '@jest/globals';
-import {ContextAssemblerService} from '../src/modules/context/context-assembler.service.js';
+import {ContextAssemblerService} from '@/modules/context/context-assembler.service.js';
 import {
   ContextCompactorService,
   ensureSha256Hex,
-} from '../src/modules/context/context-compactor.service.js';
+} from '@/modules/context/context-compactor.service.js';
 import {
   resolveEffectivePreferences,
   type ActiveSummaryRecord,
   type ContextMemoryRepository,
   type UserPreferenceRecord,
-} from '../src/modules/context/context-memory.repository.js';
-import {TokenBudgetService} from '../src/modules/context/token-budget.service.js';
-import {rankMemories} from '../src/modules/context/lexical-ranking.helper.js';
-import {ReasoningSanitizerService} from '../src/modules/reasoning/reasoning-sanitizer.service.js';
+} from '@/modules/context/context-memory.repository.js';
+import {TokenBudgetService} from '@/modules/context/token-budget.service.js';
+import {rankMemories} from '@/modules/context/lexical-ranking.helper.js';
+import {ReasoningSanitizerService} from '@/modules/reasoning/reasoning-sanitizer.service.js';
 
 describe('Agent Short-Term & Long-Term Memory (Design 55)', () => {
   it('enforces 64-char SHA-256 hex digests and runs incremental L1 compaction + Roll-up > 4 summaries', async () => {

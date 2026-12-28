@@ -3,16 +3,21 @@ import {z} from 'zod';
 import {
   canvasImageStageId,
   runIdentifier,
-} from '../../infrastructure/identity/run-identifier.helper.js';
+} from '@/infrastructure/identity/run-identifier.helper.js';
 import type {
   OperationCheckpoint,
   OperationJournal,
-} from '../../infrastructure/go-business/operation-receipt.client.js';
-import type {CanvasImageAgent} from '../delegation/canvas-image-agent.client.js';
-import {canvasRevision} from '../tool-calling/canvas-receipt.helper.js';
-import {canvasReadData} from '../tool-calling/canvas-read-projection.helper.js';
-import {executable, receipt} from './media-result-reference.helper.js';
-import {imageFrame} from './image-aspect-ratio.helper.js';
+} from '@/infrastructure/go-business/operation-receipt.client.js';
+import type {CanvasImageAgent} from '@/modules/delegation/canvas-image-agent.client.js';
+import {isMcpToolError} from '@/common/mcp-envelope.helper.js';
+import {findToolByCanonicalName} from '@/modules/tool-calling/tool-capability.policy.js';
+import {canvasRevision} from '@/modules/tool-calling/canvas-receipt.helper.js';
+import {canvasReadData} from '@/modules/tool-calling/canvas-read-projection.helper.js';
+import {
+  executable,
+  receipt,
+} from '@/modules/mcp/media-result-reference.helper.js';
+import {imageFrame} from '@/modules/mcp/image-aspect-ratio.helper.js';
 
 const singleImage = z.object({
   capability: z.literal('image.generate'),
@@ -323,11 +328,10 @@ export function bindCanvasImageQuote(
   tools: Record<string, unknown>,
   options: CanvasImageOptions,
 ) {
-  const key = Object.hasOwn(tools, 'glowloom_operation_quote')
-    ? 'glowloom_operation_quote'
-    : 'operation_quote';
-  const quote = tools[key];
-  const propose = tools.glowloom_operation_propose ?? tools.operation_propose;
+  const quoteEntry = findToolByCanonicalName(tools, 'operation_quote');
+  const key = quoteEntry?.key ?? 'operation_quote';
+  const quote = quoteEntry?.tool;
+  const propose = findToolByCanonicalName(tools, 'operation_propose')?.tool;
   if (!executable(quote) || !executable(propose)) return tools;
   let pending: Promise<Awaited<ReturnType<typeof stageImage>>> | undefined;
   let draft: {prompt: string; ratio: unknown} | undefined;
@@ -366,8 +370,7 @@ export function bindCanvasImageQuote(
             {...request, output_count: 1, source},
             context,
           );
-          if (z.object({isError: z.literal(true)}).safeParse(result).success)
-            return result;
+          if (isMcpToolError(result)) return result;
           const offer = signedQuote.parse(receipt(result));
           if (
             offer.source.canvas_id !== source.canvas_id ||

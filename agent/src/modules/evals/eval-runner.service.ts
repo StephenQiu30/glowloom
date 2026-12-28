@@ -1,19 +1,19 @@
 import {Injectable, Optional} from '@nestjs/common';
-import {AgentError} from '../../common/errors/agent.errors.js';
-import {PromptRegistry} from '../../infrastructure/observability/prompt-registry.service.js';
-import type {GatewayTextGenerator} from '../orchestration/orchestration.types.js';
-import {EvalRepository} from './eval.repository.js';
+import {AgentError} from '@/common/errors/agent.errors.js';
+import {PromptRegistry} from '@/infrastructure/observability/prompt-registry.service.js';
+import type {GatewayTextGenerator} from '@/modules/orchestration/orchestration.types.js';
+import {EvalRepository} from '@/modules/evals/eval.repository.js';
 import type {
   EvalResultRecord,
   EvalRunRecord,
   EvalTriggerSource,
   GraderScoreDetail,
-} from './eval.types.js';
-import {GraderRegistryService} from './grader-registry.service.js';
+} from '@/modules/evals/eval.types.js';
+import {GraderRegistryService} from '@/modules/evals/grader-registry.service.js';
 
 import {z} from 'zod';
-import {EvalStop, EvalBudget} from './eval-budget.helper.js';
-import {type CaseResult, scoreRun} from './eval-gate.helper.js';
+import {EvalStop, EvalBudget} from '@/modules/evals/eval-budget.helper.js';
+import {type CaseResult, scoreRun} from '@/modules/evals/eval-gate.helper.js';
 
 export interface RunEvalSuiteInput {
   suiteIdOrSlug: string;

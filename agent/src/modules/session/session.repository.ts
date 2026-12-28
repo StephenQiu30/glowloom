@@ -1,19 +1,22 @@
-import {titleSource} from './session-title.helper.js';
-import {RunInputRepository} from './run-input.repository.js';
+import {titleSource} from '@/modules/session/session-title.helper.js';
+import {RunInputRepository} from '@/modules/session/run-input.repository.js';
 import {
   hashContent,
   asRecord,
   sessionScope,
-} from './session-identity.helper.js';
+} from '@/modules/session/session-identity.helper.js';
 import {
   SessionViewRepository,
   toSessionView,
-} from './session-view.repository.js';
-import {activeLease, RunRuntimeRepository} from './run-runtime.repository.js';
-import {planStepProgress} from './plan-progress.helper.js';
-import type {TaskPlanStep} from '../orchestration/orchestration.types.js';
-import {RunInteractionRepository} from './run-interaction.repository.js';
-import {PlanCheckpointRepository} from './plan-checkpoint.repository.js';
+} from '@/modules/session/session-view.repository.js';
+import {
+  activeLease,
+  RunRuntimeRepository,
+} from '@/modules/session/run-runtime.repository.js';
+import {planStepProgress} from '@/modules/session/plan-progress.helper.js';
+import type {TaskPlanStep} from '@/modules/orchestration/orchestration.types.js';
+import {RunInteractionRepository} from '@/modules/session/run-interaction.repository.js';
+import {PlanCheckpointRepository} from '@/modules/session/plan-checkpoint.repository.js';
 import {
   approvalWorkflowId,
   asRunStatus,
@@ -21,30 +24,30 @@ import {
   isTerminalStatus,
   assertRunTransition,
   type DeclinedAction,
-} from './run-transition.policy.js';
-import {promptByRole} from '../../config/agent-prompts.config.js';
+} from '@/modules/session/run-transition.policy.js';
+import {promptByRole} from '@/config/agent-prompts.config.js';
 import {z} from 'zod';
 import {
   approvalTargetSchema,
   type ApprovalTarget,
-} from '../../infrastructure/go-business/approval.client.js';
+} from '@/infrastructure/go-business/approval.client.js';
 import {randomUUID} from 'node:crypto';
-import {Prisma, type PrismaClient} from '../../generated/prisma/client.js';
-import type {RunStatus} from './run-status.types.js';
+import {Prisma, type PrismaClient} from '@/generated/prisma/client.js';
+import type {RunStatus} from '@/modules/session/run-status.types.js';
 import {
   canvasImageStageId,
   runIdentifier,
-} from '../../infrastructure/identity/run-identifier.helper.js';
+} from '@/infrastructure/identity/run-identifier.helper.js';
 import {
   promptSnapshotSchema,
   type PromptSnapshot,
-} from '../../infrastructure/observability/prompt-registry.service.js';
+} from '@/infrastructure/observability/prompt-registry.service.js';
 import {
   domainSnapshotSchema,
   type DomainSnapshot,
-} from '../skill/skill-domains.loader.js';
-import type {PinnedSkill} from '../skill/skill-definition.loader.js';
-import {AgentError} from '../../common/errors/agent.errors.js';
+} from '@/modules/skill/skill-domains.loader.js';
+import type {PinnedSkill} from '@/modules/skill/skill-definition.loader.js';
+import {AgentError} from '@/common/errors/agent.errors.js';
 import type {
   ApplyDecisionInput,
   AttachOperationInput,
@@ -54,9 +57,9 @@ import type {
   SessionView,
   StartRunInput,
   UpdateSessionInput,
-} from './session.types.js';
+} from '@/modules/session/session.types.js';
 
-export {hashContent} from './session-identity.helper.js';
+export {hashContent} from '@/modules/session/session-identity.helper.js';
 
 function asStringArray(value: unknown): string[] {
   if (!Array.isArray(value)) return [];

@@ -21,13 +21,13 @@ import {
   getBuiltinProviders,
   type BuiltinProvider,
 } from '@earendil-works/pi-ai/providers/all';
-import type {ReasoningEffort} from '../reasoning/reasoning.types.js';
-import {getTextDriverProfile} from './text-driver-profile.helper.js';
+import type {ReasoningEffort} from '@/modules/reasoning/reasoning.types.js';
+import {getTextDriverProfile} from '@/modules/gateway/text-driver-profile.helper.js';
 import type {
   GatewayCandidateChannel,
   GatewayMessage,
   GatewayToolSpec,
-} from './gateway.types.js';
+} from '@/modules/gateway/gateway.types.js';
 
 export const BUILTIN_PROVIDER_ALIASES: Readonly<
   Record<string, BuiltinProvider>

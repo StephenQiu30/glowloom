@@ -1,6 +1,6 @@
 import {describe, expect, it, jest} from '@jest/globals';
-import {bindSegmentReview} from '../src/modules/mcp/video-segment.helper.js';
-import {studioContext} from '../src/modules/skill/skill-domains.loader.js';
+import {bindSegmentReview} from '@/modules/mcp/video-segment.helper.js';
+import {studioContext} from '@/modules/skill/skill-domains.loader.js';
 const id = '294c5149-5261-4c6a-932b-322461bddb4c';
 const segment = {
   asset_id: id,

@@ -4,12 +4,12 @@ import {
   verifyScene,
   verifySceneEdit,
   type CanvasSceneChange,
-} from './canvas-receipt.helper.js';
+} from '@/modules/tool-calling/canvas-receipt.helper.js';
 import {
   asRecord,
   canvasReadData,
   type UnknownRecord,
-} from './canvas-read-projection.helper.js';
+} from '@/modules/tool-calling/canvas-read-projection.helper.js';
 
 export interface CanvasSceneAppliedEvent {
   change?: CanvasSceneChange;

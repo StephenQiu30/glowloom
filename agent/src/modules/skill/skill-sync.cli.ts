@@ -1,14 +1,14 @@
 import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {createSkillSyncPool} from '../../infrastructure/postgres/postgres-pool.factory.js';
+import {createSkillSyncPool} from '@/infrastructure/postgres/postgres-pool.factory.js';
 import {
   BUILTIN_SKILL_DIRECTORY,
   resourceDirectory,
-} from '../../config/agent.config.js';
-import {FsSkillProvider} from './providers/fs-skill.provider.js';
-import {SkillParserService} from './skill-parser.service.js';
-import type {DynamicSkillPackage} from './skill.types.js';
+} from '@/config/agent.config.js';
+import {FsSkillProvider} from '@/modules/skill/providers/fs-skill.provider.js';
+import {SkillParserService} from '@/modules/skill/skill-parser.service.js';
+import type {DynamicSkillPackage} from '@/modules/skill/skill.types.js';
 
 const SYSTEM_NIL_UUID = '00000000-0000-0000-0000-000000000000';
 

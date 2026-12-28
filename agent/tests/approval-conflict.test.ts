@@ -6,9 +6,9 @@ import {
   ApprovalProposalError,
   ApprovalReceiptError,
   BusinessApproval,
-} from '../src/infrastructure/go-business/approval.client.js';
-import {HttpClientService} from '../src/infrastructure/http/http-client.service.js';
-import {runIdentifier} from '../src/infrastructure/identity/run-identifier.helper.js';
+} from '@/infrastructure/go-business/approval.client.js';
+import {HttpClientService} from '@/infrastructure/http/http-client.service.js';
+import {runIdentifier} from '@/infrastructure/identity/run-identifier.helper.js';
 
 it.each(['missing', 'exchanged', 'admitted', 'refused'])(
   'reconciles a confirmation conflict from its own receipt only: %s',

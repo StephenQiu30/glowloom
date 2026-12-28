@@ -1,19 +1,19 @@
 import {
   reviewCheckpoint,
   remoteCheckpoint,
-} from '../delegation/review-agent.client.js';
+} from '@/modules/delegation/review-agent.client.js';
 import {
   terminalReview,
   reviewWaitSchema,
   type ReviewReply,
-} from '../delegation/review-state.helper.js';
+} from '@/modules/delegation/review-state.helper.js';
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
-import {AgentError} from '../../common/errors/agent.errors.js';
-import {Prisma, type PrismaClient} from '../../generated/prisma/client.js';
-import {HitlRepository} from '../hitl/hitl.repository.js';
-import {HitlCheckpointService} from '../hitl/hitl-checkpoint.service.js';
-import {HitlPolicyEngineService} from '../hitl/hitl-policy.service.js';
+import {AgentError} from '@/common/errors/agent.errors.js';
+import {Prisma, type PrismaClient} from '@/generated/prisma/client.js';
+import {HitlRepository} from '@/modules/hitl/hitl.repository.js';
+import {HitlCheckpointService} from '@/modules/hitl/hitl-checkpoint.service.js';
+import {HitlPolicyEngineService} from '@/modules/hitl/hitl-policy.service.js';
 import {
   interactionActions,
   interactionScope,
@@ -25,9 +25,9 @@ import {
   type InteractionResponse,
   type InteractionResume,
   type InteractionScope,
-} from '../hitl/hitl-interaction.helper.js';
-import {activeLease} from './run-runtime.repository.js';
-import type {RunEvent, StartRunInput} from './session.types.js';
+} from '@/modules/hitl/hitl-interaction.helper.js';
+import {activeLease} from '@/modules/session/run-runtime.repository.js';
+import type {RunEvent, StartRunInput} from '@/modules/session/session.types.js';
 
 type Append = (
   tx: Prisma.TransactionClient,

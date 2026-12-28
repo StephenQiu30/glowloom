@@ -1,4 +1,4 @@
-import type {GatewayTextGenerator} from '../orchestration/orchestration.types.js';
+import type {GatewayTextGenerator} from '@/modules/orchestration/orchestration.types.js';
 import {z} from 'zod';
 
 // Existing datasets remain readable. Only active domains accept new cases through dataset creation.

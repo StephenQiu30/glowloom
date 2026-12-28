@@ -2,11 +2,11 @@ import {
   canonicalToolName,
   isBillableTool,
   isConfirmationTool,
-} from './tool-capability.policy.js';
+} from '@/modules/tool-calling/tool-capability.policy.js';
 export {isConfirmationTool};
 import {Injectable} from '@nestjs/common';
 import {z} from 'zod';
-import type {promptByRole} from '../../config/agent-prompts.config.js';
+import type {promptByRole} from '@/config/agent-prompts.config.js';
 
 type ToolRole = keyof typeof promptByRole;
 interface ToolScope {

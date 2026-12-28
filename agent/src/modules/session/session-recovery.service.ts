@@ -1,16 +1,17 @@
-import type {InteractionResume} from '../hitl/hitl-interaction.helper.js';
+import {AGENT_RUNTIME_DEFAULTS} from '@/config/agent-defaults.config.js';
+import type {InteractionResume} from '@/modules/hitl/hitl-interaction.helper.js';
 import type {Logger} from 'pino';
 import {
   createCanvasMcpClient,
   type BusinessMcpConfig,
-} from '../../infrastructure/go-business/business-mcp.client.js';
+} from '@/infrastructure/go-business/business-mcp.client.js';
 import {
   lookupOperation,
   type OperationCheckpoint,
-} from '../../infrastructure/go-business/operation-receipt.client.js';
-import type {TaskPlanSnapshot} from '../orchestration/orchestration.types.js';
-import type {SessionStore} from './session.repository.js';
-import type {RunEvent, StartRunInput} from './session.types.js';
+} from '@/infrastructure/go-business/operation-receipt.client.js';
+import type {TaskPlanSnapshot} from '@/modules/orchestration/orchestration.types.js';
+import type {SessionStore} from '@/modules/session/session.repository.js';
+import type {RunEvent, StartRunInput} from '@/modules/session/session.types.js';
 
 interface RecoveryOptions {
   store: Pick<
@@ -177,7 +178,7 @@ export class SessionRecoveryService {
     }
     const signal = AbortSignal.any([
       this.shutdown.signal,
-      AbortSignal.timeout(5000),
+      AbortSignal.timeout(AGENT_RUNTIME_DEFAULTS.recoveryReconcileTimeoutMs),
     ]);
     const canvas =
       mcpConfig.canvasMcpOrigin && mcpConfig.enableCanvasMcp !== false

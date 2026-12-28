@@ -1,16 +1,16 @@
-import {isPreSendNetworkError} from './gateway-failure.adapter.js';
+import {isPreSendNetworkError} from '@/modules/gateway/gateway-failure.adapter.js';
 import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {z} from 'zod';
-import type {GatewayDispatchRepository} from './gateway-dispatch.repository.js';
+import type {GatewayDispatchRepository} from '@/modules/gateway/gateway-dispatch.repository.js';
 import type {
   GatewayCandidateChannel,
   GatewayMediaDispatch,
   GatewayMediaRequest,
-} from './gateway.types.js';
-import {runGatewayMedia} from './media-gateway.service.js';
-import {ImageResponseError} from './image-gateway.service.js';
-import type {RouteSelectorService} from './route-selector.service.js';
+} from '@/modules/gateway/gateway.types.js';
+import {runGatewayMedia} from '@/modules/gateway/media-gateway.service.js';
+import {ImageResponseError} from '@/modules/gateway/image-gateway.service.js';
+import type {RouteSelectorService} from '@/modules/gateway/route-selector.service.js';
 
 // Only the process which claimed the order may issue this proof. Duplicate
 // deliveries never prove the original attempt stayed on this side of the wire.

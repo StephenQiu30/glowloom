@@ -1,6 +1,6 @@
-import type {AgentEvent} from '../../common/pi-contract.types.js';
-import type {promptByRole} from '../../config/agent-prompts.config.js';
-import type {RunLoopBudget} from './run-loop-budget.service.js';
+import type {AgentEvent} from '@/common/pi-contract.types.js';
+import type {promptByRole} from '@/config/agent-prompts.config.js';
+import type {RunLoopBudget} from '@/modules/pi/run-loop-budget.service.js';
 
 export type {
   AgentEvent,
@@ -8,7 +8,7 @@ export type {
   AgentToolResult,
   AgentToolUpdateCallback,
   StreamFn,
-} from '../../common/pi-contract.types.js';
+} from '@/common/pi-contract.types.js';
 
 export type PromptRole = keyof typeof promptByRole;
 export type PiAgentRole = PromptRole | 'tool_operator' | 'workflow_worker';

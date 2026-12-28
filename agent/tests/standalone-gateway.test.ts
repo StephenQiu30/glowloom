@@ -1,11 +1,11 @@
 import {describe, expect, it} from '@jest/globals';
-import {loadGatewayConfig} from '../src/config/agent.config.js';
-import {startGatewayHttpServer} from '../src/main.js';
-import {runGatewayImage} from '../src/modules/gateway/image-gateway.service.js';
+import {loadGatewayConfig} from '@/config/agent.config.js';
+import {startGatewayHttpServer} from '@/main.js';
+import {runGatewayImage} from '@/modules/gateway/image-gateway.service.js';
 import {
   OpenAIChatReceipt,
   UsageNormalizerService,
-} from '../src/modules/gateway/usage-normalizer.service.js';
+} from '@/modules/gateway/usage-normalizer.service.js';
 
 describe('Standalone AI Gateway single-responsibility runtime', () => {
   it('loads gateway config without requiring conversational Agent env vars', () => {

@@ -1,10 +1,10 @@
-import {flowMethod} from './skill-flow-eligibility.helper.js';
+import {flowMethod} from '@/modules/skill/skill-flow-eligibility.helper.js';
 import {Injectable} from '@nestjs/common';
 import type {
   DynamicSkillPackage,
   SkillCatalogProjection,
   SkillProvider,
-} from './skill.types.js';
+} from '@/modules/skill/skill.types.js';
 
 export interface SkillRegistryOptions {
   /** Authoritative production DB/Go provider (builtin + marketplace + project private). */

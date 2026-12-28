@@ -1,10 +1,15 @@
 import {z} from 'zod';
+import {unwrapMcpToolPayload} from '@/common/mcp-envelope.helper.js';
+import {findToolByCanonicalName} from '@/modules/tool-calling/tool-capability.policy.js';
 import {
   createBusinessMcpClient,
   type BusinessMcpConfig,
-} from '../../../infrastructure/go-business/business-mcp.client.js';
-import type {RunIdentityHeaders} from '../../../infrastructure/go-business/run-identity.types.js';
-import {pinSkill, type PinnedSkill} from '../skill-definition.loader.js';
+} from '@/infrastructure/go-business/business-mcp.client.js';
+import type {RunIdentityHeaders} from '@/infrastructure/go-business/run-identity.types.js';
+import {
+  pinSkill,
+  type PinnedSkill,
+} from '@/modules/skill/skill-definition.loader.js';
 
 const skillPinSchema = z
   .object({
@@ -29,25 +34,6 @@ export type PrivateSkillBundleFetcher = (
   pin: PrivateSkillPin,
   context: {runId: string; submissionId: string; ttlMs: number},
 ) => Promise<unknown>;
-
-function extractMcpToolPayload(result: unknown): unknown {
-  if (typeof result !== 'object' || result === null) return result;
-  const record = result as Record<string, unknown>;
-  if (record.structuredContent !== undefined) return record.structuredContent;
-  if (Array.isArray(record.content)) {
-    const textPart = record.content.find(
-      (part): part is {type: string; text: string} =>
-        typeof part === 'object' &&
-        part !== null &&
-        (part as Record<string, unknown>).type === 'text' &&
-        typeof (part as Record<string, unknown>).text === 'string',
-    );
-    if (textPart) {
-      return JSON.parse(textPart.text) as unknown;
-    }
-  }
-  return result;
-}
 
 /**
  * Loads pinned private skills via the Go internal MCP Server (`@modelcontextprotocol/sdk`)
@@ -78,7 +64,10 @@ export async function loadPrivateSkills(
   });
   try {
     const tools = await mcpClient.listTools();
-    const loaderTool = tools.glowloom_skill_load_bundle;
+    const loaderTool = findToolByCanonicalName(
+      tools,
+      'skill_load_bundle',
+    )?.tool;
     if (!loaderTool || typeof loaderTool.execute !== 'function') {
       throw new Error('Go MCP server does not expose skill_load_bundle');
     }
@@ -98,7 +87,7 @@ export async function loadPrivateSkills(
           version: pin.version,
           resource_hash: pin.resource_hash,
         });
-        return extractMcpToolPayload(raw);
+        return unwrapMcpToolPayload(raw);
       },
     );
   } finally {

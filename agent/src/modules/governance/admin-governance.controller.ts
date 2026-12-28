@@ -15,20 +15,20 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import {z} from 'zod';
-import {AgentError} from '../../common/errors/agent.errors.js';
-import {AgentHttpExceptionFilter} from '../../common/errors/http-exception.filter.js';
+import {AgentError} from '@/common/errors/agent.errors.js';
+import {AgentHttpExceptionFilter} from '@/common/errors/http-exception.filter.js';
 import {
   AllowBearerOnly,
   ServiceAuthGuard,
-} from '../../common/guards/service-auth.guard.js';
-import {TraceContextInterceptor} from '../../common/interceptors/trace-context.interceptor.js';
-import {ContextMemoryRepository} from '../context/context-memory.repository.js';
+} from '@/common/guards/service-auth.guard.js';
+import {TraceContextInterceptor} from '@/common/interceptors/trace-context.interceptor.js';
+import {ContextMemoryRepository} from '@/modules/context/context-memory.repository.js';
 import {
   captureRunCaseSchema,
   EvalCaptureService,
-} from '../evals/eval-capture.service.js';
-import {EvalRepository} from '../evals/eval.repository.js';
-import {EvalRunnerService} from '../evals/eval-runner.service.js';
+} from '@/modules/evals/eval-capture.service.js';
+import {EvalRepository} from '@/modules/evals/eval.repository.js';
+import {EvalRunnerService} from '@/modules/evals/eval-runner.service.js';
 import {
   createEvalCaseSchema,
   createEvalDatasetSchema,
@@ -39,15 +39,15 @@ import {
   updateEvalDatasetSchema,
   type EvalRunRecord,
   updateEvalSuiteSchema,
-} from '../evals/eval.types.js';
-import {GraderRegistryService} from '../evals/grader-registry.service.js';
-import {HitlCheckpointService} from '../hitl/hitl-checkpoint.service.js';
-import {HitlPolicyEngineService} from '../hitl/hitl-policy.service.js';
+} from '@/modules/evals/eval.types.js';
+import {GraderRegistryService} from '@/modules/evals/grader-registry.service.js';
+import {HitlCheckpointService} from '@/modules/hitl/hitl-checkpoint.service.js';
+import {HitlPolicyEngineService} from '@/modules/hitl/hitl-policy.service.js';
 import {
   interruptKindSchema,
   interruptStatusSchema,
   upsertHitlPolicySchema,
-} from '../hitl/hitl.types.js';
+} from '@/modules/hitl/hitl.types.js';
 const triggerEvalRunSchema = z.strictObject({
   triggerSource: evalTriggerSourceSchema.default('admin_manual'),
 });

@@ -7,9 +7,9 @@ import type {
   GatewayAttemptStatus,
   GatewayDispatchStatus,
   GatewaySettlementStatus,
-} from './dispatch-status.types.js';
-import type {ReasoningEffort} from '../reasoning/reasoning.types.js';
-import type {TextDriverId} from './text-driver-profile.helper.js';
+} from '@/modules/gateway/dispatch-status.types.js';
+import type {ReasoningEffort} from '@/modules/reasoning/reasoning.types.js';
+import type {TextDriverId} from '@/modules/gateway/text-driver-profile.helper.js';
 
 export type GatewayWireMessage = {
   role: 'system' | 'user' | 'assistant' | 'tool';

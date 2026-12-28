@@ -1,11 +1,11 @@
 import {z} from 'zod';
-import {AgentError} from '../../common/errors/agent.errors.js';
-import {parseTextDriver} from './text-driver-profile.helper.js';
-import type {WireCandidateChannel} from '../../infrastructure/go-business/business-http.client.js';
+import {AgentError} from '@/common/errors/agent.errors.js';
+import {parseTextDriver} from '@/modules/gateway/text-driver-profile.helper.js';
+import type {WireCandidateChannel} from '@/infrastructure/go-business/business-http.client.js';
 import type {
   GatewayCandidateChannel,
   GatewayProviderProtocol,
-} from './gateway.types.js';
+} from '@/modules/gateway/gateway.types.js';
 
 function normalizeProtocol(raw: string): GatewayProviderProtocol {
   switch (raw) {

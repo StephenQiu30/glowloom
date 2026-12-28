@@ -11,7 +11,7 @@ import {
   type Side,
   type Study,
   type Submission,
-} from './paired-study.helper.js';
+} from '@/modules/evals/paired-study.helper.js';
 
 const unit = z.strictObject({
   grade: z.enum(['direct', 'minor', 'redo']),

@@ -1,6 +1,6 @@
 import {Injectable} from '@nestjs/common';
-import {AGENT_RUNTIME_DEFAULTS} from '../../config/agent-defaults.config.js';
-import {HitlRepository} from './hitl.repository.js';
+import {AGENT_RUNTIME_DEFAULTS} from '@/config/agent-defaults.config.js';
+import {HitlRepository} from '@/modules/hitl/hitl.repository.js';
 import {
   canonicalHitlToolName,
   isTier2ProtectedTool,
@@ -8,7 +8,7 @@ import {
   type HitlGateEvaluationInput,
   type HitlPolicyRecord,
   type UpsertHitlPolicyInput,
-} from './hitl.types.js';
+} from '@/modules/hitl/hitl.types.js';
 
 interface PolicyCacheEntry {
   policy: HitlPolicyRecord;

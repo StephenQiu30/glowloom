@@ -4,10 +4,10 @@ import {
   referenceData,
   inputContext,
   type TurnInputs,
-} from '../context/input-observation.helper.js';
-import {readSkillContext} from '../mcp/skill-context.helper.js';
-import {runIdentifier} from '../../infrastructure/identity/run-identifier.helper.js';
-import {openPinnedEvidence} from '../context/run-evidence.store.js';
+} from '@/modules/context/input-observation.helper.js';
+import {readSkillContext} from '@/modules/mcp/skill-context.helper.js';
+import {runIdentifier} from '@/infrastructure/identity/run-identifier.helper.js';
+import {openPinnedEvidence} from '@/modules/context/run-evidence.store.js';
 import {
   parseExplicitTurnMode,
   permitsCanvasWrite,
@@ -18,12 +18,12 @@ import {
   requestsDirectText,
   roleRewriteHint,
   singleChoiceSize,
-} from '../tool-calling/media-turn.policy.js';
-import type {RunTools} from '../mcp/run-tools.service.js';
+} from '@/modules/tool-calling/media-turn.policy.js';
+import type {RunTools} from '@/modules/mcp/run-tools.service.js';
 import {
   DomainError,
   type DomainSnapshot,
-} from '../skill/skill-domains.loader.js';
+} from '@/modules/skill/skill-domains.loader.js';
 import {
   scriptExcerptPin,
   readScriptExcerpt,
@@ -32,10 +32,10 @@ import {
   readProductionShots,
   shotFieldName,
   shotFieldLabels,
-} from '../delivery/canvas-drafts.helper.js';
-import {conversationReferences} from './conversation-references.helper.js';
-import {mediaPlanningContext} from './media-planning.helper.js';
-import type {StartRunInput} from './session.types.js';
+} from '@/modules/delivery/canvas-drafts.helper.js';
+import {conversationReferences} from '@/modules/session/conversation-references.helper.js';
+import {mediaPlanningContext} from '@/modules/session/media-planning.helper.js';
+import type {StartRunInput} from '@/modules/session/session.types.js';
 
 type TurnInput = Pick<StartRunInput, 'goal' | 'input' | 'manifest'>;
 

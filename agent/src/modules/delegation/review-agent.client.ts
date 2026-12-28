@@ -2,16 +2,17 @@ import {createHash} from 'node:crypto';
 import {readFile, stat} from 'node:fs/promises';
 import {setTimeout as delay} from 'node:timers/promises';
 import {z} from 'zod';
-import {AGENT_RUNTIME_DEFAULTS} from '../../config/agent-defaults.config.js';
-import {UpstreamHttpError} from '../../infrastructure/http/http.errors.js';
+import {specialistRoleSchema} from '@/common/agent-role.types.js';
+import {AGENT_RUNTIME_DEFAULTS} from '@/config/agent-defaults.config.js';
+import {UpstreamHttpError} from '@/infrastructure/http/http.errors.js';
 import {
   ReviewPaused,
   terminalReview,
   type ReviewReply,
   type ReviewWait,
-} from './review-state.helper.js';
-import {HttpClientService} from '../../infrastructure/http/http-client.service.js';
-import {evidencePin} from '../context/run-evidence.store.js';
+} from '@/modules/delegation/review-state.helper.js';
+import {HttpClientService} from '@/infrastructure/http/http-client.service.js';
+import {evidencePin} from '@/modules/context/run-evidence.store.js';
 
 const endpoint = z.url().refine(raw => {
   const u = new URL(raw);
@@ -28,12 +29,7 @@ const endpoint = z.url().refine(raw => {
 const registration = z.strictObject({
   dispatch: z
     .strictObject({
-      role: z.enum([
-        'scriptwriter',
-        'asset_director',
-        'production',
-        'continuity_reviewer',
-      ]),
+      role: specialistRoleSchema,
       projectEvidence: z.boolean().optional(),
       description: z.string().trim().min(1).max(240),
     })

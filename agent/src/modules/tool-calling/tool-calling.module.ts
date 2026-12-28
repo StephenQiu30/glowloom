@@ -1,6 +1,6 @@
 import {Module} from '@nestjs/common';
-import {ToolOrchestratorService} from './tool-orchestrator.service.js';
-import {ToolPolicyService} from './tool-policy.service.js';
+import {ToolOrchestratorService} from '@/modules/tool-calling/tool-orchestrator.service.js';
+import {ToolPolicyService} from '@/modules/tool-calling/tool-policy.service.js';
 
 @Module({
   providers: [ToolPolicyService, ToolOrchestratorService],

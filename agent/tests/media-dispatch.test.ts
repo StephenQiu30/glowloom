@@ -1,16 +1,16 @@
 import {randomUUID} from 'node:crypto';
 import {expect, it} from '@jest/globals';
 import {Redis} from 'ioredis';
-import type {GatewayMediaRequest} from '../src/modules/gateway/gateway.types.js';
-import {createPrismaDatabaseBundle} from '../src/infrastructure/prisma/prisma.service.js';
-import {GatewayDispatchRepository} from '../src/modules/gateway/gateway-dispatch.repository.js';
-import {RouteSelectorService} from '../src/modules/gateway/route-selector.service.js';
+import type {GatewayMediaRequest} from '@/modules/gateway/gateway.types.js';
+import {createPrismaDatabaseBundle} from '@/infrastructure/prisma/prisma.service.js';
+import {GatewayDispatchRepository} from '@/modules/gateway/gateway-dispatch.repository.js';
+import {RouteSelectorService} from '@/modules/gateway/route-selector.service.js';
 import {
   dispatchMedia,
   mediaIdentity,
   MediaNotSent,
-} from '../src/modules/gateway/media-dispatch.service.js';
-import {fromWireCandidates} from '../src/modules/gateway/gateway-candidates.adapter.js';
+} from '@/modules/gateway/media-dispatch.service.js';
+import {fromWireCandidates} from '@/modules/gateway/gateway-candidates.adapter.js';
 
 const dbURL = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
 const redisURL = process.env.GLOWLOOM_TEST_GATEWAY_REDIS_URL;

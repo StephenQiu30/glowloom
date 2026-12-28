@@ -1,19 +1,19 @@
-import {fixtureProvider} from './pi-provider-fixture.js';
+import {fixtureProvider} from '@tests/pi-provider-fixture.js';
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
-import {SessionPlanService} from '../src/modules/session/session-plan.service.js';
-import {ToolPolicyService} from '../src/modules/tool-calling/tool-policy.service.js';
-import {PlanCapabilities} from '../src/modules/orchestration/plan-capabilities.service.js';
-import type {TaskPlanSnapshot} from '../src/modules/orchestration/orchestration.types.js';
+import {SessionPlanService} from '@/modules/session/session-plan.service.js';
+import {ToolPolicyService} from '@/modules/tool-calling/tool-policy.service.js';
+import {PlanCapabilities} from '@/modules/orchestration/plan-capabilities.service.js';
+import type {TaskPlanSnapshot} from '@/modules/orchestration/orchestration.types.js';
 
 import {afterAll, beforeAll, describe, expect, it, jest} from '@jest/globals';
 
-import {mockFn, retryAssertion} from './test-mocks.js';
+import {mockFn, retryAssertion} from '@tests/test-mocks.js';
 
 const originalPropose = (() => mockFn())();
 
 jest.unstable_mockModule(
-  '../src/infrastructure/go-business/business-mcp.client.js',
+  '@/infrastructure/go-business/business-mcp.client.js',
   () => ({
     OfficialMcpClient: class {
       listTools = async () => ({});
@@ -48,50 +48,49 @@ jest.unstable_mockModule(
 );
 
 type SessionStore =
-  import('../src/modules/session/session.repository.js').SessionStore;
+  import('@/modules/session/session.repository.js').SessionStore;
 type SessionService =
-  import('../src/modules/session/session.service.js').SessionService;
+  import('@/modules/session/session.service.js').SessionService;
 type BusinessApproval =
-  import('../src/infrastructure/go-business/approval.client.js').BusinessApproval;
+  import('@/infrastructure/go-business/approval.client.js').BusinessApproval;
 const {
   ApprovalProposalError,
   approvalProposalSchema,
   BusinessApproval,
   ApprovalConfirmationDeclined,
   ApprovalReceiptError,
-} = await import('../src/infrastructure/go-business/approval.client.js');
+} = await import('@/infrastructure/go-business/approval.client.js');
 const {reconcileInterrupted} =
-  await import('../src/modules/session/session-recovery.service.js');
-const {HitlRepository} = await import('../src/modules/hitl/hitl.repository.js');
+  await import('@/modules/session/session-recovery.service.js');
+const {HitlRepository} = await import('@/modules/hitl/hitl.repository.js');
 const {HitlCheckpointService} =
-  await import('../src/modules/hitl/hitl-checkpoint.service.js');
+  await import('@/modules/hitl/hitl-checkpoint.service.js');
 const {HitlPolicyEngineService} =
-  await import('../src/modules/hitl/hitl-policy.service.js');
+  await import('@/modules/hitl/hitl-policy.service.js');
 const {PrismaService, createPrismaDatabaseBundle} =
-  await import('../src/infrastructure/prisma/prisma.service.js');
+  await import('@/infrastructure/prisma/prisma.service.js');
 const {PipelineRegistry} =
-  await import('../src/modules/orchestration/pipelines/pipeline-engine.service.js');
-const {createAgentTeam} = await import('../src/modules/pi/pi-team.service.js');
+  await import('@/modules/orchestration/pipelines/pipeline-engine.service.js');
+const {createAgentTeam} = await import('@/modules/pi/pi-team.service.js');
 const {createAgentLogger} =
-  await import('../src/infrastructure/observability/agent-logger.factory.js');
+  await import('@/infrastructure/observability/agent-logger.factory.js');
 const {PromptRegistry} =
-  await import('../src/infrastructure/observability/prompt-registry.service.js');
+  await import('@/infrastructure/observability/prompt-registry.service.js');
 const {InMemoryEventBus} =
-  await import('../src/modules/session/session-event-bus.service.js');
+  await import('@/modules/session/session-event-bus.service.js');
 const {HttpClientService} =
-  await import('../src/infrastructure/http/http-client.service.js');
+  await import('@/infrastructure/http/http-client.service.js');
 const {SessionApprovalService} =
-  await import('../src/modules/session/session-approval.service.js');
-const {SessionService} =
-  await import('../src/modules/session/session.service.js');
+  await import('@/modules/session/session-approval.service.js');
+const {SessionService} = await import('@/modules/session/session.service.js');
 const {SessionStore, hashContent} =
-  await import('../src/modules/session/session.repository.js');
+  await import('@/modules/session/session.repository.js');
 const {SkillRegistry} =
-  await import('../src/modules/skill/skill-definition.loader.js');
+  await import('@/modules/skill/skill-definition.loader.js');
 const {runIdentifier} =
-  await import('../src/infrastructure/identity/run-identifier.helper.js');
+  await import('@/infrastructure/identity/run-identifier.helper.js');
 const {approvalWorkflowId} =
-  await import('../src/modules/session/run-transition.policy.js');
+  await import('@/modules/session/run-transition.policy.js');
 
 function batchCandidate(batchId: string) {
   return {
@@ -993,7 +992,7 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         30000,
         resources,
       );
-      const ops: import('../src/infrastructure/go-business/operation-receipt.client.js').OperationCheckpoint[] =
+      const ops: import('@/infrastructure/go-business/operation-receipt.client.js').OperationCheckpoint[] =
         ['a', 'b', 'c'].map(c => ({
           key: c.repeat(64),
           inputHash: c.repeat(64),

@@ -2,15 +2,15 @@ import {Injectable} from '@nestjs/common';
 import {
   createCanvasImageAgent,
   type CanvasImageAgent,
-} from '../delegation/canvas-image-agent.client.js';
-import type {RunIdentityHeaders} from '../../infrastructure/go-business/run-identity.types.js';
+} from '@/modules/delegation/canvas-image-agent.client.js';
+import type {RunIdentityHeaders} from '@/infrastructure/go-business/run-identity.types.js';
 import {
   createBusinessMcpClient,
   createCanvasMcpClient,
   type BusinessMcpConfig,
   type McpExecutableTool,
   type OfficialMcpClient,
-} from '../../infrastructure/go-business/business-mcp.client.js';
+} from '@/infrastructure/go-business/business-mcp.client.js';
 
 export interface ActiveMcpSession {
   canvasAgent?: CanvasImageAgent;

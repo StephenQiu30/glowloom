@@ -1,24 +1,24 @@
-import {fixtureProvider} from './pi-provider-fixture.js';
+import {fixtureProvider} from '@tests/pi-provider-fixture.js';
 import {createHash, randomUUID} from 'node:crypto';
 import {once} from 'node:events';
 import {createServer} from 'node:http';
-import {startAgentHttpServer} from '../src/main.js';
+import {startAgentHttpServer} from '@/main.js';
 import {z} from 'zod';
-import {BusinessApproval} from '../src/infrastructure/go-business/approval.client.js';
-import {createPrismaDatabaseBundle} from '../src/infrastructure/prisma/prisma.service.js';
-import {PipelineRegistry} from '../src/modules/orchestration/pipelines/pipeline-engine.service.js';
-import {createAgentTeam} from '../src/modules/pi/pi-team.service.js';
-import {PromptRegistry} from '../src/infrastructure/observability/prompt-registry.service.js';
-import {createAgentLogger} from '../src/infrastructure/observability/agent-logger.factory.js';
-import {InMemoryEventBus} from '../src/modules/session/session-event-bus.service.js';
-import {SessionService} from '../src/modules/session/session.service.js';
-import {SessionStore} from '../src/modules/session/session.repository.js';
-import {SkillRegistry} from '../src/modules/skill/skill-definition.loader.js';
-import {runIdentifier} from '../src/infrastructure/identity/run-identifier.helper.js';
+import {BusinessApproval} from '@/infrastructure/go-business/approval.client.js';
+import {createPrismaDatabaseBundle} from '@/infrastructure/prisma/prisma.service.js';
+import {PipelineRegistry} from '@/modules/orchestration/pipelines/pipeline-engine.service.js';
+import {createAgentTeam} from '@/modules/pi/pi-team.service.js';
+import {PromptRegistry} from '@/infrastructure/observability/prompt-registry.service.js';
+import {createAgentLogger} from '@/infrastructure/observability/agent-logger.factory.js';
+import {InMemoryEventBus} from '@/modules/session/session-event-bus.service.js';
+import {SessionService} from '@/modules/session/session.service.js';
+import {SessionStore} from '@/modules/session/session.repository.js';
+import {SkillRegistry} from '@/modules/skill/skill-definition.loader.js';
+import {runIdentifier} from '@/infrastructure/identity/run-identifier.helper.js';
 
 import {expect, it} from '@jest/globals';
 
-import {retryAssertion} from './test-mocks.js';
+import {retryAssertion} from '@tests/test-mocks.js';
 
 async function runtimeRpc(
   service: SessionService,

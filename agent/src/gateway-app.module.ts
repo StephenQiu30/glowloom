@@ -1,17 +1,17 @@
 import {Module, type DynamicModule} from '@nestjs/common';
-import {HttpClientModule} from './infrastructure/http/http-client.module.js';
+import {HttpClientModule} from '@/infrastructure/http/http-client.module.js';
 import {
   PrismaModule,
   type PrismaModuleOptions,
-} from './infrastructure/prisma/prisma.module.js';
+} from '@/infrastructure/prisma/prisma.module.js';
 import {
   GatewayModule,
   type GatewayModuleOptions,
-} from './modules/gateway/gateway.module.js';
+} from '@/modules/gateway/gateway.module.js';
 import {
   GatewayTransportModule,
   type GatewayTransportModuleOptions,
-} from './modules/transport/gateway-transport.module.js';
+} from '@/modules/transport/gateway-transport.module.js';
 
 export interface GatewayAppModuleOptions extends Omit<
   GatewayTransportModuleOptions,

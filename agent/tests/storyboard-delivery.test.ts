@@ -1,13 +1,13 @@
 import {expect, it} from '@jest/globals';
-import {parseDraftResult} from '../src/modules/skill/skill-draft-result.parser.js';
+import {parseDraftResult} from '@/modules/skill/skill-draft-result.parser.js';
 import {
   dialogueLength,
   requestsStoryboard,
   requestedShotCount,
   turnLimit,
-} from '../src/modules/tool-calling/media-turn.policy.js';
-import {prepareDelivery} from '../src/modules/delivery/run-delivery.service.js';
-import type {PinnedSkill} from '../src/modules/skill/skill-definition.loader.js';
+} from '@/modules/tool-calling/media-turn.policy.js';
+import {prepareDelivery} from '@/modules/delivery/run-delivery.service.js';
+import type {PinnedSkill} from '@/modules/skill/skill-definition.loader.js';
 
 it('takes explicit single-line length constraints only from author instructions', () => {
   expect(

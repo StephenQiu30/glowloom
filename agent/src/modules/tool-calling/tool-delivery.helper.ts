@@ -1,8 +1,7 @@
-import type {AgentTool} from '../../common/pi-contract.types.js';
-import {canvasSceneContext} from './canvas-receipt.helper.js';
-import {resolveToolEffect} from './tool-policy.service.js';
-
-const canonical = (name: string) => name.replace(/^glowloom_/, '');
+import type {AgentTool} from '@/common/pi-contract.types.js';
+import {canvasSceneContext} from '@/modules/tool-calling/canvas-receipt.helper.js';
+import {canonicalToolName as canonical} from '@/modules/tool-calling/tool-capability.policy.js';
+import {resolveToolEffect} from '@/modules/tool-calling/tool-policy.service.js';
 
 export function isRepeatableLookup(name: string, resource: unknown) {
   return (

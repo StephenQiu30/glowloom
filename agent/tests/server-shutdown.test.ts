@@ -31,7 +31,7 @@ jest.unstable_mockModule('@nestjs/core', () => ({
   ...nestCore,
   NestFactory: {create: mockCreateApp},
 }));
-jest.unstable_mockModule('../src/config/agent.config.js', () => ({
+jest.unstable_mockModule('@/config/agent.config.js', () => ({
   BUILTIN_SKILL_DIRECTORY: 'unused-skill-directory',
   resourceDirectory: (name: string) => name,
   loadGatewayConfig: () => ({
@@ -58,7 +58,7 @@ jest.unstable_mockModule('../src/config/agent.config.js', () => ({
   }),
 }));
 jest.unstable_mockModule(
-  '../src/infrastructure/observability/agent-logger.factory.js',
+  '@/infrastructure/observability/agent-logger.factory.js',
   () => ({
     createAgentLogger: () => ({
       info: logInfo,
@@ -68,7 +68,7 @@ jest.unstable_mockModule(
   }),
 );
 jest.unstable_mockModule(
-  '../src/infrastructure/observability/prompt-registry.service.js',
+  '@/infrastructure/observability/prompt-registry.service.js',
   () => ({
     promptSnapshotSchema: {},
     PromptRegistry: class {
@@ -77,18 +77,15 @@ jest.unstable_mockModule(
     },
   }),
 );
+jest.unstable_mockModule('@/modules/skill/skill-registry.service.js', () => ({
+  DynamicSkillRegistryService: class {
+    async discover() {
+      return [];
+    }
+  },
+}));
 jest.unstable_mockModule(
-  '../src/modules/skill/skill-registry.service.js',
-  () => ({
-    DynamicSkillRegistryService: class {
-      async discover() {
-        return [];
-      }
-    },
-  }),
-);
-jest.unstable_mockModule(
-  '../src/modules/orchestration/pipelines/pipeline-engine.service.js',
+  '@/modules/orchestration/pipelines/pipeline-engine.service.js',
   () => ({
     PipelineRegistry: class {
       async reload() {}
@@ -98,35 +95,29 @@ jest.unstable_mockModule(
     },
   }),
 );
+jest.unstable_mockModule('@/infrastructure/prisma/prisma.service.js', () => ({
+  PrismaService: class {},
+  createPrismaDatabaseBundle: () => ({close: closeDatabase}),
+}));
 jest.unstable_mockModule(
-  '../src/infrastructure/prisma/prisma.service.js',
-  () => ({
-    PrismaService: class {},
-    createPrismaDatabaseBundle: () => ({close: closeDatabase}),
-  }),
-);
-jest.unstable_mockModule(
-  '../src/modules/session/session-event-bus.service.js',
+  '@/modules/session/session-event-bus.service.js',
   () => ({
     createEventBus: () => ({close: async () => {}}),
   }),
 );
-jest.unstable_mockModule('../src/modules/pi/pi-team.service.js', () => ({
+jest.unstable_mockModule('@/modules/pi/pi-team.service.js', () => ({
   createAgentTeam: () => ({}),
 }));
 jest.unstable_mockModule(
-  '../src/infrastructure/go-business/approval.client.js',
+  '@/infrastructure/go-business/approval.client.js',
   () => ({
     BusinessApproval: class {},
   }),
 );
-jest.unstable_mockModule(
-  '../src/modules/session/session.repository.js',
-  () => ({
-    SessionStore: class {},
-  }),
-);
-jest.unstable_mockModule('../src/modules/session/session.service.js', () => ({
+jest.unstable_mockModule('@/modules/session/session.repository.js', () => ({
+  SessionStore: class {},
+}));
+jest.unstable_mockModule('@/modules/session/session.service.js', () => ({
   SessionService: class {
     attachContextMemory = jest.fn();
     attachSessionSummarizer = attachSessionSummarizer;
@@ -155,7 +146,7 @@ describe('Agent NestJS hybrid shutdown during startup', () => {
           await release.promise;
         }
       };
-      const {bootstrapAgentProcess} = await import('../src/main.js');
+      const {bootstrapAgentProcess} = await import('@/main.js');
       const launching = bootstrapAgentProcess({});
       try {
         await entered.promise;

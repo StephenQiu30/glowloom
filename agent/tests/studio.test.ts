@@ -1,4 +1,4 @@
-import {publicResearchTopic} from '../src/modules/mcp/public-research.helper.js';
+import {publicResearchTopic} from '@/modules/mcp/public-research.helper.js';
 import {it, expect} from '@jest/globals';
 import {randomUUID} from 'node:crypto';
 import {
@@ -7,8 +7,8 @@ import {
   studioExperts,
   studioSkillExpert,
   studioSpecialists,
-} from '../src/modules/agent/studio-specialist.helper.js';
-import {turnLimit} from '../src/modules/tool-calling/media-turn.policy.js';
+} from '@/modules/agent/studio-specialist.helper.js';
+import {turnLimit} from '@/modules/tool-calling/media-turn.policy.js';
 it('projects scoped receipts without private drafts', () => {
   const operation_id = randomUUID();
   const result = {
@@ -198,9 +198,9 @@ it('reads only current adopted passages in order and rejects stale or incomplete
 
 it('isolates script and storyboard steps while preserving scene retry identity', async () => {
   const {studioAssignment} =
-    await import('../src/modules/agent/studio-specialist.helper.js');
+    await import('@/modules/agent/studio-specialist.helper.js');
   const {runIdentifier} =
-    await import('../src/infrastructure/identity/run-identifier.helper.js');
+    await import('@/infrastructure/identity/run-identifier.helper.js');
   const run = randomUUID();
   const script = studioAssignment(run, 'script', 2);
   const board = studioAssignment(run, 'board', 2);
@@ -224,9 +224,9 @@ it('isolates script and storyboard steps while preserving scene retry identity',
 
 it('covers six stages without granting a lookalike private skill a studio identity', async () => {
   const {FsSkillProvider} =
-    await import('../src/modules/skill/providers/fs-skill.provider.js');
+    await import('@/modules/skill/providers/fs-skill.provider.js');
   const {SkillParserService} =
-    await import('../src/modules/skill/skill-parser.service.js');
+    await import('@/modules/skill/skill-parser.service.js');
   const builtins = await new FsSkillProvider(
     ['resources/skills'],
     'builtin',

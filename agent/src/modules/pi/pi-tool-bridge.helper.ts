@@ -1,14 +1,18 @@
 import {createHash} from 'node:crypto';
-import type {AgentTool} from './pi-runtime.types.js';
+import type {AgentTool} from '@/modules/pi/pi-runtime.types.js';
 import type {JsonValue, Message} from '@earendil-works/pi-ai';
-import {resolveJsonSchema} from '../../common/json-schema.helper.js';
-import {InlineThinkingFilter} from '../reasoning/reasoning-sanitizer.service.js';
+import {
+  isMcpToolError,
+  readMcpStructuredContent,
+} from '@/common/mcp-envelope.helper.js';
+import {resolveJsonSchema} from '@/common/json-schema.helper.js';
+import {InlineThinkingFilter} from '@/modules/reasoning/reasoning-sanitizer.service.js';
 import {
   canReplayRead,
   resolveToolEffect,
-} from '../tool-calling/tool-policy.service.js';
-import {referenceResult} from '../tool-calling/reference-content.helper.js';
-import type {ToolDelivery} from '../tool-calling/tool-delivery.helper.js';
+} from '@/modules/tool-calling/tool-policy.service.js';
+import {referenceResult} from '@/modules/tool-calling/reference-content.helper.js';
+import type {ToolDelivery} from '@/modules/tool-calling/tool-delivery.helper.js';
 
 export const MAX_TOOL_RESULT_CHARS = 24_000;
 
@@ -110,18 +114,9 @@ export function buildPiTools(
         const rawText =
           typeof result === 'string' ? result : (JSON.stringify(result) ?? '');
         const text = truncateToolText(rawText, name);
-        const isError =
-          !!result &&
-          typeof result === 'object' &&
-          'isError' in result &&
-          result.isError === true;
-        const structuredContent =
-          result &&
-          typeof result === 'object' &&
-          'structuredContent' in result &&
-          result.structuredContent !== undefined
-            ? (result.structuredContent as JsonValue)
-            : undefined;
+        const isError = isMcpToolError(result);
+        const structuredContent = readMcpStructuredContent(result) as
+          JsonValue | undefined;
         return {
           content: [{type: 'text', text}],
           details: structuredContent,

@@ -1,8 +1,8 @@
-import {promptByRole} from '../../../config/agent-prompts.config.js';
+import {promptByRole} from '@/config/agent-prompts.config.js';
 import {readdir, readFile} from 'node:fs/promises';
 import path from 'node:path';
 import {z} from 'zod';
-import type {SkillRegistry} from '../../skill/skill-definition.loader.js';
+import type {SkillRegistry} from '@/modules/skill/skill-definition.loader.js';
 
 export type PipelineSkillCatalog =
   Pick<SkillRegistry, 'get'> | {discover(): Promise<readonly {name: string}[]>};

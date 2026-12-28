@@ -241,3 +241,19 @@ func TestRetryChecksOriginalBeforeNewAdmission(t *testing.T) {
 		})
 	}
 }
+
+func TestExplicitTurnModeValidation(t *testing.T) {
+	for _, valid := range []string{
+		"direct-text", "draft", "estimate", "status", "pause",
+		"canvas-draft", "canvas-patch", "media-only", "unrestricted",
+	} {
+		if !isValidExplicitTurnMode(valid) {
+			t.Fatalf("expected %q to be valid explicit turn_mode", valid)
+		}
+	}
+	for _, invalid := range []string{"", "unknown", "DRAFT", "chat"} {
+		if isValidExplicitTurnMode(invalid) {
+			t.Fatalf("expected %q to be rejected as explicit turn_mode", invalid)
+		}
+	}
+}

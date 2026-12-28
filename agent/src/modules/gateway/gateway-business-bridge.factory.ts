@@ -1,6 +1,6 @@
-import type {BusinessHttpClient} from '../../infrastructure/go-business/business-http.client.js';
-import type {GatewayBusinessBridge} from './gateway.types.js';
-import {fromWireCandidates} from './gateway-candidates.adapter.js';
+import type {BusinessHttpClient} from '@/infrastructure/go-business/business-http.client.js';
+import type {GatewayBusinessBridge} from '@/modules/gateway/gateway.types.js';
+import {fromWireCandidates} from '@/modules/gateway/gateway-candidates.adapter.js';
 
 export function createGatewayBusinessBridge(
   business: Pick<BusinessHttpClient, 'resolveDispatchPlan' | 'settleDispatch'>,

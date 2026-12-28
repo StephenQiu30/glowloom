@@ -1,13 +1,13 @@
 import {Module, type DynamicModule} from '@nestjs/common';
-import {AGENT_APPLICATION_TOKEN} from '../../common/injection.tokens.js';
-import {ContextModule} from '../context/context.module.js';
-import {DeliveryModule} from '../delivery/delivery.module.js';
-import {HarnessModule} from '../harness/harness.module.js';
-import {HitlModule} from '../hitl/hitl.module.js';
-import {McpModule} from '../mcp/mcp.module.js';
-import {ReasoningModule} from '../reasoning/reasoning.module.js';
-import {ToolCallingModule} from '../tool-calling/tool-calling.module.js';
-import type {AgentApplication} from './session.types.js';
+import {AGENT_APPLICATION_TOKEN} from '@/common/injection.tokens.js';
+import {ContextModule} from '@/modules/context/context.module.js';
+import {DeliveryModule} from '@/modules/delivery/delivery.module.js';
+import {HarnessModule} from '@/modules/harness/harness.module.js';
+import {HitlModule} from '@/modules/hitl/hitl.module.js';
+import {McpModule} from '@/modules/mcp/mcp.module.js';
+import {ReasoningModule} from '@/modules/reasoning/reasoning.module.js';
+import {ToolCallingModule} from '@/modules/tool-calling/tool-calling.module.js';
+import type {AgentApplication} from '@/modules/session/session.types.js';
 
 export interface SessionModuleOptions {
   service: AgentApplication;

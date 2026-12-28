@@ -1,8 +1,8 @@
 import {describe, expect, it, jest} from '@jest/globals';
 import {readFileSync} from 'node:fs';
-import {SkillParserService} from '../src/modules/skill/skill-parser.service.js';
-import {dynamicSkillToDomainSnapshot} from '../src/modules/skill/skill-contract.adapter.js';
-import {readSkillContext} from '../src/modules/mcp/skill-context.helper.js';
+import {SkillParserService} from '@/modules/skill/skill-parser.service.js';
+import {dynamicSkillToDomainSnapshot} from '@/modules/skill/skill-contract.adapter.js';
+import {readSkillContext} from '@/modules/mcp/skill-context.helper.js';
 
 const runId = '9fcba839-35fc-4b0f-9bcc-3a0b9cba8870';
 const parser = new SkillParserService();

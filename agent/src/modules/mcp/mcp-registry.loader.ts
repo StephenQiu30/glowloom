@@ -1,18 +1,19 @@
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
+import {agentRoleSchema} from '@/common/agent-role.types.js';
 import {z} from 'zod';
 import {
   OfficialMcpClient,
   type MCPClient,
   type McpExecutableTool,
-} from '../../infrastructure/go-business/business-mcp.client.js';
-import {resolveJsonSchema} from '../../common/json-schema.helper.js';
+} from '@/infrastructure/go-business/business-mcp.client.js';
+import {resolveJsonSchema} from '@/common/json-schema.helper.js';
 import {
   DomainError,
   domainToolName,
   domainToolInputSchema,
   type DomainSnapshot,
-} from '../skill/skill-domains.loader.js';
+} from '@/modules/skill/skill-domains.loader.js';
 
 const endpoint = z.url().refine(value => {
   const url = new URL(value);
@@ -43,17 +44,7 @@ const server = z.strictObject({
       z.strictObject({
         name: z.string().regex(/^[a-z][a-z0-9_-]{0,79}$/),
         replay: replay.optional(),
-        roles: z
-          .array(
-            z.enum([
-              'producer',
-              'scriptwriter',
-              'asset_director',
-              'production',
-              'continuity_reviewer',
-            ]),
-          )
-          .min(1),
+        roles: z.array(agentRoleSchema).min(1),
       }),
     )
     .min(1)

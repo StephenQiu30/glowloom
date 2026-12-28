@@ -1,12 +1,12 @@
-import type {PromptRegistry} from '../../infrastructure/observability/prompt-registry.service.js';
+import type {PromptRegistry} from '@/infrastructure/observability/prompt-registry.service.js';
 import {Module, type DynamicModule} from '@nestjs/common';
-import {AGENT_SERVICE_TOKEN} from '../../common/injection.tokens.js';
-import {PrismaService} from '../../infrastructure/prisma/prisma.service.js';
-import {ContextMemoryRepository} from '../context/context-memory.repository.js';
-import {ContextModule} from '../context/context.module.js';
-import {EvalModule} from '../evals/eval.module.js';
-import {HitlModule} from '../hitl/hitl.module.js';
-import {AdminGovernanceController} from './admin-governance.controller.js';
+import {AGENT_SERVICE_TOKEN} from '@/common/injection.tokens.js';
+import {PrismaService} from '@/infrastructure/prisma/prisma.service.js';
+import {ContextMemoryRepository} from '@/modules/context/context-memory.repository.js';
+import {ContextModule} from '@/modules/context/context.module.js';
+import {EvalModule} from '@/modules/evals/eval.module.js';
+import {HitlModule} from '@/modules/hitl/hitl.module.js';
+import {AdminGovernanceController} from '@/modules/governance/admin-governance.controller.js';
 
 export interface GovernanceModuleOptions {
   serviceToken: string;

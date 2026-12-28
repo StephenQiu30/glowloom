@@ -21,4 +21,8 @@ export const AGENT_RUNTIME_DEFAULTS = {
   hitlPolicyCacheTtlMs: 30_000,
   hitlPolicyCacheMaxEntries: 512,
   planMaxSteps: 6,
+  evalJudgeTimeoutMs: 30_000,
+  evalCliTimeoutMs: 120_000,
+  recoveryReconcileTimeoutMs: 5_000,
+  skillContextMaxChars: 16_384,
 } as const;

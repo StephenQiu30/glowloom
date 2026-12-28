@@ -9,10 +9,10 @@ import {
   FastifyAdapter,
   type NestFastifyApplication,
 } from '@nestjs/platform-fastify';
-import {PrismaModule} from '../src/infrastructure/prisma/prisma.module.js';
-import {createPrismaDatabaseBundle} from '../src/infrastructure/prisma/prisma.service.js';
-import {EvalRepository} from '../src/modules/evals/eval.repository.js';
-import {GovernanceModule} from '../src/modules/governance/governance.module.js';
+import {PrismaModule} from '@/infrastructure/prisma/prisma.module.js';
+import {createPrismaDatabaseBundle} from '@/infrastructure/prisma/prisma.service.js';
+import {EvalRepository} from '@/modules/evals/eval.repository.js';
+import {GovernanceModule} from '@/modules/governance/governance.module.js';
 
 const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
 const base = '/internal/admin/governance/';

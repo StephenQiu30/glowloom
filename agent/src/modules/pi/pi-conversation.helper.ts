@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import {AGENT_RUNTIME_DEFAULTS} from '../../config/agent-defaults.config.js';
+import {AGENT_RUNTIME_DEFAULTS} from '@/config/agent-defaults.config.js';
 
 export interface PiLiveInput {
   seq: number;

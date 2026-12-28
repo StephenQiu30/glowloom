@@ -3,13 +3,13 @@ import type {
   AgentEvent,
   ObserveAgent,
   PiEventSource,
-} from '../pi/pi-runtime.types.js';
-import {storyboardPreview} from '../skill/skill-draft-result.parser.js';
+} from '@/modules/pi/pi-runtime.types.js';
+import {storyboardPreview} from '@/modules/skill/skill-draft-result.parser.js';
 import {
   ReasoningProgress,
   InlineThinkingFilter,
-} from '../reasoning/reasoning-sanitizer.service.js';
-import type {RunEventBus} from './session-event-bus.service.js';
+} from '@/modules/reasoning/reasoning-sanitizer.service.js';
+import type {RunEventBus} from '@/modules/session/session-event-bus.service.js';
 
 type PublicTextBlock = {
   messageId: string;

@@ -1,22 +1,24 @@
 import {setTimeout as delay} from 'node:timers/promises';
-import {AGENT_RUNTIME_DEFAULTS} from '../../config/agent-defaults.config.js';
-import {InputIssue} from '../context/input-observation.helper.js';
-import type {ReferenceRevisionChoice} from '../tool-calling/reference-revision.policy.js';
+import {mcpStrictTextEnvelopeSchema} from '@/common/mcp-envelope.helper.js';
+import {findToolByCanonicalName} from '@/modules/tool-calling/tool-capability.policy.js';
+import {AGENT_RUNTIME_DEFAULTS} from '@/config/agent-defaults.config.js';
+import {InputIssue} from '@/modules/context/input-observation.helper.js';
+import type {ReferenceRevisionChoice} from '@/modules/tool-calling/reference-revision.policy.js';
 import {
   operationCheckpoint,
   readOperationReceipt,
-} from '../../infrastructure/go-business/operation-receipt.client.js';
-import type {BusinessClientConfig} from '../../infrastructure/go-business/business-client.config.js';
+} from '@/infrastructure/go-business/operation-receipt.client.js';
+import type {BusinessClientConfig} from '@/infrastructure/go-business/business-client.config.js';
 import {z} from 'zod';
-import {runIdentifier} from '../../infrastructure/identity/run-identifier.helper.js';
-import {DomainError} from '../skill/skill-domains.loader.js';
-import type {PinnedSkill} from '../skill/skill-definition.loader.js';
+import {runIdentifier} from '@/infrastructure/identity/run-identifier.helper.js';
+import {DomainError} from '@/modules/skill/skill-domains.loader.js';
+import type {PinnedSkill} from '@/modules/skill/skill-definition.loader.js';
 
 import {
   draftCardKind as kinds,
   type draftResult,
   parseDraftResult,
-} from '../skill/skill-draft-result.parser.js';
+} from '@/modules/skill/skill-draft-result.parser.js';
 export {parseDraftResult};
 
 // Builtin canvas-draft skills declare their allowed draft card kinds via
@@ -111,13 +113,7 @@ const receipt = z.object({
       .optional(),
   }),
 });
-const envelope = z.object({
-  structuredContent: z.unknown().optional(),
-  isError: z.boolean().optional(),
-  content: z
-    .array(z.object({type: z.literal('text'), text: z.string()}))
-    .length(1),
-});
+const envelope = mcpStrictTextEnvelopeSchema;
 function accessDenied(reply: z.infer<typeof envelope>) {
   return (
     reply.isError &&
@@ -180,7 +176,7 @@ export async function readCanvasSelection(
   if (!incoming.success) throw new InputIssue(purpose, 'invalid');
   let pin = incoming.data;
   const tool = draftTool.parse(
-    tools.glowloom_canvas_selection_read ?? tools.canvas_selection_read,
+    findToolByCanonicalName(tools, 'canvas_selection_read')?.tool,
   );
   const report = purpose === 'references' && choice;
   async function read(key: string, check: boolean): Promise<unknown> {
@@ -408,7 +404,7 @@ export async function proposeShotField(
   grouped = false,
 ) {
   const tool = draftTool.parse(
-    tools.glowloom_canvas_shot_field_propose ?? tools.canvas_shot_field_propose,
+    findToolByCanonicalName(tools, 'canvas_shot_field_propose')?.tool,
   );
   const reply = envelope.parse(
     await tool.execute(change, {
@@ -456,7 +452,7 @@ export async function readScriptExcerpt(
   sceneKey?: string,
 ) {
   const tool = draftTool.parse(
-    tools.glowloom_script_excerpt_read ?? tools.script_excerpt_read,
+    findToolByCanonicalName(tools, 'script_excerpt_read')?.tool,
   );
   const key = runIdentifier(
     runId,
@@ -558,7 +554,7 @@ export async function writeCanvasDrafts(
   onWriteIssue?: (reason: string) => void,
 ) {
   const tool = draftTool.safeParse(
-    tools.glowloom_canvas_append_drafts ?? tools.canvas_append_drafts,
+    findToolByCanonicalName(tools, 'canvas_append_drafts')?.tool,
   );
   if (!tool.success) {
     onWriteIssue?.('tool_unavailable');
@@ -644,8 +640,7 @@ export async function runEpisodeStoryboards(
 ) {
   const pin = episodePin.parse(input);
   const tool = draftTool.parse(
-    tools.glowloom_script_episode_storyboard_read ??
-      tools.script_episode_storyboard_read,
+    findToolByCanonicalName(tools, 'script_episode_storyboard_read')?.tool,
   );
   const reply = envelope.parse(
     await tool.execute(pin, {

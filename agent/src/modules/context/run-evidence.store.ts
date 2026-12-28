@@ -1,4 +1,5 @@
-import {InputIssue} from './input-observation.helper.js';
+import {findToolByCanonicalName} from '@/modules/tool-calling/tool-capability.policy.js';
+import {InputIssue} from '@/modules/context/input-observation.helper.js';
 import {z} from 'zod';
 
 export const evidencePin = z.strictObject({
@@ -161,8 +162,10 @@ export async function openPinnedEvidence(
   const parsed = evidencePin.safeParse(pin);
   if (!parsed.success) throw new InputIssue('project', 'invalid');
   const ref = parsed.data;
-  const resource =
-    tools.glowloom_read_project_evidence ?? tools.read_project_evidence;
+  const resource = findToolByCanonicalName(
+    tools,
+    'read_project_evidence',
+  )?.tool;
   if (
     !resource ||
     typeof resource !== 'object' ||

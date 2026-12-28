@@ -1,7 +1,7 @@
 import {findPackageJSON} from 'node:module';
 import path from 'node:path';
 import {z} from 'zod';
-import {AGENT_RUNTIME_DEFAULTS} from './agent-defaults.config.js';
+import {AGENT_RUNTIME_DEFAULTS} from '@/config/agent-defaults.config.js';
 
 export const BUILTIN_SKILL_DIRECTORY = 'resources/skills';
 
@@ -109,7 +109,11 @@ const envSchema = z.object({
     .min(500)
     .max(60000)
     .default(5000),
-  GLOWLOOM_AGENT_DEFAULT_MODEL: z.string().default('gpt-4o-mini'),
+  GLOWLOOM_AGENT_DEFAULT_MODEL: z.preprocess(
+    value =>
+      typeof value === 'string' && value.trim() === '' ? undefined : value,
+    z.string().trim().min(1).optional(),
+  ),
   GLOWLOOM_AGENT_STEP_TIMEOUT_MS: z.coerce
     .number()
     .int()
@@ -203,7 +207,7 @@ export interface AgentConfig {
   poolMax: number;
   leaseMs: number;
   recoveryPollMs: number;
-  defaultModel: string;
+  defaultModel?: string;
 
   stepTimeoutMs: number;
   chunkTimeoutMs: number;
@@ -330,7 +334,9 @@ export function loadConfig(env: NodeJS.ProcessEnv): AgentConfig {
     poolMax: parsed.GLOWLOOM_AGENT_POOL_MAX,
     leaseMs: parsed.GLOWLOOM_AGENT_LEASE_MS,
     recoveryPollMs: parsed.GLOWLOOM_AGENT_RECOVERY_POLL_MS,
-    defaultModel: parsed.GLOWLOOM_AGENT_DEFAULT_MODEL,
+    ...(parsed.GLOWLOOM_AGENT_DEFAULT_MODEL
+      ? {defaultModel: parsed.GLOWLOOM_AGENT_DEFAULT_MODEL}
+      : {}),
     stepTimeoutMs: parsed.GLOWLOOM_AGENT_STEP_TIMEOUT_MS,
     chunkTimeoutMs: parsed.GLOWLOOM_AGENT_CHUNK_TIMEOUT_MS,
     maxRepeatedReads: parsed.GLOWLOOM_AGENT_MAX_REPEATED_READS,

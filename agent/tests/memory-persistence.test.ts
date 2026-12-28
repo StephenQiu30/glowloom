@@ -1,18 +1,18 @@
-import {memorySourceRevision} from '../src/modules/context/summary-source.helper.js';
+import {memorySourceRevision} from '@/modules/context/summary-source.helper.js';
 import pino from 'pino';
-import {ContextMemorySnapshotService} from '../src/modules/context/context-memory-snapshot.service.js';
+import {ContextMemorySnapshotService} from '@/modules/context/context-memory-snapshot.service.js';
 import {randomUUID} from 'node:crypto';
 import {it, expect} from '@jest/globals';
-import {createPrismaDatabaseBundle} from '../src/infrastructure/prisma/prisma.service.js';
-import {ContextMemoryRepository} from '../src/modules/context/context-memory.repository.js';
+import {createPrismaDatabaseBundle} from '@/infrastructure/prisma/prisma.service.js';
+import {ContextMemoryRepository} from '@/modules/context/context-memory.repository.js';
 import {
   ContextCompactorService,
   ensureSha256Hex,
-} from '../src/modules/context/context-compactor.service.js';
-import {TokenBudgetService} from '../src/modules/context/token-budget.service.js';
-import {RunRuntimeRepository} from '../src/modules/session/run-runtime.repository.js';
-import {UserPreferencesService} from '../src/modules/context/user-preference.service.js';
-import {ReasoningSanitizerService} from '../src/modules/reasoning/reasoning-sanitizer.service.js';
+} from '@/modules/context/context-compactor.service.js';
+import {TokenBudgetService} from '@/modules/context/token-budget.service.js';
+import {RunRuntimeRepository} from '@/modules/session/run-runtime.repository.js';
+import {UserPreferencesService} from '@/modules/context/user-preference.service.js';
+import {ReasoningSanitizerService} from '@/modules/reasoning/reasoning-sanitizer.service.js';
 
 const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
 function isolated() {

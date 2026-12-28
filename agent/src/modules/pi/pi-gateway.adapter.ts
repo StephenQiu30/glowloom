@@ -1,5 +1,5 @@
 import {createHash, randomUUID} from 'node:crypto';
-import type {StreamFn} from './pi-runtime.types.js';
+import type {StreamFn} from '@/modules/pi/pi-runtime.types.js';
 import {
   createAssistantMessageEventStream,
   getCurrentSystemPrompt,
@@ -7,13 +7,13 @@ import {
   type AssistantMessage,
   type Model,
 } from '@earendil-works/pi-ai';
-import {runIdentifier} from '../../infrastructure/identity/run-identifier.helper.js';
+import {runIdentifier} from '@/infrastructure/identity/run-identifier.helper.js';
 import type {
   GatewayDispatchIdentity,
   GatewayOrchestratorLike,
   GatewayToolSpec,
-} from '../gateway/gateway.types.js';
-import type {ReasoningEffort} from '../reasoning/reasoning.types.js';
+} from '@/modules/gateway/gateway.types.js';
+import type {ReasoningEffort} from '@/modules/reasoning/reasoning.types.js';
 
 export function assistantMessage(model: Model<string>): AssistantMessage {
   return {

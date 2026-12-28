@@ -3,8 +3,8 @@ import {
   buildBusinessHttpHeaders,
   BusinessHttpClient,
   BusinessHttpError,
-} from '../src/infrastructure/go-business/business-http.client.js';
-import {runWithTraceContext} from '../src/infrastructure/observability/trace-context.store.js';
+} from '@/infrastructure/go-business/business-http.client.js';
+import {runWithTraceContext} from '@/infrastructure/observability/trace-context.store.js';
 
 describe('GoBusiness HTTP client', () => {
   it('builds AgentBusiness HTTP headers with auth, audience, and AsyncLocalStorage traceparent', () => {

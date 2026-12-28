@@ -3,8 +3,8 @@ import {
   asRunStatus,
   assertRunTransition,
   isTerminalStatus,
-} from '../src/modules/session/run-transition.policy.js';
-import type {RunStatus} from '../src/modules/session/run-status.types.js';
+} from '@/modules/session/run-transition.policy.js';
+import type {RunStatus} from '@/modules/session/run-status.types.js';
 
 it('rejects invalid persisted states and prevents reopening terminal runs', () => {
   expect(() => asRunStatus('__proto__')).toThrow();

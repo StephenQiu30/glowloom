@@ -1,7 +1,13 @@
-import {WaitingForCreator} from '../../common/errors/agent.errors.js';
+import {WaitingForCreator} from '@/common/errors/agent.errors.js';
 import {Injectable} from '@nestjs/common';
-import type {TaskPlanSnapshot, TaskPlanStep} from './orchestration.types.js';
-import {replanDegradedStep, validateDagPlan} from './plan-dag.helper.js';
+import type {
+  TaskPlanSnapshot,
+  TaskPlanStep,
+} from '@/modules/orchestration/orchestration.types.js';
+import {
+  replanDegradedStep,
+  validateDagPlan,
+} from '@/modules/orchestration/plan-dag.helper.js';
 
 export interface StepExecutionOutput {
   text: string;

@@ -2,30 +2,34 @@ import {
   webEvidence,
   publicResearchTopic,
   allowsResearch,
-} from './public-research.helper.js';
-import {sceneSurface} from './canvas-node-actions.helper.js';
+} from '@/modules/mcp/public-research.helper.js';
+import {sceneSurface} from '@/modules/mcp/canvas-node-actions.helper.js';
 import {
   bindCanvasImageQuote,
   canvasPromptReference,
   type CanvasTextReference,
-} from './canvas-image-quote.helper.js';
-import {canvasImagePlanner} from './canvas-image-planner.helper.js';
+} from '@/modules/mcp/canvas-image-quote.helper.js';
+import {canvasImagePlanner} from '@/modules/mcp/canvas-image-planner.helper.js';
 import {
   canvasTextPlanner,
   canvasContinuationPlanner,
-} from './canvas-text-planner.helper.js';
+} from '@/modules/mcp/canvas-text-planner.helper.js';
 import {
   canvasRequote,
   canvasTextFollowup,
   previousCanvasPin,
-} from './canvas-followup.helper.js';
-import {bindSegmentReview} from './video-segment.helper.js';
-import {AGENT_RUNTIME_DEFAULTS} from '../../config/agent-defaults.config.js';
-import {isBillableTool} from '../tool-calling/tool-capability.policy.js';
+} from '@/modules/mcp/canvas-followup.helper.js';
+import {bindSegmentReview} from '@/modules/mcp/video-segment.helper.js';
+import {AGENT_RUNTIME_DEFAULTS} from '@/config/agent-defaults.config.js';
+import {
+  canonicalToolName,
+  findToolByCanonicalName,
+  isBillableTool,
+} from '@/modules/tool-calling/tool-capability.policy.js';
 import type {Logger} from 'pino';
-import {referenceRevisionChoice} from '../tool-calling/reference-revision.policy.js';
-import {AgentError} from '../../common/errors/agent.errors.js';
-import {resolveJsonSchema} from '../../common/json-schema.helper.js';
+import {referenceRevisionChoice} from '@/modules/tool-calling/reference-revision.policy.js';
+import {AgentError} from '@/common/errors/agent.errors.js';
+import {resolveJsonSchema} from '@/common/json-schema.helper.js';
 import {
   allowedInTurn,
   permitsCanvasWrite,
@@ -40,31 +44,31 @@ import {
   singleImageLimit,
   turnLimit,
   type ExplicitTurnMode,
-} from '../tool-calling/media-turn.policy.js';
-import type {BudgetReservation} from '../../common/run-budget.types.js';
-import type {RunIdentityHeaders} from '../../infrastructure/go-business/run-identity.types.js';
+} from '@/modules/tool-calling/media-turn.policy.js';
+import type {BudgetReservation} from '@/common/run-budget.types.js';
+import type {RunIdentityHeaders} from '@/infrastructure/go-business/run-identity.types.js';
 import type {
   BusinessMcpConfig,
   MCPClient,
-} from '../../infrastructure/go-business/business-mcp.client.js';
+} from '@/infrastructure/go-business/business-mcp.client.js';
 import {
   proposalToolInputs,
   type ApprovalTarget,
-} from '../../infrastructure/go-business/approval.client.js';
+} from '@/infrastructure/go-business/approval.client.js';
 import {
   restoreScene,
   type FrozenSceneSource,
-} from '../tool-calling/canvas-receipt.helper.js';
+} from '@/modules/tool-calling/canvas-receipt.helper.js';
 import type {
   OperationCheckpoint,
   OperationJournal,
-} from '../../infrastructure/go-business/operation-receipt.client.js';
-import type {AgentRunTracer} from '../../infrastructure/observability/prompt-registry.service.js';
-import {RunEvidence} from '../context/run-evidence.store.js';
+} from '@/infrastructure/go-business/operation-receipt.client.js';
+import type {AgentRunTracer} from '@/infrastructure/observability/prompt-registry.service.js';
+import {RunEvidence} from '@/modules/context/run-evidence.store.js';
 import {
   pinnedToolScope,
   type PinnedSkill,
-} from '../skill/skill-definition.loader.js';
+} from '@/modules/skill/skill-definition.loader.js';
 import {
   domainToolName,
   domainApprovalTools,
@@ -73,25 +77,25 @@ import {
   domainTools,
   grantsDomainTool,
   type DomainSnapshot,
-} from '../skill/skill-domains.loader.js';
+} from '@/modules/skill/skill-domains.loader.js';
 import {
   reserveToolStep,
   wrapMcpToolsetWithHarness,
   canvasReadData,
   type CanvasBridgeOptions,
-} from '../tool-calling/canvas-tool-guard.adapter.js';
+} from '@/modules/tool-calling/canvas-tool-guard.adapter.js';
 import {
   resolveToolEffect,
   isConfirmationTool,
   type ToolPolicyService,
-} from '../tool-calling/tool-policy.service.js';
-import type {ToolOrchestratorService} from '../tool-calling/tool-orchestrator.service.js';
-import {observeStepToolExecution} from '../tool-calling/step-execution.service.js';
+} from '@/modules/tool-calling/tool-policy.service.js';
+import type {ToolOrchestratorService} from '@/modules/tool-calling/tool-orchestrator.service.js';
+import {observeStepToolExecution} from '@/modules/tool-calling/step-execution.service.js';
 import type {
   McpSessionManagerService,
   ActiveMcpSession,
-} from './mcp-session.service.js';
-import type {McpServiceRegistry} from './mcp-registry.loader.js';
+} from '@/modules/mcp/mcp-session.service.js';
+import type {McpServiceRegistry} from '@/modules/mcp/mcp-registry.loader.js';
 
 import {
   matchesPinnedSource,
@@ -99,7 +103,7 @@ import {
   bindSingleImage,
   resultReferenceTool,
   selectImage,
-} from './media-result-reference.helper.js';
+} from '@/modules/mcp/media-result-reference.helper.js';
 
 interface RunToolOptions {
   canvasId?: string;
@@ -163,8 +167,9 @@ export async function pinRunTools(
       });
     try {
       for (const tool of internal) {
-        const advertised =
-          session?.tools[tool.name] ?? session?.tools['glowloom_' + tool.name];
+        const advertised = session
+          ? findToolByCanonicalName(session.tools, tool.name)?.tool
+          : undefined;
         if (advertised) {
           tool.inputSchema = domainToolInputSchema.parse(
             await resolveJsonSchema(advertised.inputSchema),
@@ -207,12 +212,13 @@ function bindApprovalTools(
 ) {
   const exposed: Record<string, unknown> = {};
   for (const [name, tool] of Object.entries(tools)) {
+    const canonical = canonicalToolName(name);
     if (
       isConfirmationTool(name) ||
-      /^(?:glowloom_)?canvas_(?:append_drafts|shot_field_propose)$/.test(name)
+      canonical === 'canvas_append_drafts' ||
+      canonical === 'canvas_shot_field_propose'
     )
       continue;
-    const canonical = name.replace(/^glowloom_/, '');
     if (
       canonical !== 'operation_propose' &&
       canonical !== 'operation_batch_propose'
@@ -521,33 +527,31 @@ export async function openRunTools(options: RunToolOptions) {
       host = false,
     ) {
       return Object.fromEntries(
-        Object.entries(tools).filter(
-          ([name, tool]) =>
-            (!/^(?:glowloom_)?web_(search|fetch)$/.test(name) ||
+        Object.entries(tools).filter(([name, tool]) => {
+          const canon = canonicalToolName(name);
+          return (
+            ((canon !== 'web_search' && canon !== 'web_fetch') ||
               (research &&
                 resolveToolEffect(tool) === 'read' &&
                 Object.hasOwn(advertisedTools, name))) &&
-            !['skill_load_bundle', 'media_image_inspect'].includes(
-              name.replace(/^glowloom_/, ''),
-            ) &&
+            canon !== 'skill_load_bundle' &&
+            canon !== 'media_image_inspect' &&
             (!single ||
-              (!/^(?:glowloom_)?operation_batch_/u.test(name) &&
+              (!canon.startsWith('operation_batch_') &&
                 (!host ||
-                  !/^(?:glowloom_)?operation_(?:quote|propose)$/u.test(
-                    name,
-                  )))) &&
+                  (canon !== 'operation_quote' &&
+                    canon !== 'operation_propose')))) &&
             (!options.characterSheet ||
               (options.characterBatch ? shotTools : characterTools).has(
-                name.replace(/^glowloom_/, ''),
+                canon,
               )) &&
             (!options.shotProduction ||
-              shotTools.has(name.replace(/^glowloom_/, '')) ||
-              (host && /^(?:glowloom_)?canvas_selection_read$/.test(name))) &&
-            (includeReader ||
-              name.replace(/^glowloom_/, '') !==
-                'operation_result_reference') &&
-            allowedInTurn(name, resolveToolEffect(tool), limit),
-        ),
+              shotTools.has(canon) ||
+              (host && canon === 'canvas_selection_read')) &&
+            (includeReader || canon !== 'operation_result_reference') &&
+            allowedInTurn(name, resolveToolEffect(tool), limit)
+          );
+        }),
       );
     }
     // Host-only delivery paths consume this restricted set too, never raw discovery.
@@ -555,9 +559,7 @@ export async function openRunTools(options: RunToolOptions) {
     const internalTools = withinTurn(advertisedTools, false, true);
     if (
       cardOutput &&
-      !Object.keys(discoveredTools).some(
-        name => name.replace(/^glowloom_/, '') === 'canvas_append_drafts',
-      )
+      !findToolByCanonicalName(discoveredTools, 'canvas_append_drafts')
     )
       throw new DomainError(
         'domain_dependency_unavailable',
@@ -581,8 +583,8 @@ export async function openRunTools(options: RunToolOptions) {
     const canStage =
       linkedCanvas &&
       hasSceneTools &&
-      (producer.glowloom_operation_propose ?? producer.operation_propose) &&
-      (producer.glowloom_operation_quote ?? producer.operation_quote);
+      findToolByCanonicalName(producer, 'operation_propose') &&
+      findToolByCanonicalName(producer, 'operation_quote');
     if (textTarget && !hasSceneTools)
       throw new DomainError(
         'domain_dependency_unavailable',
@@ -609,7 +611,7 @@ export async function openRunTools(options: RunToolOptions) {
         if (
           consultedWeb &&
           resolveToolEffect(
-            scopedTools[name] ?? scopedTools['glowloom_' + name],
+            findToolByCanonicalName(scopedTools, name)?.tool,
           ) !== 'read'
         )
           throw new DomainError(
@@ -670,7 +672,7 @@ export async function openRunTools(options: RunToolOptions) {
           !allowedInTurn(
             toolName,
             resolveToolEffect(
-              scopedTools[toolName] ?? scopedTools['glowloom_' + toolName],
+              findToolByCanonicalName(scopedTools, toolName)?.tool,
             ),
             limit,
           )
@@ -828,7 +830,7 @@ export async function openRunTools(options: RunToolOptions) {
         ? bindSegmentReview(
             segment,
             options.input?.media_pins,
-            baseTools.glowloom_media_reference_inspect,
+            findToolByCanonicalName(baseTools, 'media_reference_inspect')?.tool,
             runId,
             signal,
           )
@@ -861,12 +863,23 @@ export async function openRunTools(options: RunToolOptions) {
       // Instructions alone do not grant the project or the private canvas.
       // Only declared companions may supply reads to a combined selection.
       if (!media && !sharedRead) return {};
+      const mediaTools = new Set([
+        'catalog_models',
+        'media_list',
+        'media_reference_inspect',
+        'subject_list',
+        'subject_get',
+        'canvas_inspect',
+        'operation_quote',
+        'operation_propose',
+        'operation_batch_quote',
+        'operation_batch_propose',
+        'operation_task',
+      ]);
       return Object.fromEntries(
         Object.entries(tools).filter(([key, t]) =>
           media
-            ? /^(?:glowloom_)?(?:catalog_models|media_list|media_reference_inspect|subject_list|subject_get|canvas_inspect|operation_(?:batch_)?(?:quote|propose)|operation_task)$/.test(
-                key,
-              )
+            ? mediaTools.has(canonicalToolName(key))
             : allowedInTurn(key, resolveToolEffect(t), 'draft'),
         ),
       );
@@ -891,7 +904,7 @@ export async function openRunTools(options: RunToolOptions) {
       const visible = new Set(
         Object.keys(modelTools).flatMap(name => [
           name,
-          name.replace(/^glowloom_/, ''),
+          canonicalToolName(name),
         ]),
       );
       if (
@@ -908,7 +921,7 @@ export async function openRunTools(options: RunToolOptions) {
     if (!domain && !limit && !explicitlySelected && options.preferenceTools)
       Object.assign(modelTools, options.preferenceTools);
     const hasCanvasMcpTools = Object.keys(modelTools).some(name => {
-      const canon = name.replace(/^glowloom_/, '');
+      const canon = canonicalToolName(name);
       return (
         canon === 'canvas_get' ||
         canon === 'canvas_inspect' ||

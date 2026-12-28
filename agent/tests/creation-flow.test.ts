@@ -3,18 +3,18 @@ import {randomUUID} from 'node:crypto';
 import {
   BUILTIN_SKILL_DIRECTORY,
   resourceDirectory,
-} from '../src/config/agent.config.js';
-import {FsSkillProvider} from '../src/modules/skill/providers/fs-skill.provider.js';
-import {SkillParserService} from '../src/modules/skill/skill-parser.service.js';
-import {restorePinnedSkill} from '../src/modules/skill/skill-definition.loader.js';
-import {DynamicSkillRegistryService} from '../src/modules/skill/skill-registry.service.js';
+} from '@/config/agent.config.js';
+import {FsSkillProvider} from '@/modules/skill/providers/fs-skill.provider.js';
+import {SkillParserService} from '@/modules/skill/skill-parser.service.js';
+import {restorePinnedSkill} from '@/modules/skill/skill-definition.loader.js';
+import {DynamicSkillRegistryService} from '@/modules/skill/skill-registry.service.js';
 import {
   readCreationFlow,
   compileCreationFlow,
-} from '../src/modules/orchestration/pipelines/creation-flow-compiler.helper.js';
-import {PlanCapabilities} from '../src/modules/orchestration/plan-capabilities.service.js';
-import {ToolPolicyService} from '../src/modules/tool-calling/tool-policy.service.js';
-import {executeTaskPlan} from '../src/modules/orchestration/plan-execution.service.js';
+} from '@/modules/orchestration/pipelines/creation-flow-compiler.helper.js';
+import {PlanCapabilities} from '@/modules/orchestration/plan-capabilities.service.js';
+import {ToolPolicyService} from '@/modules/tool-calling/tool-policy.service.js';
+import {executeTaskPlan} from '@/modules/orchestration/plan-execution.service.js';
 
 const registry = new DynamicSkillRegistryService({
   localProvider: new FsSkillProvider(

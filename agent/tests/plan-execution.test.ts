@@ -1,12 +1,12 @@
 import {expect, it, jest} from '@jest/globals';
-import {partialDelivery} from '../src/modules/session/plan-progress.helper.js';
-import {ToolPolicyService} from '../src/modules/tool-calling/tool-policy.service.js';
-import {PlanCapabilities} from '../src/modules/orchestration/plan-capabilities.service.js';
-import {executeTaskPlan} from '../src/modules/orchestration/plan-execution.service.js';
+import {partialDelivery} from '@/modules/session/plan-progress.helper.js';
+import {ToolPolicyService} from '@/modules/tool-calling/tool-policy.service.js';
+import {PlanCapabilities} from '@/modules/orchestration/plan-capabilities.service.js';
+import {executeTaskPlan} from '@/modules/orchestration/plan-execution.service.js';
 import type {
   TaskPlanSnapshot,
   TaskPlanStep,
-} from '../src/modules/orchestration/orchestration.types.js';
+} from '@/modules/orchestration/orchestration.types.js';
 
 it('separates a declined image order from its confirmed canvas draft', () => {
   const rows = [

@@ -6,14 +6,14 @@ import {
   FastifyAdapter,
   type NestFastifyApplication,
 } from '@nestjs/platform-fastify';
-import {AppModule} from '../src/app.module.js';
+import {AppModule} from '@/app.module.js';
 import type {
   AgentApplication,
   PublicMessageView,
   RunEvent,
   RunView,
   SessionView,
-} from '../src/modules/session/session.types.js';
+} from '@/modules/session/session.types.js';
 
 function createStubApplication(): {
   service: AgentApplication;

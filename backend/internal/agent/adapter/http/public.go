@@ -606,6 +606,16 @@ func (h *PublicHandler) Update(c *gin.Context) {
 	h.proxy(c, "updateAgentSession", scope, request)
 }
 
+func isValidExplicitTurnMode(mode string) bool {
+	switch mode {
+	case "direct-text", "draft", "estimate", "status", "pause",
+		"canvas-draft", "canvas-patch", "media-only", "unrestricted":
+		return true
+	default:
+		return false
+	}
+}
+
 // StartRequest contains the full draft, model manifest and expected execution revision.
 type StartRequest struct {
 	GoalContract              domain.GoalContract `json:"goal_contract"`
@@ -647,6 +657,13 @@ func (h *PublicHandler) Start(c *gin.Context) {
 	if in.RequestID == uuid.Nil || in.ExpectedExecutionRevision < 0 || in.ExpectedExecutionRevision > 9007199254740991 || len(in.Input) == 0 || json.Unmarshal(in.Manifest, &manifest) != nil || manifest == nil || in.BudgetMicros != nil && (*in.BudgetMicros <= 0 || *in.BudgetMicros > 1_000_000_000_000) {
 		send(c, nil, domain.ErrInvalid)
 		return
+	}
+	if rawTurnMode, hasTurnMode := manifest["turn_mode"]; hasTurnMode {
+		mode, ok := rawTurnMode.(string)
+		if !ok || !isValidExplicitTurnMode(mode) {
+			send(c, nil, domain.ErrInvalid)
+			return
+		}
 	}
 	rid := domain.RootRunID(sid, in.RequestID)
 	if manifest["workflow"] != nil {

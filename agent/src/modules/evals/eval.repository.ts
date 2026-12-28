@@ -1,14 +1,14 @@
 import {randomUUID} from 'node:crypto';
 import {Injectable, Optional} from '@nestjs/common';
-import {AgentError} from '../../common/errors/agent.errors.js';
+import {AgentError} from '@/common/errors/agent.errors.js';
 import {z} from 'zod';
 import {
   failureSample,
   publicCase,
   type CaptureAuthority,
-} from './eval-case.helper.js';
-import {Prisma} from '../../generated/prisma/client.js';
-import {PrismaService} from '../../infrastructure/prisma/prisma.service.js';
+} from '@/modules/evals/eval-case.helper.js';
+import {Prisma} from '@/generated/prisma/client.js';
+import {PrismaService} from '@/infrastructure/prisma/prisma.service.js';
 import {
   createEvalCaseSchema,
   createEvalDatasetSchema,
@@ -34,7 +34,7 @@ import {
   type GraderScoreDetail,
   type UpdateEvalCaseInput,
   type UpdateEvalSuiteInput,
-} from './eval.types.js';
+} from '@/modules/evals/eval.types.js';
 
 function toJsonValue(value: unknown): Prisma.InputJsonValue {
   return JSON.parse(JSON.stringify(value ?? {})) as Prisma.InputJsonValue;

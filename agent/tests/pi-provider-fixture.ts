@@ -1,8 +1,8 @@
-import type {DefaultStreamFactory} from '../src/modules/pi/pi-team.service.js';
+import type {DefaultStreamFactory} from '@/modules/pi/pi-team.service.js';
 import {
   buildPiModelForCandidate,
   streamPiProvider,
-} from '../src/modules/gateway/pi-ai-model.adapter.js';
+} from '@/modules/gateway/pi-ai-model.adapter.js';
 
 // Test-only transport for local HTTP fixtures. A production Pi team must go
 // through the dispatch ledger, even for a non-streaming response.

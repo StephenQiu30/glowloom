@@ -1,5 +1,5 @@
-import {HttpClientService} from '../http/http-client.service.js';
-import {getTraceContext} from '../observability/trace-context.store.js';
+import {HttpClientService} from '@/infrastructure/http/http-client.service.js';
+import {getTraceContext} from '@/infrastructure/observability/trace-context.store.js';
 
 export interface BusinessSkillRecord {
   name: string;

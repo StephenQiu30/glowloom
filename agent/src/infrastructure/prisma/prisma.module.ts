@@ -1,5 +1,8 @@
 import {Global, Module, type DynamicModule} from '@nestjs/common';
-import {PrismaService, type PrismaDatabaseBundle} from './prisma.service.js';
+import {
+  PrismaService,
+  type PrismaDatabaseBundle,
+} from '@/infrastructure/prisma/prisma.service.js';
 
 export interface PrismaModuleOptions {
   bundle: PrismaDatabaseBundle;

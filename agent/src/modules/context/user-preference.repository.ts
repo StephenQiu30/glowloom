@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
-import {Prisma, type PrismaClient} from '../../generated/prisma/client.js';
-import {AgentError} from '../../common/errors/agent.errors.js';
-import {normalizeMemoryText} from './context-memory-hygiene.helper.js';
+import {Prisma, type PrismaClient} from '@/generated/prisma/client.js';
+import {AgentError} from '@/common/errors/agent.errors.js';
+import {normalizeMemoryText} from '@/modules/context/context-memory-hygiene.helper.js';
 
 export const MAX_ACTOR_PREFERENCES = 50;
 export const MAX_PROJECT_PREFERENCES = 30;

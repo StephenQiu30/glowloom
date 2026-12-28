@@ -3,8 +3,8 @@ import type {FastifyReply} from 'fastify';
 import {
   AGENT_APPLICATION_TOKEN,
   AGENT_HEALTH_STATE_TOKEN,
-} from '../../../common/injection.tokens.js';
-import type {AgentApplication} from '../../session/session.types.js';
+} from '@/common/injection.tokens.js';
+import type {AgentApplication} from '@/modules/session/session.types.js';
 
 export interface HealthDrainState {
   draining: boolean;

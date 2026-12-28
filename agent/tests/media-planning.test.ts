@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {expect, it} from '@jest/globals';
-import {prepareRunInput} from '../src/modules/session/run-input.helper.js';
-import {mediaPlanningContext} from '../src/modules/session/media-planning.helper.js';
+import {prepareRunInput} from '@/modules/session/run-input.helper.js';
+import {mediaPlanningContext} from '@/modules/session/media-planning.helper.js';
 
 const pin = {
   sourceId: '2d217413-0e2b-4056-a428-19de49742057',

@@ -1,4 +1,7 @@
-import {pinnedToolScope, type PinnedSkill} from './skill-definition.loader.js';
+import {
+  pinnedToolScope,
+  type PinnedSkill,
+} from '@/modules/skill/skill-definition.loader.js';
 
 // Used by both the creator's catalog and admission. The browser cannot
 // turn a method into a workflow node by sending a tool or delivery type.

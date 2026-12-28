@@ -1,4 +1,4 @@
-import type {GatewayDispatchIdentity} from '../gateway/gateway.types.js';
+import type {GatewayDispatchIdentity} from '@/modules/gateway/gateway.types.js';
 
 export interface SkillIndexDocument {
   skillId: string;

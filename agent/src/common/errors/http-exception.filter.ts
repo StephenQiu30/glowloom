@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import type {FastifyReply} from 'fastify';
 import {ZodError} from 'zod';
-import {AgentError} from './agent.errors.js';
+import {AgentError} from '@/common/errors/agent.errors.js';
 
 @Catch()
 export class AgentHttpExceptionFilter implements ExceptionFilter {

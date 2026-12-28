@@ -1,8 +1,8 @@
 import {createHash} from 'node:crypto';
 import {z} from 'zod';
-import {HttpClientService} from '../http/http-client.service.js';
-import {runIdentifier} from '../identity/run-identifier.helper.js';
-import type {BusinessClientConfig} from './business-client.config.js';
+import {HttpClientService} from '@/infrastructure/http/http-client.service.js';
+import {runIdentifier} from '@/infrastructure/identity/run-identifier.helper.js';
+import type {BusinessClientConfig} from '@/infrastructure/go-business/business-client.config.js';
 
 export type OperationCheckpoint = {
   owner?: 'canvas';

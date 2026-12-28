@@ -2,13 +2,13 @@ import {
   BUILTIN_SKILL_DIRECTORY,
   loadConfig,
   resourceDirectory,
-} from '../src/config/agent.config.js';
-import {PromptRegistry} from '../src/infrastructure/observability/prompt-registry.service.js';
-import {createAgentLogger} from '../src/infrastructure/observability/agent-logger.factory.js';
+} from '@/config/agent.config.js';
+import {PromptRegistry} from '@/infrastructure/observability/prompt-registry.service.js';
+import {createAgentLogger} from '@/infrastructure/observability/agent-logger.factory.js';
 import {
   filterToolsByAllowlist,
   loadDeclarativeSkills,
-} from '../src/modules/skill/skill-definition.loader.js';
+} from '@/modules/skill/skill-definition.loader.js';
 
 import {describe, expect, it} from '@jest/globals';
 
@@ -49,6 +49,7 @@ describe('config, declarative skills, and prompt fallback', () => {
       expect(config.httpHost).toBe('0.0.0.0');
       expect(config.httpPort).toBe(4401);
       expect(config.businessOrigin).toBe('http://backend:18080');
+      expect(config.defaultModel).toBeUndefined();
       expect(config.langfuse).toBeUndefined();
     },
   );

@@ -5,9 +5,9 @@ import {expect, it} from '@jest/globals';
 import {
   BUILTIN_SKILL_DIRECTORY,
   resourceDirectory,
-} from '../src/config/agent.config.js';
-import {resolveBuiltinSkills} from '../src/modules/skill/skill-catalog.service.js';
-import {SkillRegistry} from '../src/modules/skill/skill-definition.loader.js';
+} from '@/config/agent.config.js';
+import {resolveBuiltinSkills} from '@/modules/skill/skill-catalog.service.js';
+import {SkillRegistry} from '@/modules/skill/skill-definition.loader.js';
 
 it('publishes a standard mounted method and pins changes to its companion files', async () => {
   const temp = await mkdtemp(path.join(tmpdir(), 'glowloom-methods-'));

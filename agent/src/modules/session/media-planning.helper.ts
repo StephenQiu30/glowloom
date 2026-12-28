@@ -1,5 +1,6 @@
+import {canonicalToolName} from '@/modules/tool-calling/tool-capability.policy.js';
 import {z} from 'zod';
-import type {MediaRead} from '../tool-calling/media-turn.policy.js';
+import type {MediaRead} from '@/modules/tool-calling/media-turn.policy.js';
 
 const preference = z.strictObject({
   model_key: z.string().min(1).max(200).optional(),
@@ -25,9 +26,7 @@ export function mediaPlanningContext(
   if (read === 'pause')
     return '本轮停止提出新的操作。已提交的任务需要在原任务卡核实状态和可用控制，未收到取消回执不得声称已取消或已退款。';
   if (read === 'status')
-    return toolNames.some(
-      name => name.replace(/^glowloom_/, '') === 'operation_task',
-    )
+    return toolNames.some(name => canonicalToolName(name) === 'operation_task')
       ? '本轮只查询原生成任务。进度先看本轮 studio_status 快照，缺少快照时用可用的 studio_status 查询。按原任务标识调用 operation_task，结合回执说明进度或交付情况。无法确定是哪一次时请用户指明，不重新提交。'
       : '当前无法查到原生成任务。请说明缺少可核实的进度，不推断成功或重新生成。';
   if (read === 'estimate')
@@ -40,7 +39,7 @@ export function mediaPlanningContext(
   const selected = Object.keys(choices).length
     ? '本轮创作者的媒体设置（未指定的字段由你选择）：' + JSON.stringify(choices)
     : '';
-  const tools = new Set(toolNames.map(name => name.replace(/^glowloom_/, '')));
+  const tools = new Set(toolNames.map(canonicalToolName));
   if (linkCanvasImage && hostPlanning) {
     return [
       selected,
@@ -114,7 +113,7 @@ export function mediaPlanningContext(
   if (!tools.has('catalog_models') || !quoteTools.length) return selected;
   if (linkCanvasImage && tools.has('operation_quote')) {
     const name = (key: string) =>
-      toolNames.find(n => n.replace(/^glowloom_/, '') === key) ?? key;
+      toolNames.find(n => canonicalToolName(n) === key) ?? key;
     return [
       `你负责准备一份单张文生图报价。第 1 步只调用 ${name('catalog_models')}，传空对象 {} 查询可用模型，等待返回。第 2 步从返回结果中选择可用的 model_key 和 params，只调用 ${name('operation_quote')}。${linkCanvasImage === 'verbatim' ? '系统已绑定上轮画布原文，只需填写 model_key 和 params，不填写 prompt。' : '包含完整画面描述 prompt。'}画布联动和确认卡由系统完成。每次只可调用一个工具，不得编造模型或来源。`,
       selected,

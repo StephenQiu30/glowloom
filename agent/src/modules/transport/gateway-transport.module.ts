@@ -3,17 +3,17 @@ import {
   AGENT_HEALTH_STATE_TOKEN,
   AGENT_SERVICE_TOKEN,
   GATEWAY_READINESS_CHECK_TOKEN,
-} from '../../common/injection.tokens.js';
+} from '@/common/injection.tokens.js';
 import {
   GatewayModule,
   type GatewayModuleOptions,
-} from '../gateway/gateway.module.js';
-import {AiGatewayHttpController} from './http/ai-gateway.controller.js';
+} from '@/modules/gateway/gateway.module.js';
+import {AiGatewayHttpController} from '@/modules/transport/http/ai-gateway.controller.js';
 import {
   GatewayHealthController,
   type GatewayReadinessCheck,
-} from './http/gateway-health.controller.js';
-import type {HealthDrainState} from './http/health.controller.js';
+} from '@/modules/transport/http/gateway-health.controller.js';
+import type {HealthDrainState} from '@/modules/transport/http/health.controller.js';
 
 export interface GatewayTransportModuleOptions {
   serviceToken: string;

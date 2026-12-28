@@ -1,4 +1,4 @@
-import {resolveAdmissionSkills} from '../src/modules/skill/skill-admission.service.js';
+import {resolveAdmissionSkills} from '@/modules/skill/skill-admission.service.js';
 import {describe, expect, it} from '@jest/globals';
 import {randomUUID} from 'node:crypto';
 import {cp, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
@@ -7,10 +7,10 @@ import path from 'node:path';
 import {
   BUILTIN_SKILL_DIRECTORY,
   resourceDirectory,
-} from '../src/config/agent.config.js';
-import {FsSkillProvider} from '../src/modules/skill/providers/fs-skill.provider.js';
-import {SkillParserService} from '../src/modules/skill/skill-parser.service.js';
-import {DynamicSkillRegistryService} from '../src/modules/skill/skill-registry.service.js';
+} from '@/config/agent.config.js';
+import {FsSkillProvider} from '@/modules/skill/providers/fs-skill.provider.js';
+import {SkillParserService} from '@/modules/skill/skill-parser.service.js';
+import {DynamicSkillRegistryService} from '@/modules/skill/skill-registry.service.js';
 
 describe('short-drama studio dynamic Skill discovery', () => {
   const parser = new SkillParserService();

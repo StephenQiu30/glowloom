@@ -1,17 +1,23 @@
 import {createHash} from 'node:crypto';
 import {z} from 'zod';
-import {AgentError} from '../../../common/errors/agent.errors.js';
-import {runIdentifier} from '../../../infrastructure/identity/run-identifier.helper.js';
-import {draftCardKind} from '../../skill/skill-draft-result.parser.js';
-import type {PinnedSkill} from '../../skill/skill-definition.loader.js';
+import {AgentError} from '@/common/errors/agent.errors.js';
+import {runIdentifier} from '@/infrastructure/identity/run-identifier.helper.js';
+import {draftCardKind} from '@/modules/skill/skill-draft-result.parser.js';
+import type {PinnedSkill} from '@/modules/skill/skill-definition.loader.js';
 import {
   turnLimit,
   singleImageLimit,
-} from '../../tool-calling/media-turn.policy.js';
-import {flowMethod} from '../../skill/skill-flow-eligibility.helper.js';
-import type {DomainSnapshot} from '../../skill/skill-domains.loader.js';
-import type {TaskPlanSnapshot, TaskPlanStep} from '../orchestration.types.js';
-import {MAX_PLAN_STEPS, validateDagPlan} from '../plan-dag.helper.js';
+} from '@/modules/tool-calling/media-turn.policy.js';
+import {flowMethod} from '@/modules/skill/skill-flow-eligibility.helper.js';
+import type {DomainSnapshot} from '@/modules/skill/skill-domains.loader.js';
+import type {
+  TaskPlanSnapshot,
+  TaskPlanStep,
+} from '@/modules/orchestration/orchestration.types.js';
+import {
+  MAX_PLAN_STEPS,
+  validateDagPlan,
+} from '@/modules/orchestration/plan-dag.helper.js';
 
 const stepKey = z
   .string()

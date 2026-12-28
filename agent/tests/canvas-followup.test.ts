@@ -4,7 +4,7 @@ import {
   canvasTextFollowup,
   previousCanvasPin,
   canvasRequote,
-} from '../src/modules/mcp/canvas-followup.helper.js';
+} from '@/modules/mcp/canvas-followup.helper.js';
 
 const canvas = randomUUID();
 const id = randomUUID();

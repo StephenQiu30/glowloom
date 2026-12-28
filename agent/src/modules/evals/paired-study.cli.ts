@@ -2,9 +2,9 @@ import {createHash} from 'node:crypto';
 import {constants} from 'node:fs';
 import {mkdir, open, readFile, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {digest, register, sha} from './paired-study.helper.js';
-import {prepare, type BlindKey} from './paired-review.helper.js';
-import {scoreStudy} from './paired-score.helper.js';
+import {digest, register, sha} from '@/modules/evals/paired-study.helper.js';
+import {prepare, type BlindKey} from '@/modules/evals/paired-review.helper.js';
+import {scoreStudy} from '@/modules/evals/paired-score.helper.js';
 
 async function json(path: string): Promise<unknown> {
   return JSON.parse(await readFile(path, 'utf8'));

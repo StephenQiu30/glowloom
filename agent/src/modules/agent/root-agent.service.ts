@@ -1,4 +1,5 @@
-import {referenceData} from '../context/input-observation.helper.js';
+import {findToolByCanonicalName} from '@/modules/tool-calling/tool-capability.policy.js';
+import {referenceData} from '@/modules/context/input-observation.helper.js';
 import {
   needsStudioSnapshot,
   episodeReading,
@@ -6,54 +7,54 @@ import {
   studioExperts,
   studioAssignment,
   studioSkillExpert,
-} from './studio-specialist.helper.js';
-import type {PiTurn} from '../pi/pi-conversation.helper.js';
+} from '@/modules/agent/studio-specialist.helper.js';
+import type {PiTurn} from '@/modules/pi/pi-conversation.helper.js';
 import {
   prepareStudioCanvas,
   type StudioCanvasPlan,
-} from './studio-canvas-delivery.helper.js';
-import type {RunIdentityHeaders} from '../../infrastructure/go-business/run-identity.types.js';
+} from '@/modules/agent/studio-canvas-delivery.helper.js';
+import type {RunIdentityHeaders} from '@/infrastructure/go-business/run-identity.types.js';
 import type {
   AgentRunTracer,
   PromptSnapshot,
-} from '../../infrastructure/observability/prompt-registry.service.js';
-import {runIdentifier} from '../../infrastructure/identity/run-identifier.helper.js';
-import type {RunContext} from '../context/run-context.service.js';
+} from '@/infrastructure/observability/prompt-registry.service.js';
+import {runIdentifier} from '@/infrastructure/identity/run-identifier.helper.js';
+import type {RunContext} from '@/modules/context/run-context.service.js';
 import {
   createPlanDelegation,
   type PlanDelegationOptions,
-} from '../delegation/plan-delegation.service.js';
-import type {CreateGatewayModelOptions} from '../gateway/gateway.types.js';
-import type {RunTools} from '../mcp/run-tools.service.js';
+} from '@/modules/delegation/plan-delegation.service.js';
+import type {CreateGatewayModelOptions} from '@/modules/gateway/gateway.types.js';
+import type {RunTools} from '@/modules/mcp/run-tools.service.js';
 import type {
   GatewayTextGenerator,
   TaskPlanSnapshot,
-} from '../orchestration/orchestration.types.js';
-import {PlanCapabilities} from '../orchestration/plan-capabilities.service.js';
-import {buildPlanFromPipeline} from '../orchestration/plan-dag.helper.js';
+} from '@/modules/orchestration/orchestration.types.js';
+import {PlanCapabilities} from '@/modules/orchestration/plan-capabilities.service.js';
+import {buildPlanFromPipeline} from '@/modules/orchestration/plan-dag.helper.js';
 import {
   executeTaskPlan,
   type PlanProgress,
-} from '../orchestration/plan-execution.service.js';
-import type {CompiledFlow} from '../orchestration/pipelines/creation-flow-compiler.helper.js';
-import type {CanvasWorkflow} from '../orchestration/pipelines/canvas-delivery.workflow.js';
-import type {PipelineRegistry} from '../orchestration/pipelines/pipeline-engine.service.js';
+} from '@/modules/orchestration/plan-execution.service.js';
+import type {CompiledFlow} from '@/modules/orchestration/pipelines/creation-flow-compiler.helper.js';
+import type {CanvasWorkflow} from '@/modules/orchestration/pipelines/canvas-delivery.workflow.js';
+import type {PipelineRegistry} from '@/modules/orchestration/pipelines/pipeline-engine.service.js';
 import type {
   GenerateOptions,
   PiSubAgentAssignment,
-} from '../pi/pi-producer.service.js';
-import type {AgentTeam} from '../pi/pi-team.service.js';
-import type {RunLoopBudget} from '../pi/run-loop-budget.service.js';
+} from '@/modules/pi/pi-producer.service.js';
+import type {AgentTeam} from '@/modules/pi/pi-team.service.js';
+import type {RunLoopBudget} from '@/modules/pi/run-loop-budget.service.js';
 import {
   DomainError,
   type DomainSnapshot,
-} from '../skill/skill-domains.loader.js';
+} from '@/modules/skill/skill-domains.loader.js';
 import {
   skillWorkspace,
   type PinnedSkill,
-} from '../skill/skill-definition.loader.js';
-import {permitsCanvasWrite} from '../tool-calling/media-turn.policy.js';
-import type {ToolPolicyService} from '../tool-calling/tool-policy.service.js';
+} from '@/modules/skill/skill-definition.loader.js';
+import {permitsCanvasWrite} from '@/modules/tool-calling/media-turn.policy.js';
+import type {ToolPolicyService} from '@/modules/tool-calling/tool-policy.service.js';
 
 interface RootOptions {
   studioContext?: boolean;
@@ -607,7 +608,7 @@ export class RootAgent {
       identity: {runId},
     } = this.options;
     const scoped = tools.forProducer('producer');
-    const current = scoped.glowloom_studio_status ?? scoped.studio_status;
+    const current = findToolByCanonicalName(scoped, 'studio_status')?.tool;
     if (
       !delegated &&
       !this.options.flow &&
@@ -636,7 +637,7 @@ export class RootAgent {
         question,
         output,
         async (name, args) => {
-          const reader = scoped['glowloom_' + name] ?? scoped[name];
+          const reader = findToolByCanonicalName(scoped, name)?.tool;
           if (
             !reader ||
             typeof reader !== 'object' ||

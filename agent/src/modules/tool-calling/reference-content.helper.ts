@@ -3,6 +3,7 @@ import type {
   ToolResultMessage,
   UserMessage,
 } from '@earendil-works/pi-ai';
+import {canonicalToolName} from '@/modules/tool-calling/tool-capability.policy.js';
 import {z} from 'zod';
 
 const envelope = z.object({
@@ -37,7 +38,7 @@ const result = z.object({
 });
 const source = z.object({reference: z.string()});
 export const isReference = (name: string) =>
-  /^(?:glowloom_)?media_reference_inspect$/.test(name);
+  canonicalToolName(name) === 'media_reference_inspect';
 
 // Only project an owner receipt that answers this tool call. An arbitrary MCP result
 // cannot inject a URL, a second source or even an additional frame into the prompt.

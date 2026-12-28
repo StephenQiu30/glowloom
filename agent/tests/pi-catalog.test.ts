@@ -1,6 +1,6 @@
 import {describe, expect, it} from '@jest/globals';
-import {PiCatalogService} from '../src/modules/gateway/pi-catalog.service.js';
-import type {HttpClientService} from '../src/infrastructure/http/http-client.service.js';
+import {PiCatalogService} from '@/modules/gateway/pi-catalog.service.js';
+import type {HttpClientService} from '@/infrastructure/http/http-client.service.js';
 
 describe('PiCatalogService', () => {
   const mockHttp = {} as unknown as HttpClientService;

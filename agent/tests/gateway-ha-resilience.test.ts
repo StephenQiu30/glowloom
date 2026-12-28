@@ -2,28 +2,28 @@ import {describe, expect, it, jest} from '@jest/globals';
 import {
   classifyFailure,
   parseRetryAfterMs,
-} from '../src/modules/gateway/gateway-failure.adapter.js';
-import {fromWireCandidates} from '../src/modules/gateway/gateway-candidates.adapter.js';
+} from '@/modules/gateway/gateway-failure.adapter.js';
+import {fromWireCandidates} from '@/modules/gateway/gateway-candidates.adapter.js';
 import {
   candidateExclusionKey,
   RouteSelectorService,
-} from '../src/modules/gateway/route-selector.service.js';
-import {GatewayOrchestratorService} from '../src/modules/gateway/gateway-orchestrator.service.js';
+} from '@/modules/gateway/route-selector.service.js';
+import {GatewayOrchestratorService} from '@/modules/gateway/gateway-orchestrator.service.js';
 import {
   ProviderFactoryService,
   type StreamPiTextOptions,
-} from '../src/modules/gateway/provider-factory.service.js';
-import {UsageNormalizerService} from '../src/modules/gateway/usage-normalizer.service.js';
-import {ReasoningPolicyService} from '../src/modules/reasoning/reasoning-policy.service.js';
+} from '@/modules/gateway/provider-factory.service.js';
+import {UsageNormalizerService} from '@/modules/gateway/usage-normalizer.service.js';
+import {ReasoningPolicyService} from '@/modules/reasoning/reasoning-policy.service.js';
 import {
   HttpClientService,
   isPrivateOrReservedIp,
-} from '../src/infrastructure/http/http-client.service.js';
+} from '@/infrastructure/http/http-client.service.js';
 import type {
   GatewayBusinessBridge,
   GatewayCandidateChannel,
-} from '../src/modules/gateway/gateway.types.js';
-import type {RedisQuotaClient} from '../src/infrastructure/redis/redis-client.factory.js';
+} from '@/modules/gateway/gateway.types.js';
+import type {RedisQuotaClient} from '@/infrastructure/redis/redis-client.factory.js';
 
 function makeCandidate(
   overrides: Partial<GatewayCandidateChannel> = {},
