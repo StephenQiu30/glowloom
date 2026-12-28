@@ -26,7 +26,7 @@ import { ContentState } from "@/components/layout/content-state";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 
-import { FieldGroup } from "@/components/ui/field";
+import { Toolbar } from "@/components/ui/toolbar";
 import {
   NotificationSelect,
   NotificationDateField,
@@ -125,6 +125,7 @@ export function AnnouncementList() {
   const statusFilter = (
     <NotificationSelect
       label="状态"
+      hideLabel
       value={draft.status}
       options={announcementStates}
       onChange={(status) => {
@@ -149,17 +150,19 @@ export function AnnouncementList() {
                 setCursors([undefined]);
               }}
             >
-              <ListSearch
-                ref={searchInput}
-                aria-label="搜索通知"
-                placeholder="搜索通知标题"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-              />
-              <FieldGroup className="grid w-full min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] items-end gap-2">
+              <Toolbar className="flex-wrap items-end">
+                <ListSearch
+                  ref={searchInput}
+                  className="grow basis-44 sm:max-w-52"
+                  aria-label="搜索通知"
+                  placeholder="搜索通知标题"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                />
                 {statusFilter}
                 <NotificationSelect
                   label="展示位置"
+                  hideLabel
                   value={draft.placement}
                   onChange={(value) =>
                     setDraft((current) => ({
@@ -171,6 +174,7 @@ export function AnnouncementList() {
                 />
                 <NotificationSelect
                   label="接收范围"
+                  hideLabel
                   value={draft.audience}
                   onChange={(value) =>
                     setDraft((current) => ({
@@ -211,7 +215,7 @@ export function AnnouncementList() {
                     }}
                   />
                 </ButtonGroup>
-              </FieldGroup>
+              </Toolbar>
             </form>
           }
         >

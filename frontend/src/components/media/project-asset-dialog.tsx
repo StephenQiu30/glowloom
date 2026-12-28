@@ -32,6 +32,7 @@ import {
   Search,
   Upload,
   VideoIcon,
+  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -48,6 +49,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   InputGroup,
   InputGroupAddon,
+  InputGroupButton,
   InputGroupInput,
 } from "@/components/ui/input-group";
 import {
@@ -317,13 +319,16 @@ export function ProjectAssetDialog({
                       onChange={(e) => setQuery(e.target.value)}
                     />
                     {query && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setQuery("")}
-                      >
-                        清除搜索
-                      </Button>
+                      <InputGroupAddon align="inline-end">
+                        <InputGroupButton
+                          size="icon-xs"
+                          aria-label="清除搜索"
+                          title="清除搜索"
+                          onClick={() => setQuery("")}
+                        >
+                          <X aria-hidden="true" />
+                        </InputGroupButton>
+                      </InputGroupAddon>
                     )}
                   </InputGroup>
                   {!dramaSource && (

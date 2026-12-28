@@ -3,6 +3,7 @@
 import { useId } from "react";
 
 import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
@@ -58,8 +59,13 @@ export function MemberFilterPanel({
       }}
     >
       <FieldGroup className="grid min-w-0 grow basis-80 grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))] gap-2">
-        <Field>
-          <FieldLabel htmlFor={id + "-role"}>团队角色</FieldLabel>
+        <Field className="gap-1">
+          <FieldLabel
+            htmlFor={id + "-role"}
+            className="text-xs text-muted-foreground"
+          >
+            团队角色
+          </FieldLabel>
           <NativeSelect
             id={id + "-role"}
             name="role"
@@ -77,8 +83,13 @@ export function MemberFilterPanel({
         </Field>
         {admin && (
           <>
-            <Field>
-              <FieldLabel htmlFor={id + "-status"}>成员状态</FieldLabel>
+            <Field className="gap-1">
+              <FieldLabel
+                htmlFor={id + "-status"}
+                className="text-xs text-muted-foreground"
+              >
+                成员状态
+              </FieldLabel>
               <NativeSelect
                 id={id + "-status"}
                 name="status"
@@ -101,8 +112,13 @@ export function MemberFilterPanel({
                   ?.setCustomValidity("");
               }}
             >
-              <Field className="min-w-0">
-                <FieldLabel htmlFor={id + "-from"}>加入时间起</FieldLabel>
+              <Field className="min-w-0 gap-1">
+                <FieldLabel
+                  htmlFor={id + "-from"}
+                  className="text-xs text-muted-foreground"
+                >
+                  加入时间起
+                </FieldLabel>
                 <Input
                   id={id + "-from"}
                   name="from"
@@ -110,8 +126,13 @@ export function MemberFilterPanel({
                   defaultValue={value.from}
                 />
               </Field>
-              <Field className="min-w-0">
-                <FieldLabel htmlFor={id + "-to"}>加入时间止（不含）</FieldLabel>
+              <Field className="min-w-0 gap-1">
+                <FieldLabel
+                  htmlFor={id + "-to"}
+                  className="text-xs text-muted-foreground"
+                >
+                  加入时间止（不含）
+                </FieldLabel>
                 <Input
                   id={id + "-to"}
                   name="to"
@@ -123,7 +144,10 @@ export function MemberFilterPanel({
           </>
         )}
       </FieldGroup>
-      <div className="flex justify-end gap-2">
+      <ButtonGroup aria-label="筛选操作">
+        <Button type="submit" variant="outline">
+          应用筛选
+        </Button>
         <Button
           type="button"
           variant="outline"
@@ -137,8 +161,7 @@ export function MemberFilterPanel({
         >
           重置筛选
         </Button>
-        <Button type="submit">应用筛选</Button>
-      </div>
+      </ButtonGroup>
     </form>
   );
 }

@@ -108,8 +108,13 @@ export function TableFilters({
     >
       <FieldGroup className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))] items-end gap-2">
         {fields.map((f) => (
-          <Field key={f.key}>
-            <FieldLabel htmlFor={`${id}-${f.key}`}>{f.label}</FieldLabel>
+          <Field key={f.key} className="gap-1">
+            <FieldLabel
+              htmlFor={`${id}-${f.key}`}
+              className="text-xs text-muted-foreground"
+            >
+              {f.label}
+            </FieldLabel>
             {f.options ? (
               <NativeSelect
                 id={`${id}-${f.key}`}
@@ -138,11 +143,7 @@ export function TableFilters({
         ))}
 
         <ButtonGroup aria-label="筛选表单操作" className="self-end">
-          <Button
-            type="submit"
-            variant="secondary"
-            className="border border-input"
-          >
+          <Button type="submit" variant="outline">
             筛选
           </Button>
           <Button type="button" variant="outline" onClick={reset}>
@@ -150,12 +151,14 @@ export function TableFilters({
           </Button>
         </ButtonGroup>
       </FieldGroup>
-      <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
-        {maxDays && <span>最多{maxDays}天，上海时间</span>}
-        {appliedCount > 0 && (
-          <span className="sr-only">已应用 {appliedCount} 项条件</span>
-        )}
-      </div>
+      {(maxDays || appliedCount > 0) && (
+        <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+          {maxDays && <span>最多{maxDays}天，上海时间</span>}
+          {appliedCount > 0 && (
+            <span className="sr-only">已应用 {appliedCount} 项条件</span>
+          )}
+        </div>
+      )}
     </form>
   );
 }

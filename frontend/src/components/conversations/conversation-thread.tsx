@@ -312,8 +312,8 @@ export function ConversationThread({
               drama
                 ? "mx-auto w-full gap-4 px-5 pt-4 pb-6"
                 : standalone
-                  ? "mx-auto w-full max-w-[var(--conversation-column,100%)] gap-4 py-6 sm:gap-5"
-                  : "mx-auto w-full max-w-[var(--conversation-column,100%)] gap-4 pt-4 pb-8"
+                  ? "mx-auto w-full max-w-[var(--conversation-column,100%)] gap-4 pt-6 pb-14 sm:gap-5"
+                  : "mx-auto w-full max-w-[var(--conversation-column,100%)] gap-4 pt-4 pb-10"
             }
           >
             {c.hasOlderRuns && !search ? (

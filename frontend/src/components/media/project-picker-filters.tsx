@@ -1,8 +1,9 @@
 "use client";
+import { useId } from "react";
 import { MultiFilterSelect } from "@/components/layout/multi-filter-select";
 import { Button } from "@/components/ui/button";
+import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { OptionSelect } from "@/components/ui/option-select";
 import {
   defaultProjectPickerFilter,
@@ -17,17 +18,31 @@ export function ProjectPickerFilters({
   onChange: (value: ProjectPickerFilter) => void;
   kind: string;
 }) {
+  const id = useId();
+  const hasFilter = Boolean(
+    value.from ||
+    value.through ||
+    value.origin ||
+    value.ratios.length ||
+    value.resolutions.length,
+  );
   return (
     <>
       {(["from", "through"] as const).map((key) => (
-        <Label className="flex min-w-0 flex-col items-start" key={key}>
-          {key === "from" ? "开始日期" : "结束日期（包含当天）"}
+        <Field className="w-auto min-w-0 gap-1" key={key}>
+          <FieldLabel
+            htmlFor={`${id}-${key}`}
+            className="text-xs text-muted-foreground"
+          >
+            {key === "from" ? "开始日期" : "结束日期（包含当天）"}
+          </FieldLabel>
           <Input
+            id={`${id}-${key}`}
             type="date"
             value={value[key]}
             onChange={(e) => onChange({ ...value, [key]: e.target.value })}
           />
-        </Label>
+        </Field>
       ))}
       <OptionSelect
         label="素材来源"
@@ -76,6 +91,7 @@ export function ProjectPickerFilters({
       <Button
         type="button"
         variant="ghost"
+        disabled={!hasFilter}
         onClick={() => onChange(defaultProjectPickerFilter)}
       >
         清除筛选

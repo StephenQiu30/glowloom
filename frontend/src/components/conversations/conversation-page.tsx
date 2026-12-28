@@ -299,6 +299,9 @@ function ScopedConversationPage({
         >
           <ToolbarGroup separated>
             {sessionID && (
+              <ConversationSearchTools value={filter} onChange={setFilter} />
+            )}
+            {sessionID && (
               <Button
                 asChild
                 variant="ghost"
@@ -363,9 +366,6 @@ function ScopedConversationPage({
           </ToolbarGroup>
         </Toolbar>
       </PageToolbar>
-      {sessionID && (
-        <ConversationSearchTools value={filter} onChange={setFilter} />
-      )}
 
       {scope.error && (
         <div

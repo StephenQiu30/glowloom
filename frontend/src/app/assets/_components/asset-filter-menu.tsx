@@ -89,6 +89,15 @@ export function AssetFilterMenu({
       field: "generationModes",
       choices: kind === "video" ? videoModes : audioModes,
     });
+  const hasActiveFilter = Boolean(
+    value.favorite ||
+    value.authorID ||
+    value.source ||
+    value.processTypes.length ||
+    value.resolutions.length ||
+    value.ratios.length ||
+    value.generationModes.length,
+  );
   return (
     <>
       <Button
@@ -155,7 +164,7 @@ export function AssetFilterMenu({
       ))}
       <Button
         variant="ghost"
-        disabled={disabled}
+        disabled={disabled || !hasActiveFilter}
         onClick={() =>
           onChange({
             ...value,

@@ -12,7 +12,11 @@ import { mockFn } from "../../../test-mocks";
 import { emptyPromptDraft } from "@/components/generation/prompt-document";
 import type { ConversationController } from "@/components/conversations/use-conversation";
 import { conversationTimeline } from "@/components/conversations/conversation-timeline";
-import { noFilter } from "@/components/conversations/conversation-filter";
+import {
+  ConversationSearchTools,
+  noFilter,
+  type ConversationFilter,
+} from "@/components/conversations/conversation-filter";
 
 const operation = "44444444-4444-4444-8444-444444444444";
 const pid = "33333333-3333-4333-8333-333333333333";
@@ -266,4 +270,40 @@ it("直接生成仅绑定本人结果，费用待核验时不开放重新生成"
   await waitFor(() => expect(prompt).toHaveBeenCalledWith(actor, null));
   expect(screen.queryByText("风车")).toBeNull();
   expect(screen.queryByText("重新编辑")).toBeNull();
+});
+
+it("对话搜索和筛选收进工具栏弹窗，不常驻占据对话正文区域", async () => {
+  let current: ConversationFilter = noFilter;
+  const onChange = jest.fn((next: ConversationFilter) => {
+    current = next;
+  });
+  const view = render(
+    <ConversationSearchTools value={current} onChange={onChange} />,
+  );
+  expect(screen.queryByPlaceholderText("搜索提示词和回复")).toBeNull();
+  expect(screen.queryByRole("button", { name: "重置筛选" })).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "搜索对话" }));
+  const search = await screen.findByLabelText("搜索提示词和回复");
+  fireEvent.change(search, { target: { value: "灯塔" } });
+  expect(onChange).toHaveBeenLastCalledWith({ ...noFilter, query: "灯塔" });
+
+  view.rerender(
+    <ConversationSearchTools value={current} onChange={onChange} />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "清空搜索" }));
+  expect(onChange).toHaveBeenLastCalledWith(noFilter);
+
+  view.rerender(
+    <ConversationSearchTools value={current} onChange={onChange} />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "筛选对话" }));
+  fireEvent.click(await screen.findByRole("radio", { name: "近一周" }));
+  expect(onChange).toHaveBeenLastCalledWith({ ...noFilter, days: 7 });
+
+  view.rerender(
+    <ConversationSearchTools value={current} onChange={onChange} />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "重置筛选" }));
+  expect(onChange).toHaveBeenLastCalledWith(noFilter);
 });

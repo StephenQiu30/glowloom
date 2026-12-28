@@ -122,7 +122,7 @@ export function LibraryToolbar({
       />
       {panel && (
         <Button
-          variant="outline"
+          variant={filter.recent ? "secondary" : "outline"}
           disabled={inactive}
           aria-pressed={filter.recent}
           onClick={() => onFilter({ ...filter, recent: !filter.recent })}

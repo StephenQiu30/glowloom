@@ -341,7 +341,7 @@ function UserAdministration() {
               });
             }}
           >
-            <Toolbar className="flex-wrap">
+            <Toolbar className="flex-wrap items-end">
               <ListSearch
                 className="grow basis-44 sm:max-w-52"
                 disabled={locked}
@@ -400,10 +400,13 @@ function UserAdministration() {
                   </SelectContent>
                 </Select>
               </Field>
-            </Toolbar>
-            <Toolbar className="flex-wrap items-end">
-              <Field className="w-auto max-w-full">
-                <FieldLabel htmlFor={`${filterId}-from`}>注册时间起</FieldLabel>
+              <Field className="w-auto max-w-full gap-1">
+                <FieldLabel
+                  htmlFor={`${filterId}-from`}
+                  className="text-xs text-muted-foreground"
+                >
+                  注册时间起
+                </FieldLabel>
                 <Input
                   id={`${filterId}-from`}
                   disabled={locked}
@@ -413,8 +416,11 @@ function UserAdministration() {
                   onChange={(e) => setFrom(e.target.value)}
                 />
               </Field>
-              <Field className="w-auto max-w-full">
-                <FieldLabel htmlFor={`${filterId}-to`}>
+              <Field className="w-auto max-w-full gap-1">
+                <FieldLabel
+                  htmlFor={`${filterId}-to`}
+                  className="text-xs text-muted-foreground"
+                >
                   注册时间止（不含）
                 </FieldLabel>
                 <Input
@@ -427,7 +433,7 @@ function UserAdministration() {
                 />
               </Field>
               <Field className="w-auto max-w-full">
-                <FieldLabel htmlFor={`${filterId}-order`}>
+                <FieldLabel className="sr-only" htmlFor={`${filterId}-order`}>
                   注册时间排序
                 </FieldLabel>
                 <Select

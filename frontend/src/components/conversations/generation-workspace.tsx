@@ -158,7 +158,7 @@ export function GenerationWorkspace({
             aria-label="生成对话"
             className="px-2 sm:px-4"
           >
-            <MessageScrollerContent className="mx-auto w-full max-w-(--conversation-column) gap-7 py-5">
+            <MessageScrollerContent className="mx-auto w-full max-w-(--conversation-column) gap-7 pt-5 pb-14">
               {project.data &&
                 operations.map((operation) => (
                   <MessageScrollerItem
