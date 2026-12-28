@@ -1,7 +1,7 @@
 "use client";
 
 import { ListSearch } from "@/components/layout/list-filters";
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { ClipboardCheck, Copy } from "lucide-react";
 import {
   listAdminCreditOrders,
@@ -38,12 +38,14 @@ import type { RunMutation } from "./admin-fields";
 import { creditOrderStates } from "./credit-order-states";
 
 export function CreditGrants({
+  actions,
   actorID,
   onError,
   revision,
   busy,
   run,
 }: {
+  actions?: ReactNode;
   actorID: string;
   onError: (cause: unknown) => void;
   revision: number;
@@ -115,9 +117,10 @@ export function CreditGrants({
   return (
     <>
       <PageActionToolbar
+        label="积分管理操作"
         filters={
           <form
-            className="flex items-center gap-2"
+            className="flex min-w-0 flex-wrap items-center gap-2"
             onSubmit={(e) => {
               e.preventDefault();
               setPage(1);
@@ -152,7 +155,9 @@ export function CreditGrants({
             </Button>
           </form>
         }
-      />
+      >
+        {actions}
+      </PageActionToolbar>
       {error ? (
         <ReadState
           error={

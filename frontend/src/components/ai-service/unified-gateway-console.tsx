@@ -3,7 +3,6 @@
 import { ListSearch } from "@/components/layout/list-filters";
 import { useMemo, useRef, useState } from "react";
 import { DEFAULT_PAGE_SIZE, type PageSize } from "@/lib/pagination";
-import { useIsMobile } from "@/hooks/use-mobile";
 import useSWR from "swr";
 import {
   AlertCircleIcon,
@@ -48,7 +47,6 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
-import { Input } from "@/components/ui/input";
 
 import {
   Select,
@@ -177,7 +175,6 @@ export function UnifiedGatewayConsole({
   );
   const currentPage = modelsQuery.data?.page ?? page;
   // Keep the request key stable when the server clamps a now-empty last page.
-  const mobile = useIsMobile();
   const billingConfigQuery = useSWR(
     entry === "models" || entry === "providers" || entry === "suppliers"
       ? ["gw-billing-config", actorID, gen]
@@ -343,7 +340,7 @@ export function UnifiedGatewayConsole({
   const modelFilters = (
     <>
       <ListSearch
-        className="max-w-xs min-w-0 flex-1"
+        className="max-w-xs min-w-0 grow basis-44"
         aria-label="搜索模型名称、统一 ID 或供应商"
         placeholder="搜索模型名称、统一 ID 或供应商"
         value={search}
@@ -359,7 +356,7 @@ export function UnifiedGatewayConsole({
           setCapFilter(v as "all" | API.GatewayCapability);
         }}
       >
-        <SelectTrigger className="w-24 shrink-0 sm:w-28">
+        <SelectTrigger aria-label="模型能力" className="w-24 shrink-0 sm:w-28">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -386,7 +383,7 @@ export function UnifiedGatewayConsole({
             label="供应商管理工具栏"
             filters={
               <ListSearch
-                className="max-w-xs min-w-0 flex-1"
+                className="max-w-xs min-w-0 grow basis-44"
                 aria-label="搜索供应商名称或接口地址"
                 placeholder="搜索供应商名称或接口地址"
                 value={search}
@@ -413,7 +410,18 @@ export function UnifiedGatewayConsole({
               <Spinner />
               正在加载供应商配置…
             </div>
-          ) : filteredChannels.length === 0 ? (
+          ) : channelsQuery.error ||
+            (filteredChannels.length === 0 && search.trim()) ? (
+            <Empty>
+              <EmptyHeader>
+                <EmptyTitle>
+                  {channelsQuery.error
+                    ? "供应商加载失败，请刷新重试"
+                    : "没有匹配的供应商"}
+                </EmptyTitle>
+              </EmptyHeader>
+            </Empty>
+          ) : channels.length === 0 ? (
             <Empty className="border py-12">
               <EmptyHeader>
                 <EmptyMedia variant="icon">
@@ -524,11 +532,7 @@ export function UnifiedGatewayConsole({
       {/* TAB 2: UNIFIED LOGICAL MODELS & ROUTING */}
       {entry === "models" && (
         <>
-          {mobile && <PageActionToolbar local filters={modelFilters} />}
-          <PageActionToolbar
-            label="模型与路由工具栏"
-            filters={mobile ? undefined : modelFilters}
-          >
+          <PageActionToolbar label="模型与路由工具栏" filters={modelFilters}>
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
@@ -600,13 +604,15 @@ export function UnifiedGatewayConsole({
             label="请求记录工具栏"
             filters={
               <>
-                <Input
+                <ListSearch
+                  aria-label="按请求 ID 精确查询"
                   value={reqIDQuery}
                   onChange={(e) => setReqIDQuery(e.target.value)}
                   placeholder="按请求 ID 精确查询"
                   className="w-64 max-w-xs"
                 />
-                <Input
+                <ListSearch
+                  aria-label="筛选模型 ID"
                   value={reqModelFilter}
                   onChange={(e) => setReqModelFilter(e.target.value)}
                   placeholder="筛选模型 ID…"
@@ -616,7 +622,7 @@ export function UnifiedGatewayConsole({
                   value={reqStateFilter}
                   onValueChange={setReqStateFilter}
                 >
-                  <SelectTrigger className="w-32">
+                  <SelectTrigger aria-label="请求状态" className="w-32">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -724,13 +730,19 @@ export function UnifiedGatewayConsole({
                       正在加载请求记录…
                     </TableCell>
                   </TableRow>
-                ) : requests.length === 0 ? (
+                ) : requestsQuery.error || requests.length === 0 ? (
                   <TableRow>
                     <TableCell
                       colSpan={8}
                       className="py-12 text-center text-muted-foreground"
                     >
-                      暂无调用记录
+                      {requestsQuery.error
+                        ? "请求记录加载失败，请刷新重试"
+                        : reqIDQuery.trim() ||
+                            reqModelFilter.trim() ||
+                            reqStateFilter !== "all"
+                          ? "没有匹配的请求记录"
+                          : "暂无调用记录"}
                     </TableCell>
                   </TableRow>
                 ) : (

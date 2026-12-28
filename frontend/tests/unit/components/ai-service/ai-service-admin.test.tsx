@@ -449,7 +449,20 @@ describe("Unified AI Gateway Console", () => {
     });
 
     // Global benchmark button is compact icon-only without verbose toolbar text
-    expect(screen.getByRole("button", { name: "计费基准" })).toBeTruthy();
+    const bar = screen
+      .getByRole("searchbox", { name: "搜索模型名称、统一 ID 或供应商" })
+      .closest(".product-page-bar");
+    expect(bar).not.toBeNull();
+    expect(
+      screen
+        .getByRole("combobox", { name: "模型能力" })
+        .closest(".product-page-bar"),
+    ).toBe(bar);
+    expect(
+      screen
+        .getByRole("button", { name: "计费基准" })
+        .closest(".product-page-bar"),
+    ).toBe(bar);
     expect(screen.queryByText(/计费基准 · \$1=¥8/)).toBeNull();
 
     // Real USD/CNY base price shown with currency icon (credits computed at runtime)

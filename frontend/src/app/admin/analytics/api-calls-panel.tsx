@@ -25,7 +25,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { FieldGroup } from "@/components/ui/field";
 import {
   ChartContainer,
   ChartLegend,
@@ -531,10 +530,11 @@ export function ApiCallsAnalyticsPanel({ actorID }: { actorID: string }) {
     <PageActionToolbar
       label="服务事件工具栏"
       filters={
-        <FieldGroup className="flex-row flex-wrap items-center gap-2">
+        <>
           <ToggleGroup
             type="single"
             aria-label="接口统计时段"
+            className="max-w-full flex-wrap"
             value={windowKey}
             onValueChange={(v) => {
               if (v && Object.hasOwn(windows, v)) {
@@ -578,7 +578,7 @@ export function ApiCallsAnalyticsPanel({ actorID }: { actorID: string }) {
               </NativeSelectOption>
             ))}
           </NativeSelect>
-        </FieldGroup>
+        </>
       }
     >
       <ButtonGroup aria-label="接口数据操作">

@@ -172,7 +172,7 @@ export function CreditManagement({ actorID }: { actorID: string }) {
             ))}
           </TabsList>
         </HeaderNavigation>
-        {(tab !== "accounts" || accessLost) && (
+        {(accessLost || (tab === "reconcile" && (!!error || !data))) && (
           <PageActionToolbar label="积分管理操作">
             {billingActions}
           </PageActionToolbar>
@@ -201,6 +201,7 @@ export function CreditManagement({ actorID }: { actorID: string }) {
             </TabsContent>
             <TabsContent value="orders" className="grid gap-4">
               <CreditGrants
+                actions={billingActions}
                 onError={checkAccess}
                 actorID={actorID}
                 revision={revision}
@@ -219,6 +220,7 @@ export function CreditManagement({ actorID }: { actorID: string }) {
               ) : (
                 <AiServiceTable
                   label="待对账请求"
+                  toolbarActions={billingActions}
                   columns={["原请求", "原尝试", "状态", "操作"]}
                   empty="暂无待对账请求"
                   rows={data.unknown.map((row) => ({

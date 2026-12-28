@@ -32,7 +32,7 @@ import {
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
-import { Input } from "@/components/ui/input";
+import { ListSearch } from "@/components/layout/list-filters";
 import { FunnelX } from "lucide-react";
 import { IconAction } from "@/components/ui/icon-action";
 import {
@@ -849,7 +849,7 @@ export function Receipts({ r, href }: { r: Report; href: Href }) {
         filters={
           <>
             <form
-              className="flex items-center gap-2"
+              className="flex min-w-0 flex-wrap items-center gap-2"
               action={href({})}
               onSubmit={(e) => {
                 e.preventDefault();
@@ -865,7 +865,7 @@ export function Receipts({ r, href }: { r: Report; href: Href }) {
                 );
               }}
             >
-              <Input
+              <ListSearch
                 aria-label="查找业务编号"
                 className="w-56 max-w-full"
                 value={lookup}
