@@ -3,6 +3,7 @@ import {it, expect} from '@jest/globals';
 import {randomUUID} from 'node:crypto';
 import {
   studioDigest,
+  episodeReading,
   studioExperts,
 } from '../src/modules/agent/studio.helper.js';
 import {turnLimit} from '../src/modules/tool-calling/media-turn.policy.js';
@@ -77,4 +78,120 @@ it('rejects partial credentials and identifiers from the current question', () =
   const goal = '上海服饰 sk-hiddenvalue 4c21bfea-897f-4fa0-92d8-a470021ca0bd';
   for (const query of ['hiddenvalue', '4c21bfea'])
     expect(publicResearchTopic(goal, {query})).toBe(false);
+});
+it('reads only current adopted passages in order and rejects stale or incomplete evidence', async () => {
+  const version_id = randomUUID(),
+    episode_id = randomUUID();
+  const snapshot = {
+    canvas_id: null,
+    script_available: true,
+    has_more: false,
+    operations: [],
+    script: {
+      version_id,
+      episodes: 16,
+      missing_structures: 1,
+      scenes: 0,
+      verified: 0,
+      failed: 0,
+      pending: 0,
+      unassigned: 0,
+      complete: false,
+    },
+    episode_progress: [
+      {
+        episode_id,
+        episode_no: 16,
+        structured: false,
+        scenes: 0,
+        verified: 0,
+        failed: 0,
+        unassigned: 0,
+      },
+    ],
+  };
+  const goal = '解析剧本第 16 集，整理人物';
+  const page = (part: number, parent_id = version_id) => ({
+    status: 'completed',
+    result: {
+      status: 'ok',
+      next_after_part: part === 1 ? 1 : 0,
+      items: [
+        {
+          part,
+          parent_id,
+          id: episode_id,
+          kind: 'episode_passage',
+          excerpt: String(part),
+        },
+      ],
+    },
+  });
+  const revision = 'a'.repeat(64);
+  const pinned = {
+    ...snapshot,
+    script: {...snapshot.script, revision},
+    episode_progress: [],
+  };
+  for (const v of [version_id, randomUUID()]) {
+    const result = await episodeReading(goal, pinned, async (name, args) => {
+      expect(name).toBe('studio_status');
+      expect(args).toEqual({read_episode: 16, revision});
+      return {
+        status: 'completed',
+        result: {
+          episode_id,
+          episode_no: 16,
+          version_id: v,
+          revision,
+          body: '第十六集原文',
+        },
+      };
+    });
+    if (v === version_id)
+      expect(result).toEqual({episode: 16, body: '第十六集原文'});
+    else expect(result).toContain('无法核实');
+  }
+  const data = await episodeReading(goal, snapshot, async (name, args) =>
+    name === 'studio_status' ? snapshot : page(Number(args.after_part) + 1),
+  );
+  expect(data).toEqual({episode: 16, body: '12'});
+  for (const result of [page(2), page(1, randomUUID()), {status: 'failed'}]) {
+    expect(
+      await episodeReading(goal, snapshot, async name =>
+        name === 'studio_status' ? snapshot : result,
+      ),
+    ).toContain('无法核实');
+  }
+  expect(
+    await episodeReading('普通问题', snapshot, async () => {
+      throw new Error();
+    }),
+  ).toBeUndefined();
+});
+
+it('isolates script and storyboard steps while preserving scene retry identity', async () => {
+  const {studioAssignment} =
+    await import('../src/modules/agent/studio.helper.js');
+  const {runIdentifier} =
+    await import('../src/infrastructure/identity/run-identifier.helper.js');
+  const run = randomUUID();
+  const script = studioAssignment(run, 'script', 2);
+  const board = studioAssignment(run, 'board', 2);
+  expect(script).toMatchObject({
+    id: 'studio-script',
+    role: 'scriptwriter',
+    stepId: 'episode:2',
+  });
+  expect(board).toMatchObject({
+    id: 'studio-board',
+    role: 'production',
+    stepId: 'scene:2',
+    delegationId: runIdentifier(run, 'storyboard:scene:2'),
+  });
+  expect(script.delegationId).not.toBe(board.delegationId);
+  expect(studioAssignment(run, 'script', 3).delegationId).not.toBe(
+    script.delegationId,
+  );
+  expect(() => studioAssignment(run, 'board', -1)).toThrow();
 });

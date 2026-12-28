@@ -104,7 +104,7 @@ func NewBoundary(database *gorm.DB, model app.ModelCapability) *Boundary {
 		}
 		return nil
 	})
-	b.bindings = append(b.bindings, studioStatusTool())
+	b.bindings = append(b.bindings, b.studioStatusTool())
 	b.bindings = append(b.bindings, evidenceTools()...)
 	b.Store.WithProposalValidator(func(tx *gorm.DB) app.DecisionValidator { return b.proposalValidator(tx) })
 	b.Capabilities.Model = model

@@ -1,5 +1,6 @@
 "use client";
 
+import { ScriptPreview, ScriptReading } from "./script-reading";
 import styles from "./project-workspace.module.css";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { PageSizeSelect } from "@/components/ui/page-size-select";
@@ -150,6 +151,7 @@ export function ScriptPanel({
   episodeReader,
   episodeDirectory,
   actionsTarget,
+  onSourceTitle,
   navigationLocked = false,
   lockedEpisodes = [],
   previewSource,
@@ -176,6 +178,7 @@ export function ScriptPanel({
   episodeReader?: ReactNode;
   episodeDirectory?: EpisodeDirectoryProps;
   actionsTarget?: HTMLDivElement | null;
+  onSourceTitle?: (title?: string) => void;
   navigationLocked?: boolean;
   lockedEpisodes?: API.Episode[];
   previewSource?: string;
@@ -252,6 +255,10 @@ export function ScriptPanel({
     !hasMoreSources && sources.data?.items?.length === 1
       ? sources.data.items[0]
       : undefined;
+  useEffect(() => {
+    onSourceTitle?.(onlySource?.title?.trim() || undefined);
+    return () => onSourceTitle?.(undefined);
+  }, [onSourceTitle, onlySource?.title]);
   const selected = chosenSource ?? sources.data?.items?.[0]?.source_lineage_id;
   const detail = useSWR(
     active && version && selected
@@ -259,7 +266,20 @@ export function ScriptPanel({
       : null,
     () => getScriptSource({ ...sourceParams, lineage: selected! }),
   );
+  const [rawID, setRawID] = useState<string>();
   const sourceDetail = detail.data;
+  const original = sourceDetail?.plain_text ?? "";
+  const readable =
+    !!sourceDetail &&
+    !initialExcerpt &&
+    !edit &&
+    (!!previewSource || /^#{1,6}\s/m.test(original));
+  const reading = readable && (!sourceDetail?.id || rawID !== sourceDetail.id);
+  const first = original.match(/^#\s+([^\n]+)\r?\n/);
+  const display =
+    first && first[1]?.trim() === (previewSource || sourceDetail?.title)?.trim()
+      ? original.slice(first[0].length).trimStart()
+      : original;
   const span = sourceDetail?.source_span;
   const assetLocked = lockedEpisodes.some(
     (e) =>
@@ -675,7 +695,14 @@ export function ScriptPanel({
                   </Button>
                   {file && (
                     <div className="flex flex-wrap items-center gap-2">
-                      <span>{file.name}</span>
+                      {!fileError && /\.(md|txt)$/i.test(file.name) ? (
+                        <ScriptPreview source={file} />
+                      ) : (
+                        <span className="truncate">{file.name}</span>
+                      )}
+                      <span className="text-xs text-muted-foreground">
+                        {(file.size / 1024).toFixed(2)} KB
+                      </span>
                       <Button
                         variant="ghost"
                         size="sm"
@@ -823,7 +850,7 @@ export function ScriptPanel({
         {sourceRows.length > 0 &&
           sourceDirectory &&
           createPortal(
-            <Collapsible asChild defaultOpen>
+            <Collapsible asChild defaultOpen={!readingEpisodes}>
               <SidebarMenuItem>
                 <CollapsibleTrigger asChild>
                   <SidebarMenuButton>
@@ -922,19 +949,38 @@ export function ScriptPanel({
         {detail.isLoading && <p role="status">正在读取正文…</p>}
         {sourceDetail && (
           <div className="grid gap-2">
-            <Textarea
-              ref={sourceInput}
-              readOnly={!edit || !writable || assetLocked}
-              disabled={write.pending}
-              onChange={(event) => {
-                if (edit) setEdit({ ...edit, text: event.target.value });
-              }}
-              aria-label={
-                edit ? "编辑剧本正文" : "剧本正文，选中文字可只处理一场"
-              }
-              className={styles.manuscript}
-              value={edit?.text ?? sourceDetail.plain_text ?? ""}
-            />
+            {readable && (
+              <div className="flex flex-wrap items-center gap-1">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() =>
+                    setRawID(reading ? sourceDetail.id : undefined)
+                  }
+                >
+                  {reading ? "查看原文" : "返回阅读"}
+                </Button>
+                <ScriptPreview source={original} />
+              </div>
+            )}
+            {reading ? (
+              !readingEpisodes && <ScriptReading text={display} />
+            ) : (
+              <Textarea
+                ref={sourceInput}
+                readOnly={!edit || !writable || assetLocked}
+                disabled={write.pending}
+                onChange={(event) => {
+                  if (edit) setEdit({ ...edit, text: event.target.value });
+                }}
+                aria-label={
+                  edit ? "编辑剧本正文" : "剧本正文，选中文字可只处理一场"
+                }
+                className={styles.manuscript}
+                value={edit?.text ?? sourceDetail.plain_text ?? ""}
+              />
+            )}
             {!previewSource &&
               !assetLocked &&
               writable &&
@@ -1003,6 +1049,7 @@ export function ScriptPanel({
             {!previewSource &&
               writable &&
               !edit &&
+              !reading &&
               onPrepareCards &&
               cardSkills.length > 0 &&
               version &&

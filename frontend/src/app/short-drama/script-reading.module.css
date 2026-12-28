@@ -1,0 +1,55 @@
+.paper {
+  max-width: 800px;
+  min-width: 0;
+  margin-inline: auto;
+  font-size: 16px;
+  line-height: 26px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.paper :is(h1, h2, h3) {
+  font-weight: 500;
+  margin-block: 1.3em 0.6em;
+  text-wrap: pretty;
+}
+.paper h1 {
+  font-size: 34px;
+  line-height: 68px;
+}
+.paper h2 {
+  font-size: 26px;
+  line-height: 39px;
+}
+.paper h3 {
+  font-size: 22px;
+  line-height: 44px;
+}
+.paper :is(h1, h2, h3):first-child {
+  margin-top: 0;
+}
+.paper p {
+  margin-block: 0 1em;
+}
+.paper :is(ul, ol) p {
+  margin: 0;
+}
+.paper strong {
+  font-weight: 600;
+}
+.paper pre {
+  overflow-x: auto;
+}
+@media (width < 48rem) {
+  .paper h1 {
+    font-size: 26px;
+    line-height: 38px;
+  }
+  .paper h2 {
+    font-size: 22px;
+    line-height: 32px;
+  }
+  .paper h3 {
+    font-size: 18px;
+    line-height: 28px;
+  }
+}

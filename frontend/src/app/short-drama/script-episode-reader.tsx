@@ -5,8 +5,15 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { ChevronRight, LockKeyhole } from "lucide-react";
-import { useState } from "react";
+import { episodeSubtitle } from "./script-episode-directory";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { ChevronRight, Ellipsis, LockKeyhole } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import useSWR from "swr";
 import { getScriptVersionSourceText } from "@/api/script";
 import { Button } from "@/components/ui/button";
@@ -16,18 +23,30 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { RequestError } from "@/lib/request";
+import { ScriptReading } from "./script-reading";
+import { layoutLine } from "./script-assets";
 import styles from "./project-workspace.module.css";
 
 type ConfirmedEpisode = API.Episode & { id: string };
 const maxScalarRead = 65_536;
 
 export function ScriptEpisodeReader({
+  book,
+  startAt = 0,
+  onSelect,
+  onSingle,
+  onProceed,
   lockedIDs = [],
   episodes,
   owner,
   projectID,
   version,
 }: {
+  book?: { lines: string[] }[];
+  startAt?: number;
+  onSelect?: (index: number) => void;
+  onSingle?: (index: number) => void;
+  onProceed?: (episode: API.Episode, mode: "agent" | "board") => void;
   lockedIDs?: string[];
   episodes: ConfirmedEpisode[];
   owner: string;
@@ -35,12 +54,52 @@ export function ScriptEpisodeReader({
   version: string;
 }) {
   const [collapsed, setCollapsed] = useState<string[]>([]);
+  const root = useRef<HTMLDivElement>(null);
+  const start = useRef(startAt);
+  const changed = useRef(onSelect);
+  useEffect(() => {
+    changed.current = onSelect;
+  }, [onSelect]);
+  useEffect(() => {
+    const viewport = root.current?.closest<HTMLElement>("[data-script-scroll]");
+    if (!viewport || !book) return;
+    const rows = Array.from(
+      root.current!.querySelectorAll<HTMLElement>("[data-reader-row]"),
+    );
+    let active = start.current;
+    if (active > 0) rows[active]?.scrollIntoView({ block: "start" });
+    let frame = 0;
+    function sync() {
+      frame = 0;
+      const top = viewport!.getBoundingClientRect().top + 48;
+      const next = Math.max(
+        0,
+        rows.findLastIndex((row) => row.getBoundingClientRect().top <= top),
+      );
+      if (next !== active) {
+        active = next;
+        changed.current?.(active);
+      }
+    }
+    const scroll = () => {
+      if (!frame) frame = requestAnimationFrame(sync);
+    };
+    viewport.addEventListener("scroll", scroll);
+    return () => {
+      cancelAnimationFrame(frame);
+      viewport.removeEventListener("scroll", scroll);
+    };
+  }, [book]);
   const anyOpen = episodes.some((e) => !collapsed.includes(e.id));
   return (
-    <div className="grid gap-3">
+    <div
+      ref={root}
+      className="grid min-w-0 grid-cols-1 gap-5 rounded-xl bg-foreground/[0.04] p-4 sm:p-7"
+    >
       <h3>
         <Button
           variant="ghost"
+          className="bg-transparent!"
           aria-expanded={anyOpen}
           aria-label={`${anyOpen ? "收起" : "展开"}全部 共 ${episodes.length} 集`}
           onClick={() => setCollapsed(anyOpen ? episodes.map((e) => e.id) : [])}
@@ -49,11 +108,13 @@ export function ScriptEpisodeReader({
             data-icon="inline-start"
             className={anyOpen ? "rotate-90" : undefined}
           />
-          共 {episodes.length} 集
+          <span className="text-lg font-semibold">剧本正文</span>
         </Button>
       </h3>
       {episodes.map((episode, index) => (
         <Collapsible
+          data-reader-row=""
+          className="min-w-0 scroll-mt-4"
           key={episode.id}
           open={!collapsed.includes(episode.id)}
           onOpenChange={(open) =>
@@ -68,18 +129,59 @@ export function ScriptEpisodeReader({
             <CollapsibleTrigger asChild>
               <Button
                 variant="ghost"
-                className="group max-w-full justify-start"
+                className="group min-w-0 justify-start bg-transparent!"
               >
                 <ChevronRight
                   data-icon="inline-start"
                   className="group-data-[state=open]:rotate-90"
                 />
-                <span aria-hidden="true">{index + 1}.</span>
-                <span className="truncate">
-                  {episode.title || `第 ${episode.seq_no ?? index + 1} 集`}
+                <span className="truncate text-base font-medium">
+                  {book ? (
+                    <>
+                      第 {episode.seq_no ?? index + 1} 集.{" "}
+                      <span className="text-muted-foreground">
+                        {episodeSubtitle(episode.title ?? "") || "未命名"}
+                      </span>
+                    </>
+                  ) : (
+                    layoutLine(episode.title ?? "") || `第 ${index + 1} 集`
+                  )}
                 </span>
               </Button>
             </CollapsibleTrigger>
+            {onSingle && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    className="ml-auto"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`第 ${episode.seq_no ?? index + 1} 集操作`}
+                  >
+                    <Ellipsis />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onSelect={() => onSingle(index)}>
+                    单集阅读
+                  </DropdownMenuItem>
+                  {onProceed && (
+                    <>
+                      <DropdownMenuItem
+                        onSelect={() => onProceed(episode, "agent")}
+                      >
+                        精读本集
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onSelect={() => onProceed(episode, "board")}
+                      >
+                        进入本集制作
+                      </DropdownMenuItem>
+                    </>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
             {lockedIDs.includes(episode.id) && (
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -95,11 +197,15 @@ export function ScriptEpisodeReader({
               </Tooltip>
             )}
           </h4>
-          <CollapsibleContent className="px-8 py-2">
-            <EpisodeBody
-              episode={episode}
-              scope={[owner, projectID, version]}
-            />
+          <CollapsibleContent className="py-2 pl-2 sm:pl-8">
+            {book ? (
+              <Body episode={episode} value={book[index]!.lines.join("\n")} />
+            ) : (
+              <EpisodeBody
+                episode={episode}
+                scope={[owner, projectID, version]}
+              />
+            )}
           </CollapsibleContent>
         </Collapsible>
       ))}
@@ -164,11 +270,21 @@ function EpisodeBody({
     );
   }
   if (text.data === undefined) return <p role="status">正在读取本集正文…</p>;
-  const firstBreak = text.data.indexOf("\n");
+  return <Body episode={episode} value={text.data} />;
+}
+function Body({
+  episode,
+  value,
+}: {
+  episode: ConfirmedEpisode;
+  value: string;
+}) {
+  const firstBreak = value.indexOf("\n");
   const body =
     firstBreak >= 0 &&
-    text.data.slice(0, firstBreak).trim() === episode.title?.trim()
-      ? text.data.slice(firstBreak + 1).trimStart()
-      : text.data;
+    layoutLine(value.slice(0, firstBreak)) === layoutLine(episode.title ?? "")
+      ? value.slice(firstBreak + 1).trimStart()
+      : value;
+  if (/^#{1,6}\s/m.test(value) && body) return <ScriptReading text={body} />;
   return <p className={styles.prose}>{body || "本集暂无正文。"}</p>;
 }

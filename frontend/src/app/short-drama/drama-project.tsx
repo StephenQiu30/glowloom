@@ -436,6 +436,7 @@ function ProjectWorkspace(
   const [showDirectory, setShowDirectory] = useState(true);
   const [sourceDirectory, setSourceDirectory] =
     useState<HTMLUListElement | null>(null);
+  const [sourceTitle, setSourceTitle] = useState<string>();
   const [scriptActions, setScriptActions] = useState<HTMLDivElement | null>(
     null,
   );
@@ -633,7 +634,7 @@ function ProjectWorkspace(
       url.pathname + url.search + url.hash,
     );
   }
-  function proceedEpisode(ep: API.Episode) {
+  function proceedEpisode(ep: API.Episode, mode: "agent" | "board") {
     if (
       !ep.id ||
       !ep.seq_no ||
@@ -642,17 +643,50 @@ function ProjectWorkspace(
     )
       return;
     setOpenedEpisode(ep.id);
-    setEpisodeDetail(true);
-    setTimelineID(undefined);
-    setBoardID(undefined);
-    setClipID(undefined);
-    openStage(
-      "episodes",
-      "/short-drama/" +
-        projectID +
-        "?tab=episodes&view=episode&episode=" +
-        ep.id,
-    );
+    if (mode === "board") {
+      setEpisodeDetail(true);
+      setTimelineID(undefined);
+      setBoardID(undefined);
+      setClipID(undefined);
+      openStage(
+        "episodes",
+        "/short-drama/" +
+          projectID +
+          "?tab=episodes&view=episode&episode=" +
+          ep.id,
+      );
+      return;
+    }
+    const input = emptyPromptDraft();
+    input.document.content = [
+      {
+        type: "paragraph",
+        content: [
+          {
+            type: "text",
+            text:
+              "解析剧本第 " +
+              ep.seq_no +
+              " 集，按原文梳理剧情、人物关系、场景、道具和连续性疑点。只给分析，不生成媒体。",
+          },
+        ],
+      },
+    ];
+    setNewConversation(true);
+    setMethod(undefined);
+    setSheet(undefined);
+    setProduct(undefined);
+    setSegment(undefined);
+    setExcerpt(undefined);
+    setEpisodeTask(undefined);
+    setCanvasSelection(undefined);
+    setSessionID(undefined);
+    setDraft(input);
+    setAssistantOpen(true);
+    requestPromptFocus((n) => n + 1);
+    const link = new URL(tabURL(tab, false), window.location.origin);
+    link.searchParams.set("episode", ep.id);
+    window.history.replaceState(null, "", link.pathname + link.search);
   }
   function openStage(next: Tab, url = tabURL(next)) {
     setTab(next);
@@ -1649,7 +1683,11 @@ function ProjectWorkspace(
           />
         </>
       )}
-      <div hidden={stage !== "script"} className={styles.scriptWorkspace}>
+      <div
+        hidden={stage !== "script"}
+        className={styles.scriptWorkspace}
+        data-book={canReadEpisodes || undefined}
+      >
         <Sidebar
           role="navigation"
           collapsible="none"
@@ -1669,24 +1707,30 @@ function ProjectWorkspace(
             />
           </SidebarHeader>
           <SidebarContent>
-            <SidebarMenu>
-              <SidebarMenuItem>
-                <SidebarMenuButton
-                  isActive={!previewSource}
-                  disabled={locked}
-                  onClick={openScript}
-                >
-                  <BookOpen />
-                  <span>剧本</span>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            </SidebarMenu>
+            {(!canReadEpisodes || previewSource) && (
+              <SidebarMenu>
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    isActive={!previewSource}
+                    disabled={locked}
+                    onClick={openScript}
+                  >
+                    <BookOpen />
+                    <span>剧本</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              </SidebarMenu>
+            )}
             {showDirectory && (
               <SidebarMenu ref={setSourceDirectory} className="min-w-0" />
             )}
           </SidebarContent>
         </Sidebar>
-        <div ref={scriptViewport} className={styles.scriptViewport}>
+        <div
+          ref={scriptViewport}
+          data-script-scroll=""
+          className={styles.scriptViewport}
+        >
           <div className={styles.scriptDocument}>
             {!showDirectory && (
               <Button
@@ -1700,31 +1744,39 @@ function ProjectWorkspace(
             )}
             <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
               <header className={styles.documentHeading}>
-                <h2>{previewSource || "剧本"}</h2>
+                <h2>
+                  {previewSource ||
+                    (canReadEpisodes
+                      ? "剧本 · " + (sourceTitle || project.data.name)
+                      : "剧本")}
+                </h2>
                 {!previewSource && result["剧本正文"] && (
                   <p>本次生成 {Array.from(result["剧本正文"]).length} 字</p>
                 )}
-                {!previewSource && !result["剧本正文"] && script.data && (
-                  <p>
-                    {!scriptVersion
-                      ? "暂无剧本"
-                      : episodes.length
-                        ? "共 " +
-                          episodes.length +
-                          " 集 · " +
-                          episodes
-                            .reduce(
-                              (n, e) =>
-                                n + (e.span_end ?? 0) - (e.span_start ?? 0),
-                              0,
-                            )
-                            .toLocaleString("zh-CN") +
-                          " 字"
-                        : script.data.adopted_version_id
-                          ? "已采用"
-                          : "剧本草稿"}
-                  </p>
-                )}
+                {!previewSource &&
+                  !canReadEpisodes &&
+                  !result["剧本正文"] &&
+                  script.data && (
+                    <p>
+                      {!scriptVersion
+                        ? "暂无剧本"
+                        : episodes.length
+                          ? "共 " +
+                            episodes.length +
+                            " 集 · " +
+                            episodes
+                              .reduce(
+                                (n, e) =>
+                                  n + (e.span_end ?? 0) - (e.span_start ?? 0),
+                                0,
+                              )
+                              .toLocaleString("zh-CN") +
+                            " 字"
+                          : script.data.adopted_version_id
+                            ? "已采用"
+                            : "剧本草稿"}
+                    </p>
+                  )}
               </header>
               {scriptVersion &&
                 !previewSource &&
@@ -1788,7 +1840,7 @@ function ProjectWorkspace(
                   }
                   episodeDirectory={{
                     episodes,
-                    current: openedEpisode,
+                    current: openedEpisode ?? episodes[0]?.id,
                     select: (id) => {
                       readEpisode(id);
                       navigateReader((n) => n + 1);
@@ -1815,6 +1867,7 @@ function ProjectWorkspace(
                     ) : undefined
                   }
                   actionsTarget={scriptActions}
+                  onSourceTitle={setSourceTitle}
                   navigationLocked={locked}
                   sourceDirectory={sourceDirectory}
                   previewSource={previewSource}

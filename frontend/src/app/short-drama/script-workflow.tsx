@@ -10,6 +10,7 @@ import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { inspectBook, readBook } from "./script-analysis";
 import { layoutLine } from "./script-assets";
+import { ScriptReading } from "./script-reading";
 import { ScriptTabs } from "./script-tabs";
 import { ScriptEpisodeReader } from "./script-episode-reader";
 import type { ComponentProps } from "react";
@@ -17,7 +18,7 @@ import type { ComponentProps } from "react";
 type Props = ComponentProps<typeof ScriptEpisodeReader> & {
   initialID?: string;
   onRead?: (id: string) => void;
-  proceed?: (ep: API.Episode) => void;
+  proceed?: (ep: API.Episode, mode: "agent" | "board") => void;
 };
 export function ScriptWorkflow({
   proceed,
@@ -29,9 +30,9 @@ export function ScriptWorkflow({
   const anchor = useRef<HTMLDivElement>(null);
   const [range, setRange] = useState(0);
   const [expanded, setExpanded] = useState<string[]>([]);
-  const [all, toggle] = useState(false);
+  const [all, toggle] = useState(true);
   const initial = episodes.findIndex((e) => e.id === initialID);
-  const [section, setSection] = useState(initial < 0 ? "分集大纲" : "剧本正文");
+  const [section, setSection] = useState("剧本正文");
   const [index, select] = useState(Math.max(initial, 0));
   const end = episodes.at(-1)?.span_end;
   const book = useSWR(
@@ -83,7 +84,7 @@ export function ScriptWorkflow({
         if (v === "剧本正文" && episodes[index]) onRead?.(episodes[index].id);
         if (v === "分集大纲") setRange(Math.floor(index / 10));
       }}
-      className="min-w-0 border-t pt-5"
+      className="min-w-0"
     >
       <ScriptTabs />
       {book.error ? (
@@ -240,44 +241,67 @@ export function ScriptWorkflow({
             </ol>
           </TabsContent>
           <TabsContent value="剧本正文">
-            <div className="mb-5 flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1">
-                <Button
-                  aria-label="上一集"
-                  size="icon-sm"
-                  variant="ghost"
-                  disabled={index === 0}
-                  onClick={() => open(index - 1)}
-                >
-                  <ChevronLeft />
+            {!all && (
+              <div className="mb-5 flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1">
+                  <Button
+                    aria-label="上一集"
+                    size="icon-sm"
+                    variant="ghost"
+                    disabled={index === 0}
+                    onClick={() => open(index - 1)}
+                  >
+                    <ChevronLeft />
+                  </Button>
+                  <Picker episodes={episodes} index={index} open={open} />
+                  <Button
+                    aria-label="下一集"
+                    size="icon-sm"
+                    variant="ghost"
+                    disabled={index + 1 >= episodes.length}
+                    onClick={() => open(index + 1)}
+                  >
+                    <ChevronRight />
+                  </Button>
+                </div>
+                <Button size="sm" variant="ghost" onClick={() => toggle(!all)}>
+                  {all ? "单集阅读" : "连续阅读"}
                 </Button>
-                <Picker episodes={episodes} index={index} open={open} />
-                <Button
-                  aria-label="下一集"
-                  size="icon-sm"
-                  variant="ghost"
-                  disabled={index + 1 >= episodes.length}
-                  onClick={() => open(index + 1)}
-                >
-                  <ChevronRight />
-                </Button>
+                {!all && props.lockedIDs?.includes(episodes[index]!.id) && (
+                  <span className="text-xs text-muted-foreground">
+                    资产已拆解，本集已锁定
+                  </span>
+                )}
+                {!all && proceed && row && (
+                  <>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => proceed(row.row, "agent")}
+                    >
+                      精读本集
+                    </Button>
+                    <Button size="sm" onClick={() => proceed(row.row, "board")}>
+                      进入本集制作
+                    </Button>
+                  </>
+                )}
               </div>
-              <Button size="sm" variant="ghost" onClick={() => toggle(!all)}>
-                {all ? "单集阅读" : "连续阅读"}
-              </Button>
-              {!all && props.lockedIDs?.includes(episodes[index]!.id) && (
-                <span className="text-xs text-muted-foreground">
-                  资产已拆解，本集已锁定
-                </span>
-              )}
-              {!all && proceed && row && (
-                <Button size="sm" onClick={() => proceed(row.row)}>
-                  进入本集制作
-                </Button>
-              )}
-            </div>
+            )}
             {all ? (
-              <ScriptEpisodeReader {...props} />
+              <ScriptEpisodeReader
+                {...props}
+                book={book.data}
+                startAt={index}
+                onSelect={(i) => {
+                  select(i);
+                  onRead?.(episodes[i]!.id);
+                }}
+                onSingle={open}
+                onProceed={proceed}
+              />
+            ) : row && row.lines.some((line) => /^#{1,6}\s/.test(line)) ? (
+              <ScriptReading text={row.lines.join("\n")} />
             ) : (
               row && (
                 <article className="space-y-3 text-[15px] leading-7 wrap-anywhere">

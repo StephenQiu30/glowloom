@@ -130,6 +130,7 @@ type Props = {
   stopping: boolean;
   hasReply: boolean;
   episode: boolean;
+  studio?: boolean;
   announce?: boolean;
   parts?: ActivityPart[];
   previous?: boolean;
@@ -149,6 +150,7 @@ export function ConversationActivity({
   stopping,
   hasReply,
   episode,
+  studio,
   announce = true,
   parts = [],
   previous = false,
@@ -156,7 +158,10 @@ export function ConversationActivity({
   appliedSkills = [],
   hasAction,
 }: Props) {
-  const [open, setOpen] = useState(false);
+  const [expanded, setExpanded] = useState<{
+    running: boolean;
+    open: boolean;
+  }>();
   const phase = previous
     ? "complete"
     : stopping
@@ -167,6 +172,7 @@ export function ConversationActivity({
   const live = phase === "running" && !stopping;
   const steps = !previous ? taskPlan?.steps : undefined;
   const plan = !previous ? state.plan : undefined;
+  const running = !!studio && live && !waiting && !hasAction;
   const entries: RunActivityEntry[] = [];
   if (appliedSkills.length)
     entries.push({
@@ -378,8 +384,8 @@ export function ConversationActivity({
       statusLabel={title}
       warning={!!(failed || failedSteps)}
       entries={entries}
-      open={open}
-      onOpenChange={setOpen}
+      open={expanded?.running === running ? expanded.open : running}
+      onOpenChange={(open) => setExpanded({ running, open })}
     />
   );
 }

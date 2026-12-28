@@ -875,6 +875,7 @@ export function ConversationThread({
                               }
                               hasAction={actionAvailable}
                               hasReply={hasReply}
+                              studio={drama}
                               episode={Boolean(drama && episode)}
                               decisions={item.decisions}
                             />

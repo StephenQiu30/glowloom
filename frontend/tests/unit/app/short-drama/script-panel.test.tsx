@@ -355,7 +355,7 @@ it("编辑已有正文时保留原段间距、版本和来源", async () => {
   ]);
 });
 
-it("从分集大纲跳到指定正文，制作入口只携带选中的正式分集", async () => {
+it("从分集大纲跳到指定正文，精读只携带选中的正式分集", async () => {
   const { ScriptWorkflow } = await import("@/app/short-drama/script-workflow");
   const a = "第1集\n外景 港口 日\n小明：船来了。\n",
     b = "第2集\n内景 车站 夜\n小云：再见。";
@@ -394,12 +394,19 @@ it("从分集大纲跳到指定正文，制作入口只携带选中的正式分�
       />
     </SWRConfig>,
   );
+  expect(await screen.findByText(/小云：再见。/)).toBeTruthy();
+  expect(screen.getByText(/小明：船来了。/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "第 2 集操作" })).toBeTruthy();
+  expect(screen.queryByLabelText("跳转分集")).toBeNull();
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "分集大纲" }), {
+    button: 0,
+  });
   const second = await screen.findByRole("button", { name: /第 2 集/ });
   fireEvent.click(second);
   expect(screen.getByText("小云：再见。")).toBeTruthy();
   expect(screen.queryByText("小明：船来了。")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "进入本集制作" }));
-  expect(proceed).toHaveBeenCalledWith(episodes[1]);
+  fireEvent.click(screen.getByRole("button", { name: "精读本集" }));
+  expect(proceed).toHaveBeenCalledWith(episodes[1], "agent");
 });
 
 it("十集分组不混入其他分集，正文翻页后返回当前分组", async () => {
@@ -428,6 +435,9 @@ it("十集分组不混入其他分集，正文翻页后返回当前分组", asyn
       />
     </SWRConfig>,
   );
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "分集大纲" }), {
+    button: 0,
+  });
   fireEvent.click(await screen.findByRole("button", { name: "11–12" }));
   expect(screen.queryByRole("button", { name: /第 1 集/ })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: /第 11 集/ }));
@@ -443,7 +453,7 @@ it("十集分组不混入其他分集，正文翻页后返回当前分组", asyn
   ).toBe("true");
 });
 
-it("分集目录按集号展开当前组，点击使用正式分集 ID", async () => {
+it("分集目录平铺全部分集，点击使用正式分集 ID", async () => {
   const { ScriptEpisodeDirectory } =
     await import("@/app/short-drama/script-episode-directory");
   const { SidebarProvider } = await import("@/components/ui/sidebar");
@@ -470,7 +480,7 @@ it("分集目录按集号展开当前组，点击使用正式分集 ID", async (
       .getByRole("button", { name: "第 11 集" })
       .getAttribute("aria-current"),
   ).toBe("page");
-  fireEvent.click(screen.getByRole("button", { name: /第 1–10 集/ }));
+  expect(screen.queryByRole("button", { name: /第 1–10 集/ })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: /第 2 集 *归航/ }));
   expect(select).toHaveBeenCalledWith("2");
   rerender(view("2"));
