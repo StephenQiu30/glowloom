@@ -1,4 +1,5 @@
 "use client";
+import FadeContent from "@/components/ui/react-bits/FadeContent";
 import Image from "next/image";
 import { ReferenceCover } from "./reference-cover";
 import { BrandMark } from "@/components/brand/brand";
@@ -250,7 +251,13 @@ export function ExploreReferenceExamples({
   const galleryId = useId();
   return (
     <section aria-label="作品列表">
-      <div className={styles.grid} data-dense={dense || undefined}>
+      <FadeContent
+        trigger="mount"
+        duration={0.52}
+        initialOpacity={0.28}
+        className={styles.grid}
+        data-dense={dense || undefined}
+      >
         {items.map((item, index) => (
           <InspirationPreview key={item.image} item={item}>
             <Button
@@ -278,7 +285,7 @@ export function ExploreReferenceExamples({
             </Button>
           </InspirationPreview>
         ))}
-      </div>
+      </FadeContent>
     </section>
   );
 }

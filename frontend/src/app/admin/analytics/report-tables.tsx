@@ -1,4 +1,5 @@
 "use client";
+import MetricValue from "@/components/ui/react-bits/MetricValue";
 import { logHref } from "./log-href";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { useState, type ReactNode } from "react";
@@ -166,7 +167,9 @@ export function Overview({ r, href }: { r: Report; href: Href }) {
             <Card size="sm" className="h-full">
               <CardHeader>
                 <CardDescription>{labels[key]}</CardDescription>
-                <CardTitle>{value}</CardTitle>
+                <CardTitle>
+                  <MetricValue value={value} />
+                </CardTitle>
               </CardHeader>
               <CardContent className="flex flex-wrap items-center gap-1.5 tabular-nums">
                 <span className="text-xs text-muted-foreground">

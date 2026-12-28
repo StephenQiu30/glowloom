@@ -1,3 +1,4 @@
+import RevealTitle from "@/components/ui/react-bits/RevealTitle";
 import { useRef, useState } from "react";
 import { Check, ChevronLeft, ChevronRight } from "lucide-react";
 import type { CreationType } from "@/components/generation/creation-types";
@@ -183,7 +184,7 @@ export function ConversationWelcome({
           id="conversation-welcome-title"
           className="font-normal tracking-normal"
         >
-          你好，想创作什么？
+          <RevealTitle text="你好，想创作什么？" />
         </EmptyStateGreeting>
         {examples.length > 0 && (
           <div className={styles.gallery}>

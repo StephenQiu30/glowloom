@@ -91,7 +91,7 @@
   --ui-motion-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ui-motion-ease-cover: cubic-bezier(0.4, 0.95, 0.6, 1.1);
   --ui-motion-scale-subtle: 1.045;
-  --ui-motion-scale-cover: 1.02;
+  --ui-motion-scale-cover: 1.055;
   --ui-motion-breathe: ui-breathe 20s ease-in-out infinite;
   --ui-ambient-strength: 5%;
 }

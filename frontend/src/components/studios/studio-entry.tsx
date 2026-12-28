@@ -1,3 +1,4 @@
+import RevealTitle from "@/components/ui/react-bits/RevealTitle";
 import type { ReactNode } from "react";
 import { cn } from "cn";
 import { Card, CardContent, CardFooter } from "@/components/ui/card";
@@ -22,7 +23,7 @@ export function StudioEntry({
       )}
     >
       <h1 id={id} className="text-center text-display font-medium text-balance">
-        {title}
+        <RevealTitle text={title} />
       </h1>
       {children}
     </section>

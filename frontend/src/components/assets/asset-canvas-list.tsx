@@ -1,5 +1,6 @@
 "use client";
 
+import FadeContent from "@/components/ui/react-bits/FadeContent";
 import {
   DEFAULT_PAGE_SIZE,
   appendPageItems,
@@ -578,7 +579,12 @@ export function AssetCanvasList({
             }
           />
         )}
-      <div className="resource-card-grid">
+      <FadeContent
+        trigger="mount"
+        duration={0.45}
+        initialOpacity={0.35}
+        className="resource-card-grid"
+      >
         {!recent &&
           writable &&
           !!page &&
@@ -748,7 +754,7 @@ export function AssetCanvasList({
               }}
             />
           )}
-      </div>
+      </FadeContent>
       {!recent && (
         <CollectionContinuation
           cursor={page?.next_cursor}

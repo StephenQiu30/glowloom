@@ -1,3 +1,5 @@
+import AnimatedContent from "@/components/ui/react-bits/AnimatedContent";
+import CardLight from "@/components/ui/react-bits/CardLight";
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
@@ -89,7 +91,14 @@ export function HomePage({
               </Link>
             </Button>
           </div>
-          <div className="home-destination-grid">
+          <AnimatedContent
+            trigger="mount"
+            distance={22}
+            duration={0.58}
+            initialOpacity={0.3}
+            stagger={0.09}
+            className="home-destination-grid"
+          >
             <Link
               href="/explore"
               className="home-feature rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
@@ -102,12 +111,13 @@ export function HomePage({
             </Link>
             <ul className="home-destination-links">
               {destinations.map((destination) => (
-                <li key={destination.href} className="min-w-0">
+                <li key={destination.href} className="relative min-w-0">
+                  <CardLight />
                   <HomeDestinationCard {...destination} />
                 </li>
               ))}
             </ul>
-          </div>
+          </AnimatedContent>
         </section>
         <InspirationGallery />
       </div>

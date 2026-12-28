@@ -9,11 +9,10 @@
       .public-policy,
       [data-slot="tabs-content"]
     ) {
-      transition: opacity var(--ui-motion-duration-standard)
-        var(--ui-motion-ease-out);
+      transition: opacity 360ms var(--ui-motion-ease-out);
 
       @starting-style {
-        opacity: 0.86;
+        opacity: 0.42;
       }
     }
 
@@ -44,7 +43,7 @@
       }
       @media (hover: hover) and (pointer: fine) {
         &:is(:hover, :focus-visible) {
-          --action-icon-scale: 1.08;
+          --action-icon-scale: 1.16;
         }
       }
       &:active {
@@ -108,7 +107,7 @@
     }
     a[data-slot="button"]:is(:hover, :focus-visible)
       > .lucide-arrow-right[data-icon="inline-end"] {
-      translate: 2px;
+      translate: 4px;
     }
   }
 }
@@ -120,5 +119,72 @@
     scroll-behavior: auto !important;
     animation: none !important;
     transition: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :where(
+      .resource-card-grid,
+      .tool-directory-grid,
+      .inspiration-grid,
+      .home-destination-links,
+      .insights-metrics,
+      .profile-asset-grid,
+      [aria-label="作品列表"] > div,
+      [aria-label="创作示例"]
+    )
+    > :nth-child(-n + 12),
+  :where(.public-page, .public-policy, .auth-security-content, .product-page)
+    h1:not(:has(.rb-title)),
+  .auth-dialog [data-slot="dialog-title"],
+  .product-page-bar,
+  [aria-label="营销案例"] {
+    animation: workspace-enter 460ms var(--ui-motion-ease-out) backwards;
+  }
+  :where(
+    .resource-card-grid,
+    .tool-directory-grid,
+    .inspiration-grid,
+    .home-destination-links,
+    .insights-metrics,
+    .profile-asset-grid,
+    [aria-label="作品列表"] > div,
+    [aria-label="创作示例"]
+  ) {
+    & > :nth-child(4n + 2) {
+      animation-delay: 55ms;
+    }
+    & > :nth-child(4n + 3) {
+      animation-delay: 110ms;
+    }
+    & > :nth-child(4n) {
+      animation-delay: 165ms;
+    }
+  }
+  .primary-navigation a:focus-visible .rb-nav-icon {
+    scale: 1.12;
+  }
+}
+@keyframes workspace-enter {
+  from {
+    opacity: 0.25;
+    translate: 0 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce), (scripting: none) {
+  .rb-title [aria-hidden] {
+    filter: none !important;
+    transform: none !important;
+    opacity: 1 !important;
+  }
+  .rb-nav-icon > span {
+    transform: none !important;
+  }
+  .spotlight-card {
+    display: none;
+  }
+  .shiny-text {
+    background: none !important;
+    -webkit-text-fill-color: currentColor;
   }
 }

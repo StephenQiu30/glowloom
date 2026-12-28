@@ -1,4 +1,5 @@
 "use client";
+import RevealTitle from "@/components/ui/react-bits/RevealTitle";
 import { ProductFooter } from "@/components/layout/product-footer";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import {
@@ -642,7 +643,9 @@ export function AuthView({
       }}
     >
       {!embedded && !securityPage ? (
-        <h1 className="text-display font-medium">{title}</h1>
+        <h1 className="text-display font-medium">
+          <RevealTitle text={title} />
+        </h1>
       ) : null}
       {change && !session && !error ? (
         <LoadingState>正在确认账号状态…</LoadingState>
@@ -1095,7 +1098,9 @@ export function AuthView({
           <Card className="w-full [--card-spacing:--spacing(6)]">
             <CardHeader>
               <CardTitle>
-                <h1>{title}</h1>
+                <h1>
+                  <RevealTitle text={title} />
+                </h1>
               </CardTitle>
               <CardDescription>
                 {change

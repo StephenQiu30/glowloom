@@ -1,5 +1,6 @@
 "use client";
 
+import CardLight from "@/components/ui/react-bits/CardLight";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef } from "react";
@@ -157,7 +158,8 @@ export function ToolsDirectory() {
                       );
 
                       return (
-                        <li key={tool.id} className="min-w-0">
+                        <li key={tool.id} className="relative min-w-0">
+                          <CardLight />
                           {"href" in tool ? (
                             <Link
                               id={cardID}

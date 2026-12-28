@@ -1,3 +1,4 @@
+import Magnet from "@/components/ui/react-bits/Magnet";
 import type { ComponentProps, ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import Link from "next/link";
@@ -45,7 +46,18 @@ export function SidebarNavLink({
           aria-current={active ? "page" : undefined}
           onClick={onNavigate}
         >
-          {Icon && <Icon aria-hidden="true" />}
+          {Icon && (
+            <Magnet
+              wrapperClassName="rb-nav-icon shrink-0"
+              padding={16}
+              magnetStrength={3}
+              maxOffset={4}
+              scale={1.16}
+              exclusive
+            >
+              <Icon aria-hidden="true" />
+            </Magnet>
+          )}
           <span className="min-w-0 truncate">{label}</span>
           {badge && (
             <Badge variant="secondary" aria-hidden="true">

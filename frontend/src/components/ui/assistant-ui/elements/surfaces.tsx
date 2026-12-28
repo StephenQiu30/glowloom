@@ -1,7 +1,8 @@
 "use client";
 
+import ShinyText from "@/components/ui/react-bits/ShinyText";
 import type { ComponentProps } from "react";
-import { cn } from "cn";
+
 export const paper = "bg-background border border-border/60 dark:bg-popover";
 
 export const field =
@@ -28,12 +29,23 @@ export const mono = "font-mono text-[11px] tracking-tight";
 export function ShimmerLabel({
   active = true,
   className,
+  children,
   ...props
 }: ComponentProps<"span"> & { active?: boolean }) {
   return (
-    <span
-      className={cn(active && "shimmer motion-reduce:animate-none", className)}
-      {...props}
-    />
+    <span className={className} {...props}>
+      {active ? (
+        <ShinyText
+          color="var(--muted-foreground)"
+          shineColor="var(--foreground)"
+          speed={1.25}
+          glow={0}
+        >
+          {children}
+        </ShinyText>
+      ) : (
+        children
+      )}
+    </span>
   );
 }

@@ -1,3 +1,4 @@
+import MetricValue from "@/components/ui/react-bits/MetricValue";
 import Link from "next/link";
 import { ArrowRight, BadgeCheck, CreditCard, RefreshCw } from "lucide-react";
 import type { ReactNode } from "react";
@@ -73,7 +74,7 @@ function BillingOverview({
                       : undefined
                   }
                 >
-                  {formatCredits(wallet?.general_credits)}
+                  <MetricValue value={formatCredits(wallet?.general_credits)} />
                 </span>
               )}
               {wallet?.general_credits != null && (

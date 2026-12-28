@@ -1,5 +1,6 @@
 "use client";
 
+import RevealTitle from "@/components/ui/react-bits/RevealTitle";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -349,7 +350,11 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
   return (
     <section className="creation-hero" data-mode={mode} aria-label="开始创作">
       <h1>
-        {mode === "canvas" ? "用画布，即刻造梦" : "你好，今天想要创作什么？"}
+        <RevealTitle
+          text={
+            mode === "canvas" ? "用画布，即刻造梦" : "你好，今天想要创作什么？"
+          }
+        />
       </h1>
       {inputRecovery.notice}
       {error || scope.error ? (
