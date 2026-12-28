@@ -1,5 +1,6 @@
 "use client";
 
+import { layoutLine } from "./script-assets";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useEffect, useState, type ReactNode } from "react";
@@ -302,7 +303,8 @@ export function EpisodeProduction(props: Props) {
               <Item role="listitem" variant="muted" size="sm" key={e.seq_no}>
                 <ItemContent>
                   <ItemTitle>
-                    {e.title} · {e.span_start! + 1}–{e.span_end} 字
+                    {layoutLine(e.title ?? "")} · {e.span_start! + 1}–
+                    {e.span_end} 字
                   </ItemTitle>
                 </ItemContent>
               </Item>
@@ -351,7 +353,9 @@ export function EpisodeProduction(props: Props) {
                   projectID={projectID}
                   canvasID={props.canvasID}
                   episodeID={episode.id!}
-                  title={episode.title || `第 ${index + 1} 集`}
+                  title={
+                    layoutLine(episode.title ?? "") || `第 ${index + 1} 集`
+                  }
                   storyboard={props.storyboard(episode)}
                   disabled={sceneLocked || write.locked}
                   onEdit={() => {
@@ -416,7 +420,7 @@ export function EpisodeProduction(props: Props) {
                 >
                   返回分集列表
                 </Button>
-                <h3>{activeEpisode?.title}</h3>
+                <h3>{layoutLine(activeEpisode?.title ?? "")}</h3>
               </div>
               <EpisodeWorkspace
                 key={id}

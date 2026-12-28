@@ -74,6 +74,12 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { RequestError } from "@/lib/request";
 import type { ScriptExcerpt } from "@/components/conversations/use-conversation";
+import {
+  ScriptEpisodeDirectory,
+  type EpisodeDirectoryProps,
+} from "./script-episode-directory";
+import { ScriptTabs } from "./script-tabs";
+import { scriptSections } from "./script-result";
 import { useScriptWrite } from "./use-script-write";
 
 const scriptLimit = 100_000;
@@ -141,6 +147,7 @@ export function ScriptPanel({
   initialInput,
   onConsumed,
   episodeReader,
+  episodeDirectory,
   actionsTarget,
   navigationLocked = false,
   lockedEpisodes = [],
@@ -166,6 +173,7 @@ export function ScriptPanel({
   onChange: () => Promise<unknown>;
   onConsumed?: () => void;
   episodeReader?: ReactNode;
+  episodeDirectory?: EpisodeDirectoryProps;
   actionsTarget?: HTMLDivElement | null;
   navigationLocked?: boolean;
   lockedEpisodes?: API.Episode[];
@@ -553,40 +561,54 @@ export function ScriptPanel({
         </Dialog>
       )}
       {!version && (
-        <Empty className="col-span-full min-h-64 self-stretch rounded-xl bg-muted">
-          <EmptyHeader>
-            <EmptyMedia>
-              <FileText className="size-10 -rotate-6 text-muted-foreground/60" />
-            </EmptyMedia>
-            <EmptyDescription>
-              {writable
-                ? "你可以和 AI 聊聊剧本思路，或导入已有剧本"
-                : "暂无剧本"}
-            </EmptyDescription>
-          </EmptyHeader>
-          {writable && (
-            <EmptyContent className="flex-row flex-wrap justify-center">
-              <Button
-                size="sm"
-                variant="secondary"
-                disabled={navigationLocked}
-                onClick={() => openImport("file")}
-              >
-                <Upload data-icon="inline-start" />
-                上传剧本
-              </Button>
-              <Button
-                size="sm"
-                variant="secondary"
-                disabled={navigationLocked}
-                onClick={() => openImport("text")}
-              >
-                <ClipboardPaste data-icon="inline-start" />
-                粘贴文本
-              </Button>
-            </EmptyContent>
-          )}
-        </Empty>
+        <Tabs
+          defaultValue="故事设定"
+          className="col-span-full min-w-0 border-t pt-5"
+        >
+          <ScriptTabs />
+          <Empty className="min-h-64 self-stretch border-0">
+            <EmptyHeader>
+              <EmptyMedia>
+                <FileText className="size-10 -rotate-6 text-muted-foreground/60" />
+              </EmptyMedia>
+              {scriptSections.map((name, i) => (
+                <TabsContent key={name} value={name}>
+                  <EmptyDescription>
+                    {writable
+                      ? [
+                          "你可以和 AI 聊聊剧本思路，或导入已有剧本",
+                          "确认分集后，在这里浏览每集提要与场景",
+                          "上传剧本或粘贴文本后，在这里按集阅读",
+                        ][i]
+                      : "暂无剧本"}
+                  </EmptyDescription>
+                </TabsContent>
+              ))}
+            </EmptyHeader>
+            {writable && (
+              <EmptyContent className="flex-row flex-wrap justify-center">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={navigationLocked}
+                  onClick={() => openImport("file")}
+                >
+                  <Upload data-icon="inline-start" />
+                  上传剧本
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={navigationLocked}
+                  onClick={() => openImport("text")}
+                >
+                  <ClipboardPaste data-icon="inline-start" />
+                  粘贴文本
+                </Button>
+              </EmptyContent>
+            )}
+          </Empty>
+        </Tabs>
       )}
       <Dialog
         open={importing}
@@ -756,6 +778,24 @@ export function ScriptPanel({
           </form>
         </DialogContent>
       </Dialog>
+      {active &&
+        episodeReader &&
+        episodeDirectory &&
+        sourceDirectory &&
+        createPortal(
+          <ScriptEpisodeDirectory
+            key={headVersion}
+            {...episodeDirectory}
+            current={readingEpisodes ? episodeDirectory.current : undefined}
+            disabled={sourceSelectionLocked || navigationLocked}
+            select={(id) => {
+              setShowOriginal(false);
+              onPreviewSource?.(undefined);
+              episodeDirectory.select(id);
+            }}
+          />,
+          sourceDirectory,
+        )}
       {active && readingEpisodes && episodeReader}
       <section className={styles.surface} hidden={readingEpisodes}>
         {version && !previewSource && (
@@ -798,17 +838,18 @@ export function ScriptPanel({
                   </SidebarMenuButton>
                 </CollapsibleTrigger>
                 <CollapsibleContent asChild>
-                  <SidebarMenuSub aria-label="上传的素材">
+                  <SidebarMenuSub aria-label="上传的素材" className="min-w-0">
                     {sourceRows.map(({ id, title }) => (
-                      <SidebarMenuSubItem key={id}>
+                      <SidebarMenuSubItem key={id} className="min-w-0">
                         <SidebarMenuSubButton
                           asChild
                           isActive={!!previewSource && selected === id}
-                          className="w-full justify-start font-normal"
+                          className="w-full min-w-0 justify-start font-normal"
                         >
                           <Button
                             type="button"
                             variant="ghost"
+                            className="w-full min-w-0 justify-start font-normal"
                             aria-pressed={!!previewSource && selected === id}
                             disabled={sourceSelectionLocked}
                             onClick={() => {
@@ -819,7 +860,7 @@ export function ScriptPanel({
                             }}
                           >
                             <FileText />
-                            <span>{title}</span>
+                            <span className="truncate">{title}</span>
                           </Button>
                         </SidebarMenuSubButton>
                       </SidebarMenuSubItem>

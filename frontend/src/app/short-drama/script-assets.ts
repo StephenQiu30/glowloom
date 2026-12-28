@@ -6,6 +6,15 @@ export {
 } from "@/components/projects/project-definitions";
 export type Suggestion = { kind: AssetKind; name: string; description: string };
 
+export function layoutLine(raw: string) {
+  return raw
+    .trim()
+    .replace(/^#{1,6}\s+/u, "")
+    .replace(/^(\*\*|__|\*|_)(.+)\1$/u, "$2")
+    .trim();
+}
+export const placeHeading =
+  /^(?:第[零〇一二三四五六七八九十百两\d]+场|场景\s*\d+|内景|外景|内外景|INT\.|EXT\.|I\/E\.|INT\.?\/EXT\.)[\s:：、.-]+(?:内景\s+|外景\s+)?(.+?)\s*$/iu;
 export function scriptAssets(text: string) {
   const result = new Map<string, Suggestion>();
   function add(kind: AssetKind, value: string, line: string) {

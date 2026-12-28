@@ -118,7 +118,9 @@
   min-height: 0;
   container-type: inline-size;
 }
-.directory {
+.scriptWorkspace .directory {
+  width: 13.25rem;
+  min-width: 0;
   flex: 0 0 13.25rem;
   height: auto;
   min-height: 0;
@@ -231,7 +233,8 @@
   display: none;
 }
 @container (width < 41rem) {
-  .directory {
+  .scriptWorkspace .directory {
+    width: 100%;
     flex-basis: 100%;
     max-height: 28%;
     margin: 0;

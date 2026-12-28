@@ -353,3 +353,129 @@ it("编辑已有正文时保留原段间距、版本和来源", async () => {
     },
   ]);
 });
+
+it("从分集大纲跳到指定正文，制作入口只携带选中的正式分集", async () => {
+  const { ScriptWorkflow } = await import("@/app/short-drama/script-workflow");
+  const a = "第1集\n外景 港口 日\n小明：船来了。\n",
+    b = "第2集\n内景 车站 夜\n小云：再见。";
+  const proceed = jest.fn();
+  const episodes = [
+    {
+      id: project,
+      seq_no: 1,
+      span_start: 0,
+      span_end: a.length,
+      title: "第1集",
+    },
+    {
+      id: resource,
+      seq_no: 2,
+      span_start: a.length,
+      span_end: a.length + b.length,
+      title: "第2集",
+    },
+  ];
+  api.episodeText.mockResolvedValue({
+    script_version_id: resource,
+    span_start: 0,
+    span_end: a.length + b.length,
+    text: a + b,
+    content_hash: "same",
+  });
+  render(
+    <SWRConfig value={{ provider: () => new Map() }}>
+      <ScriptWorkflow
+        owner="owner"
+        version={resource}
+        projectID={project}
+        episodes={episodes}
+        proceed={proceed}
+      />
+    </SWRConfig>,
+  );
+  const second = await screen.findByRole("button", { name: /第 2 集/ });
+  fireEvent.click(second);
+  expect(screen.getByText("小云：再见。")).toBeTruthy();
+  expect(screen.queryByText("小明：船来了。")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "进入本集制作" }));
+  expect(proceed).toHaveBeenCalledWith(episodes[1]);
+});
+
+it("十集分组不混入其他分集，正文翻页后返回当前分组", async () => {
+  const { ScriptWorkflow } = await import("@/app/short-drama/script-workflow");
+  const items = Array.from({ length: 12 }, (_, i) => ({
+    id: String(i + 1),
+    seq_no: i + 1,
+    span_start: i * 2,
+    span_end: i * 2 + 2,
+    title: "第" + (i + 1) + "集",
+  }));
+  api.episodeText.mockResolvedValue({
+    script_version_id: resource,
+    span_start: 0,
+    span_end: 24,
+    text: "正文".repeat(12),
+    content_hash: "same",
+  });
+  render(
+    <SWRConfig value={{ provider: () => new Map() }}>
+      <ScriptWorkflow
+        owner="owner"
+        version={resource}
+        projectID={project}
+        episodes={items}
+      />
+    </SWRConfig>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "11–12" }));
+  expect(screen.queryByRole("button", { name: /第 1 集/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /第 11 集/ }));
+  fireEvent.click(screen.getByRole("button", { name: "下一集" }));
+  expect((screen.getByLabelText("跳转分集") as HTMLSelectElement).value).toBe(
+    "11",
+  );
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "分集大纲" }), {
+    button: 0,
+  });
+  expect(
+    screen.getByRole("button", { name: "11–12" }).getAttribute("aria-pressed"),
+  ).toBe("true");
+});
+
+it("分集目录按集号展开当前组，点击使用正式分集 ID", async () => {
+  const { ScriptEpisodeDirectory } =
+    await import("@/app/short-drama/script-episode-directory");
+  const { SidebarProvider } = await import("@/components/ui/sidebar");
+  const select = jest.fn();
+  const episodes = Array.from({ length: 12 }, (_, i) => ({
+    id: String(i + 1),
+    seq_no: i + 1,
+    title: i === 10 ? "## EPISODE 11" : "第" + (i + 1) + "集 归航",
+  }));
+  const view = (id: string) => (
+    <SidebarProvider>
+      <ul>
+        <ScriptEpisodeDirectory
+          episodes={episodes}
+          select={select}
+          current={id}
+        />
+      </ul>
+    </SidebarProvider>
+  );
+  const { rerender } = render(view("11"));
+  expect(
+    screen
+      .getByRole("button", { name: "第 11 集" })
+      .getAttribute("aria-current"),
+  ).toBe("page");
+  fireEvent.click(screen.getByRole("button", { name: /第 1–10 集/ }));
+  fireEvent.click(screen.getByRole("button", { name: /第 2 集 *归航/ }));
+  expect(select).toHaveBeenCalledWith("2");
+  rerender(view("2"));
+  expect(
+    screen
+      .getByRole("button", { name: /第 2 集 *归航/ })
+      .getAttribute("aria-current"),
+  ).toBe("page");
+});

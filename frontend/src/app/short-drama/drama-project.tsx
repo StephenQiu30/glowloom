@@ -74,7 +74,7 @@ import type { DramaStageContext } from "@/components/canvas/yjs-workspace";
 import { EpisodeProduction } from "./episode-production";
 import { DramaSettings } from "./drama-settings";
 import { ScriptPanel } from "./script-panel";
-import { ScriptEpisodeReader } from "./script-episode-reader";
+import { ScriptWorkflow } from "./script-workflow";
 import { ProductionAssets } from "./production-assets";
 import { VideoPanel } from "./video-panel";
 import {
@@ -413,6 +413,7 @@ function ProjectWorkspace(
   const [canvasBusy, setCanvasBusy] = useState(false);
   const [assetCategory, setAssetCategory] = useState(initialCategory);
   const [episodeDetail, setEpisodeDetail] = useState(!!initialEpisodeDetail);
+  const [readerNavigation, navigateReader] = useState(0);
   const [openedEpisode, setOpenedEpisode] = useState(initialEpisode);
   const [sessionID, setSessionID] = useState(initialSession);
   const [segment, setSegment] = useState<SourceSegment>();
@@ -556,13 +557,16 @@ function ProjectWorkspace(
     () => listScriptEpisodes({ pid: projectID, version_id: scriptVersion! }),
   );
   const episodes =
-    outline.data?.episodes?.filter(
-      (row): row is typeof row & { id: string } =>
-        isProjectID(row.id) &&
-        !row.is_delete &&
-        row.project_id === projectID &&
-        row.split_set_id === outline.data?.head?.confirmed_split_set_id,
-    ) ?? [];
+    outline.data?.episodes
+      ?.filter(
+        (row): row is typeof row & { id: string } =>
+          isProjectID(row.id) &&
+          !row.is_delete &&
+          row.project_id === projectID &&
+          row.script_version_id === scriptVersion &&
+          row.split_set_id === outline.data?.head?.confirmed_split_set_id,
+      )
+      .sort((a, b) => a.span_start! - b.span_start!) ?? [];
   const canReadEpisodes =
     !initialExcerpt &&
     studioInput?.kind !== "upload" &&
@@ -618,6 +622,38 @@ function ProjectWorkspace(
   ) : null;
 
   const canvas = canvasHref(project.data);
+  function readEpisode(id: string) {
+    if (!episodes.some((e) => e.id === id)) return;
+    setOpenedEpisode(id);
+    const url = new URL(window.location.href);
+    url.searchParams.set("episode", id);
+    window.history.replaceState(
+      window.history.state,
+      "",
+      url.pathname + url.search + url.hash,
+    );
+  }
+  function proceedEpisode(ep: API.Episode) {
+    if (
+      !ep.id ||
+      !ep.seq_no ||
+      ep.project_id !== projectID ||
+      ep.script_version_id !== script.data?.adopted_version_id
+    )
+      return;
+    setOpenedEpisode(ep.id);
+    setEpisodeDetail(true);
+    setTimelineID(undefined);
+    setBoardID(undefined);
+    setClipID(undefined);
+    openStage(
+      "episodes",
+      "/short-drama/" +
+        projectID +
+        "?tab=episodes&view=episode&episode=" +
+        ep.id,
+    );
+  }
   function openStage(next: Tab, url = tabURL(next)) {
     setTab(next);
     if (next === "create") setAssistantOpen(true);
@@ -1617,7 +1653,7 @@ function ProjectWorkspace(
         <Sidebar
           role="navigation"
           collapsible="none"
-          hidden={!showDirectory || !scriptVersion}
+          hidden={!showDirectory}
           className={styles.directory}
           aria-label="剧本目录"
         >
@@ -1645,12 +1681,14 @@ function ProjectWorkspace(
                 </SidebarMenuButton>
               </SidebarMenuItem>
             </SidebarMenu>
-            {showDirectory && <SidebarMenu ref={setSourceDirectory} />}
+            {showDirectory && (
+              <SidebarMenu ref={setSourceDirectory} className="min-w-0" />
+            )}
           </SidebarContent>
         </Sidebar>
         <div ref={scriptViewport} className={styles.scriptViewport}>
           <div className={styles.scriptDocument}>
-            {scriptVersion && !showDirectory && (
+            {!showDirectory && (
               <Button
                 variant="ghost"
                 size="sm"
@@ -1660,7 +1698,7 @@ function ProjectWorkspace(
                 展开目录
               </Button>
             )}
-            <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
+            <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
               <header className={styles.documentHeading}>
                 <h2>{previewSource || "剧本"}</h2>
                 {!previewSource && result["剧本正文"] && (
@@ -1671,7 +1709,17 @@ function ProjectWorkspace(
                     {!scriptVersion
                       ? "暂无剧本"
                       : episodes.length
-                        ? "共 " + episodes.length + " 集"
+                        ? "共 " +
+                          episodes.length +
+                          " 集 · " +
+                          episodes
+                            .reduce(
+                              (n, e) =>
+                                n + (e.span_end ?? 0) - (e.span_start ?? 0),
+                              0,
+                            )
+                            .toLocaleString("zh-CN") +
+                          " 字"
                         : script.data.adopted_version_id
                           ? "已采用"
                           : "剧本草稿"}
@@ -1681,33 +1729,8 @@ function ProjectWorkspace(
               {scriptVersion &&
                 !previewSource &&
                 (!result["剧本正文"] || showScriptEditor) && (
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      disabled={locked}
-                      onClick={() => {
-                        setAssetView("list");
-                        setAssetCategory("all");
-                        const url = new URL(
-                          tabURL("assets"),
-                          window.location.origin,
-                        );
-                        url.searchParams.set("view", "list");
-                        url.searchParams.delete("category");
-                        openStage("assets", url.pathname + url.search);
-                      }}
-                    >
-                      制作资产库
-                    </Button>
-                    <Button
-                      size="sm"
-                      disabled={locked}
-                      onClick={() => openBoard()}
-                    >
-                      查看分镜列表
-                    </Button>
-                    <div ref={setScriptActions} />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div ref={setScriptActions} className="contents" />
                   </div>
                 )}
             </div>
@@ -1763,11 +1786,27 @@ function ProjectWorkspace(
                   initialInput={
                     studioInput?.kind === "upload" ? studioInput : undefined
                   }
+                  episodeDirectory={{
+                    episodes,
+                    current: openedEpisode,
+                    select: (id) => {
+                      readEpisode(id);
+                      navigateReader((n) => n + 1);
+                    },
+                  }}
                   episodeReader={
                     canReadEpisodes && scriptVersion ? (
-                      <ScriptEpisodeReader
+                      <ScriptWorkflow
+                        initialID={openedEpisode}
+                        onRead={readEpisode}
+                        proceed={
+                          scriptVersion === script.data?.adopted_version_id &&
+                          !locked
+                            ? proceedEpisode
+                            : undefined
+                        }
                         lockedIDs={outline.data?.locked_episode_ids}
-                        key={scriptVersion}
+                        key={scriptVersion + ":" + readerNavigation}
                         episodes={episodes}
                         owner={owner}
                         projectID={projectID}
