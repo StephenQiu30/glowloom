@@ -136,6 +136,27 @@ it("会话服务不可用时仍可浏览公共灵感，未登录的素材库只�
   ).toBe(true);
 });
 
+it("创作工作台卡片光效覆盖层以绝对定位叠加，不占用卡片上方文档流空间", async () => {
+  mockedFunction(request).mockRejectedValue(
+    new RequestError("session_invalid", 401),
+  );
+  const { container } = render(<HomePage />);
+  await screen.findByRole("heading", { name: "创作工作台" });
+
+  const items = container.querySelectorAll(".home-destination-links > li");
+  expect(items.length).toBeGreaterThan(0);
+  for (const item of items) {
+    const overlay = item.querySelector<HTMLElement>('[aria-hidden="true"]');
+    expect(overlay).not.toBeNull();
+    expect(overlay!.classList.contains("absolute")).toBe(true);
+    expect(overlay!.classList.contains("p-0")).toBe(true);
+    expect(overlay!.classList.contains("rounded-2xl")).toBe(true);
+    expect(overlay!.classList.contains("relative")).toBe(false);
+    expect(overlay!.classList.contains("p-8")).toBe(false);
+    expect(overlay!.classList.contains("rounded-3xl")).toBe(false);
+  }
+});
+
 function render(ui: React.ReactNode) {
   return renderUI(
     <TooltipProvider>

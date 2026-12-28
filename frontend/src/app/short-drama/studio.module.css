@@ -1,5 +1,5 @@
-.atmosphere > svg {
-  opacity: 0.45;
+.atmosphere {
+  --atmosphere-intensity: 0.45;
 }
 
 .entry > h1 {

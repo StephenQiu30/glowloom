@@ -196,14 +196,19 @@
   pointer-events: none;
   user-select: none;
   z-index: -1;
+}
+.top-atmosphere-glow {
+  position: absolute;
+  inset: 0;
+  opacity: calc(
+    var(--atmosphere-glow-opacity) * var(--atmosphere-intensity, 1)
+  );
   background: radial-gradient(
-    ellipse 78% 68% at 50% 0%,
-    color-mix(
-      in srgb,
-      var(--atmosphere-glow) var(--ui-ambient-strength),
-      transparent
-    ),
-    transparent 74%
+    ellipse 58% 90% at 50% 0%,
+    color-mix(in srgb, var(--atmosphere-glow) 60%, transparent) 0%,
+    color-mix(in srgb, var(--atmosphere-glow) 28%, transparent) 38%,
+    color-mix(in srgb, var(--atmosphere-glow) 8%, transparent) 66%,
+    transparent 82%
   );
 }
 .top-atmosphere-artwork {
@@ -213,28 +218,27 @@
   left: 50%;
   width: 1200px;
   height: 400px;
+  opacity: var(--atmosphere-intensity, 1);
   transform: translateX(-50%);
-}
-.top-atmosphere-glow {
-  opacity: var(--atmosphere-glow-opacity);
-}
-.top-atmosphere-glow-stop-inner {
-  stop-color: var(--atmosphere-glow);
-  stop-opacity: 0.6;
-}
-.top-atmosphere-glow-stop-mid {
-  stop-color: var(--atmosphere-glow);
-  stop-opacity: 0.3;
-}
-.top-atmosphere-glow-stop-outer {
-  stop-color: var(--atmosphere-glow);
-  stop-opacity: 0;
 }
 .top-atmosphere-star {
   fill: var(--atmosphere-star);
 }
-.top-atmosphere-mask-fill {
-  fill: var(--atmosphere-mask);
+.top-atmosphere-mask-stop-inner {
+  stop-color: var(--atmosphere-mask);
+  stop-opacity: 1;
+}
+.top-atmosphere-mask-stop-mid {
+  stop-color: var(--atmosphere-mask);
+  stop-opacity: 0.55;
+}
+.top-atmosphere-mask-stop-tail {
+  stop-color: var(--atmosphere-mask);
+  stop-opacity: 0.14;
+}
+.top-atmosphere-mask-stop-outer {
+  stop-color: var(--atmosphere-mask);
+  stop-opacity: 0;
 }
 @supports (animation-timeline: scroll()) and (animation-range: 0px 1px) {
   .top-atmosphere[data-scroll-fade="true"] {

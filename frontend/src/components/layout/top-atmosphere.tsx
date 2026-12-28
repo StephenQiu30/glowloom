@@ -1,7 +1,7 @@
 import { useId } from "react";
 import { cn } from "cn";
 
-/** Subtle Jimeng-style sky-blue radial top wash with a masked 4-point sparkle field. */
+/** Subtle sky-blue radial top wash with a smoothly masked 4-point sparkle field. */
 export function TopAtmosphere({
   className,
   scrollFade = false,
@@ -10,9 +10,8 @@ export function TopAtmosphere({
   scrollFade?: boolean;
 }) {
   const id = useId();
-  const glowId = `${id}-glow`;
   const patternId = `${id}-pattern`;
-  const blurId = `${id}-blur`;
+  const maskGradientId = `${id}-mask-gradient`;
   const maskId = `${id}-mask`;
 
   return (
@@ -21,6 +20,7 @@ export function TopAtmosphere({
       data-scroll-fade={scrollFade || undefined}
       aria-hidden="true"
     >
+      <div className="top-atmosphere-glow" />
       <svg
         className="top-atmosphere-artwork"
         focusable="false"
@@ -28,27 +28,13 @@ export function TopAtmosphere({
         viewBox="0 0 1200 400"
       >
         <defs>
-          <radialGradient
-            id={glowId}
-            cx="0"
-            cy="0"
-            r="10"
-            gradientTransform="matrix(-1.6461e-13 17.9 -60 3.0403e-12 600 0)"
-            gradientUnits="userSpaceOnUse"
-          >
-            <stop offset="0" className="top-atmosphere-glow-stop-inner" />
-            <stop offset="0.5" className="top-atmosphere-glow-stop-mid" />
-            <stop offset="1" className="top-atmosphere-glow-stop-outer" />
-          </radialGradient>
           <pattern
             id={patternId}
-            x="200"
-            y="2"
-            width="20.901"
-            height="20.959"
+            x="0"
+            y="0"
+            width="21"
+            height="21"
             patternUnits="userSpaceOnUse"
-            preserveAspectRatio="none"
-            viewBox="0 0 20.901 20.959"
           >
             <svg
               focusable="false"
@@ -56,8 +42,8 @@ export function TopAtmosphere({
               preserveAspectRatio="xMidYMid meet"
               viewBox="0 0 25 24"
               width="8"
-              x="-1.2"
-              y="-0.67"
+              x="6.5"
+              y="6.5"
             >
               <path
                 className="top-atmosphere-star"
@@ -65,47 +51,42 @@ export function TopAtmosphere({
               />
             </svg>
           </pattern>
-          <filter
-            id={blurId}
-            x="127.652"
-            y="-82.73"
-            width="944.696"
-            height="412.461"
-            colorInterpolationFilters="sRGB"
-            filterUnits="userSpaceOnUse"
+          <radialGradient
+            id={maskGradientId}
+            cx="0"
+            cy="0"
+            r="1"
+            gradientTransform="translate(600 80) scale(460 220)"
+            gradientUnits="userSpaceOnUse"
           >
-            <feGaussianBlur stdDeviation="42.1739" />
-          </filter>
+            <stop offset="0" className="top-atmosphere-mask-stop-inner" />
+            <stop offset="0.45" className="top-atmosphere-mask-stop-mid" />
+            <stop offset="0.78" className="top-atmosphere-mask-stop-tail" />
+            <stop offset="1" className="top-atmosphere-mask-stop-outer" />
+          </radialGradient>
           <mask
             id={maskId}
-            x="127.652"
-            y="-82.73"
-            width="944.696"
-            height="412.461"
+            x="0"
+            y="0"
+            width="1200"
+            height="400"
             maskContentUnits="userSpaceOnUse"
             maskUnits="userSpaceOnUse"
           >
-            <ellipse
-              cx="600"
-              cy="88"
-              rx="420"
-              ry="150"
-              className="top-atmosphere-mask-fill"
-              filter={`url(#${blurId})`}
+            <rect
+              x="0"
+              y="0"
+              width="1200"
+              height="400"
+              fill={`url(#${maskGradientId})`}
             />
           </mask>
         </defs>
         <rect
-          className="top-atmosphere-glow"
+          x="0"
+          y="0"
           width="1200"
           height="400"
-          fill={`url(#${glowId})`}
-        />
-        <rect
-          x="200"
-          y="2"
-          width="800"
-          height="320.216"
           fill={`url(#${patternId})`}
           mask={`url(#${maskId})`}
         />

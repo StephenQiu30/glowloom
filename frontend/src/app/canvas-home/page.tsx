@@ -10,7 +10,6 @@ export default function Page() {
   return (
     <PageLayout screen="canvas-home">
       <div className="relative isolate min-h-full min-w-0">
-        <TopAtmosphere />
         <section
           className="mb-[clamp(var(--ui-control-size-large),4.5cqi,calc(var(--spacing)*14))] [&_h1]:mb-7 [&_h1]:text-center [&_h1]:text-(length:--home-title-size) [&_h1]:leading-(--ui-leading-display) [&_h1]:font-semibold [&_h1]:text-balance [&_h1]:text-foreground max-md:[&_h1]:mb-(--layout-gap)"
           aria-labelledby="canvas-home-title"
@@ -19,6 +18,7 @@ export default function Page() {
         </section>
         <CanvasCollections />
       </div>
+      <TopAtmosphere scrollFade />
     </PageLayout>
   );
 }

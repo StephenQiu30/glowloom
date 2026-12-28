@@ -37,7 +37,7 @@
 
 .creation-hero [data-slot="composer-bar"] {
   --composer-desktop-control-size: var(--ui-control-size-standard);
-  background: linear-gradient(var(--card), var(--surface-2));
+  background: var(--card);
   border-color: var(--creation-border);
 }
 .creation-hero[data-mode="generate"] [data-slot="composer-bar"] {

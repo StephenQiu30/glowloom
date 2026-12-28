@@ -77,7 +77,6 @@ export function ToolsDirectory() {
   return (
     <PageLayout screen="ai-tools">
       <div className="tool-directory">
-        <TopAtmosphere scrollFade />
         <h1 className="tool-directory-heading">
           <ShineText variant="keyword">创作</ShineText>所需 一应俱全
         </h1>
@@ -210,6 +209,7 @@ export function ToolsDirectory() {
           ))}
         </Tabs>
       </div>
+      <TopAtmosphere scrollFade />
       {dialog}
     </PageLayout>
   );
