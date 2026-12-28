@@ -1,5 +1,6 @@
 "use client";
 
+import { ListSearch } from "@/components/layout/list-filters";
 import dynamic from "next/dynamic";
 import { useMemo, useState, type FormEvent } from "react";
 import { readPlatformTaskUsage, readTeamTaskUsage } from "@/api/dataCenter";
@@ -15,7 +16,6 @@ import { ReportDateRange } from "./report-date-range";
 import { Button } from "@/components/ui/button";
 import type { ChartConfig } from "@/components/ui/chart";
 import { FieldGroup } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
 import {
   NativeSelect,
   NativeSelectOption,
@@ -96,9 +96,8 @@ export function TaskUsageFilterFields({
           </NativeSelectOption>
         ))}
       </NativeSelect>
-      <Input
+      <ListSearch
         name="search"
-        type="search"
         defaultValue={search}
         maxLength={100}
         aria-label="执行人、项目或画布"

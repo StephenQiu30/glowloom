@@ -1,9 +1,9 @@
 "use client";
 
+import { ListSearch } from "@/components/layout/list-filters";
 import Link from "next/link";
 import { logHref } from "./log-href";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   NativeSelect,
   NativeSelectOption,
@@ -286,9 +286,8 @@ export function MonitoringTable({ section, q, report, change }: Props) {
                 });
               }}
             >
-              <Input
+              <ListSearch
                 className="max-w-64"
-                type="search"
                 aria-label={"搜索" + groups[by]}
                 name="search"
                 defaultValue={q.search}

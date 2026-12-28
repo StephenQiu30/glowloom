@@ -1,4 +1,5 @@
 "use client";
+import { SimpleTable } from "@/components/layout/simple-table";
 import useSWR from "swr";
 import { getEvalRun } from "@/api/agentGovernance";
 import { Panel } from "@/components/insights/shared";
@@ -10,14 +11,7 @@ import {
   SheetTitle,
   SheetDescription,
 } from "@/components/ui/sheet";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { TableCell, TableRow } from "@/components/ui/table";
 import { date, pct, QueryState } from "./common";
 
 const status = {
@@ -55,34 +49,27 @@ export function Results({
   return (
     <Panel title="评测趋势" description="按时间倒序显示当前套件的近期记录。">
       {runs.length ? (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              {["时间", "结果", "完成用例", "通过率", "平均分", ""].map((n) => (
-                <TableHead key={n}>{n}</TableHead>
-              ))}
+        <SimpleTable
+          headers={["时间", "结果", "完成用例", "通过率", "平均分", ""]}
+        >
+          {runs.map((r) => (
+            <TableRow key={r.id}>
+              <TableCell>{date(r.createdAt)}</TableCell>
+              <TableCell>{status[r.status]}</TableCell>
+              <TableCell>
+                {String(r.summaryMetrics.evaluated_cases ?? "—")} /{" "}
+                {String(r.summaryMetrics.total_cases ?? "—")}
+              </TableCell>
+              <TableCell>{pct(r.summaryMetrics.pass_rate)}</TableCell>
+              <TableCell>{pct(r.summaryMetrics.avg_score)}</TableCell>
+              <TableCell>
+                <Button size="sm" variant="ghost" onClick={() => open(r.id)}>
+                  查看详情
+                </Button>
+              </TableCell>
             </TableRow>
-          </TableHeader>
-          <TableBody>
-            {runs.map((r) => (
-              <TableRow key={r.id}>
-                <TableCell>{date(r.createdAt)}</TableCell>
-                <TableCell>{status[r.status]}</TableCell>
-                <TableCell>
-                  {String(r.summaryMetrics.evaluated_cases ?? "—")} /{" "}
-                  {String(r.summaryMetrics.total_cases ?? "—")}
-                </TableCell>
-                <TableCell>{pct(r.summaryMetrics.pass_rate)}</TableCell>
-                <TableCell>{pct(r.summaryMetrics.avg_score)}</TableCell>
-                <TableCell>
-                  <Button size="sm" variant="ghost" onClick={() => open(r.id)}>
-                    查看详情
-                  </Button>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+          ))}
+        </SimpleTable>
       ) : (
         <p className="text-sm text-muted-foreground">暂无评测记录</p>
       )}
@@ -125,28 +112,18 @@ export function EvalDetails({ id, close }: { id: string; close: () => void }) {
               </p>
             )}
             {gate.checks.length > 0 && (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>指标</TableHead>
-                    <TableHead>实际值</TableHead>
-                    <TableHead>阈值</TableHead>
-                    <TableHead>结果</TableHead>
+              <SimpleTable headers={["指标", "实际值", "阈值", "结果"]}>
+                {gate.checks.map((c) => (
+                  <TableRow key={c.metric}>
+                    <TableCell>{c.metric}</TableCell>
+                    <TableCell>{c.actual}</TableCell>
+                    <TableCell>
+                      {c.operator} {c.threshold}
+                    </TableCell>
+                    <TableCell>{c.passed ? "通过" : "未通过"}</TableCell>
                   </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {gate.checks.map((c) => (
-                    <TableRow key={c.metric}>
-                      <TableCell>{c.metric}</TableCell>
-                      <TableCell>{c.actual}</TableCell>
-                      <TableCell>
-                        {c.operator} {c.threshold}
-                      </TableCell>
-                      <TableCell>{c.passed ? "通过" : "未通过"}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                ))}
+              </SimpleTable>
             )}
             {data.run.baselineRunId && (
               <p className="text-sm break-all text-muted-foreground">
@@ -154,60 +131,41 @@ export function EvalDetails({ id, close }: { id: string; close: () => void }) {
               </p>
             )}
             {gate.diff?.length ? (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>用例</TableHead>
-                    <TableHead>变化</TableHead>
-                    <TableHead>原分</TableHead>
-                    <TableHead>本次</TableHead>
-                    <TableHead>差值</TableHead>
+              <SimpleTable headers={["用例", "变化", "原分", "本次", "差值"]}>
+                {gate.diff.map((item) => (
+                  <TableRow key={item.caseId}>
+                    <TableCell title={item.caseId}>
+                      {item.caseId.slice(0, 8)}
+                    </TableCell>
+                    <TableCell>{diff[item.status]}</TableCell>
+                    <TableCell>{pct(item.baselineScore)}</TableCell>
+                    <TableCell>{pct(item.candidateScore)}</TableCell>
+                    <TableCell>{pct(item.delta)}</TableCell>
                   </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {gate.diff.map((item) => (
-                    <TableRow key={item.caseId}>
-                      <TableCell title={item.caseId}>
-                        {item.caseId.slice(0, 8)}
-                      </TableCell>
-                      <TableCell>{diff[item.status]}</TableCell>
-                      <TableCell>{pct(item.baselineScore)}</TableCell>
-                      <TableCell>{pct(item.candidateScore)}</TableCell>
-                      <TableCell>{pct(item.delta)}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                ))}
+              </SimpleTable>
             ) : null}
             {data.results.length > 0 && (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>用例 · 版本</TableHead>
-                    <TableHead>结果</TableHead>
-                    <TableHead>各项得分</TableHead>
-                    <TableHead>Token</TableHead>
+              <SimpleTable
+                headers={["用例 · 版本", "结果", "各项得分", "Token"]}
+              >
+                {data.results.map((item) => (
+                  <TableRow key={item.caseId}>
+                    <TableCell title={item.caseId}>
+                      {item.caseId.slice(0, 8)} · {item.caseVersion}
+                    </TableCell>
+                    <TableCell>{item.passed ? "通过" : "未通过"}</TableCell>
+                    <TableCell>
+                      {Object.entries(item.scores).map(([name, score]) => (
+                        <p key={name}>
+                          {name} {pct(score)}
+                        </p>
+                      ))}
+                    </TableCell>
+                    <TableCell>{item.totalTokens}</TableCell>
                   </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {data.results.map((item) => (
-                    <TableRow key={item.caseId}>
-                      <TableCell title={item.caseId}>
-                        {item.caseId.slice(0, 8)} · {item.caseVersion}
-                      </TableCell>
-                      <TableCell>{item.passed ? "通过" : "未通过"}</TableCell>
-                      <TableCell>
-                        {Object.entries(item.scores).map(([name, score]) => (
-                          <p key={name}>
-                            {name} {pct(score)}
-                          </p>
-                        ))}
-                      </TableCell>
-                      <TableCell>{item.totalTokens}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                ))}
+              </SimpleTable>
             )}
           </div>
         )}

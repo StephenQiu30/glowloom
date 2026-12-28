@@ -40,6 +40,8 @@ import {
   ReadState,
   CopyValue,
   useInsightIdentity,
+  RecordDetails,
+  RecordFields,
 } from "@/components/insights/shared";
 import {
   TableFilters,
@@ -169,7 +171,7 @@ function LogDetail({
       }}
     >
       <SheetContent
-        className="insights-detail"
+        className="overflow-y-auto"
         onCloseAutoFocus={(e) => {
           e.preventDefault();
           focus.current?.focus();
@@ -179,7 +181,7 @@ function LogDetail({
           <SheetTitle>日志详情</SheetTitle>
           <SheetDescription className="sr-only">安全诊断字段</SheetDescription>
         </SheetHeader>
-        <div className="insights-detail-content">
+        <RecordDetails>
           {read.error ? (
             <ReadState error={read.error} retry={read.refresh} />
           ) : d ? (
@@ -187,7 +189,7 @@ function LogDetail({
               <Badge variant="secondary">
                 {statusName[d.record.level] ?? d.record.level}
               </Badge>
-              <dl>
+              <RecordFields>
                 <dt>时间（上海）</dt>
                 <dd>{timestamp(d.record.timestamp)}</dd>
                 <dt>服务 / 角色</dt>
@@ -212,12 +214,12 @@ function LogDetail({
                 <CopyValue label="请求 ID" value={d.record.request_id} />
                 <CopyValue label="追踪 ID" value={d.record.trace_id ?? ""} />
                 <CopyValue label="发布标识" value={d.record.release} />
-              </dl>
+              </RecordFields>
             </>
           ) : (
             <Loading />
           )}
-        </div>
+        </RecordDetails>
       </SheetContent>
     </Sheet>
   );
@@ -299,8 +301,9 @@ function Logs({
           {checks.actions}
           <div className="min-w-0 shrink-0">
             {d.items.length ? (
-              <div className="insights-table">
+              <div className="min-w-0">
                 <DataTable
+                  wrapCells
                   label="诊断日志"
                   data={d.items}
                   getRowId={(item) => String(item.id)}

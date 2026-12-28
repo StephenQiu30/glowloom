@@ -1,4 +1,5 @@
 "use client";
+import { ListSearch } from "@/components/layout/list-filters";
 import {
   DataTable,
   type DataTableColumn,
@@ -10,16 +11,11 @@ import { isPlatformAdmin } from "@/components/auth/platform-role";
 import { SelectionToolbar } from "@/components/governance/admin-layout";
 import { usePageSelection } from "@/components/governance/use-page-selection";
 import { IconAction } from "@/components/ui/icon-action";
-import { Search, Plus, Eye, Pencil, FunnelX } from "lucide-react";
+import { Plus, Eye, Pencil, FunnelX } from "lucide-react";
 
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { ListPagination } from "@/components/layout/list-pagination";
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupButton,
-  InputGroupInput,
-} from "@/components/ui/input-group";
+
 import { useMemo, useRef, useState } from "react";
 import useSWR from "swr";
 import { listPlatformNotifications } from "@/api/notifications";
@@ -163,27 +159,14 @@ export function AnnouncementList() {
                   setCursors([undefined]);
                 }}
               >
-                <InputGroup className="w-44 sm:w-52">
-                  <InputGroupInput
-                    ref={searchInput}
-                    type="search"
-                    autoComplete="off"
-                    aria-label="搜索通知"
-                    placeholder={mobile ? "搜索" : "搜索通知标题"}
-                    value={query}
-                    onChange={(event) => setQuery(event.target.value)}
-                  />
-                  <InputGroupAddon align="inline-end">
-                    <InputGroupButton
-                      type="submit"
-                      size="icon-xs"
-                      aria-label="搜索通知标题"
-                      title="搜索通知标题"
-                    >
-                      <Search />
-                    </InputGroupButton>
-                  </InputGroupAddon>
-                </InputGroup>
+                <ListSearch
+                  submitLabel="搜索通知标题"
+                  ref={searchInput}
+                  aria-label="搜索通知"
+                  placeholder={mobile ? "搜索" : "搜索通知标题"}
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                />
                 {!mobile && (
                   <FieldGroup className="w-28 shrink-0 [&_[data-slot=field-label]]:sr-only">
                     {statusFilter}

@@ -1,4 +1,5 @@
 "use client";
+import { ListSearch } from "@/components/layout/list-filters";
 import {
   DataTable,
   type DataTableColumn,
@@ -7,8 +8,7 @@ import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { SelectionToolbar } from "@/components/governance/admin-layout";
 import { usePageSelection } from "@/components/governance/use-page-selection";
 import { IconAction } from "@/components/ui/icon-action";
-import { Input } from "@/components/ui/input";
-import { Eye, RefreshCw, Search } from "lucide-react";
+import { Eye, RefreshCw } from "lucide-react";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { ListPagination } from "@/components/layout/list-pagination";
 import { useMemo, useState, useRef } from "react";
@@ -30,6 +30,8 @@ import {
   ReadState,
   CopyValue,
   useInsightIdentity,
+  RecordDetails,
+  RecordFields,
 } from "@/components/insights/shared";
 import {
   TableFilters,
@@ -68,7 +70,7 @@ function SafeDiff({ value }: { value: API.SecurityEventView["safe_diff"] }) {
       ]}
     />
   ) : (
-    <p className="insights-note">暂无变更摘要</p>
+    <p className="text-xs text-muted-foreground">暂无变更摘要</p>
   );
 }
 function Events() {
@@ -135,7 +137,7 @@ function Events() {
         filters={
           <>
             <form
-              className="flex items-center gap-2"
+              className="min-w-0"
               onSubmit={(event) => {
                 event.preventDefault();
                 const next: Record<string, string> = {
@@ -146,18 +148,15 @@ function Events() {
                 applyFilters(next);
               }}
             >
-              <Input
-                className="w-44 sm:w-52"
-                type="search"
-                autoComplete="off"
+              <ListSearch
                 aria-label="搜索操作代码"
                 placeholder="搜索操作代码"
                 value={draft.action ?? ""}
                 onChange={(event) =>
                   setDraft({ ...draft, action: event.target.value })
                 }
+                submitLabel="查询审计事件"
               />
-              <IconAction type="submit" icon={Search} label="查询审计事件" />
             </form>
             <TableFilters
               fields={fields}
@@ -189,8 +188,9 @@ function Events() {
           {checks.actions}
           <div className="min-w-0 shrink-0">
             {d.items.length ? (
-              <div className="insights-table">
+              <div className="min-w-0">
                 <DataTable
+                  wrapCells
                   label="安全事件"
                   data={d.items}
                   getRowId={(item) => String(item.id)}
@@ -303,7 +303,7 @@ function Events() {
         }}
       >
         <SheetContent
-          className="insights-detail"
+          className="overflow-y-auto"
           onCloseAutoFocus={(e) => {
             e.preventDefault();
             focus.current?.focus();
@@ -316,8 +316,8 @@ function Events() {
             </SheetDescription>
           </SheetHeader>
           {show ? (
-            <div className="insights-detail-content">
-              <dl>
+            <RecordDetails>
+              <RecordFields>
                 <dt>时间（上海）</dt>
                 <dd>{timestamp(show.created_at)}</dd>
                 <dt>操作 / 结果</dt>
@@ -331,11 +331,11 @@ function Events() {
                 <CopyValue label="团队" value={show.team_id} />
                 <CopyValue label="请求 ID" value={show.request_id} />
                 <CopyValue label="事件 ID" value={show.id} />
-              </dl>
+              </RecordFields>
               <Panel title="安全变更摘要">
                 <SafeDiff value={show.safe_diff} />
               </Panel>
-            </div>
+            </RecordDetails>
           ) : null}
         </SheetContent>
       </Sheet>

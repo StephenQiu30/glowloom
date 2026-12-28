@@ -1,11 +1,11 @@
 "use client";
+import { ListSearch } from "@/components/layout/list-filters";
 import { ListPagination } from "@/components/layout/list-pagination";
 import { IconAction } from "@/components/ui/icon-action";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  Search,
   Link2,
   Download,
   RefreshCw,
@@ -28,7 +28,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "@/components/feedback/notification";
@@ -290,7 +289,7 @@ function Workspace({
             filters={
               <>
                 <form
-                  className="flex items-center gap-2"
+                  className="min-w-0"
                   onSubmit={(e) => {
                     e.preventDefault();
                     const id = lookup.trim();
@@ -311,20 +310,13 @@ function Workspace({
                     open(id ? { ...range, lookup: id } : range);
                   }}
                 >
-                  <Input
+                  <ListSearch
                     className="w-44 sm:w-72"
-                    type="search"
-                    autoComplete="off"
                     aria-label="任务、请求、运行、尝试或追踪编号"
                     placeholder="输入任务、请求、运行、尝试或追踪编号"
                     value={lookup}
                     onChange={(e) => setLookup(e.target.value)}
-                  />
-                  <IconAction
-                    type="submit"
-                    variant="outline"
-                    icon={Search}
-                    label="定位"
+                    submitLabel="定位"
                   />
                 </form>
                 {data?.role !== "support" && (

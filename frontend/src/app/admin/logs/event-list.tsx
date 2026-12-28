@@ -1,3 +1,4 @@
+import { RecordDetails, RecordFields } from "@/components/insights/shared";
 import {
   DataTable,
   type DataTableColumn,
@@ -60,8 +61,9 @@ export function EventList({
     [],
   );
   return (
-    <div className="insights-table">
+    <div className="min-w-0">
       <DataTable
+        wrapCells
         label={timeline ? "关联事件" : "日志事件"}
         data={items}
         getRowId={(event) => String(event.seq)}
@@ -117,7 +119,7 @@ export function EventList({
         onOpenChange={(open) => !open && setSelected(null)}
       >
         <SheetContent
-          className="insights-detail"
+          className="overflow-y-auto"
           onCloseAutoFocus={(event) => {
             if (focus.current?.isConnected) {
               event.preventDefault();
@@ -133,8 +135,8 @@ export function EventList({
             </SheetDescription>
           </SheetHeader>
           {detail && (
-            <div className="insights-detail-content">
-              <dl>
+            <RecordDetails>
+              <RecordFields>
                 <dt>时间（上海）</dt>
                 <dd>{formatTime(detail.occurred_at)}</dd>
                 {[
@@ -189,8 +191,8 @@ export function EventList({
                     <dd>{detail.duration_ms} ms</dd>
                   </>
                 )}
-              </dl>
-            </div>
+              </RecordFields>
+            </RecordDetails>
           )}
         </SheetContent>
       </Sheet>

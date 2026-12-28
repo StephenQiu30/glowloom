@@ -1,8 +1,12 @@
 "use client";
+import {
+  ListSearch,
+  ListFilterActions,
+  ListFilterSelect,
+} from "@/components/layout/list-filters";
 import { Toolbar } from "@/components/ui/toolbar";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { PageToolPanel } from "@/components/layout/page-tool-panel";
-import { ButtonGroup } from "@/components/ui/button-group";
 import { requiresPlatformAdmin } from "@/components/layout/routes";
 import {
   isPlatformAdmin,
@@ -11,9 +15,6 @@ import {
 import { SelectionToolbar } from "@/components/governance/admin-layout";
 import { IconAction } from "@/components/ui/icon-action";
 import {
-  Search,
-  FunnelX,
-  SlidersHorizontal,
   RefreshCw,
   Eye,
   ChartColumn,
@@ -44,11 +45,7 @@ import { userBatchAction } from "@/components/governance/batch-actions";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { ColumnMenu } from "@/components/governance/column-menu";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
+import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
 import { useIsMobile } from "@/hooks/use-mobile";
 
 import {
@@ -348,10 +345,8 @@ function UserAdministration() {
               }}
             >
               <Toolbar className="flex-wrap">
-                <Input
+                <ListSearch
                   className="grow basis-44 sm:max-w-52"
-                  type="search"
-                  autoComplete="off"
                   disabled={locked}
                   aria-label="搜索用户邮箱或显示名"
                   value={query}
@@ -359,82 +354,48 @@ function UserAdministration() {
                   placeholder="邮箱或显示名"
                   maxLength={100}
                 />
-                <Select
+                <ListFilterSelect
+                  label="用户状态筛选"
                   disabled={locked}
                   value={status || "all"}
                   onValueChange={(value) =>
                     setStatus(value === "all" ? "" : value)
                   }
                 >
-                  <SelectTrigger aria-label="用户状态筛选">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectGroup>
-                      <SelectItem value="all">全部状态</SelectItem>
-                      <SelectItem value="active">启用</SelectItem>
-                      <SelectItem value="disabled">禁用</SelectItem>
-                      <SelectItem value="deleted">已注销</SelectItem>
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
-                <Select
+                  <SelectItem value="all">全部状态</SelectItem>
+                  <SelectItem value="active">启用</SelectItem>
+                  <SelectItem value="disabled">禁用</SelectItem>
+                  <SelectItem value="deleted">已注销</SelectItem>
+                </ListFilterSelect>
+                <ListFilterSelect
+                  label="平台角色筛选"
                   disabled={locked}
                   value={role || "all"}
                   onValueChange={(value) =>
                     setRole(value === "all" ? "" : value)
                   }
                 >
-                  <SelectTrigger aria-label="平台角色筛选">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectGroup>
-                      <SelectItem value="all">全部角色</SelectItem>
-                      <SelectItem value="creator">创作者</SelectItem>
-                      <SelectItem value={PLATFORM_ADMIN_ROLE}>
-                        平台管理员
-                      </SelectItem>
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
-                <ButtonGroup aria-label="筛选操作">
-                  <CollapsibleTrigger asChild>
-                    <IconAction
-                      icon={SlidersHorizontal}
-                      label={`${advanced ? "收起更多筛选" : "更多筛选"}${!advanced && appliedAdvancedCount ? `（${appliedAdvancedCount}）` : ""}`}
-                      variant={
-                        advanced || appliedAdvancedCount
-                          ? "secondary"
-                          : "outline"
-                      }
-                    />
-                  </CollapsibleTrigger>
-                  <IconAction
-                    type="submit"
-                    variant="outline"
-                    disabled={locked}
-                    icon={Search}
-                    label="查询"
-                  />
-                  <IconAction
-                    type="button"
-                    variant="outline"
-                    disabled={locked}
-                    onClick={() => {
-                      setQuery(defaultFilters.search);
-                      setStatus(defaultFilters.status);
-                      setRole(defaultFilters.platform_role);
-                      setVerified("");
-                      setFrom("");
-                      setTo("");
-                      setOrder(defaultFilters.order);
-                      applyFilters({ ...defaultFilters });
-                    }}
-                    icon={FunnelX}
-                    label="重置筛选"
-                  />
-                </ButtonGroup>
+                  <SelectItem value="all">全部角色</SelectItem>
+                  <SelectItem value="creator">创作者</SelectItem>
+                  <SelectItem value={PLATFORM_ADMIN_ROLE}>
+                    平台管理员
+                  </SelectItem>
+                </ListFilterSelect>
+                <ListFilterActions
+                  expanded={advanced}
+                  count={appliedAdvancedCount}
+                  disabled={locked}
+                  onReset={() => {
+                    setQuery(defaultFilters.search);
+                    setStatus(defaultFilters.status);
+                    setRole(defaultFilters.platform_role);
+                    setVerified("");
+                    setFrom("");
+                    setTo("");
+                    setOrder(defaultFilters.order);
+                    applyFilters({ ...defaultFilters });
+                  }}
+                />
               </Toolbar>
               {filterError && <p role="alert">{filterError}</p>}
               <CollapsibleContent className="flex flex-col gap-3">

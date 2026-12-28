@@ -1,4 +1,5 @@
 "use client";
+import { ListSearch } from "@/components/layout/list-filters";
 import { DataTable } from "@/components/layout/data-table";
 
 import Link from "next/link";
@@ -21,7 +22,6 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { DEFAULT_PAGE_SIZE, paginationRange } from "@/lib/pagination";
 import { getSessionGeneration, RequestError } from "@/lib/request";
@@ -256,10 +256,7 @@ function CreditAccountFilters({
         onApply({ query: query.trim(), days });
       }}
     >
-      <Input
-        className="w-44 sm:w-52"
-        type="search"
-        autoComplete="off"
+      <ListSearch
         aria-label="搜索用户积分账户"
         placeholder="姓名、邮箱或用户编号"
         maxLength={100}

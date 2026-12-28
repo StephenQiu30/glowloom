@@ -180,3 +180,18 @@ export function CopyValue({ label, value }: { label: string; value: string }) {
     </div>
   );
 }
+
+export function RecordDetails({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-5 px-4 pb-6 md:px-6">
+      {children}
+    </div>
+  );
+}
+export function RecordFields({ children }: { children: ReactNode }) {
+  return (
+    <dl className="grid min-w-0 gap-1.5 [&_dd]:wrap-anywhere [&_dt]:text-xs [&_dt]:text-muted-foreground">
+      {children}
+    </dl>
+  );
+}

@@ -1,5 +1,6 @@
 "use client";
 
+import { SimpleTable } from "@/components/layout/simple-table";
 import { useRef, useState } from "react";
 import useSWR from "swr";
 import {
@@ -33,14 +34,7 @@ import {
   NativeSelect,
   NativeSelectOption,
 } from "@/components/ui/native-select";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { TableCell, TableRow } from "@/components/ui/table";
 import { readErrorMessage } from "@/lib/read-error";
 import { QueryState } from "./common";
 import { CaptureForm, CaseForm, DatasetForm } from "./eval-dataset-forms";
@@ -191,48 +185,38 @@ export function EvalsPanel() {
             {samples.error || !samples.data ? (
               <QueryState error={samples.error} retry={samples.mutate} />
             ) : samples.data.items.length ? (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>用例</TableHead>
-                    <TableHead>版本</TableHead>
-                    <TableHead>状态</TableHead>
-                    <TableHead>操作</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {samples.data.items.map((item) => {
-                    const captured = item.sourceType === "captured_from_run";
-                    return (
-                      <TableRow key={item.id}>
-                        <TableCell>{item.title}</TableCell>
-                        <TableCell>{item.version}</TableCell>
-                        <TableCell>
-                          {captured ? "待审核" : item.active ? "启用" : "停用"}
-                        </TableCell>
-                        <TableCell>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() =>
-                              setEditor({ kind: "用例", sample: item })
-                            }
-                          >
-                            {captured ? "审核样本" : "编辑用例"}
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => remove("用例", item.id, item.title)}
-                          >
-                            删除
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
+              <SimpleTable headers={["用例", "版本", "状态", "操作"]}>
+                {samples.data.items.map((item) => {
+                  const captured = item.sourceType === "captured_from_run";
+                  return (
+                    <TableRow key={item.id}>
+                      <TableCell>{item.title}</TableCell>
+                      <TableCell>{item.version}</TableCell>
+                      <TableCell>
+                        {captured ? "待审核" : item.active ? "启用" : "停用"}
+                      </TableCell>
+                      <TableCell>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() =>
+                            setEditor({ kind: "用例", sample: item })
+                          }
+                        >
+                          {captured ? "审核样本" : "编辑用例"}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => remove("用例", item.id, item.title)}
+                        >
+                          删除
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </SimpleTable>
             ) : (
               <p className="text-sm text-muted-foreground">暂无用例</p>
             )}

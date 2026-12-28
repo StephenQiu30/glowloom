@@ -1,10 +1,11 @@
 "use client";
 
+import { ListSearch } from "@/components/layout/list-filters";
 import { ListPagination } from "@/components/layout/list-pagination";
 import { useListPage } from "@/components/layout/use-list-page";
 
 import { useMemo, useRef, useState } from "react";
-import { ArrowLeft, ChevronDown, Plus, Search, Zap } from "lucide-react";
+import { ArrowLeft, ChevronDown, Plus, Zap } from "lucide-react";
 import { toast } from "@/components/feedback/notification";
 import { modelBrand, ProviderLogo } from "@/components/providers/provider-logo";
 import { Badge } from "@/components/ui/badge";
@@ -45,11 +46,7 @@ import {
   EmptyTitle,
   EmptyDescription,
 } from "@/components/ui/empty";
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-} from "@/components/ui/input-group";
+
 import {
   Item,
   ItemContent,
@@ -132,18 +129,13 @@ function CatalogFilters<T extends string>({
 }) {
   return (
     <div className="flex min-w-0 shrink-0 flex-wrap items-center gap-3">
-      <InputGroup className="min-w-0 flex-[1_1_14rem]">
-        <InputGroupInput
-          type="search"
-          aria-label={label}
-          placeholder={label}
-          value={search}
-          onChange={(e) => onSearch(e.target.value)}
-        />
-        <InputGroupAddon>
-          <Search aria-hidden />
-        </InputGroupAddon>
-      </InputGroup>
+      <ListSearch
+        className="min-w-0 flex-[1_1_14rem]"
+        aria-label={label}
+        placeholder={label}
+        value={search}
+        onChange={(e) => onSearch(e.target.value)}
+      />
       <ToggleGroup
         type="single"
         size="sm"

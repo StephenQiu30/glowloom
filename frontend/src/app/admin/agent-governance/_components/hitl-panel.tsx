@@ -1,4 +1,5 @@
 "use client";
+import { SimpleTable } from "@/components/layout/simple-table";
 import { useState } from "react";
 import useSWR from "swr";
 import {
@@ -17,14 +18,7 @@ import {
   NativeSelect,
   NativeSelectOption,
 } from "@/components/ui/native-select";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { TableCell, TableRow } from "@/components/ui/table";
 import { date, pct, QueryState, SaveForm, TextField, value } from "./common";
 
 const states = {
@@ -78,30 +72,21 @@ function Review({ projectId, runId }: { projectId: string; runId: string }) {
           : "暂无可核对的账务记录"}
       </p>
       {data.decisions.length ? (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>修订</TableHead>
-              <TableHead>用户决定</TableHead>
-              <TableHead>投递</TableHead>
-              <TableHead>执行修订</TableHead>
-              <TableHead>业务确认</TableHead>
+        <SimpleTable
+          headers={["修订", "用户决定", "投递", "执行修订", "业务确认"]}
+        >
+          {data.decisions.map((d) => (
+            <TableRow key={d.id}>
+              <TableCell>{d.revision}</TableCell>
+              <TableCell>{actions[d.action]}</TableCell>
+              <TableCell>{delivery[d.delivery]}</TableCell>
+              <TableCell>{d.executionRevision ?? "—"}</TableCell>
+              <TableCell>
+                {d.confirmation ? receipt[d.confirmation] : "—"}
+              </TableCell>
             </TableRow>
-          </TableHeader>
-          <TableBody>
-            {data.decisions.map((d) => (
-              <TableRow key={d.id}>
-                <TableCell>{d.revision}</TableCell>
-                <TableCell>{actions[d.action]}</TableCell>
-                <TableCell>{delivery[d.delivery]}</TableCell>
-                <TableCell>{d.executionRevision ?? "—"}</TableCell>
-                <TableCell>
-                  {d.confirmation ? receipt[d.confirmation] : "—"}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+          ))}
+        </SimpleTable>
       ) : (
         <p>本轮暂无业务决定</p>
       )}
@@ -248,30 +233,21 @@ function Records({ projectId }: { projectId: string }) {
         {error || !data ? (
           <QueryState error={error} retry={mutate} />
         ) : data.items.length ? (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                {["时间", "请求", "状态", "回复", "运行 ID"].map((n) => (
-                  <TableHead key={n}>{n}</TableHead>
-                ))}
+          <SimpleTable headers={["时间", "请求", "状态", "回复", "运行 ID"]}>
+            {data.items.map((row) => (
+              <TableRow key={row.id}>
+                <TableCell>{date(row.createdAt)}</TableCell>
+                <TableCell>{row.title}</TableCell>
+                <TableCell>{states[row.status]}</TableCell>
+                <TableCell>
+                  {actions[row.resolutionAction ?? ""] ?? "—"}
+                </TableCell>
+                <TableCell className="font-mono text-xs select-all">
+                  {row.runId}
+                </TableCell>
               </TableRow>
-            </TableHeader>
-            <TableBody>
-              {data.items.map((row) => (
-                <TableRow key={row.id}>
-                  <TableCell>{date(row.createdAt)}</TableCell>
-                  <TableCell>{row.title}</TableCell>
-                  <TableCell>{states[row.status]}</TableCell>
-                  <TableCell>
-                    {actions[row.resolutionAction ?? ""] ?? "—"}
-                  </TableCell>
-                  <TableCell className="font-mono text-xs select-all">
-                    {row.runId}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+            ))}
+          </SimpleTable>
         ) : (
           <p className="text-sm text-muted-foreground">暂无介入记录</p>
         )}

@@ -1,5 +1,6 @@
 "use client";
 
+import { SimpleTable } from "@/components/layout/simple-table";
 import { useState } from "react";
 import useSWR from "swr";
 import {
@@ -10,14 +11,7 @@ import { AdminHeading } from "@/components/governance/admin-layout";
 import { Metric, Panel } from "@/components/insights/shared";
 import { isProjectID } from "@/components/projects/project";
 import { Button } from "@/components/ui/button";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { TableCell, TableRow } from "@/components/ui/table";
 import { date, QueryState, TextField, value } from "./common";
 
 const failures: Record<string, string> = {
@@ -140,30 +134,21 @@ export function MemoryPanel() {
       </div>
       <Panel title="最近的上下文用量">
         {data.recentManifestSamples.length ? (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                {["时间", "模型", "预估输入 Token", "证据引用", "建议压缩"].map(
-                  (s) => (
-                    <TableHead key={s}>{s}</TableHead>
-                  ),
-                )}
+          <SimpleTable
+            headers={["时间", "模型", "预估输入 Token", "证据引用", "建议压缩"]}
+          >
+            {data.recentManifestSamples.map((sample, index) => (
+              <TableRow key={index}>
+                <TableCell>{date(sample.createdAt)}</TableCell>
+                <TableCell>{sample.modelKey}</TableCell>
+                <TableCell>{sample.estimatedInputTokens}</TableCell>
+                <TableCell>{sample.evidenceCitations}</TableCell>
+                <TableCell>
+                  {sample.compactionRecommended ? "是" : "否"}
+                </TableCell>
               </TableRow>
-            </TableHeader>
-            <TableBody>
-              {data.recentManifestSamples.map((sample, index) => (
-                <TableRow key={index}>
-                  <TableCell>{date(sample.createdAt)}</TableCell>
-                  <TableCell>{sample.modelKey}</TableCell>
-                  <TableCell>{sample.estimatedInputTokens}</TableCell>
-                  <TableCell>{sample.evidenceCitations}</TableCell>
-                  <TableCell>
-                    {sample.compactionRecommended ? "是" : "否"}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+            ))}
+          </SimpleTable>
         ) : (
           <p className="text-sm text-muted-foreground">暂无记录</p>
         )}

@@ -1,5 +1,6 @@
 "use client";
 
+import { ListSearch } from "@/components/layout/list-filters";
 import { useRef, useState } from "react";
 import { ClipboardCheck, Copy } from "lucide-react";
 import {
@@ -13,7 +14,6 @@ import {
   NativeSelect,
   NativeSelectOption,
 } from "@/components/ui/native-select";
-import { Input } from "@/components/ui/input";
 import { DataTable } from "@/components/layout/data-table";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { SelectionBar } from "@/components/governance/admin-layout";
@@ -124,15 +124,12 @@ export function CreditGrants({
               setQuery(draft.trim());
             }}
           >
-            <Input
+            <ListSearch
               ref={search}
-              type="search"
-              autoComplete="off"
               aria-label="搜索发放单"
               placeholder="受款空间、发放单号或凭据"
               maxLength={120}
               value={draft}
-              className="w-44 sm:w-52"
               onChange={(e) => setDraft(e.target.value)}
             />
             <NativeSelect

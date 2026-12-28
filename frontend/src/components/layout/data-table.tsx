@@ -45,6 +45,7 @@ type Props<TData extends RowData> = {
   label: string;
   getRowId?: (row: TData) => string;
   loading?: boolean;
+  wrapCells?: boolean;
   columnVisibility?: Record<string, boolean>;
   emptyTitle?: string;
   selection?: {
@@ -72,6 +73,7 @@ export function DataTable<TData extends RowData>({
   label,
   getRowId = (row) => String((row as { id: string | number }).id),
   loading = false,
+  wrapCells = false,
   columnVisibility,
   emptyTitle = "暂无记录",
   selection,
@@ -198,6 +200,7 @@ export function DataTable<TData extends RowData>({
                     key={cell.id}
                     className={cn(
                       "first:pl-0 last:pr-0",
+                      wrapCells && "max-w-64 wrap-anywhere whitespace-normal",
                       columnClass(cell.column.columnDef.meta, "cell"),
                     )}
                   >

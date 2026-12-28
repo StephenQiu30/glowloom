@@ -1,21 +1,16 @@
 "use client";
+import {
+  ListSearch,
+  ListFilterActions,
+  ListFilterSelect,
+} from "@/components/layout/list-filters";
 import { Toolbar } from "@/components/ui/toolbar";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { Separator } from "@/components/ui/separator";
-import { ButtonGroup } from "@/components/ui/button-group";
 import { requiresPlatformAdmin } from "@/components/layout/routes";
 import { isPlatformAdmin } from "@/components/auth/platform-role";
 import { IconAction } from "@/components/ui/icon-action";
-import {
-  Eye,
-  Pencil,
-  Search,
-  FunnelX,
-  SlidersHorizontal,
-  RefreshCw,
-  CircleCheck,
-  Ban,
-} from "lucide-react";
+import { Eye, Pencil, RefreshCw, CircleCheck, Ban } from "lucide-react";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { ContentState } from "@/components/layout/content-state";
 import { readErrorMessage } from "@/lib/read-error";
@@ -494,6 +489,7 @@ function TeamAdministration() {
     <div className="admin-page">
       <h1 className="sr-only">平台团队</h1>
       <PageActionToolbar
+        label="团队管理工具栏"
         filters={
           <Collapsible asChild open={advanced} onOpenChange={setAdvanced}>
             <form
@@ -528,10 +524,8 @@ function TeamAdministration() {
               }}
             >
               <Toolbar className="flex-wrap">
-                <Input
+                <ListSearch
                   name="search"
-                  type="search"
-                  autoComplete="off"
                   defaultValue={filters.search}
                   ref={searchInput}
                   aria-label="搜索团队名称"
@@ -539,58 +533,27 @@ function TeamAdministration() {
                   className="grow basis-44 sm:max-w-52"
                   disabled={locked}
                 />
-                <Select
+                <ListFilterSelect
+                  label="团队状态"
                   name="status"
                   disabled={locked}
                   value={filterStatus}
                   onValueChange={setFilterStatus}
                 >
-                  <SelectTrigger aria-label="团队状态">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectGroup>
-                      <SelectItem value="all">全部状态</SelectItem>
-                      {Object.entries(statusLabels).map(([k, v]) => (
-                        <SelectItem key={k} value={k}>
-                          {v}
-                        </SelectItem>
-                      ))}
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
+                  <SelectItem value="all">全部状态</SelectItem>
+                  {Object.entries(statusLabels).map(([k, v]) => (
+                    <SelectItem key={k} value={k}>
+                      {v}
+                    </SelectItem>
+                  ))}
+                </ListFilterSelect>
 
-                <ButtonGroup aria-label="筛选操作">
-                  <CollapsibleTrigger asChild>
-                    <IconAction
-                      icon={SlidersHorizontal}
-                      label={
-                        advanced
-                          ? "收起筛选"
-                          : `更多筛选${appliedAdvancedCount ? `（${appliedAdvancedCount}）` : ""}`
-                      }
-                      variant={
-                        advanced || appliedAdvancedCount
-                          ? "secondary"
-                          : "outline"
-                      }
-                    />
-                  </CollapsibleTrigger>
-                  <IconAction
-                    variant="outline"
-                    disabled={locked}
-                    icon={Search}
-                    label="查询"
-                    type="submit"
-                  />
-                  <IconAction
-                    type="reset"
-                    variant="outline"
-                    disabled={locked}
-                    icon={FunnelX}
-                    label="重置筛选"
-                  />
-                </ButtonGroup>
+                <ListFilterActions
+                  expanded={advanced}
+                  count={appliedAdvancedCount}
+                  disabled={locked}
+                  collapseLabel="收起筛选"
+                />
               </Toolbar>
               <CollapsibleContent
                 forceMount
@@ -651,8 +614,7 @@ function TeamAdministration() {
             </form>
           </Collapsible>
         }
-      />
-      <PageActionToolbar label="团队管理工具栏" local={mobile}>
+      >
         <TeamCreationPolicy
           reload={reload}
           locked={locked}

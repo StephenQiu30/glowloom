@@ -1,5 +1,6 @@
 "use client";
 
+import { ListSearch } from "@/components/layout/list-filters";
 import { useMemo, useRef, useState } from "react";
 import { DEFAULT_PAGE_SIZE, type PageSize } from "@/lib/pagination";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -11,7 +12,6 @@ import {
   Layers,
   Plus,
   RefreshCw,
-  Search,
   Settings2,
   Trash2,
 } from "lucide-react";
@@ -49,11 +49,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
-import {
-  InputGroup,
-  InputGroupInput,
-  InputGroupAddon,
-} from "@/components/ui/input-group";
+
 import {
   Select,
   SelectContent,
@@ -346,21 +342,16 @@ export function UnifiedGatewayConsole({
 
   const modelFilters = (
     <>
-      <InputGroup className="max-w-xs min-w-0 flex-1">
-        <InputGroupInput
-          type="search"
-          aria-label="搜索模型名称、统一 ID 或供应商"
-          placeholder="搜索模型名称、统一 ID 或供应商"
-          value={search}
-          onChange={(e) => {
-            setPage(1);
-            setSearch(e.target.value);
-          }}
-        />
-        <InputGroupAddon>
-          <Search aria-hidden />
-        </InputGroupAddon>
-      </InputGroup>
+      <ListSearch
+        className="max-w-xs min-w-0 flex-1"
+        aria-label="搜索模型名称、统一 ID 或供应商"
+        placeholder="搜索模型名称、统一 ID 或供应商"
+        value={search}
+        onChange={(e) => {
+          setPage(1);
+          setSearch(e.target.value);
+        }}
+      />
       <Select
         value={capFilter}
         onValueChange={(v) => {
@@ -394,18 +385,13 @@ export function UnifiedGatewayConsole({
           <PageActionToolbar
             label="供应商管理工具栏"
             filters={
-              <InputGroup className="max-w-xs min-w-0 flex-1">
-                <InputGroupInput
-                  type="search"
-                  aria-label="搜索供应商名称或接口地址"
-                  placeholder="搜索供应商名称或接口地址"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                />
-                <InputGroupAddon>
-                  <Search aria-hidden />
-                </InputGroupAddon>
-              </InputGroup>
+              <ListSearch
+                className="max-w-xs min-w-0 flex-1"
+                aria-label="搜索供应商名称或接口地址"
+                placeholder="搜索供应商名称或接口地址"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
             }
           >
             <Button
