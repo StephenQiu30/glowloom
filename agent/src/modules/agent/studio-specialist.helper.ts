@@ -3,13 +3,12 @@ import type {PiSubAgentAssignment} from '../pi/pi-runtime.types.js';
 import {z} from 'zod';
 import type {DomainExpert} from '../skill/skill-domains.loader.js';
 
-type Specialist = DomainExpert & {stages: number[]; skills: string[]};
+type Specialist = DomainExpert & {stages: number[]};
 export const studioSpecialists: readonly Specialist[] = [
   {
     id: 'studio-script',
     role: 'scriptwriter',
     stages: [1, 2],
-    skills: ['project-evidence-review', 'drama-scene-assets'],
     instructions:
       '按集场和原句核对分集边界、事件、人物和道具。区分出镜、声音、提及和未核内容，列出未归集的原文。',
   },
@@ -17,7 +16,6 @@ export const studioSpecialists: readonly Specialist[] = [
     id: 'studio-art',
     role: 'asset_director',
     stages: [2],
-    skills: ['short-drama-assets', 'character-refs', 'novel-art'],
     instructions:
       '核对角色、场景、道具和造型的采用版本，列出缺图、复用范围与冲突。',
   },
@@ -25,12 +23,6 @@ export const studioSpecialists: readonly Specialist[] = [
     id: 'studio-board',
     role: 'production',
     stages: [3],
-    skills: [
-      'drama-scene-shots',
-      'drama-shot-list',
-      'short-drama-storyboard',
-      'novel-storyboard',
-    ],
     instructions:
       '按指定交付格式拆镜，保留场次、角色、道具和原句依据，逐镜说明景别、动作与衔接。',
   },
@@ -38,14 +30,12 @@ export const studioSpecialists: readonly Specialist[] = [
     id: 'studio-continuity',
     role: 'continuity_reviewer',
     stages: [2, 3, 4, 5],
-    skills: ['episode-continuity-review', 'episode-hook-review'],
     instructions: '独立检查跨集连戏和悬念兑现，列明冲突依据与未核范围。',
   },
   {
     id: 'studio-development',
     role: 'scriptwriter',
     stages: [1],
-    skills: ['short-drama-develop', 'short-drama-breakdown'],
     instructions:
       '按目标受众与制作限制比较选题、核心冲突和开场钩子，已确认方向直接沿用。',
   },
@@ -53,15 +43,6 @@ export const studioSpecialists: readonly Specialist[] = [
     id: 'studio-writing',
     role: 'scriptwriter',
     stages: [1],
-    skills: [
-      'short-drama-write',
-      'short-drama-novel-analyze',
-      'novel-outline',
-      'novel-script',
-      'sw-dialogue',
-      'sw-character-bio',
-      'em-outline-to-script',
-    ],
     instructions:
       '按已采用设定和改编范围交付大纲、人物小传或正文，明确标出增写和待确认的改动。',
   },
@@ -69,11 +50,6 @@ export const studioSpecialists: readonly Specialist[] = [
     id: 'studio-generation',
     role: 'production',
     stages: [4],
-    skills: [
-      'short-drama-image-prompts',
-      'short-drama-video-prompts',
-      'short-drama-produce',
-    ],
     instructions:
       '对选定镜头和参考版本准备图像或视频提示词与生成清单，标出缺项，报价与任务状态只认业务回执。',
   },
@@ -81,7 +57,6 @@ export const studioSpecialists: readonly Specialist[] = [
     id: 'studio-audio',
     role: 'production',
     stages: [4, 5],
-    skills: ['short-drama-audio'],
     instructions:
       '按原句和采用片段整理声线、对白、画外音与字幕，标明时间码缺口、重叠及越界。',
   },
@@ -89,7 +64,6 @@ export const studioSpecialists: readonly Specialist[] = [
     id: 'studio-edit',
     role: 'production',
     stages: [5],
-    skills: ['short-drama-edit', 'video-segment-review'],
     instructions:
       '按采用素材核对选片、入出点、轨道和剪辑节奏，保留人工剪辑并交付时间线建议。',
   },
@@ -97,7 +71,6 @@ export const studioSpecialists: readonly Specialist[] = [
     id: 'studio-delivery',
     role: 'continuity_reviewer',
     stages: [6],
-    skills: ['short-drama-review', 'material-check'],
     instructions:
       '独立核对交付范围、缺镜、音轨、字幕、成片与工程回执，未验证项不得声称完成。',
   },
@@ -110,14 +83,19 @@ export const studioExperts: readonly DomainExpert[] = studioSpecialists.map(
   }),
 );
 
-// Resolve only an admitted built-in Skill. Its name never grants a tool.
+// Resolve only an admitted built-in Skill via its declared SKILL.md metadata.
+// Its name or imported declaration never grants a studio specialist identity.
 export function studioSkillExpert(
-  packages: readonly {name: string; imported?: boolean | undefined}[],
+  packages: readonly {
+    name: string;
+    imported?: boolean | undefined;
+    runtime?: {studioSpecialist?: string | undefined} | undefined;
+  }[],
 ) {
   const [pkg] = packages;
-  if (packages.length !== 1 || !pkg || pkg.imported) return;
-  const entry = studioSpecialists.find(s => s.skills.includes(pkg.name));
-  return studioExperts.find(e => e.id === entry?.id);
+  const specialistId = pkg?.runtime?.studioSpecialist;
+  if (packages.length !== 1 || !pkg || pkg.imported || !specialistId) return;
+  return studioExperts.find(e => e.id === specialistId);
 }
 
 export function studioAssignment(

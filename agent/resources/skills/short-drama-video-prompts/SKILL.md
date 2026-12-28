@@ -3,6 +3,7 @@ name: short-drama-video-prompts
 description: 把短剧分镜和首帧写成可直接复制的视频提示词，也可独立起草视频动作或成片配乐/主题曲提示词。用于文生/图生视频动作、人物表演、运镜、口型、环境动态、镜头时长与配乐提示词编写；不调生成接口、不写歌词、不改分镜起止状态。
 license: MIT
 metadata:
+  glowloom.studio_specialist: "studio-generation"
   glowloom-output: video
 ---
 

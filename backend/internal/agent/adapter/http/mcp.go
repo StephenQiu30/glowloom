@@ -155,6 +155,7 @@ func (h *BusinessHandler) newOfficialMCPServer(publicSearch bool) *mcp.Server {
 				"effect":                 tool.Descriptor.Effect,
 				"roles":                  tool.Descriptor.Roles,
 				"billable":               tool.Descriptor.Effect == "billable",
+				"idempotent":             tool.Descriptor.Replay == "idempotent",
 				"requiresOptimisticLock": tool.Descriptor.Effect == "write",
 			},
 		}

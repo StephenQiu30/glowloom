@@ -1,4 +1,9 @@
 import {Injectable} from '@nestjs/common';
+import {
+  getBuiltinModels,
+  getBuiltinProviders,
+} from '@earendil-works/pi-ai/providers/all';
+import {AGENT_RUNTIME_DEFAULTS} from '../../config/agent-defaults.config.js';
 
 export interface TokenBudgetConfig {
   contextWindow: number;
@@ -17,32 +22,71 @@ export interface TokenBudgetPlan {
   compactionThresholdTokens: number;
 }
 
-const DEFAULT_CONTEXT_WINDOW = 128_000;
+interface CatalogWindowEntry {
+  readonly id: string;
+  readonly contextWindow: number;
+}
+
+let cachedCatalogEntries: readonly CatalogWindowEntry[] | undefined;
+
+function getCatalogEntries(): readonly CatalogWindowEntry[] {
+  if (cachedCatalogEntries) return cachedCatalogEntries;
+  const byId = new Map<string, number>();
+  for (const provider of getBuiltinProviders()) {
+    for (const model of getBuiltinModels(provider)) {
+      if (
+        typeof model.contextWindow !== 'number' ||
+        !Number.isFinite(model.contextWindow) ||
+        model.contextWindow <= 0
+      ) {
+        continue;
+      }
+      const key = model.id.trim().toLowerCase();
+      const existing = byId.get(key);
+      if (existing === undefined || model.contextWindow > existing) {
+        byId.set(key, model.contextWindow);
+      }
+    }
+  }
+  cachedCatalogEntries = [...byId.entries()]
+    .map(([id, contextWindow]) => ({id, contextWindow}))
+    .sort((a, b) => b.id.length - a.id.length);
+  return cachedCatalogEntries;
+}
 
 @Injectable()
 export class TokenBudgetService {
   /**
-   * Resolves a conservative context window size from a logical `modelKey`
-   * instead of hardcoding a single global window across all models.
+   * Resolves a context window size from the authoritative `@earendil-works/pi-ai`
+   * model catalog (when Go does not supply an explicit release window), falling
+   * back to the configured default window rather than hardcoded model substring guesses.
    */
-  resolveContextWindow(modelKey?: string): number {
-    const normalized = modelKey?.trim().toLowerCase() ?? '';
-    if (!normalized) return DEFAULT_CONTEXT_WINDOW;
-    if (normalized.includes('gemini')) return 1_000_000;
-    if (normalized.includes('claude')) return 200_000;
-    if (normalized.includes('gpt-5') || normalized.includes('gpt-6')) {
-      return 256_000;
+  resolveContextWindow(
+    modelKey?: string,
+    fallbackWindow: number = AGENT_RUNTIME_DEFAULTS.modelContextWindow,
+  ): number {
+    const raw = modelKey?.trim().toLowerCase() ?? '';
+    if (!raw) return fallbackWindow;
+    const candidates = raw.includes('/')
+      ? [raw, raw.slice(raw.lastIndexOf('/') + 1)]
+      : [raw];
+    const entries = getCatalogEntries();
+
+    for (const candidate of candidates) {
+      const exact = entries.find(entry => entry.id === candidate);
+      if (exact) return exact.contextWindow;
     }
-    if (normalized.includes('o1') || normalized.includes('o3')) {
-      return 200_000;
+    for (const candidate of candidates) {
+      const prefixMatch = entries.find(
+        entry =>
+          candidate.startsWith(`${entry.id}-`) ||
+          candidate.startsWith(`${entry.id}.`) ||
+          entry.id.startsWith(`${candidate}-`) ||
+          entry.id.startsWith(`${candidate}.`),
+      );
+      if (prefixMatch) return prefixMatch.contextWindow;
     }
-    if (normalized.includes('doubao') || normalized.includes('seed')) {
-      return 128_000;
-    }
-    if (normalized.includes('deepseek') || normalized.includes('qwen')) {
-      return 128_000;
-    }
-    return DEFAULT_CONTEXT_WINDOW;
+    return fallbackWindow;
   }
 
   /**

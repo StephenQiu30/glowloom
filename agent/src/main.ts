@@ -371,7 +371,7 @@ export async function bootstrapAgentProcess(
     });
 
     const pipelines = new PipelineRegistry(config.pipelineDirectories);
-    await pipelines.reload(skills);
+    await pipelines.reload(dynamicSkills);
     if (closing) return;
 
     dbBundle = createPrismaDatabaseBundle(config.dbDsn, config.poolMax);

@@ -1,5 +1,6 @@
 import {z} from 'zod';
 import {AgentError} from '../../common/errors/agent.errors.js';
+import {parseTextDriver} from './text-driver-profile.helper.js';
 import type {WireCandidateChannel} from '../../infrastructure/go-business/business-http.client.js';
 import type {
   GatewayCandidateChannel,
@@ -42,12 +43,7 @@ export function fromWireCandidates(
     const attempt = driver
       ? z.uuid().safeParse(item.authorized_attempt_id)
       : undefined;
-    const validDriver =
-      driver === 'openai_chat_text_v1' ||
-      driver === 'deepseek_chat_text_v1' ||
-      driver === 'ark_deepseek_text_v1'
-        ? driver
-        : undefined;
+    const validDriver = parseTextDriver(driver);
     const dedupKey = `${item.channel_id}:${item.credential_version}`;
     if (
       driver &&

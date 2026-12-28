@@ -1,4 +1,9 @@
-import {isBillableTool} from './billable-tool.policy.js';
+import {
+  canonicalToolName,
+  isBillableTool,
+  isConfirmationTool,
+} from './tool-capability.policy.js';
+export {isConfirmationTool};
 import {Injectable} from '@nestjs/common';
 import {z} from 'zod';
 import type {promptByRole} from '../../config/agent-prompts.config.js';
@@ -30,18 +35,6 @@ const toolPolicySchema = z.object({
   }),
 });
 
-const mediaConfirmationTools = new Set([
-  'operation_confirm',
-  'operation_batch_confirm',
-  // Shot delivery approval is not yet wired into HITL; block until integrated.
-  'shot_delivery_propose',
-  'shot_delivery_create',
-]);
-
-export function isConfirmationTool(name: string) {
-  return mediaConfirmationTools.has(name.replace(/^glowloom_/, ''));
-}
-
 export function resolveToolEffect(resource: unknown): ToolEffect | undefined {
   const parsed = toolPolicySchema.safeParse(resource);
   return parsed.success ? parsed.data.mcp._meta.effect : undefined;
@@ -63,10 +56,7 @@ const readPolicy = z.object({
 // Only the local registry can opt an external read into automatic retries.
 // A legacy internal read may omit replay. An explicit veto always wins.
 export function canReplayRead(name: string, resource: unknown): boolean {
-  if (
-    isConfirmationTool(name) ||
-    isBillableTool(name.replace(/^glowloom_/, ''))
-  )
+  if (isConfirmationTool(name, resource) || isBillableTool(name, resource))
     return false;
   const parsed = readPolicy.safeParse(resource);
   if (!parsed.success) return false;
@@ -88,7 +78,7 @@ export function allowsRole(
   if (!parsed.success) return false;
   const {roles, effect} = parsed.data.mcp._meta;
   // Approval workflow owns paid submission. Preparation skills scope their own tools.
-  if (effect === 'billable' || isConfirmationTool(name)) {
+  if (effect === 'billable' || isConfirmationTool(name, resource)) {
     return false;
   }
   // Go also exposes role-less read-only harness helpers to the supervising producer.
@@ -168,7 +158,7 @@ export class ToolPolicyService {
         if (!allowsRole(name, resource, ctx.role)) {
           return false;
         }
-        const canonical = name.replace(/^glowloom_/, '');
+        const canonical = canonicalToolName(name);
         const bareCanvas = name.replace(/^canvas_/, '');
         if (
           stageAllowed &&

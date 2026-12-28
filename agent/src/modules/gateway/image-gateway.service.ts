@@ -1,5 +1,6 @@
 import {z} from 'zod';
 import type {GatewayMediaRequest} from './gateway.types.js';
+import {getImageProtocolProfile} from './media-protocol-profile.helper.js';
 
 // Only fixed protocol categories may reach the attempt ledger. Never carry
 // through a provider's free-text error, response body, prompt or credentials.
@@ -100,13 +101,6 @@ function validateBaseUrl(raw: string): string {
 
 // Protocol-driven image generation (no hardcoded vendor URLs or single-output lock-in).
 // Network SSRF & HTTPS policy are enforced by the controlled fetch passed by the caller.
-const supportedImageAdapters = new Set([
-  'openai',
-  'volcengine_ark',
-  'openrouter',
-  'compatible',
-]);
-
 export async function runGatewayImage(
   request: Pick<
     GatewayMediaRequest,
@@ -116,9 +110,9 @@ export async function runGatewayImage(
   controlled: typeof fetch,
   signal: AbortSignal,
 ) {
-  const adapter = request.adapter.trim().toLowerCase();
+  const profile = getImageProtocolProfile(request.adapter);
   if (
-    !supportedImageAdapters.has(adapter) ||
+    !profile ||
     !request.base_url ||
     !request.api_key ||
     /[\r\n\0]/.test(request.api_key)
@@ -132,23 +126,22 @@ export async function runGatewayImage(
   const body: Record<string, unknown> = {
     model,
     prompt,
-    ...(adapter === 'volcengine_ark' ? {} : {n: n ?? 1}),
+    ...(profile.omitCountField ? {} : {n: n ?? 1}),
     ...params,
   };
-  const path = adapter === 'openrouter' ? '/images' : '/images/generations';
   const headers: Record<string, string> = {
     'content-type': 'application/json',
     Authorization: `Bearer ${request.api_key}`,
   };
-  if (
-    request.request_id &&
-    (adapter === 'volcengine_ark' ||
-      (adapter === 'openai' &&
-        request.dispatch?.attempt_id === request.request_id))
-  ) {
+  const shouldSendClientRequestId =
+    Boolean(request.request_id) &&
+    (profile.clientRequestIdMode === 'always' ||
+      (profile.clientRequestIdMode === 'attempt_only' &&
+        request.dispatch?.attempt_id === request.request_id));
+  if (shouldSendClientRequestId) {
     headers['X-Client-Request-Id'] = z.uuid().parse(request.request_id);
   }
-  const response = await controlled(baseURL + path, {
+  const response = await controlled(baseURL + profile.path, {
     method: 'POST',
     headers,
     body: JSON.stringify(body),

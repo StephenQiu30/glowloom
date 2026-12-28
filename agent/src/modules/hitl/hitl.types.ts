@@ -1,5 +1,10 @@
 import {z} from 'zod';
-import {isBillableTool} from '../tool-calling/billable-tool.policy.js';
+import {
+  canonicalToolName,
+  isBillableTool,
+  TIER2_PROTECTED_TOOLS,
+} from '../tool-calling/tool-capability.policy.js';
+export {TIER2_PROTECTED_TOOLS};
 import type {TaskPlanSnapshot} from '../orchestration/orchestration.types.js';
 
 export const interruptKindSchema = z.enum([
@@ -33,25 +38,8 @@ export type HitlMode = z.infer<typeof hitlModeSchema>;
 export const hitlScopeTypeSchema = z.enum(['global', 'project', 'session']);
 export type HitlScopeType = z.infer<typeof hitlScopeTypeSchema>;
 
-/**
- * Tier 2 hard-guardrail tools that can NEVER be placed in `autoApproveToolNames`
- * or bypassed under any HitlMode (including `autonomous`), per Design 58 §1.3 & BR-AGOV-01.
- */
-export const TIER2_PROTECTED_TOOLS: ReadonlySet<string> = new Set([
-  'operation_propose',
-  'operation_batch_propose',
-  'operation_confirm',
-  'operation_batch_confirm',
-  'shot_delivery_propose',
-  'shot_delivery_create',
-  'project_delete',
-  'canvas_delete',
-  'media_delete',
-  'media_purge',
-]);
-
 export function canonicalHitlToolName(name: string): string {
-  return name.trim().replace(/^glowloom_/, '');
+  return canonicalToolName(name);
 }
 
 export function isTier2ProtectedTool(

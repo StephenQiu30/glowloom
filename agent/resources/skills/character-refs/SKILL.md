@@ -14,6 +14,7 @@ allowed-tools:
   - Write
   - Bash
 metadata:
+  glowloom.studio_specialist: "studio-art"
   glowloom-output: image
   version: 2.1.0
   triggers:

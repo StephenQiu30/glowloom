@@ -1,4 +1,5 @@
 import {Injectable} from '@nestjs/common';
+import {AGENT_RUNTIME_DEFAULTS} from '../../config/agent-defaults.config.js';
 import {HitlRepository} from './hitl.repository.js';
 import {
   canonicalHitlToolName,
@@ -14,8 +15,9 @@ interface PolicyCacheEntry {
   expiresAt: number;
 }
 
-const POLICY_CACHE_TTL_MS = 30_000;
-const POLICY_CACHE_MAX_ENTRIES = 512;
+const POLICY_CACHE_TTL_MS = AGENT_RUNTIME_DEFAULTS.hitlPolicyCacheTtlMs;
+const POLICY_CACHE_MAX_ENTRIES =
+  AGENT_RUNTIME_DEFAULTS.hitlPolicyCacheMaxEntries;
 
 /**
  * Data-driven HITL 3-Tier Policy Engine (Design 58 §4.2):

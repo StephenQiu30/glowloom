@@ -32,7 +32,13 @@ func NewCanvasServiceMCP(
 	for _, tool := range tools {
 		desc := tool.Descriptor
 		writes[desc.Name] = desc.Effect == "write"
-		meta := mcp.Meta{"effect": desc.Effect, "roles": desc.Roles, "billable": false}
+		meta := mcp.Meta{
+			"effect":     desc.Effect,
+			"roles":      desc.Roles,
+			"billable":   false,
+			"idempotent": desc.Replay == "idempotent",
+			"rebasable":  desc.Effect == "write" && desc.Name != "delete_elements" && desc.Name != "document_commit",
+		}
 		if desc.Replay != "" && desc.ContractVersion != "" {
 			meta[capabilityMeta] = capabilityContract(desc)
 		}

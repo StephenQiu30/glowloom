@@ -225,12 +225,19 @@ describe('ReasoningModule, ContextModule & ToolCallingModule', () => {
     expect(result.manifest.includedSummaryIds).toEqual(['sum-1']);
   });
 
-  it('resolves model-aware context windows and gracefully truncates oversized evidence excerpts', () => {
+  it('resolves model-aware context windows from @earendil-works/pi-ai catalog and gracefully truncates oversized evidence excerpts', () => {
     const budget = new TokenBudgetService();
-    expect(budget.resolveContextWindow('claude-sonnet-4')).toBe(200_000);
-    expect(budget.resolveContextWindow('gemini-2.5-pro')).toBe(1_000_000);
-    expect(budget.resolveContextWindow('gpt-6.2')).toBe(256_000);
+    expect(
+      budget.resolveContextWindow('claude-sonnet-4'),
+    ).toBeGreaterThanOrEqual(200_000);
+    expect(
+      budget.resolveContextWindow('gemini-2.5-pro'),
+    ).toBeGreaterThanOrEqual(1_000_000);
+    expect(budget.resolveContextWindow('gpt-5')).toBeGreaterThanOrEqual(
+      256_000,
+    );
     expect(budget.resolveContextWindow('unknown-model')).toBe(128_000);
+    expect(budget.resolveContextWindow('unknown-model', 64_000)).toBe(64_000);
 
     const assembler = new ContextAssemblerService(
       budget,

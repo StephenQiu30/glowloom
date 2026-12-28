@@ -3,6 +3,7 @@ name: episode-continuity-review
 description: 核查两集或多集之间的人物状态、持物与剧情承接，引用正式分集正文。当创作者要求跨集审稿、核对跨集连戏或检查道具/角色前后一致性时使用。
 license: MIT
 metadata:
+  glowloom.studio_specialist: "studio-continuity"
   glowloom.version: "1.0.0"
   glowloom.title: "跨集审稿"
   glowloom.source: "Glowloom / zenstory-ai/drama-skills@028d8698c5ce18d66dba4d6e975fa82fb294869e (MIT)"

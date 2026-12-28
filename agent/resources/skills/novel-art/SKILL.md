@@ -27,6 +27,7 @@ triggers:
   - scene bible
   - prop sheet
 metadata:
+  glowloom.studio_specialist: "studio-art"
   glowloom-output: image
   license: Apache-2.0
   requires:

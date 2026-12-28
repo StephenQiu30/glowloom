@@ -2,6 +2,7 @@ import {z} from 'zod';
 import {canvasGrantHeaders} from '../../infrastructure/go-business/canvas-grant.client.js';
 import type {BusinessMcpConfig} from '../../infrastructure/go-business/business-mcp.client.js';
 import type {OperationCheckpoint} from '../../infrastructure/go-business/operation-receipt.client.js';
+import {AGENT_RUNTIME_DEFAULTS} from '../../config/agent-defaults.config.js';
 import {HttpClientService} from '../../infrastructure/http/http-client.service.js';
 import {UpstreamHttpError} from '../../infrastructure/http/http.errors.js';
 
@@ -47,8 +48,10 @@ export function createCanvasImageAgent(
   const runId = z.uuid().parse(identity.runId);
   const modes = z.tuple([z.literal('application/json')]);
   const card = z.object({
-    name: z.literal('Glowloom Canvas'),
-    version: z.literal('1.0.0'),
+    name: z.string().trim().min(1).max(128),
+    version: z
+      .string()
+      .regex(/^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?$/),
     supportedInterfaces: z.tuple([
       z.object({
         protocolBinding: z.literal('HTTP+JSON'),
@@ -82,7 +85,8 @@ export function createCanvasImageAgent(
     return http.requestJson({
       url: origin + path,
       signal,
-      timeoutMs: config.timeoutMs ?? 15000,
+      timeoutMs:
+        config.timeoutMs ?? AGENT_RUNTIME_DEFAULTS.canvasAgentTimeoutMs,
       headers: {
         ...headers,
         'A2A-Version': '1.0',
@@ -170,7 +174,9 @@ export function createCanvasImageAgent(
         return result;
       } catch (error) {
         if (signal.aborted) {
-          const cleanup = AbortSignal.timeout(2500);
+          const cleanup = AbortSignal.timeout(
+            AGENT_RUNTIME_DEFAULTS.a2aCancelTimeoutMs,
+          );
           await request(path + ':cancel', cleanup, {}).catch(() => undefined);
           await request(path, cleanup)
             .then(result => task.parse(result))

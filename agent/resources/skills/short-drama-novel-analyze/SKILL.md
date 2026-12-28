@@ -2,6 +2,8 @@
 name: short-drama-novel-analyze
 description: 拆解长篇小说、连载网文或多章原著，完成章节索引、改编价值评估、情节提取、爽点与人物演进梳理及分集候选，移交 short-drama-develop 定改编方案。用户说“导入/拆这本小说”“分析原著”“先拆前N章”或给小说文件时使用；不写立项简报或剧本。
 license: MIT
+metadata:
+  glowloom.studio_specialist: "studio-writing"
 ---
 
 在织光中使用项目提供的素材与对话上下文，按需用 skill_read 读取包内参考资料。文件名、命令和供应商示例说明上游工作方式。当前宿主以对话交付创作结果，实际生成由用户在画布节点采用并确认。

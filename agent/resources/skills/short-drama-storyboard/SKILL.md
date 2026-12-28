@@ -3,6 +3,7 @@ name: short-drama-storyboard
 description: 把短剧剧本和视觉设定拆成切镜有据、调度清晰并带首尾帧提示词的分镜，或快速草拟单场镜头与首帧提示词。用于拆分镜、设计镜头表、重头戏场面调度、比选分镜拍法、编写首帧或尾帧提示词；不生成媒体，不做独立连戏审查。
 license: MIT
 metadata:
+  glowloom.studio_specialist: "studio-board"
   glowloom.delivery_kinds: "shot"
 ---
 

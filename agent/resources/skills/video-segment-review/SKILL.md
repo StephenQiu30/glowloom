@@ -2,6 +2,7 @@
 name: video-segment-review
 description: 核对原片指定集序和时间段的三帧取样，为转绘前的人物、场景和本土化处理列出待确认项。
 metadata:
+  glowloom.studio_specialist: "studio-edit"
   glowloom.version: "1.0.0"
   glowloom.title: "原片分段核对"
   glowloom.scope: "current-project"

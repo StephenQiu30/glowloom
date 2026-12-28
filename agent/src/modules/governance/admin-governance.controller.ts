@@ -52,6 +52,16 @@ const triggerEvalRunSchema = z.strictObject({
   triggerSource: evalTriggerSourceSchema.default('admin_manual'),
 });
 
+function parseBoundedLimit(
+  raw: string | undefined,
+  fallback: number,
+  max = 200,
+): number {
+  if (raw === undefined || raw.trim() === '') return fallback;
+  const parsed = z.coerce.number().int().min(1).max(max).parse(raw);
+  return parsed;
+}
+
 function runOverview({
   id,
   suiteId,
@@ -190,7 +200,7 @@ export class AdminGovernanceController {
   ) {
     this.auth(authorization);
     const items = await this.evalRepo.listCases(
-      datasetId,
+      z.uuid().parse(datasetId),
       activeOnly === 'true',
     );
     return {items};
@@ -214,7 +224,7 @@ export class AdminGovernanceController {
   ) {
     this.auth(authorization);
     const parsed = updateEvalCaseSchema.parse(rawBody);
-    return this.evalRepo.updateCase(id, parsed);
+    return this.evalRepo.updateCase(z.uuid().parse(id), parsed);
   }
 
   @Delete('/evals/cases/:id')
@@ -223,7 +233,7 @@ export class AdminGovernanceController {
     @Param('id') id: string,
   ) {
     this.auth(authorization);
-    const deleted = await this.evalRepo.deleteCase(id);
+    const deleted = await this.evalRepo.deleteCase(z.uuid().parse(id));
     return {deleted};
   }
 
@@ -240,12 +250,12 @@ export class AdminGovernanceController {
   ) {
     this.auth(authorization);
     const parsed = captureRunCaseSchema.parse(rawBody);
-    return this.evalCapture.captureFromRun(runId, parsed, {
-      actorId,
-      orgId,
-      projectId,
-      scopeId,
-      runId: sourceRunId,
+    return this.evalCapture.captureFromRun(z.uuid().parse(runId), parsed, {
+      actorId: z.uuid().parse(actorId),
+      orgId: z.uuid().parse(orgId),
+      projectId: z.uuid().parse(projectId),
+      scopeId: z.uuid().parse(scopeId),
+      runId: z.uuid().parse(sourceRunId),
     });
   }
 
@@ -276,7 +286,7 @@ export class AdminGovernanceController {
   ) {
     this.auth(authorization);
     const parsed = updateEvalSuiteSchema.parse(rawBody);
-    return this.evalRepo.updateSuite(id, parsed);
+    return this.evalRepo.updateSuite(z.uuid().parse(id), parsed);
   }
 
   @Delete('/evals/suites/:id')
@@ -317,8 +327,8 @@ export class AdminGovernanceController {
   ) {
     this.auth(authorization);
     const items = await this.evalRepo.listRuns(
-      suiteId || undefined,
-      limit ? Number(limit) : 30,
+      suiteId ? z.uuid().parse(suiteId) : undefined,
+      parseBoundedLimit(limit, 30),
     );
     return {items: items.map(runOverview)};
   }
@@ -329,7 +339,7 @@ export class AdminGovernanceController {
     @Param('id') id: string,
   ) {
     this.auth(authorization);
-    const found = await this.evalRepo.findRunWithResults(id);
+    const found = await this.evalRepo.findRunWithResults(z.uuid().parse(id));
     if (!found) {
       throw new AgentError('not_found', `Eval run ${id} not found`, 404);
     }
@@ -385,11 +395,11 @@ export class AdminGovernanceController {
     const parsedStatus = interruptStatusSchema.optional().parse(status);
     const parsedKind = interruptKindSchema.optional().parse(kind);
     const items = await this.hitlCheckpoints.listInterrupts({
-      ...(projectId ? {projectId} : {}),
-      ...(runId ? {runId} : {}),
+      ...(projectId ? {projectId: z.uuid().parse(projectId)} : {}),
+      ...(runId ? {runId: z.uuid().parse(runId)} : {}),
       ...(parsedStatus ? {status: parsedStatus} : {}),
       ...(parsedKind ? {kind: parsedKind} : {}),
-      ...(limit ? {limit: Number(limit)} : {}),
+      ...(limit !== undefined ? {limit: parseBoundedLimit(limit, 50)} : {}),
     });
     const labels = {
       clarification: '补充信息',
@@ -430,7 +440,7 @@ export class AdminGovernanceController {
   ) {
     this.auth(authorization);
     const items = await this.hitlPolicies.listPolicies(
-      limit ? Number(limit) : 50,
+      parseBoundedLimit(limit, 50),
     );
     return {items};
   }

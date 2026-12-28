@@ -1,6 +1,13 @@
 import {createHash} from 'node:crypto';
 import type {BudgetReservation} from '../../common/run-budget.types.js';
-import {isBillableTool} from './billable-tool.policy.js';
+import {
+  canonicalToolName,
+  isBillableTool,
+  isCanvasWriteTool,
+  isIdempotentCanvasWrite,
+  isRebasableCanvasWrite,
+  REBASABLE_CANVAS_WRITES,
+} from './tool-capability.policy.js';
 import {
   canvasContentChanges,
   canvasRevision,
@@ -27,32 +34,10 @@ export {
   canvasReadData,
   MAX_CANVAS_VIEW_BYTES,
   projectCanvasReadView,
+  REBASABLE_CANVAS_WRITES,
   type CanvasSceneAppliedEvent,
   type TaskProgressUpdate,
 };
-
-export const REBASABLE_CANVAS_WRITES = new Set([
-  'canvas_create_scene',
-  'canvas_patch_nodes',
-  'canvas_commands',
-  'canvas_upsert_storyboard_nodes',
-  'canvas_node_update',
-  'canvas_node_move',
-  'canvas_nodes_create',
-  'canvas_edge_create',
-  'canvas_node_configure',
-]);
-
-const NON_REBASABLE_CANVAS_WRITES = new Set([
-  'canvas_document_commit',
-  'canvas_delete_elements',
-]);
-
-const IDEMPOTENT_CANVAS_MCP_WRITES = new Set([
-  'canvas_create_scene',
-  'canvas_patch_nodes',
-  'canvas_delete_elements',
-]);
 
 export class ToolBudgetExhaustedError extends Error {
   readonly code = 'tool_step_budget_exhausted';
@@ -103,10 +88,6 @@ export interface CanvasBridgeOptions {
   maxTaskWaitMs?: number;
   waitSliceMs?: number;
   signal?: AbortSignal;
-}
-
-function canonicalToolName(name: string): string {
-  return name.replace(/^glowloom_/, '');
 }
 
 export async function reserveToolStep(
@@ -179,9 +160,10 @@ function applyIdempotentOperationId(
   runId: string,
   canon: string,
   isBillable: boolean,
+  isIdempotentCanvas: boolean,
 ): Record<string, unknown> {
   if (
-    (!isBillable && !IDEMPOTENT_CANVAS_MCP_WRITES.has(canon)) ||
+    (!isBillable && !isIdempotentCanvas) ||
     typeof input.operationId === 'string' ||
     typeof input.operation_id === 'string'
   ) {
@@ -190,9 +172,7 @@ function applyIdempotentOperationId(
   const opId = deterministicOperationId(runId, canon, input);
   return {
     ...input,
-    ...(IDEMPOTENT_CANVAS_MCP_WRITES.has(canon)
-      ? {operation_id: opId}
-      : {operationId: opId}),
+    ...(isIdempotentCanvas ? {operation_id: opId} : {operationId: opId}),
   };
 }
 
@@ -245,10 +225,10 @@ export function wrapMcpToolsetWithHarness<T extends Record<string, unknown>>(
     const isCanvasRead =
       canon === 'canvas_read_graph' || canon === 'canvas_get';
     const isCanvasInspect = canon === 'canvas_inspect';
-    const isCanvasWrite =
-      REBASABLE_CANVAS_WRITES.has(canon) ||
-      NON_REBASABLE_CANVAS_WRITES.has(canon);
-    const isBillable = isBillableTool(canon);
+    const isCanvasWrite = isCanvasWriteTool(canon, tool);
+    const isRebasable = isRebasableCanvasWrite(canon, tool);
+    const isIdempotentCanvas = isIdempotentCanvasWrite(canon, tool);
+    const isBillable = isBillableTool(canon, tool);
 
     wrapped[toolName] = {
       ...tool,
@@ -305,7 +285,7 @@ export function wrapMcpToolsetWithHarness<T extends Record<string, unknown>>(
           effectiveInput.expected_revision = knownRevision;
         }
 
-        if (REBASABLE_CANVAS_WRITES.has(canon) && knownRevision !== undefined) {
+        if (isRebasable && knownRevision !== undefined) {
           if (
             typeof effectiveInput.expectedRevision === 'number' &&
             effectiveInput.expectedRevision < knownRevision
@@ -325,6 +305,7 @@ export function wrapMcpToolsetWithHarness<T extends Record<string, unknown>>(
           options.runId,
           canon,
           isBillable,
+          isIdempotentCanvas,
         );
 
         let result: unknown;

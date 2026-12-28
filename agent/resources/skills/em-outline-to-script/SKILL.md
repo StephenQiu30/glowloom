@@ -1,6 +1,8 @@
 ---
 name: em-outline-to-script
 description: "艾玛短剧 Beta精编专业版 · 集纲扩写。按已经给定的分集大纲扩写可拍剧本，保持核心事件、人物动机与结尾。"
+metadata:
+  glowloom.studio_specialist: "studio-writing"
 ---
 
 # 艾玛短剧 · 集纲扩写（Beta精编专业版）

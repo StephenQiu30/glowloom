@@ -2,6 +2,7 @@
 name: project-evidence-review
 description: 按当前项目已采用资料核对剧本、跨集设定、镜头或素材说明，输出逐项判断与可回跳的版本化原文引用。
 metadata:
+  glowloom.studio_specialist: "studio-script"
   glowloom.version: "1.0.0"
   glowloom.title: "项目取证审稿"
   glowloom.scope: "current-project"

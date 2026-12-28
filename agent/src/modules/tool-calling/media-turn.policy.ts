@@ -1,11 +1,47 @@
 import {positiveNumber} from './positive-quantity.helper.js';
 import {z} from 'zod';
-import {isBillableTool} from './billable-tool.policy.js';
+import {isBillableTool} from './tool-capability.policy.js';
 
 export type MediaRead = 'draft' | 'estimate' | 'status' | 'pause';
 
 export type TurnLimit =
   MediaRead | 'canvas-draft' | 'canvas-patch' | 'media-only';
+
+export const explicitTurnModeSchema = z.enum([
+  'direct-text',
+  'draft',
+  'estimate',
+  'status',
+  'pause',
+  'canvas-draft',
+  'canvas-patch',
+  'media-only',
+  'unrestricted',
+]);
+export type ExplicitTurnMode = z.infer<typeof explicitTurnModeSchema>;
+
+export function parseExplicitTurnMode(
+  raw: unknown,
+): ExplicitTurnMode | undefined {
+  const parsed = explicitTurnModeSchema.safeParse(raw);
+  return parsed.success ? parsed.data : undefined;
+}
+
+/**
+ * Resolves the turn's capability limit. When Go/Frontend supplies an explicit
+ * structured `manifest.turn_mode`, it takes precedence over natural-language
+ * regex classification so UI-driven workflows do not rely on Chinese phrasing heuristics.
+ */
+export function resolveTurnLimit(
+  explicitMode: ExplicitTurnMode | undefined,
+  goal: string,
+  studioDraft = false,
+): TurnLimit | undefined {
+  if (explicitMode === 'unrestricted') return undefined;
+  if (explicitMode === 'direct-text') return 'draft';
+  if (explicitMode !== undefined) return explicitMode;
+  return turnLimit(goal, studioDraft);
+}
 
 export function permitsCanvasWrite(limit?: TurnLimit) {
   return !limit || limit === 'canvas-draft';
@@ -304,7 +340,7 @@ export function requestedShotCount(goal: string) {
   ];
   if (matches.length !== 1) return;
   const count = matches[0]![1]!;
-  const n = count === '一百' ? 100 : positiveNumber(count);
+  const n = positiveNumber(count);
   if (n > 0 && Number.isSafeInteger(n)) return n;
 }
 
@@ -360,7 +396,7 @@ export function requestedShotDialogue(goal: string) {
   for (const match of goal.matchAll(pattern)) {
     const prefix = match[0].split(/[“「"]/u, 1)[0]!;
     if (/[不未别没禁改换]|例如|假设|不要/u.test(prefix)) continue;
-    const position = match[1] === '一百' ? 100 : positiveNumber(match[1]!);
+    const position = positiveNumber(match[1]!);
     const text = (match[2] ?? match[3] ?? match[4])?.trim();
     if (text && position > 0 && position <= 100)
       lines.push({

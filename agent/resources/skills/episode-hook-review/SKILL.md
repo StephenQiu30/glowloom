@@ -3,6 +3,7 @@ name: episode-hook-review
 description: 检查上一集结束时的观众期待，以及下一集开头是否兑现这份期待。当创作者要求核对集尾钩子、悬念承接或下集兑现时使用。
 license: MIT
 metadata:
+  glowloom.studio_specialist: "studio-continuity"
   glowloom.version: "1.0.0"
   glowloom.title: "集尾钩子审稿"
   glowloom.source: "Glowloom / adoria111/emma-screenwriting-skills@7b2dc8c5c7f0976c5a7241eb57403d806144e2a0 (MIT)"

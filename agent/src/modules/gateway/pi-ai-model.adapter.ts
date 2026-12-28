@@ -22,6 +22,7 @@ import {
   type BuiltinProvider,
 } from '@earendil-works/pi-ai/providers/all';
 import type {ReasoningEffort} from '../reasoning/reasoning.types.js';
+import {getTextDriverProfile} from './text-driver-profile.helper.js';
 import type {
   GatewayCandidateChannel,
   GatewayMessage,
@@ -123,7 +124,8 @@ export function buildPiModelForCandidate(
         },
       };
     case 'openai-compatible':
-    default:
+    default: {
+      const driverProfile = getTextDriverProfile(candidate.textDriver);
       return {
         ...base,
         api: 'openai-completions',
@@ -132,12 +134,12 @@ export function buildPiModelForCandidate(
           supportsDeveloperRole: false,
           supportsUsageInStreaming: true,
           maxTokensField: 'max_tokens',
-          ...(candidate.textDriver === 'deepseek_chat_text_v1' ||
-          candidate.textDriver === 'ark_deepseek_text_v1'
-            ? {thinkingFormat: 'zai' as const}
+          ...(driverProfile?.thinkingFormat
+            ? {thinkingFormat: driverProfile.thinkingFormat}
             : {}),
         },
       };
+    }
   }
 }
 

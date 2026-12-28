@@ -2,6 +2,8 @@
 name: short-drama-produce
 description: 在创作者明确确认后，单条或按批调用已配置接口执行图片、视频、配音或配乐生成并保存产物与运行记录。用于“生成图/视频/配音/音乐”“开始跑图/跑视频”“把定稿提示词送去生成”；不写提示词、不改台词，不把预览或定稿当扣费确认。
 license: MIT
+metadata:
+  glowloom.studio_specialist: "studio-generation"
 ---
 
 在织光（Glowloom）平台运行时中，**禁止尝试执行本地 Shell/Python 脚本（如 `production_tool.py`）**，而是直接通过平台授权的 MCP 工具完成图片/视频生成与人工审批闭环：

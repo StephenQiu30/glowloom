@@ -3,6 +3,7 @@ name: short-drama-image-prompts
 description: 为角色/场景/道具设定图、视觉定调测试图、状态变化图、局部改图及需单出的首尾帧静图编写可直接复制的静态图片提示词，写入《图片提示词.md》。不负责项目级制作形态选型或 Lookdev 统筹、不拆视觉设定，也不直接调用外部模型出图。
 license: MIT
 metadata:
+  glowloom.studio_specialist: "studio-generation"
   glowloom-output: image
 ---
 

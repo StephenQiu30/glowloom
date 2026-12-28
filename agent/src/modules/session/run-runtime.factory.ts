@@ -1,6 +1,7 @@
 import {studioContext} from '../skill/skill-domains.loader.js';
 import {WaitingForCreator} from '../../common/errors/agent.errors.js';
 import {
+  parseExplicitTurnMode,
   permitsCanvasWrite,
   requestsStoryboard,
 } from '../tool-calling/media-turn.policy.js';
@@ -297,6 +298,9 @@ export class RunRuntimeFactory {
       characterBatch: Array.isArray(input.manifest.character_turnaround),
       mediaPreferences: input.manifest.media_preferences,
       ...(clarification ? {clarification} : {}),
+      ...(parseExplicitTurnMode(input.manifest.turn_mode)
+        ? {turnMode: parseExplicitTurnMode(input.manifest.turn_mode)!}
+        : {}),
       goal: authorGoal,
       studio: !!input.manifest.studio_context,
       loadParentScene: () => store.runtime.parentCanvasScene(runId),

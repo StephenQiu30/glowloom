@@ -1,6 +1,8 @@
 ---
 name: sw-character-bio
 description: Character bios and cast lists as documents (人物小传/人物表/人物设计/character bio/character breakdown) — three things; the delivery formats (three-dimension paragraphs, prose, checklist, causal bullet chain, one-line cast list, opera cast list with role types), tiering (who gets a bio, who gets one line), and the split between working notes and the delivered document; plus a checklist for reconciling bios with a draft. Sets side by side what Field, Hicks, Miller, Oberg, Douglas, Smith, Landau, Henson, Walter, Yao Kougen, Zhang Wei, Zhao Binbin, two Chinese contract templates and contest and fund rules (Japan, Korea, Taiwan, English) say on whether to write one, how long, for whom, where in the document chain. Method stays in sw-character-conflict. Use when writing or reviewing 人物小传, 登場人物表, 기획안 character section, cast list or character section of a bible, treatment or 策划书, when a contract, producer, contest or fund asks for bios, deciding how long or how many, or reconciling bios with a draft.
+metadata:
+  glowloom.studio_specialist: "studio-writing"
 ---
 
 # 人物小传与人物表（Character Bio & Cast List）

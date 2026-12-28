@@ -37,6 +37,7 @@ import {
   OpenAIChatReceipt,
   UsageNormalizerService,
 } from './usage-normalizer.service.js';
+import {getTextDriverProfile} from './text-driver-profile.helper.js';
 
 const MAX_SAFE_FALLBACK_ATTEMPTS = 2;
 
@@ -185,10 +186,11 @@ export class GatewayOrchestratorService {
           );
         }
         const maxOutputTokens = plan.maxOutputTokens ?? input.maxOutputTokens;
-        const receipt = candidate.textDriver
+        const driverProfile = getTextDriverProfile(candidate.textDriver);
+        const receipt = driverProfile
           ? new OpenAIChatReceipt(
-              candidate.textDriver === 'deepseek_chat_text_v1',
-              candidate.textDriver === 'ark_deepseek_text_v1',
+              driverProfile.isDeepSeekChatReceipt,
+              driverProfile.isArkDeepSeekReceipt,
             )
           : undefined;
         if (receipt && !maxOutputTokens) {
@@ -447,10 +449,11 @@ export class GatewayOrchestratorService {
           );
         }
         const maxOutputTokens = plan.maxOutputTokens ?? input.maxOutputTokens;
-        const receipt = candidate.textDriver
+        const driverProfile = getTextDriverProfile(candidate.textDriver);
+        const receipt = driverProfile
           ? new OpenAIChatReceipt(
-              candidate.textDriver === 'deepseek_chat_text_v1',
-              candidate.textDriver === 'ark_deepseek_text_v1',
+              driverProfile.isDeepSeekChatReceipt,
+              driverProfile.isArkDeepSeekReceipt,
             )
           : undefined;
         if (receipt && !maxOutputTokens) {

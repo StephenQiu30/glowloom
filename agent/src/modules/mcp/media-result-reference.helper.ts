@@ -2,6 +2,7 @@ import {positiveNumber} from '../tool-calling/positive-quantity.helper.js';
 import {referenceResult} from '../tool-calling/reference-content.helper.js';
 import {imageFrame, matchesFrame} from './image-aspect-ratio.helper.js';
 import {z} from 'zod';
+import {findToolByCanonicalName} from '../tool-calling/tool-capability.policy.js';
 import {runIdentifier} from '../../infrastructure/identity/run-identifier.helper.js';
 import type {
   TurnLimit,
@@ -454,7 +455,9 @@ export async function bindImageReference(
   let review: BoundImage['review'];
   if (needsReview) {
     const asset = assets[0]!;
-    const read = tools.glowloom_media_reference_inspect;
+    const foundRead = findToolByCanonicalName(tools, 'media_reference_inspect');
+    const read = foundRead?.tool;
+    const readName = foundRead?.key ?? 'glowloom_media_reference_inspect';
     if (!executable(read)) return unavailable;
     review = async () => {
       reviewed = false;
@@ -464,11 +467,7 @@ export async function bindImageReference(
         abortSignal: signal,
       });
       signal.throwIfAborted();
-      const result = referenceResult(
-        'glowloom_media_reference_inspect',
-        asset,
-        payload,
-      );
+      const result = referenceResult(readName, asset, payload);
       for (const part of result?.content ?? [])
         if (part.type === 'image') {
           reviewed = true;

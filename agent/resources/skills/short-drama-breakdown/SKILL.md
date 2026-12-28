@@ -2,6 +2,8 @@
 name: short-drama-breakdown
 description: 拆解对标短剧或漫剧成片，测量集长、镜长、对白密度与留钩节奏，提炼可借鉴手法并与本项目同尺比对；也支持将成片反推为标准剧本与制作文档。用户提供视频/字幕说“拆解/对标这部剧”“把视频反推成剧本”时使用；不直接修改原创项目文档。
 license: MIT
+metadata:
+  glowloom.studio_specialist: "studio-development"
 ---
 
 在织光中使用项目提供的素材与对话上下文，按需用 skill_read 读取包内参考资料。文件名、命令和供应商示例说明上游工作方式。当前宿主以对话交付创作结果，实际生成由用户在画布节点采用并确认。

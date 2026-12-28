@@ -2,7 +2,10 @@ import {reasoningEffortSchema} from '../reasoning/reasoning.types.js';
 import {createHash} from 'node:crypto';
 import {z} from 'zod';
 import {resolveJsonSchema} from '../../common/json-schema.helper.js';
-import {isBillableTool} from '../tool-calling/billable-tool.policy.js';
+import {
+  DOMAIN_APPROVAL_TOOLS,
+  isBillableTool,
+} from '../tool-calling/tool-capability.policy.js';
 import {
   draftCardKind,
   validateDeliveryOutput,
@@ -280,14 +283,7 @@ export function checkDomainSelection(
 }
 
 const metadata = z.object({mcp: z.object({_meta: z.object({effect})})});
-export const domainApprovalTools = new Set([
-  'operation_propose',
-  'operation_batch_propose',
-  'operation_confirm',
-  'operation_batch_confirm',
-  'shot_delivery_propose',
-  'shot_delivery_create',
-]);
+export const domainApprovalTools = DOMAIN_APPROVAL_TOOLS;
 const approvalTools = domainApprovalTools;
 
 export function grantsDomainTool(

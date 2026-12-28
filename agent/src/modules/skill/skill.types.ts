@@ -48,6 +48,10 @@ export const skillRuntimeMetadataSchema = z.object({
   deliveryShape: z.literal('shot-list').optional(),
   deliveryMinEpisodes: z.number().int().min(1).max(8).optional(),
   role: skillRoleSchema.optional(),
+  studioSpecialist: z
+    .string()
+    .regex(/^[a-z][a-z0-9-]{0,63}$/)
+    .optional(),
   contextRead: z
     .string()
     .regex(/^[a-z][a-z0-9_]{0,63}$/)

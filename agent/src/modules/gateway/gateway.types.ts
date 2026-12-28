@@ -9,6 +9,7 @@ import type {
   GatewaySettlementStatus,
 } from './dispatch-status.types.js';
 import type {ReasoningEffort} from '../reasoning/reasoning.types.js';
+import type {TextDriverId} from './text-driver-profile.helper.js';
 
 export type GatewayWireMessage = {
   role: 'system' | 'user' | 'assistant' | 'tool';
@@ -57,8 +58,7 @@ export interface GatewayCandidateChannel {
   purchaseRevision: string;
   priority: number;
   weight?: number;
-  textDriver?:
-    'openai_chat_text_v1' | 'deepseek_chat_text_v1' | 'ark_deepseek_text_v1';
+  textDriver?: TextDriverId;
   authorizedAttemptId?: string;
   requireSharedQuota?: boolean;
   quotaGroupId: string;

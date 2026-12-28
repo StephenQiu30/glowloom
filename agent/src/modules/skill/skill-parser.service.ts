@@ -120,6 +120,9 @@ export class SkillParserService {
       ...(typeof meta['glowloom.role'] === 'string'
         ? {role: meta['glowloom.role']}
         : {}),
+      ...(typeof meta['glowloom.studio_specialist'] === 'string'
+        ? {studioSpecialist: meta['glowloom.studio_specialist']}
+        : {}),
       contextRead: meta['glowloom.context_read'],
       tools: csvList(meta['glowloom.tools']),
       optionalTools: csvList(meta['glowloom.tools_optional']),

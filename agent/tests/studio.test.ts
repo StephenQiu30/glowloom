@@ -223,22 +223,31 @@ it('isolates script and storyboard steps while preserving scene retry identity',
 });
 
 it('covers six stages without granting a lookalike private skill a studio identity', async () => {
-  const {existsSync} = await import('node:fs');
+  const {FsSkillProvider} =
+    await import('../src/modules/skill/providers/fs-skill.provider.js');
+  const {SkillParserService} =
+    await import('../src/modules/skill/skill-parser.service.js');
+  const builtins = await new FsSkillProvider(
+    ['resources/skills'],
+    'builtin',
+    new SkillParserService(),
+  ).list();
+
   expect(new Set(studioExperts.map(e => e.id)).size).toBe(10);
   expect(new Set(studioSpecialists.flatMap(e => e.stages))).toEqual(
     new Set([1, 2, 3, 4, 5, 6]),
   );
-  for (const specialist of studioSpecialists)
-    for (const name of specialist.skills) {
-      expect(existsSync('resources/skills/' + name + '/SKILL.md')).toBe(true);
-      expect(studioSkillExpert([{name}])?.id).toBe(specialist.id);
-      expect(studioSkillExpert([{name, imported: true}])).toBeUndefined();
-    }
-  expect(
-    studioSkillExpert([
-      {name: 'short-drama-write'},
-      {name: 'short-drama-edit'},
-    ]),
-  ).toBeUndefined();
+
+  const coveredSpecialists = new Set<string>();
+  const boundSkills = builtins.filter(pkg => pkg.runtime.studioSpecialist);
+  expect(boundSkills.length).toBeGreaterThanOrEqual(studioSpecialists.length);
+  for (const pkg of boundSkills) {
+    const resolved = studioSkillExpert([pkg]);
+    expect(resolved?.id).toBe(pkg.runtime.studioSpecialist);
+    coveredSpecialists.add(resolved!.id);
+    expect(studioSkillExpert([{...pkg, imported: true}])).toBeUndefined();
+  }
+  expect(coveredSpecialists).toEqual(new Set(studioExperts.map(e => e.id)));
+  expect(studioSkillExpert([boundSkills[0]!, boundSkills[1]!])).toBeUndefined();
   expect(studioSkillExpert([{name: 'not-registered'}])).toBeUndefined();
 });

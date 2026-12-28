@@ -2,6 +2,7 @@
 name: drama-scene-shots
 description: 从所选一场剧本生成三张有序的可编辑文字分镜卡片。当创作者要求将一场戏拆成三张分镜时使用。
 metadata:
+  glowloom.studio_specialist: "studio-board"
   glowloom.version: "1.0.0"
   glowloom.title: "一场三镜"
   glowloom.scope: "current-project"

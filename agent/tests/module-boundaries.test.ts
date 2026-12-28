@@ -265,7 +265,7 @@ it('enforces NestJS 5-layer boundaries, kebab-case role naming, and banned legac
   expect(findCycles(features)).toEqual([]);
 });
 
-it('forbids hardcoded business Skill names in delivery and session modules', () => {
+it('forbids hardcoded business Skill names across all runtime source files', () => {
   const skillsRoot = fileURLToPath(
     new URL('../resources/skills/', import.meta.url),
   );
@@ -278,12 +278,7 @@ it('forbids hardcoded business Skill names in delivery and session modules', () 
     'chapter-asset-extraction',
   ]);
   const files = readdirSync(sourceRoot, {encoding: 'utf8', recursive: true})
-    .filter(
-      file =>
-        file.endsWith('.ts') &&
-        (file.startsWith('modules/delivery/') ||
-          file.startsWith('modules/session/')),
-    )
+    .filter(file => file.endsWith('.ts') && !file.startsWith('generated/'))
     .sort();
   const violations: string[] = [];
 
@@ -299,6 +294,43 @@ it('forbids hardcoded business Skill names in delivery and session modules', () 
         const {line} = sf.getLineAndCharacterOfPosition(node.getStart(sf));
         violations.push(
           `${file}:${line + 1}: hardcoded business skill name "${node.text}" — read metadata from SKILL.md runtime instead`,
+        );
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sf);
+  }
+
+  expect(violations).toEqual([]);
+});
+
+it('forbids hardcoded model-family window guesses in context modules', () => {
+  const forbiddenModelLiterals = new Set([
+    'gemini',
+    'claude',
+    'gpt-5',
+    'gpt-6',
+    'doubao',
+    'deepseek',
+    'qwen',
+  ]);
+  const files = readdirSync(sourceRoot, {encoding: 'utf8', recursive: true})
+    .filter(file => file.startsWith('modules/context/') && file.endsWith('.ts'))
+    .sort();
+  const violations: string[] = [];
+
+  for (const file of files) {
+    const source = readFileSync(path.join(sourceRoot, file), 'utf8');
+    const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+    const visit = (node: ts.Node) => {
+      if (
+        (ts.isStringLiteral(node) ||
+          ts.isNoSubstitutionTemplateLiteral(node)) &&
+        forbiddenModelLiterals.has(node.text.toLowerCase())
+      ) {
+        const {line} = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+        violations.push(
+          `${file}:${line + 1}: hardcoded model family "${node.text}" — resolve from @earendil-works/pi-ai catalog or Go release config`,
         );
       }
       ts.forEachChild(node, visit);

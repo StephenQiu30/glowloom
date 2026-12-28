@@ -58,6 +58,10 @@ const toolScopeSchema = z.object({
   deliveryCount: z.number().int().min(1).max(100).optional(),
   deliveryKind: skillDeliveryKindSchema.optional(),
   role: skillRoleSchema.optional(),
+  studioSpecialist: z
+    .string()
+    .regex(/^[a-z][a-z0-9-]{0,63}$/)
+    .optional(),
   tools: z.array(z.string()),
   mcpServers: z.array(z.string()),
   studioPhrases: z.array(z.string()),
@@ -255,13 +259,18 @@ function normalizeRelativeSkillPath(relativePath: string): string | undefined {
   return parts.join('/');
 }
 
-async function readPackage(directory: string) {
+export async function readSkillDirectoryFiles(
+  directory: string,
+): Promise<Map<string, Buffer>> {
   const files = new Map<string, Buffer>();
-  async function walk(relative: string) {
+  async function walk(relative: string): Promise<void> {
     const entries = await readdir(path.join(directory, relative), {
       withFileTypes: true,
     });
     for (const entry of entries) {
+      if (entry.isSymbolicLink()) {
+        throw new Error(`Unsupported symlink inside Skill: ${entry.name}`);
+      }
       const file = path.posix.join(relative, entry.name);
       if (entry.isDirectory()) {
         await walk(file);
@@ -275,6 +284,8 @@ async function readPackage(directory: string) {
   await walk('');
   return files;
 }
+
+const readPackage = readSkillDirectoryFiles;
 
 export function pinSkill(
   name: string,

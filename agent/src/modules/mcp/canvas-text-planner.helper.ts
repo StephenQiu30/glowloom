@@ -1,4 +1,5 @@
 import {z} from 'zod';
+import {findToolByCanonicalName} from '../tool-calling/tool-capability.policy.js';
 import {canvasDraftLengthHint} from '../tool-calling/media-turn.policy.js';
 import {canvasReadData} from '../tool-calling/canvas-read-projection.helper.js';
 import {readDetails} from '../tool-calling/canvas-receipt.helper.js';
@@ -18,7 +19,8 @@ export function canvasTextPlanner(
   canvasId: string,
   goal = '',
 ) {
-  const {canvas_inspect: inspect, canvas_create_scene: create} = tools;
+  const inspect = findToolByCanonicalName(tools, 'canvas_inspect')?.tool;
+  const create = findToolByCanonicalName(tools, 'canvas_create_scene')?.tool;
   if (!executable(inspect) || !executable(create))
     throw new Error('canvas_inspect_required');
   const target = canvasDraftLengthHint(goal);
@@ -70,7 +72,8 @@ export function canvasContinuationPlanner(
   tools: Record<string, unknown>,
   source: CanvasTextReference | undefined,
 ) {
-  const {canvas_inspect: inspect, canvas_patch_nodes: patch} = tools;
+  const inspect = findToolByCanonicalName(tools, 'canvas_inspect')?.tool;
+  const patch = findToolByCanonicalName(tools, 'canvas_patch_nodes')?.tool;
   if (!source || !executable(inspect) || !executable(patch))
     throw new Error('canvas_inspect_required');
   const {canvasId, nodeId, revision, commitSeq} = source;

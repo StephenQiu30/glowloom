@@ -29,6 +29,7 @@ triggers:
   - screenplay
   - script
 metadata:
+  glowloom.studio_specialist: "studio-writing"
   license: Apache-2.0
   requires:
     bins:

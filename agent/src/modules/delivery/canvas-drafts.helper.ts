@@ -1,3 +1,5 @@
+import {setTimeout as delay} from 'node:timers/promises';
+import {AGENT_RUNTIME_DEFAULTS} from '../../config/agent-defaults.config.js';
 import {InputIssue} from '../context/input-observation.helper.js';
 import type {ReferenceRevisionChoice} from '../tool-calling/reference-revision.policy.js';
 import {
@@ -563,8 +565,16 @@ export async function writeCanvasDrafts(
     return {status: 'pending' as const};
   }
   const args = draftCommand(runId, sourceRunId, cards, source, sceneKey);
-  for (let attempt = 0; attempt < 3; attempt++) {
+  const maxAttempts = AGENT_RUNTIME_DEFAULTS.canvasWriteMaxAttempts;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
     signal.throwIfAborted();
+    if (attempt > 0) {
+      await delay(
+        AGENT_RUNTIME_DEFAULTS.canvasWriteRetryBaseMs * attempt,
+        undefined,
+        {signal},
+      );
+    }
     try {
       const result = envelope.safeParse(
         await tool.data.execute(args, {

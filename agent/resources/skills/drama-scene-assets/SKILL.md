@@ -2,6 +2,7 @@
 name: drama-scene-assets
 description: 从所选剧本提取角色、场景与道具候选卡片。当创作者需要拆解本场制作资产时使用。
 metadata:
+  glowloom.studio_specialist: "studio-script"
   glowloom.version: "1.0.0"
   glowloom.title: "提取本场制作资产"
   glowloom.scope: "current-project"

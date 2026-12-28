@@ -6,6 +6,7 @@ import type {
 import {z} from 'zod';
 import {HttpClientService} from '../../infrastructure/http/http-client.service.js';
 import type {ReasoningEffort} from '../reasoning/reasoning.types.js';
+import {getTextDriverProfile} from './text-driver-profile.helper.js';
 import {
   extractRetryAfterFromHeaders,
   type UpstreamHttpFailure,
@@ -225,14 +226,9 @@ export class ProviderFactoryService {
       onPayload: rawPayload => {
         if (!rawPayload || typeof rawPayload !== 'object') return rawPayload;
         const payload = {...(rawPayload as Record<string, unknown>)};
-        if (
-          candidate.textDriver === 'deepseek_chat_text_v1' ||
-          candidate.textDriver === 'ark_deepseek_text_v1'
-        ) {
-          payload.thinking = {type: 'disabled'};
-        } else if (candidate.textDriver === 'openai_chat_text_v1') {
-          payload.service_tier = 'default';
-          payload.store = false;
+        const driverProfile = getTextDriverProfile(candidate.textDriver);
+        if (driverProfile) {
+          Object.assign(payload, driverProfile.payloadDefaults);
         }
         if (options.sampling) {
           const s = options.sampling;

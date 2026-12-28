@@ -20,7 +20,8 @@ import {
   previousCanvasPin,
 } from './canvas-followup.helper.js';
 import {bindSegmentReview} from './video-segment.helper.js';
-import {isBillableTool} from '../tool-calling/billable-tool.policy.js';
+import {AGENT_RUNTIME_DEFAULTS} from '../../config/agent-defaults.config.js';
+import {isBillableTool} from '../tool-calling/tool-capability.policy.js';
 import type {Logger} from 'pino';
 import {referenceRevisionChoice} from '../tool-calling/reference-revision.policy.js';
 import {AgentError} from '../../common/errors/agent.errors.js';
@@ -34,9 +35,11 @@ import {
   requestsCanvasImage,
   requestsCanvasText,
   requestsStudioContinuation,
+  resolveTurnLimit,
   studioDraftTitle,
   singleImageLimit,
   turnLimit,
+  type ExplicitTurnMode,
 } from '../tool-calling/media-turn.policy.js';
 import type {BudgetReservation} from '../../common/run-budget.types.js';
 import type {RunIdentityHeaders} from '../../infrastructure/go-business/run-identity.types.js';
@@ -125,6 +128,7 @@ interface RunToolOptions {
   mediaPreferences?: unknown;
   canReviewImage?: boolean;
   clarification?: string;
+  turnMode?: ExplicitTurnMode;
   goal?: string;
   input?: Record<string, unknown> | undefined;
   workflow?: boolean;
@@ -190,7 +194,7 @@ export async function pinRunTools(
     await registry.pinExternalSchemas(
       {...domain, mcpBindings: bindings},
       identity.projectId,
-      config.timeoutMs ?? 15_000,
+      config.timeoutMs ?? AGENT_RUNTIME_DEFAULTS.mcpDiscoveryTimeoutMs,
     );
   }
   return bindings;
@@ -317,7 +321,7 @@ export async function openRunTools(options: RunToolOptions) {
     ? turnLimit(options.clarification) === 'pause'
       ? 'pause'
       : 'draft'
-    : turnLimit(options.goal ?? '', studioDraft);
+    : resolveTurnLimit(options.turnMode, options.goal ?? '', studioDraft);
   // Only a verified single manuscript from the direct parent can be
   // continued. A bare "continue" never selects a canvas node by position.
   const extending =
@@ -506,7 +510,8 @@ export async function openRunTools(options: RunToolOptions) {
             domain,
             projectId,
             externalClients,
-            options.config.timeoutMs ?? 15_000,
+            options.config.timeoutMs ??
+              AGENT_RUNTIME_DEFAULTS.mcpDiscoveryTimeoutMs,
           )
         : {}),
     };

@@ -1,6 +1,7 @@
-import {readFile, readdir} from 'node:fs/promises';
+import {readdir} from 'node:fs/promises';
 import path from 'node:path';
 import type {Logger} from 'pino';
+import {readSkillDirectoryFiles} from '../skill-definition.loader.js';
 import {type SkillParserService} from '../skill-parser.service.js';
 import type {
   DynamicSkillPackage,
@@ -8,27 +9,7 @@ import type {
   SkillSourceKind,
 } from '../skill.types.js';
 
-async function readDirectoryFiles(dir: string): Promise<Map<string, Buffer>> {
-  const files = new Map<string, Buffer>();
-  async function walk(relative: string): Promise<void> {
-    const entries = await readdir(path.join(dir, relative), {
-      withFileTypes: true,
-    });
-    for (const entry of entries) {
-      if (entry.isSymbolicLink()) {
-        throw new Error(`Unsupported symlink inside Skill: ${entry.name}`);
-      }
-      const next = path.posix.join(relative, entry.name);
-      if (entry.isDirectory()) {
-        await walk(next);
-      } else if (entry.isFile()) {
-        files.set(next, await readFile(path.join(dir, next)));
-      }
-    }
-  }
-  await walk('');
-  return files;
-}
+const readDirectoryFiles = readSkillDirectoryFiles;
 
 /**
  * Fault-isolated filesystem Skill provider.

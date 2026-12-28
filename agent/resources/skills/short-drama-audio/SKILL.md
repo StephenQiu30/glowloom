@@ -3,6 +3,7 @@ name: short-drama-audio
 description: 按已确认台词和镜头时间码整理声线、画外音、环境声和字幕对齐建议。适用于配音单、字幕时间校对和对白冲突检查。
 license: MIT
 metadata:
+  glowloom.studio_specialist: "studio-audio"
   glowloom.version: "1.0.0"
   glowloom.title: "声音与字幕"
   glowloom.scope: "current-project"

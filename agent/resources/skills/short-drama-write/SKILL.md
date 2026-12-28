@@ -2,6 +2,8 @@
 name: short-drama-write
 description: 编写、修订或格式化可拍摄的短剧与漫剧单集 Markdown 剧本（保留作者原文与口吻）。用户说“写/改一集剧本”“把大纲写成剧本”“优化场景对白”“去 AI 味润色”“续写下一集”或整理现成剧本格式时使用；不负责大纲、视觉设定、分镜、提示词或终审。
 license: MIT
+metadata:
+  glowloom.studio_specialist: "studio-writing"
 ---
 
 在织光中使用项目提供的素材与对话上下文，按需用 skill_read 读取包内参考资料。文件名、命令和供应商示例说明上游工作方式。当前宿主以对话交付创作结果，实际生成由用户在画布节点采用并确认。

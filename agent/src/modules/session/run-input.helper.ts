@@ -9,6 +9,7 @@ import {readSkillContext} from '../mcp/skill-context.helper.js';
 import {runIdentifier} from '../../infrastructure/identity/run-identifier.helper.js';
 import {openPinnedEvidence} from '../context/run-evidence.store.js';
 import {
+  parseExplicitTurnMode,
   permitsCanvasWrite,
   dialogueLength,
   chatShotFormat,
@@ -87,6 +88,13 @@ function usesOnlyConversation(turn: TurnInput) {
 }
 
 export function canAnswerFromTurn(authorGoal: string, turn: TurnInput) {
+  const explicitMode = parseExplicitTurnMode(turn.manifest.turn_mode);
+  if (explicitMode === 'direct-text') {
+    return usesOnlyConversation(turn) && !turn.manifest.canvas_references;
+  }
+  if (explicitMode !== undefined) {
+    return false;
+  }
   return (
     textOnlyShot(authorGoal, turn) ||
     (usesOnlyConversation(turn) &&
@@ -101,9 +109,15 @@ export function canOmitDefaultSkills(turn: TurnInput) {
   const {manifest, input, goal} = turn;
   const author =
     typeof input?.plain_text === 'string' ? input.plain_text : goal;
+  const explicitMode = parseExplicitTurnMode(manifest.turn_mode);
+  const directTextEligible =
+    explicitMode === 'direct-text'
+      ? usesOnlyConversation(turn)
+      : explicitMode === undefined &&
+        (textOnlyShot(author, turn) ||
+          (usesOnlyConversation(turn) && requestsDirectText(author)));
   return (
-    (textOnlyShot(author, turn) ||
-      (usesOnlyConversation(turn) && requestsDirectText(author))) &&
+    directTextEligible &&
     !manifest.requires_approval &&
     [
       'skill_names',

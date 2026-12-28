@@ -18,6 +18,32 @@ import {selectedDraftKinds} from '../src/modules/delivery/canvas-drafts.helper.j
 import {DeliveryRegistryService} from '../src/modules/delivery/delivery-registry.service.js';
 import {validateDomainValue} from '../src/modules/skill/skill-domains.loader.js';
 import {resolveBuiltinProviders} from '../src/modules/gateway/pi-ai-model.adapter.js';
+import {
+  getTextDriverProfile,
+  parseTextDriver,
+} from '../src/modules/gateway/text-driver-profile.helper.js';
+import {
+  getImageProtocolProfile,
+  getNativeMediaProfile,
+  getVideoProtocolProfile,
+} from '../src/modules/gateway/media-protocol-profile.helper.js';
+import {positiveNumber} from '../src/modules/tool-calling/positive-quantity.helper.js';
+import {
+  parseExplicitTurnMode,
+  resolveTurnLimit,
+} from '../src/modules/tool-calling/media-turn.policy.js';
+import {
+  canAnswerFromTurn,
+  canOmitDefaultSkills,
+} from '../src/modules/session/run-input.helper.js';
+import {
+  canonicalToolName,
+  findToolByCanonicalName,
+  isBillableTool,
+  isConfirmationTool,
+  isIdempotentCanvasWrite,
+  isRebasableCanvasWrite,
+} from '../src/modules/tool-calling/tool-capability.policy.js';
 import type {PinnedSkill} from '../src/modules/skill/skill-definition.loader.js';
 
 describe('Legacy hardening & zero-hardcoding regressions', () => {
@@ -316,5 +342,88 @@ describe('Legacy hardening & zero-hardcoding regressions', () => {
     expect(resolveBuiltinProviders('claude')).toContain('anthropic');
     expect(resolveBuiltinProviders('gemini')).toContain('google');
     expect(resolveBuiltinProviders('qwen')).toContain('qwen-token-plan-cn');
+  });
+
+  it('derives tool capabilities from MCP _meta first without hardcoding new tool names', () => {
+    const customBillable = {mcp: {_meta: {effect: 'billable'}}};
+    const customConfirm = {mcp: {_meta: {confirmationOnly: true}}};
+    const customCanvasWrite = {
+      mcp: {_meta: {effect: 'write', rebasable: true, idempotent: true}},
+    };
+
+    expect(isBillableTool('custom_paid_renderer', customBillable)).toBe(true);
+    expect(isBillableTool('custom_paid_renderer')).toBe(false);
+    expect(isConfirmationTool('custom_confirm_op', customConfirm)).toBe(true);
+    expect(isRebasableCanvasWrite('canvas_custom_op', customCanvasWrite)).toBe(
+      true,
+    );
+    expect(isIdempotentCanvasWrite('canvas_custom_op', customCanvasWrite)).toBe(
+      true,
+    );
+    expect(canonicalToolName('glowloom_canvas_inspect')).toBe('canvas_inspect');
+    expect(
+      findToolByCanonicalName({glowloom_canvas_inspect: 'ok'}, 'canvas_inspect')
+        ?.tool,
+    ).toBe('ok');
+  });
+
+  it('resolves declarative gateway text driver profiles from a single registry', () => {
+    expect(parseTextDriver('deepseek_chat_text_v1')).toBe(
+      'deepseek_chat_text_v1',
+    );
+    expect(parseTextDriver('unknown_driver')).toBeUndefined();
+    expect(getTextDriverProfile('deepseek_chat_text_v1')).toMatchObject({
+      isDeepSeekChatReceipt: true,
+      isArkDeepSeekReceipt: false,
+      thinkingFormat: 'zai',
+      payloadDefaults: {thinking: {type: 'disabled'}},
+    });
+    expect(getTextDriverProfile('openai_chat_text_v1')).toMatchObject({
+      isDeepSeekChatReceipt: false,
+      payloadDefaults: {service_tier: 'default', store: false},
+    });
+  });
+
+  it('resolves declarative media protocol profiles without adapter branching', () => {
+    expect(getImageProtocolProfile('openrouter')?.path).toBe('/images');
+    expect(getImageProtocolProfile('volcengine_ark')?.omitCountField).toBe(
+      true,
+    );
+    expect(getVideoProtocolProfile('volcengine_avatar')?.queryPath).toBe(
+      '/api/common/v3/get_result',
+    );
+    expect(getNativeMediaProfile('volcengine_music')?.signedQueryAction).toBe(
+      true,
+    );
+    expect(getNativeMediaProfile('unknown_vendor')).toBeUndefined();
+  });
+
+  it('parses Arabic, English, and Chinese numerals up to 999 without inline 100-hacks', () => {
+    expect(positiveNumber('100')).toBe(100);
+    expect(positiveNumber('一百')).toBe(100);
+    expect(positiveNumber('两百零五')).toBe(205);
+    expect(positiveNumber('十二')).toBe(12);
+    expect(positiveNumber('three')).toBe(3);
+    expect(positiveNumber('twenty')).toBe(20);
+    expect(positiveNumber('0')).toBe(-1);
+    expect(positiveNumber('无效')).toBe(-1);
+  });
+
+  it('honors explicit manifest.turn_mode ahead of Chinese regex heuristics', () => {
+    expect(parseExplicitTurnMode('media-only')).toBe('media-only');
+    expect(parseExplicitTurnMode('invalid-mode')).toBeUndefined();
+    // Explicit unrestricted mode bypasses regex restrictions even for a pause-like goal
+    expect(resolveTurnLimit('unrestricted', '暂停所有生成')).toBeUndefined();
+    // Explicit draft mode works for English goals without matching Chinese phrases
+    expect(resolveTurnLimit('draft', 'Brainstorm three shot ideas')).toBe(
+      'draft',
+    );
+    // Explicit direct-text mode answers directly without relying on Chinese phrasing
+    const directTurn = {
+      goal: 'Explain three-act structure briefly',
+      manifest: {turn_mode: 'direct-text'},
+    };
+    expect(canAnswerFromTurn(directTurn.goal, directTurn)).toBe(true);
+    expect(canOmitDefaultSkills(directTurn)).toBe(true);
   });
 });

@@ -2,6 +2,7 @@
 name: material-check
 description: 独立核查本轮素材说明，可读取当前项目的画布补充佐证并指出吻合、矛盾与缺证之处。
 metadata:
+  glowloom.studio_specialist: "studio-delivery"
   glowloom.version: "1.0.0"
   glowloom.title: "素材说明核查"
   glowloom.scope: "current-project"

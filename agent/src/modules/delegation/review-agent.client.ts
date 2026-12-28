@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto';
 import {readFile, stat} from 'node:fs/promises';
 import {setTimeout as delay} from 'node:timers/promises';
 import {z} from 'zod';
+import {AGENT_RUNTIME_DEFAULTS} from '../../config/agent-defaults.config.js';
 import {UpstreamHttpError} from '../../infrastructure/http/http.errors.js';
 import {
   ReviewPaused,
@@ -268,7 +269,7 @@ export class ReviewAgentClient {
             ...(cancel ? {'Content-Type': media} : {}),
           },
           ...(cancel ? {body: {}} : {}),
-          timeoutMs: 2500,
+          timeoutMs: AGENT_RUNTIME_DEFAULTS.a2aCancelTimeoutMs,
         }),
       );
       if (
@@ -364,8 +365,10 @@ export class ReviewAgentClient {
         url: agent.url + path,
         headers: auth,
         ...(body ? {body} : {}),
-        signal: cancel ? AbortSignal.timeout(3000) : bound,
-        timeoutMs: 5000,
+        signal: cancel
+          ? AbortSignal.timeout(AGENT_RUNTIME_DEFAULTS.a2aCancelTimeoutMs)
+          : bound,
+        timeoutMs: AGENT_RUNTIME_DEFAULTS.a2aRequestTimeoutMs,
       });
     };
     let checkpoint: ReviewCheckpoint = prior ?? {
@@ -460,7 +463,7 @@ export class ReviewAgentClient {
           url: new URL('/.well-known/agent-card.json', agent.url).href,
           signal: bound,
           headers: {...(await headers()), Accept: 'application/json'},
-          timeoutMs: 5000,
+          timeoutMs: AGENT_RUNTIME_DEFAULTS.a2aRequestTimeoutMs,
         }),
       );
       if (
@@ -510,7 +513,9 @@ export class ReviewAgentClient {
         switch (current.status.state) {
           case 'TASK_STATE_SUBMITTED':
           case 'TASK_STATE_WORKING':
-            await delay(350, undefined, {signal: bound});
+            await delay(AGENT_RUNTIME_DEFAULTS.a2aPollIntervalMs, undefined, {
+              signal: bound,
+            });
             break;
           case 'TASK_STATE_COMPLETED': {
             const data = current.artifacts?.[0]?.parts[0]?.data;

@@ -2,6 +2,7 @@
 name: drama-shot-list
 description: 从选定的一段剧本按作者指定的镜数拆分，交付可分别编辑的画面描述、首帧提示词与视频提示词。
 metadata:
+  glowloom.studio_specialist: "studio-board"
   glowloom.version: "1.0.0"
   glowloom.title: "自选镜数"
   glowloom.scope: "current-project"

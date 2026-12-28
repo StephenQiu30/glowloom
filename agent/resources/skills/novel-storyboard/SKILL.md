@@ -28,6 +28,7 @@ triggers:
   - storyboard
   - shot list
 metadata:
+  glowloom.studio_specialist: "studio-board"
   glowloom-output: video
   license: Apache-2.0
   requires:

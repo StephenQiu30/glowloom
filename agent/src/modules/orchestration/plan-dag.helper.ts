@@ -1,4 +1,5 @@
 import {randomUUID} from 'node:crypto';
+import {AGENT_RUNTIME_DEFAULTS} from '../../config/agent-defaults.config.js';
 import type {PipelineDefinition} from './pipelines/pipeline-engine.service.js';
 import type {
   PlanStepKind,
@@ -7,7 +8,7 @@ import type {
   TaskPlanStep,
 } from './orchestration.types.js';
 
-export const MAX_PLAN_STEPS = 6;
+export const MAX_PLAN_STEPS = AGENT_RUNTIME_DEFAULTS.planMaxSteps;
 
 export interface DagValidationResult {
   valid: boolean;

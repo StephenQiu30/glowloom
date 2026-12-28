@@ -4,6 +4,9 @@ import path from 'node:path';
 import {z} from 'zod';
 import type {SkillRegistry} from '../../skill/skill-definition.loader.js';
 
+export type PipelineSkillCatalog =
+  Pick<SkillRegistry, 'get'> | {discover(): Promise<readonly {name: string}[]>};
+
 const roles = z.custom<keyof typeof promptByRole>(
   value => typeof value === 'string' && Object.hasOwn(promptByRole, value),
   'Unknown Agent role',
@@ -39,7 +42,10 @@ export const pipelineDefinitionSchema = z
     id: z.string().min(1),
     version: z.string().min(1).default('1.0.0'),
     description: z.string().default(''),
-    defaultAspectRatio: z.enum(['9:16', '16:9']).default('9:16'),
+    defaultAspectRatio: z
+      .string()
+      .regex(/^[1-9]\d*:[1-9]\d*$/)
+      .default('9:16'),
     stages: z.array(pipelineStageSchema).min(1),
   })
   .refine(
@@ -64,8 +70,12 @@ export class PipelineRegistry {
     this.dirs = dirs;
   }
 
-  async reload(skills?: SkillRegistry): Promise<PipelineDefinition[]> {
+  async reload(skills?: PipelineSkillCatalog): Promise<PipelineDefinition[]> {
     const discovered = new Map<string, PipelineDefinition>();
+    const knownSkillNames =
+      skills && 'discover' in skills
+        ? new Set((await skills.discover()).map(pkg => pkg.name))
+        : undefined;
     for (const dir of this.dirs) {
       const entries = await readdir(dir, {withFileTypes: true});
       for (const entry of entries) {
@@ -79,7 +89,10 @@ export class PipelineRegistry {
             throw new Error(`Duplicate pipeline ID: ${parsed.id}`);
           if (skills) {
             for (const stage of parsed.stages) {
-              if (!skills.get(stage.skill))
+              const found = knownSkillNames
+                ? knownSkillNames.has(stage.skill)
+                : 'get' in skills && Boolean(skills.get(stage.skill));
+              if (!found)
                 throw new Error(
                   `Unknown Skill ${stage.skill} in stage ${stage.id}`,
                 );
