@@ -59,9 +59,6 @@ export interface AgentHttpServer {
 
 export type GatewayHttpServer = AgentHttpServer;
 
-/** @deprecated Alias kept for callers migrating from hybrid naming. */
-export type AgentHybridServer = AgentHttpServer;
-
 /**
  * Boots the standalone single-responsibility NestJS 12 Fastify 5 AI Gateway Server.
  * Loads only GatewayModule + GatewayTransportModule with zero dependency on
@@ -317,9 +314,6 @@ export async function startAgentHttpServer(options: {
     },
   };
 }
-
-/** @deprecated Use startAgentHttpServer. */
-export const startAgentHybridServer = startAgentHttpServer;
 
 /**
  * Production process entrypoint for Glowloom Agent (NestJS 12 + Fastify 5 HTTP+SSE).

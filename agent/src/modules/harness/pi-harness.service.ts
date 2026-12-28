@@ -6,6 +6,7 @@ import {
   AssistantEntry,
   createRegistry,
   Harness,
+  ProviderDoc,
   type AgentChange,
   type CompactionResult,
   type Conversation,
@@ -80,6 +81,7 @@ export class PiHarnessService implements OnModuleDestroy {
     string,
     GlowloomModelBindingContext
   >();
+  private readonly providerSessionToKey = new Map<string, string>();
   private registerModelFn: ((modelKey: string) => void) | undefined;
 
   get isOpen(): boolean {
@@ -110,15 +112,33 @@ export class PiHarnessService implements OnModuleDestroy {
   }
 
   resolveSessionContext(
-    sessionKey?: string,
+    sessionKeyOrProviderId?: string,
   ): GlowloomModelBindingContext | undefined {
-    if (sessionKey && this.sessionContexts.has(sessionKey)) {
-      return this.sessionContexts.get(sessionKey);
+    if (!sessionKeyOrProviderId) return undefined;
+    const direct = this.sessionContexts.get(sessionKeyOrProviderId);
+    if (direct) return direct;
+    const mappedKey = this.providerSessionToKey.get(sessionKeyOrProviderId);
+    return mappedKey ? this.sessionContexts.get(mappedKey) : undefined;
+  }
+
+  private async registerProviderSessionId(
+    harness: Harness,
+    sessionKey: string,
+    conversationId: ConversationId,
+    ctx: Context,
+  ): Promise<void> {
+    let providerSessionId = (
+      await harness.snapshot(ProviderDoc, conversationId, ctx)
+    )?.sessionId;
+    if (!providerSessionId) {
+      await harness.commit(async tx => {
+        const doc = await tx.doc(ProviderDoc, conversationId);
+        providerSessionId = doc.sessionId;
+      }, ctx);
     }
-    if (this.sessionContexts.size === 1) {
-      return this.sessionContexts.values().next().value;
+    if (providerSessionId) {
+      this.providerSessionToKey.set(providerSessionId, sessionKey);
     }
-    return undefined;
   }
 
   async open(
@@ -165,6 +185,7 @@ export class PiHarnessService implements OnModuleDestroy {
     this.conversationIdCache.clear();
     this.pendingConversations.clear();
     this.sessionContexts.clear();
+    this.providerSessionToKey.clear();
     if (active) {
       await active.close(ctx);
     }
@@ -196,6 +217,12 @@ export class PiHarnessService implements OnModuleDestroy {
     if (cachedId !== undefined) {
       const existing = await harness.conversation(cachedId, ctx);
       if (existing) {
+        await this.registerProviderSessionId(
+          harness,
+          sessionKey,
+          existing.id,
+          ctx,
+        );
         if (agent) await existing.configure(agent, ctx);
         return existing;
       }
@@ -219,6 +246,12 @@ export class PiHarnessService implements OnModuleDestroy {
         );
         if (existing) {
           this.conversationIdCache.set(sessionKey, existing.id);
+          await this.registerProviderSessionId(
+            harness,
+            sessionKey,
+            existing.id,
+            ctx,
+          );
           if (agent) await existing.configure(agent, ctx);
           return existing;
         }
@@ -236,6 +269,12 @@ export class PiHarnessService implements OnModuleDestroy {
         doc.byKey[sessionKey] = created.id;
       }, ctx);
       this.conversationIdCache.set(sessionKey, created.id);
+      await this.registerProviderSessionId(
+        harness,
+        sessionKey,
+        created.id,
+        ctx,
+      );
       return created;
     })();
 

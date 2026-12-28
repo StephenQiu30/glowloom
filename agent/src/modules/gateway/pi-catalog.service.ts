@@ -12,6 +12,7 @@ import {
   type BuiltinProvider,
 } from '@earendil-works/pi-ai/providers/all';
 import {HttpClientService} from '../../infrastructure/http/http-client.service.js';
+import {resolveBuiltinProviders} from './pi-ai-model.adapter.js';
 
 export interface PiCatalogPriceReference {
   currency: string;
@@ -54,26 +55,6 @@ export interface PiSmokeTestResult {
   preview?: string;
   error_message?: string;
 }
-
-const PROVIDER_ALIAS: Record<string, BuiltinProvider> = {
-  openai: 'openai',
-  anthropic: 'anthropic',
-  claude: 'anthropic',
-  gemini: 'google',
-  google: 'google',
-  deepseek: 'deepseek',
-  openrouter: 'openrouter',
-  xai: 'xai',
-  groq: 'groq',
-  mistral: 'mistral',
-  together: 'together',
-  fireworks: 'fireworks',
-  moonshot: 'moonshotai-cn',
-  minimax: 'minimax-cn',
-  qwen: 'qwen-token-plan-cn',
-  azure: 'azure',
-  cloudflare: 'cloudflare-ai-gateway',
-};
 
 function isImageModel(m: AnyModel): m is ImageModel<ImageApi> {
   return 'type' in m && m.type === 'image';
@@ -259,11 +240,6 @@ export class PiCatalogService {
   }
 
   private resolveProviders(raw: string): BuiltinProvider[] {
-    const all = getBuiltinProviders();
-    const mapped = PROVIDER_ALIAS[raw];
-    if (mapped && all.includes(mapped)) {
-      return [mapped];
-    }
-    return all.filter(p => p.toLowerCase() === raw);
+    return resolveBuiltinProviders(raw);
   }
 }

@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {readFile} from 'node:fs/promises';
+import {readFile, stat} from 'node:fs/promises';
 import {setTimeout as delay} from 'node:timers/promises';
 import {z} from 'zod';
 import {UpstreamHttpError} from '../../infrastructure/http/http.errors.js';
@@ -165,13 +165,25 @@ export type ReviewCheckpoint = z.infer<typeof reviewCheckpoint> &
 const media = 'application/a2a+json';
 const extension = 'https://glowloom.dev/extensions/continuity-review/v1';
 
+const registryCache = new Map<
+  string,
+  {mtimeMs: number; size: number; entries: z.infer<typeof registration>[]}
+>();
+
 async function registry(file: string) {
+  const info = await stat(file);
+  const cached = registryCache.get(file);
+  if (cached && cached.mtimeMs === info.mtimeMs && cached.size === info.size) {
+    return cached.entries;
+  }
   const raw: unknown = JSON.parse(await readFile(file, 'utf8'));
   const entries = z
     .array(registration)
     .min(1)
     .max(64)
     .parse(Array.isArray(raw) ? raw : [raw]);
+  if (registryCache.size > 64) registryCache.clear();
+  registryCache.set(file, {mtimeMs: info.mtimeMs, size: info.size, entries});
   return entries;
 }
 async function selectReviewer(
@@ -253,7 +265,7 @@ export class ReviewAgentClient {
             Authorization: 'Bearer ' + token,
             'A2A-Version': '1.0',
             Accept: media,
-            'Content-Type': media,
+            ...(cancel ? {'Content-Type': media} : {}),
           },
           ...(cancel ? {body: {}} : {}),
           timeoutMs: 2500,
@@ -325,7 +337,7 @@ export class ReviewAgentClient {
       signal,
       AbortSignal.timeout(Math.max(1, deadline - Date.now())),
     ]);
-    const headers = async () => {
+    const headers = async (hasBody = false) => {
       const current = await load();
       const token = process.env[current.bearerEnv];
       if (
@@ -341,11 +353,11 @@ export class ReviewAgentClient {
         Authorization: 'Bearer ' + token,
         'A2A-Version': '1.0',
         Accept: media,
-        'Content-Type': media,
+        ...(hasBody ? {'Content-Type': media} : {}),
       };
     };
     const request = async (path: string, body?: unknown, cancel = false) => {
-      const auth = await headers();
+      const auth = await headers(body !== undefined);
       if (!cancel && deadline <= Date.now())
         throw new Error('plan_step_delegation_expired');
       return this.http.requestJson({

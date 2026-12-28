@@ -1,4 +1,4 @@
-import {sessionTitle, titleSource} from './session-title.js';
+import {sessionTitle, titleSource} from './session-title.helper.js';
 import {z} from 'zod';
 import type {
   Prisma,

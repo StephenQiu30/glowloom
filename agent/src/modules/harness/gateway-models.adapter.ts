@@ -121,6 +121,35 @@ export function createGlowloomModelsProvider(
         for await (const event of inner) {
           out.push(event);
         }
+      } catch (err: unknown) {
+        out.push({
+          type: 'error',
+          reason: 'error',
+          error: {
+            role: 'assistant',
+            api: model.api,
+            provider: model.provider,
+            model: model.id,
+            content: [],
+            stopReason: 'error',
+            errorMessage: err instanceof Error ? err.message : String(err),
+            timestamp: Date.now(),
+            usage: {
+              input: 0,
+              output: 0,
+              cacheRead: 0,
+              cacheWrite: 0,
+              totalTokens: 0,
+              cost: {
+                input: 0,
+                output: 0,
+                cacheRead: 0,
+                cacheWrite: 0,
+                total: 0,
+              },
+            },
+          },
+        });
       } finally {
         out.end();
       }

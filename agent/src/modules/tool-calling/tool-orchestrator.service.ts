@@ -188,7 +188,7 @@ export class ToolOrchestratorService {
                 // a committed write and the read that verifies it. Keep the
                 // normal retry cap, cancellation and fresh grant per attempt.
                 const backoff =
-                  name === 'canvas_inspect' &&
+                  name.replace(/^glowloom_/, '') === 'canvas_inspect' &&
                   options.baseRetryDelayMs === undefined &&
                   lostConnection(error)
                     ? 5_000

@@ -3,7 +3,10 @@ import {createHash} from 'node:crypto';
 import {z} from 'zod';
 import {resolveJsonSchema} from '../../common/json-schema.helper.js';
 import {isBillableTool} from '../tool-calling/billable-tool.policy.js';
-import {draftCardKind, parseDraftResult} from './skill-draft-result.parser.js';
+import {
+  draftCardKind,
+  validateDeliveryOutput,
+} from './skill-draft-result.parser.js';
 
 const name = z.string().regex(/^[a-z][a-z0-9_-]{0,79}$/);
 const version = z.string().regex(/^[0-9]+\.[0-9]+\.[0-9]+$/);
@@ -206,36 +209,16 @@ export function validateDomainValue(
   value: string,
   spec: z.infer<typeof outputType>,
 ) {
-  if (spec.type === 'canvas-cards') {
-    const result = parseDraftResult(value, new Set(spec.kinds));
-    if (
-      result &&
-      result.cards.length > 0 &&
-      (spec.count === undefined || result.cards.length === spec.count)
-    )
-      return;
-  }
-  if (
-    spec.type === 'shot-field' &&
-    value.trim() &&
-    Array.from(value.trim()).length <= 500 &&
-    !/[\r\n]/.test(value.trim()) &&
-    !value.includes('\0')
-  )
-    return;
-  if ((spec.type === 'text' || spec.type === 'canvas-scene') && value.trim())
-    return;
-  if (spec.type === 'json-string-list') {
-    try {
-      if (
-        z.array(z.string().trim().min(1)).min(1).safeParse(JSON.parse(value))
-          .success
-      )
-        return;
-    } catch {
-      /* Report the declared type to the caller. */
-    }
-  }
+  const result = validateDeliveryOutput(value, {
+    type: spec.type,
+    ...(spec.type === 'canvas-cards'
+      ? {
+          kinds: spec.kinds,
+          ...(spec.count !== undefined ? {count: spec.count} : {}),
+        }
+      : {}),
+  });
+  if (result.valid) return;
   throw new DomainError(
     'domain_contract_mismatch',
     `Expected ${spec.type}: ${spec.description}`,

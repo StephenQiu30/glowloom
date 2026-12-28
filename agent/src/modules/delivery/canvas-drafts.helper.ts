@@ -17,14 +17,10 @@ import {
 } from '../skill/skill-draft-result.parser.js';
 export {parseDraftResult};
 
-// Builtin canvas-draft skills bound to private canvas sessions declare their
-// allowed draft card kinds here; sessions without a bound canvas skip draft
-// parsing and deliver ordinary markdown responses.
-const skills = new Map<string, readonly z.infer<typeof kinds>[]>([
-  ['episode-script-analysis', ['script']],
-  ['chapter-asset-extraction', ['character', 'scene', 'prop']],
-  ['short-drama-storyboard', ['shot']],
-]);
+// Builtin canvas-draft skills declare their allowed draft card kinds via
+// `metadata['glowloom.delivery_kinds']` in SKILL.md; sessions without a bound
+// canvas skip draft parsing and deliver ordinary markdown responses.
+const validDraftKinds = new Set<string>(kinds.options);
 export function selectedDraftKinds(
   manifest: Record<string, unknown>,
   packages: readonly PinnedSkill[],
@@ -34,11 +30,15 @@ export function selectedDraftKinds(
     .safeParse(manifest.builtin_skills);
   return new Set(
     pins.success
-      ? pins.data.flatMap(({name, digest}) =>
-          packages.some(pkg => pkg.name === name && pkg.digest === digest)
-            ? (skills.get(name) ?? [])
-            : [],
-        )
+      ? pins.data.flatMap(({name, digest}) => {
+          const pkg = packages.find(
+            candidate => candidate.name === name && candidate.digest === digest,
+          );
+          if (!pkg?.runtime?.deliveryKinds?.length) return [];
+          return pkg.runtime.deliveryKinds.filter(
+            (kind): kind is z.infer<typeof kinds> => validDraftKinds.has(kind),
+          );
+        })
       : [],
   );
 }
@@ -630,6 +630,7 @@ export async function runEpisodeStoryboards(
   ) => Promise<void>,
   onUnconfirmed?: (text: string) => void,
   onWriteIssue?: (reason: string) => void,
+  expectedShots = 3,
 ) {
   const pin = episodePin.parse(input);
   const tool = draftTool.parse(
@@ -708,7 +709,7 @@ export async function runEpisodeStoryboards(
       index + 1,
     );
     const cards = parseDraftResult(raw, new Set(['shot']));
-    if (cards?.cards.length !== 3)
+    if (cards?.cards.length !== expectedShots)
       throw new DomainError(
         'domain_contract_mismatch',
         `第 ${index + 1} 场的分镜不完整。可在整集制作中继续，已有场次将沿用。`,
@@ -726,7 +727,7 @@ export async function runEpisodeStoryboards(
     );
     if (
       delivery.status === 'pending' ||
-      delivery.nodes?.length !== 3 ||
+      delivery.nodes?.length !== expectedShots ||
       !delivery.content_revision ||
       !delivery.source ||
       delivery.source.continuity !== pin.continuity ||

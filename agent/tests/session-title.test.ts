@@ -1,6 +1,6 @@
 import {expect, it} from '@jest/globals';
 import {hashContent} from '../src/modules/session/session-data.helper.js';
-import {sessionTitle} from '../src/modules/session/session-title.js';
+import {sessionTitle} from '../src/modules/session/session-title.helper.js';
 
 const instruction =
   '只写 8 个文字分镜，直接在当前画布新增 8 个独立分镜节点，保留原有节点。不要生成任何图片、视频或音频，不要调用媒体生成工具。';

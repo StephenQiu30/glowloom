@@ -106,13 +106,22 @@ it('recognizes a direct request for new shots, never a discussion or an instruct
 
 it('keeps an explicit text storyboard when only media generation is forbidden', async () => {
   const pin = {name: 'short-drama-storyboard', digest: 'a'.repeat(64)};
+  const pinPkg = {
+    ...pin,
+    runtime: {
+      deliveryKinds: ['shot'],
+      tools: [],
+      mcpServers: [],
+      studioPhrases: [],
+    },
+  } as unknown as PinnedSkill;
   const target = {source_run_id: 'run', canvas_id: 'canvas'};
   const goal =
     '只写 8 个文字分镜，直接在当前画布新增 8 个独立分镜节点，保留原有节点。' +
     '不要生成任何图片、视频或音频，不要调用媒体生成工具。清晨的海岬，守夜人修好收音机。';
   const plan = await prepareDelivery(
     {builtin_skills: [pin]},
-    [pin as PinnedSkill],
+    [pinPkg],
     undefined,
     async () => target,
     turnLimit(goal),
@@ -274,12 +283,18 @@ it('preserves typed storyboard fields in one editable source and rejects malform
 
 it('requires a frozen matching skill and a writable canvas, with no fallback write in text-only turns', async () => {
   const pin = {name: 'short-drama-storyboard', digest: 'd'.repeat(64)};
+  const shotRuntime = {
+    deliveryKinds: ['shot'],
+    tools: [],
+    mcpServers: [],
+    studioPhrases: [],
+  };
   const pins = {builtin_skills: [pin]};
   const target = {source_run_id: 'run', canvas_id: 'canvas'};
   const prepare = (digest: string, limit?: 'draft') =>
     prepareDelivery(
       pins,
-      [{...pin, digest} as PinnedSkill],
+      [{...pin, digest, runtime: shotRuntime} as unknown as PinnedSkill],
       undefined,
       async () => target,
       limit,
@@ -290,7 +305,7 @@ it('requires a frozen matching skill and a writable canvas, with no fallback wri
     (
       await prepareDelivery(
         pins,
-        [pin as PinnedSkill],
+        [{...pin, runtime: shotRuntime} as unknown as PinnedSkill],
         undefined,
         async () => undefined,
       )
@@ -302,7 +317,7 @@ it('requires a frozen matching skill and a writable canvas, with no fallback wri
   const authorize = (request: string) =>
     prepareDelivery(
       pins,
-      [pin as PinnedSkill],
+      [{...pin, runtime: shotRuntime} as unknown as PinnedSkill],
       undefined,
       async () => target,
       undefined,

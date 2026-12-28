@@ -263,3 +263,47 @@ it('enforces NestJS 5-layer boundaries, kebab-case role naming, and banned legac
   );
   expect(findCycles(features)).toEqual([]);
 });
+
+it('forbids hardcoded business Skill names in delivery and session modules', () => {
+  const skillsRoot = fileURLToPath(
+    new URL('../resources/skills/', import.meta.url),
+  );
+  const forbiddenSkillNames = new Set([
+    ...readdirSync(skillsRoot, {withFileTypes: true})
+      .filter(entry => entry.isDirectory())
+      .map(entry => entry.name),
+    // Deleted legacy skill names that must never reappear in runtime code.
+    'episode-script-analysis',
+    'chapter-asset-extraction',
+  ]);
+  const files = readdirSync(sourceRoot, {encoding: 'utf8', recursive: true})
+    .filter(
+      file =>
+        file.endsWith('.ts') &&
+        (file.startsWith('modules/delivery/') ||
+          file.startsWith('modules/session/')),
+    )
+    .sort();
+  const violations: string[] = [];
+
+  for (const file of files) {
+    const source = readFileSync(path.join(sourceRoot, file), 'utf8');
+    const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+    const visit = (node: ts.Node) => {
+      if (
+        (ts.isStringLiteral(node) ||
+          ts.isNoSubstitutionTemplateLiteral(node)) &&
+        forbiddenSkillNames.has(node.text)
+      ) {
+        const {line} = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+        violations.push(
+          `${file}:${line + 1}: hardcoded business skill name "${node.text}" — read metadata from SKILL.md runtime instead`,
+        );
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sf);
+  }
+
+  expect(violations).toEqual([]);
+});

@@ -150,6 +150,16 @@ export function observeStepToolExecution<T>(
           unconfirmed = true;
           throw error;
         });
+        if (
+          result &&
+          typeof result === 'object' &&
+          (result as Record<string, unknown>).isError === true &&
+          (result as Record<string, unknown>).status === 'validation_error' &&
+          (result as Record<string, unknown>).retryable === true
+        ) {
+          attempted -= 1;
+          return result;
+        }
         if (hasReceipt(name, result)) confirmed += 1;
         return result;
       },

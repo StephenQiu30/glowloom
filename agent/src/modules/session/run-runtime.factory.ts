@@ -229,10 +229,12 @@ export class RunRuntimeFactory {
       requestsStoryboard(authorGoal)
         ? admitted.find(
             pkg =>
-              pkg.name === 'short-drama-storyboard' &&
               !pkg.imported &&
               pkg.runtime &&
               !pkg.runtime.requiredInput &&
+              pkg.runtime.deliveryKind === 'text' &&
+              pkg.runtime.deliveryKinds?.length === 1 &&
+              pkg.runtime.deliveryKinds[0] === 'shot' &&
               (!pkg.runtime.entries?.length ||
                 pkg.runtime.entries.includes('canvas')),
           )
@@ -376,9 +378,9 @@ export class RunRuntimeFactory {
         !tools.single &&
         !tools.imageReference &&
         (!tools.limit || tools.limit === 'draft');
-      // These two built-ins return structured text. The host reads authorized
-      // references and validates the result before invoking the canvas writer.
-      // Keep the tool requirement for other skills, plans and media tasks.
+      // Built-in tool-free structured draft skills (shot list / shot field) return
+      // structured text. The host reads authorized references and validates the result
+      // before invoking the canvas writer. Keep the tool requirement for other skills.
       const textShot =
         input.manifest.supports_pi_tools === false &&
         !flow &&
@@ -396,12 +398,11 @@ export class RunRuntimeFactory {
         !tools.single &&
         packages.length === 1 &&
         !packages[0]?.imported &&
-        ((packages[0]?.name === 'short-drama-storyboard' &&
-          !!delivery.draftTarget &&
+        !packages[0]?.runtime?.tools.length &&
+        ((!!delivery.draftTarget &&
           delivery.draftKinds.size === 1 &&
           delivery.draftKinds.has('shot')) ||
-          (packages[0]?.name === 'canvas-shot-field' &&
-            delivery.output?.type === 'shot-field'));
+          delivery.output?.type === 'shot-field');
       const modelOptions = {
         ...(modelKey ? {modelKey} : {}),
         ...(textOnly ||

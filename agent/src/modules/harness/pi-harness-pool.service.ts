@@ -83,16 +83,23 @@ export class PiHarnessPoolService implements OnModuleDestroy {
   }
 
   resolveSessionContext(
-    sessionKey?: string,
+    sessionKeyOrProviderId?: string,
   ): GlowloomModelBindingContext | undefined {
-    if (sessionKey) {
-      const partition = this.partitions.get(sessionKey);
-      const found = partition?.service.resolveSessionContext(sessionKey);
-      if (found) return found;
+    if (!sessionKeyOrProviderId) return undefined;
+    const directPartition = this.partitions.get(sessionKeyOrProviderId);
+    if (directPartition) {
+      return directPartition.service.resolveSessionContext(
+        sessionKeyOrProviderId,
+      );
     }
+    // Lookup by exact pi-durable ProviderDoc uuidv7 across active partitions.
+    // PiHarnessService only resolves exact sessionKey or registered ProviderDoc
+    // sessionId matches (never a size === 1 fallback), preventing cross-tenant leaks.
     for (const partition of this.partitions.values()) {
-      const found = partition.service.resolveSessionContext(sessionKey);
-      if (found) return found;
+      const matched = partition.service.resolveSessionContext(
+        sessionKeyOrProviderId,
+      );
+      if (matched) return matched;
     }
     return undefined;
   }

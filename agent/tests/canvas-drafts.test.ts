@@ -454,11 +454,18 @@ it('validates required card counts before writing and only reports completed Can
     '画面描述：月台\n景别：中景\n对白：再见\n首帧提示词：车站\n视频提示词：递出车票';
   const item = {kind: 'shot', title: '镜一', text: body};
   const named = {name: 'short-drama-storyboard', digest: 'd'.repeat(64)};
+  const namedPkg = {
+    ...named,
+    runtime: {
+      deliveryKinds: ['shot'],
+      tools: [],
+      mcpServers: [],
+      studioPhrases: [],
+    },
+  } as unknown as import('../src/modules/skill/skill-definition.loader.js').PinnedSkill;
   const selected = await prepareDelivery(
     {builtin_skills: [named]},
-    [
-      named as import('../src/modules/skill/skill-definition.loader.js').PinnedSkill,
-    ],
+    [namedPkg],
     undefined,
     async () => target,
     undefined,
@@ -546,9 +553,7 @@ it('validates required card counts before writing and only reports completed Can
   ] as const) {
     const binding = await prepareDelivery(
       {builtin_skills: [named]},
-      [
-        named as import('../src/modules/skill/skill-definition.loader.js').PinnedSkill,
-      ],
+      [namedPkg],
       undefined,
       async () => target,
       undefined,

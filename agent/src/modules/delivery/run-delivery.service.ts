@@ -158,7 +158,15 @@ export async function prepareDelivery(
           : '')
       : undefined,
     storyboard:
-      episode !== undefined && draftTarget ? {episode, draftTarget} : undefined,
+      episode !== undefined && draftTarget
+        ? {
+            episode,
+            draftTarget,
+            ...(cardOutput?.count !== undefined
+              ? {expectedShots: cardOutput.count}
+              : {}),
+          }
+        : undefined,
   };
 }
 
@@ -173,7 +181,7 @@ interface DeliveryOptions {
 }
 
 export async function deliverEpisode(
-  {episode, draftTarget}: NonNullable<Delivery['storyboard']>,
+  {episode, draftTarget, expectedShots}: NonNullable<Delivery['storyboard']>,
   {
     runId,
     tools,
@@ -212,6 +220,7 @@ export async function deliverEpisode(
     onUnconfirmed,
     reason =>
       logger.warn({runId, reason}, 'Storyboard canvas write not acknowledged'),
+    expectedShots,
   );
   return {
     details: {episode_storyboard: progress},

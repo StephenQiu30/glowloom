@@ -28,7 +28,9 @@ import type {
   GatewayToolSpec,
 } from './gateway.types.js';
 
-const PROVIDER_MAP: Record<string, BuiltinProvider> = {
+export const BUILTIN_PROVIDER_ALIASES: Readonly<
+  Record<string, BuiltinProvider>
+> = {
   openai: 'openai',
   anthropic: 'anthropic',
   claude: 'anthropic',
@@ -39,18 +41,22 @@ const PROVIDER_MAP: Record<string, BuiltinProvider> = {
   xai: 'xai',
   groq: 'groq',
   mistral: 'mistral',
+  together: 'together',
+  fireworks: 'fireworks',
   moonshot: 'moonshotai-cn',
   minimax: 'minimax-cn',
   qwen: 'qwen-token-plan-cn',
+  azure: 'azure',
+  cloudflare: 'cloudflare-ai-gateway',
 };
 
-function findBuiltinPiModel(
+export function resolveBuiltinProviders(
   providerId: string | undefined,
-  modelId: string,
-): Model<Api> | undefined {
+): BuiltinProvider[] {
   const allProviders = getBuiltinProviders();
   const normalizedProvider = providerId?.trim().toLowerCase() ?? '';
-  const mapped = PROVIDER_MAP[normalizedProvider];
+  if (!normalizedProvider) return [];
+  const mapped = BUILTIN_PROVIDER_ALIASES[normalizedProvider];
   const ordered: BuiltinProvider[] = [];
   if (mapped && allProviders.includes(mapped)) {
     ordered.push(mapped);
@@ -59,7 +65,14 @@ function findBuiltinPiModel(
   if (exact && !ordered.includes(exact)) {
     ordered.push(exact);
   }
-  for (const p of ordered) {
+  return ordered;
+}
+
+function findBuiltinPiModel(
+  providerId: string | undefined,
+  modelId: string,
+): Model<Api> | undefined {
+  for (const p of resolveBuiltinProviders(providerId)) {
     const match = getBuiltinModels(p).find(
       m => m.id.toLowerCase() === modelId.toLowerCase(),
     );

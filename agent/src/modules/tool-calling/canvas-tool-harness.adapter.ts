@@ -121,6 +121,19 @@ export async function reserveToolStep(
   }
 }
 
+function canonicalizeArgs(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalizeArgs);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>)
+        .filter(([, v]) => v !== undefined)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([k, v]) => [k, canonicalizeArgs(v)]),
+    );
+  }
+  return value;
+}
+
 export function deterministicOperationId(
   runId: string,
   toolName: string,
@@ -128,7 +141,8 @@ export function deterministicOperationId(
 ): string {
   const stableEntries = Object.entries(args)
     .filter(([key]) => key !== 'operationId' && key !== 'operation_id')
-    .sort(([a], [b]) => a.localeCompare(b));
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, value]) => [key, canonicalizeArgs(value)]);
   const digest = createHash('sha256')
     .update(runId)
     .update(':')
@@ -331,14 +345,22 @@ export function wrapMcpToolsetWithHarness<T extends Record<string, unknown>>(
           throw error;
         }
 
-        const isResultError = asRecord(result)?.isError === true;
+        const resultRecord = asRecord(result);
+        const isResultError = resultRecord?.isError === true;
+        const isRecoverableValidationError =
+          isResultError &&
+          resultRecord?.status === 'validation_error' &&
+          resultRecord?.retryable === true;
         if (isCanvasWrite && isResultError && isCanvasConflictResult(result)) {
           externalConflict = true;
         }
 
         const parsedReceipt = canvasReadData(result);
         const data = isCanvasRead ? parsedReceipt : result;
-        if ((isCanvasRead && !data) || isResultError) {
+        if (
+          !isRecoverableValidationError &&
+          ((isCanvasRead && !data) || isResultError)
+        ) {
           await options.onToolFailure?.(canon);
         }
         if (isCanvasRead && !data) {

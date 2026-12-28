@@ -1,4 +1,4 @@
-import {titleSource} from './session-title.js';
+import {titleSource} from './session-title.helper.js';
 import {RunInputRepository} from './run-input.repository.js';
 import {hashContent, asRecord, sessionScope} from './session-data.helper.js';
 import {

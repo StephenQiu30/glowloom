@@ -357,6 +357,8 @@ export function bindCanvasImageQuote(
         busy = true;
         try {
           draft = {prompt: request.prompt, ratio};
+          // Keep the first stageImage promise latched so a post-write target
+          // mismatch never triggers a duplicate canvas draft creation on retry.
           pending ??= stageImage(options, request);
           const source = await pending;
           options.signal.throwIfAborted();
