@@ -18,7 +18,8 @@ import type { CanvasDraftReferences } from "./use-canvas-draft-references";
 import { ShotDraftActions } from "./shot-video-action";
 import { shotFields, type ShotField } from "./shot-fields";
 import { BoardHeader, ShotPreview } from "./storyboard-view";
-import type { ShotSummary } from "./storyboard-table";
+import { ShotComparison, ShotViewToggle } from "./shot-comparison";
+import type { ShotSummary, TableShot } from "./storyboard-table";
 
 type Props = {
   scene: ConversationCanvasSceneSync;
@@ -178,6 +179,7 @@ export function StoryboardReply({
   edit,
   onFocusComposer,
 }: Props) {
+  const [compare, setCompare] = useState(false);
   const [preview, setPreview] =
     useState<Pick<CanvasMentionContext, "nodes" | "readShotDetails">>();
   const [pending, setPending] = useState(false);
@@ -280,6 +282,17 @@ export function StoryboardReply({
     };
     return { component: "Shot", key: id, props };
   });
+  const rows = compare
+    ? root.map(({ props }): TableShot => {
+        const details = props.readDetails?.();
+        return {
+          ...props.summary,
+          number: String(props.index),
+          picture: details?.picture || props.title,
+          details: details?.dialogue ? [["对白", details.dialogue]] : [],
+        };
+      })
+    : [];
   return (
     <nav
       aria-label="本轮分镜"
@@ -313,10 +326,63 @@ export function StoryboardReply({
             </Button>
           )
         )}
+        <ShotViewToggle
+          comparing={compare}
+          onToggle={() => {
+            if (!compare) void loadPreview();
+            setCompare(!compare);
+          }}
+        />
       </BoardHeader>
-      <ol className="thin-scrollbar max-h-72 divide-y overflow-y-auto border-t">
-        <GenerativeUIRender components={components} spec={{ root }} />
-      </ol>
+      {compare ? (
+        <>
+          {pending && (
+            <p
+              role="status"
+              className="px-3 py-2 text-xs text-muted-foreground"
+            >
+              读取中…
+            </p>
+          )}
+          <ShotComparison
+            shots={rows}
+            label={(shot) => shot.number}
+            number={(shot, index) => {
+              const { title, href, locate } = root[index].props;
+              const number = shot.number.padStart(2, "0");
+              if (!href && !locate) return number;
+              return (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  className="tabular-nums pointer-coarse:min-h-11"
+                  asChild={!!href}
+                  onClick={locate}
+                  aria-label={`定位第 ${index + 1} 镜 ${title}`}
+                  title="在画布中定位"
+                >
+                  {href ? (
+                    <a href={href}>
+                      {number}
+                      <Crosshair aria-hidden />
+                    </a>
+                  ) : (
+                    <>
+                      {number}
+                      <Crosshair aria-hidden />
+                    </>
+                  )}
+                </Button>
+              );
+            }}
+          />
+        </>
+      ) : (
+        <ol className="thin-scrollbar max-h-72 divide-y overflow-y-auto border-t">
+          <GenerativeUIRender components={components} spec={{ root }} />
+        </ol>
+      )}
     </nav>
   );
 }

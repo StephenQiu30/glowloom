@@ -366,9 +366,16 @@ it('reminds a direct rewrite who is speaking only for the requested point of vie
   expect(goal.endsWith('\n\n' + request)).toBe(true);
   expect(goal).toContain('用“我”自述');
   expect(goal.length - request.length).toBeLessThanOrEqual(30);
-  expect(await prepare('把上面一句改成两句独白，只给正文。')).toContain(
-    '区分说话者',
-  );
+  expect(goal).toContain('手上的动作');
+  const pair = '把上面一句改成售票员的两句独白，保留完整站名，只给正文。';
+  expect(await prepare(pair)).toContain('次句以专名开头');
+  for (const other of [
+    '把上面一句改成两句独白，只给正文。',
+    pair.replace('两句独白', '一句独白'),
+    pair.replace('只给正文', '每句都以我开头，只给正文'),
+    pair.replace('保留完整站名', '其中提到“保留完整站名”'),
+  ])
+    expect(await prepare(other)).not.toContain('次句以专名开头');
   for (const other of [
     '把第一句改成两句独白，只给正文。',
     request.replace('第一人称', '第三人称'),
@@ -376,8 +383,8 @@ it('reminds a direct rewrite who is speaking only for the requested point of vie
     '把上面两句里的“改成第一人称”换成问句，只给文字。',
     '刚才提到的车站叫什么名字？',
   ])
-    expect(await prepare(other)).not.toContain('区分说话者');
-  expect(await prepare(request, {skills: [{}]})).not.toContain('区分说话者');
+    expect(await prepare(other)).not.toContain('用“我”自述');
+  expect(await prepare(request, {skills: [{}]})).not.toContain('用“我”自述');
 });
 
 it('only describes one local control for a single bounded creative choice', async () => {

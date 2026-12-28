@@ -102,16 +102,27 @@ export function chatShotFormat(goal: string) {
     } as const;
 }
 
-export function requestsRoleRewrite(goal: string) {
+export function roleRewriteHint(goal: string) {
   const text = unquotedGoal(goal).replace(/\s+/gu, '');
-  return (
-    /(?:改成|改为|换成|换为|调整成|调整为)[^，,。！!；;]{0,20}(?:独白|第一人称)/u.test(
+  if (
+    !/(?:改成|改为|换成|换为|调整成|调整为)[^，,。！!；;]{0,20}(?:独白|第一人称)/u.test(
       text,
-    ) &&
-    !/不要|不想|不许|不需|不用|不能|不得|禁止|避免|别用|去掉|省略|隐去|不出现|第二人称|第三人称/u.test(
+    ) ||
+    /不要|不想|不许|不需|不用|不能|不得|禁止|避免|别用|去掉|省略|隐去|不出现|第二人称|第三人称/u.test(
       text,
     )
-  );
+  )
+    return;
+  // Only suggest a second subject when the writer asks for a named pair.
+  if (
+    /(?:两|2)句独白/u.test(text) &&
+    /(?:保留|沿用|带上)[^，,。！!；;]{0,8}名/u.test(text) &&
+    !/开头|句首|主语|句式|排比|重复|换行|分行|一行|第二句|首句|末句|原样|格式/u.test(
+      text,
+    )
+  )
+    return '用手边的工具体现身份。首句用“我”，次句以专名开头。分行。';
+  return '用“我”自述，以手上的动作体现角色。';
 }
 
 // Recall is limited to a single question about the preceding exchange.

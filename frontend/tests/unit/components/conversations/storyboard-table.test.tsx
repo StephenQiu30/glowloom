@@ -336,3 +336,20 @@ it("uses only the current marked node's camera fields in the conversation direct
       .shotSummary,
   ).toBeUndefined();
 });
+
+it("keeps shot details and focus accessible when comparing a table", () => {
+  render(<ConversationReply text={table} live={false} />);
+  fireEvent.click(screen.getByRole("button", { name: "表格视图" }));
+  const grid = screen.getByRole("table", { name: "分镜对照" });
+  expect(
+    within(grid).getByRole("columnheader", { name: "叙事目的" }),
+  ).toBeTruthy();
+  expect(within(grid).getByText("海浪|风声")).toBeTruthy();
+  const trigger = within(grid).getByRole("button", { name: "查看分镜 02" });
+  fireEvent.click(trigger);
+  expect(screen.getByRole("dialog")).toBeTruthy();
+  fireEvent.keyDown(document, { key: "Escape" });
+  fireEvent.click(screen.getByRole("button", { name: "列表视图" }));
+  expect(screen.queryByRole("table")).toBeNull();
+  expect(screen.getByRole("button", { name: "查看分镜 02" })).toBeTruthy();
+});

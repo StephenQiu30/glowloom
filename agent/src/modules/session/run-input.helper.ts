@@ -15,7 +15,7 @@ import {
   requestsCreativeChoice,
   requestsDirectChoice,
   requestsDirectText,
-  requestsRoleRewrite,
+  roleRewriteHint,
   singleChoiceSize,
 } from '../tool-calling/media-turn.policy.js';
 import type {RunTools} from '../mcp/run-tools.service.js';
@@ -514,10 +514,11 @@ export async function prepareRunInput(
     !tools.limit &&
     !tools.linkCanvasText &&
     !tools.linkCanvasImage &&
-    requestsRoleRewrite(author) &&
     canOmitDefaultSkills(input)
-  )
-    userGoal = '区分说话者和对象。用“我”自述，按本轮要求分句。\n\n' + userGoal;
+  ) {
+    const hint = roleRewriteHint(author);
+    if (hint) userGoal = hint + '\n\n' + userGoal;
+  }
   const observation: TurnInputs = {
     selection: selected?.length ?? 0,
     references: referenceCount,

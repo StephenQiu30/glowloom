@@ -184,6 +184,12 @@ describe('ReasoningModule, ContextModule & ToolCallingModule', () => {
       ],
       summaries: [
         {
+          id: 'duplicate',
+          fromSeq: 1,
+          throughSeq: 2,
+          summaryText: '- 用户需求：检查铜铃连续性',
+        },
+        {
           id: 'sum-1',
           fromSeq: 1,
           throughSeq: 6,
@@ -210,6 +216,7 @@ describe('ReasoningModule, ContextModule & ToolCallingModule', () => {
     expect(result.systemPrompt).toContain('保留结尾停顿');
     expect(result.systemPrompt).toContain('[E1]');
     expect(result.systemPrompt).toContain('[#1-6]');
+    expect(result.systemPrompt).not.toContain('检查铜铃连续性');
     expect(result.history).toHaveLength(2);
     expect(JSON.stringify(result.history).includes('不应进入下轮历史')).toBe(
       false,
@@ -279,4 +286,51 @@ describe('ReasoningModule, ContextModule & ToolCallingModule', () => {
     });
     expect(Object.keys(allowed)).toEqual(['glowloom_search_project_evidence']);
   });
+});
+
+it('keeps a goal summary when the original pair is missing or exceeds budget', () => {
+  const assembler = new ContextAssemblerService(
+    new TokenBudgetService(),
+    new ReasoningSanitizerService(),
+  );
+  const goal = '检查钟声';
+  const input = {
+    runId: 'run',
+    modelKey: 'fixture',
+    systemInstructions: '创作',
+    currentGoal: '继续',
+    budget: {
+      contextWindow: 4096,
+      reservedOutputTokens: 1024,
+      reasoningBudgetTokens: 1024,
+      safetyMarginTokens: 512,
+    },
+    summaries: [
+      {
+        id: 'old',
+        fromSeq: 1,
+        throughSeq: 2,
+        summaryText: '- 用户需求：' + goal,
+      },
+    ],
+  };
+  const full = assembler.assemble(input);
+  const dropped = assembler.assemble({
+    ...input,
+    recentHistory: [
+      {
+        role: 'user',
+        content: goal,
+        messages: [{role: 'user', content: goal, timestamp: 1}],
+      },
+      {
+        role: 'assistant',
+        content: '回声',
+        messages: [historyAssistant('回声'.repeat(10000), 2, 'fixture')],
+      },
+    ],
+  });
+  expect(dropped.manifest.droppedHistoryCount).toBe(2);
+  expect(dropped.systemPrompt).toContain(goal);
+  expect(dropped.systemPrompt).toBe(full.systemPrompt);
 });

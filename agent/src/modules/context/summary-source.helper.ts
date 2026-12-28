@@ -107,7 +107,7 @@ export function summarizeSource(
   const canvasRefs = [...new Set(canvas)].slice(0, 8);
   const lines = [
     ...keepDecisions.map(v => '- 创作者确认：' + v),
-    ...keepGoals.map(v => '- 用户需求：' + v),
+    ...keepGoals.map(summaryGoalLine),
     ...questions.slice(-2).map(v => '- 待答问题：' + v),
   ];
   return {
@@ -144,4 +144,8 @@ export function mergeSummaries(texts: string[]): StructuredSummaryJson {
       ? {decisions: chosen.map(t => t.slice('- 创作者确认：'.length))}
       : {}),
   };
+}
+
+export function summaryGoalLine(goal: string) {
+  return '- 用户需求：' + goal;
 }

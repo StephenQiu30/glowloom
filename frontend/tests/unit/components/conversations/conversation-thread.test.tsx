@@ -2299,5 +2299,16 @@ it("首页用已交付分镜替代草稿操作和重复摘要，定位链接保�
   fireEvent.click(toggle);
   expect(within(board).queryByText("白帆从雾中浮现")).toBeNull();
   fireEvent.click(toggle);
+  fireEvent.click(within(board).getByRole("button", { name: "表格视图" }));
+  const grid = within(board).getByRole("table", { name: "分镜对照" });
+  expect(within(grid).getByText("白帆从雾中浮现")).toBeTruthy();
+  expect(within(grid).getByText("好久不见")).toBeTruthy();
+  expect(
+    within(grid)
+      .getByRole("link", { name: /定位第 1 镜/ })
+      .getAttribute("href"),
+  ).toContain(id);
+  expect(grid.textContent).not.toContain("不要展示");
+  fireEvent.click(within(board).getByRole("button", { name: "列表视图" }));
   expect(getCanvas).toHaveBeenCalledTimes(1);
 });

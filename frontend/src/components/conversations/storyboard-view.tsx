@@ -8,6 +8,7 @@ import {
   Clock3,
   MessageCircle,
 } from "lucide-react";
+import { ShotComparison, ShotViewToggle } from "./shot-comparison";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -171,6 +172,12 @@ export function StoryboardTable({
 }) {
   const [selected, setSelected] = useState<string>();
   const [expanded, setExpanded] = useState(false);
+  const [compare, setCompare] = useState(false);
+  const comparing = compare && !live;
+  function openShot(button: HTMLButtonElement, shot: TableShot) {
+    trigger.current = button;
+    setSelected(shotLabel(shot));
+  }
   const listId = useId();
   const nextShot = useRef<HTMLButtonElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -182,65 +189,94 @@ export function StoryboardTable({
       className="my-3 min-w-0 overflow-hidden rounded-xl border bg-card text-card-foreground"
       aria-label="分镜表"
     >
-      <BoardHeader shots={shots} live={live} />
-      <ol id={listId} className="border-t">
-        {(expanded ? shots : shots.slice(0, previewCount)).map(
-          (shot, index) => (
-            <li key={shotLabel(shot)}>
-              <ClipHeading shots={shots} index={index} live={live} />
-              <Button
-                ref={index === previewCount ? nextShot : undefined}
-                type="button"
-                variant="ghost"
-                disabled={live}
-                aria-label={"查看" + shotLabel(shot)}
-                aria-haspopup="dialog"
-                className="h-auto min-h-14 w-full justify-start gap-3 rounded-none px-3 py-2.5 focus-visible:ring-inset disabled:opacity-100"
-                onClick={(event) => {
-                  trigger.current = event.currentTarget;
-                  setSelected(shotLabel(shot));
-                }}
-              >
-                <ShotPreview
-                  number={shot.number}
-                  picture={shot.picture}
-                  shot={shot}
-                />
-                {!live && (
-                  <ChevronRight
-                    className="size-4 text-muted-foreground"
-                    aria-hidden
-                  />
-                )}
-              </Button>
-            </li>
-          ),
-        )}
-      </ol>
-      {!live && shots.length > previewCount && (
-        <Button
-          type="button"
-          variant="ghost"
-          aria-expanded={expanded}
-          aria-controls={listId}
-          className="w-full gap-1.5 rounded-none border-t text-xs text-muted-foreground focus-visible:ring-inset pointer-coarse:min-h-11"
-          onClick={(event) => {
-            const toggle = event.currentTarget;
-            setExpanded(!expanded);
-            if (expanded)
-              requestAnimationFrame(() =>
-                toggle.scrollIntoView?.({ block: "nearest" }),
-              );
-            else if (event.detail === 0)
-              requestAnimationFrame(() => nextShot.current?.focus());
-          }}
-        >
-          {expanded ? "收起分镜" : `展开其余 ${shots.length - previewCount} 镜`}
-          <ChevronDown
-            className={expanded ? "rotate-180" : undefined}
-            aria-hidden
+      <div className="flex items-center justify-between pr-2">
+        <BoardHeader shots={shots} live={live} />
+        {!live && shots.length > 1 && (
+          <ShotViewToggle
+            comparing={comparing}
+            onToggle={() => setCompare(!compare)}
           />
-        </Button>
+        )}
+      </div>
+      {comparing ? (
+        <ShotComparison
+          shots={shots}
+          label={shotLabel}
+          number={(shot) => (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              className="tabular-nums pointer-coarse:min-h-11"
+              aria-haspopup="dialog"
+              aria-label={"查看" + shotLabel(shot)}
+              onClick={(e) => openShot(e.currentTarget, shot)}
+            >
+              {shot.number.padStart(2, "0")}
+            </Button>
+          )}
+        />
+      ) : (
+        <>
+          <ol id={listId} className="border-t">
+            {(expanded ? shots : shots.slice(0, previewCount)).map(
+              (shot, index) => (
+                <li key={shotLabel(shot)}>
+                  <ClipHeading shots={shots} index={index} live={live} />
+                  <Button
+                    ref={index === previewCount ? nextShot : undefined}
+                    type="button"
+                    variant="ghost"
+                    disabled={live}
+                    aria-label={"查看" + shotLabel(shot)}
+                    aria-haspopup="dialog"
+                    className="h-auto min-h-14 w-full justify-start gap-3 rounded-none px-3 py-2.5 focus-visible:ring-inset disabled:opacity-100"
+                    onClick={(event) => openShot(event.currentTarget, shot)}
+                  >
+                    <ShotPreview
+                      number={shot.number}
+                      picture={shot.picture}
+                      shot={shot}
+                    />
+                    {!live && (
+                      <ChevronRight
+                        className="size-4 text-muted-foreground"
+                        aria-hidden
+                      />
+                    )}
+                  </Button>
+                </li>
+              ),
+            )}
+          </ol>
+          {!live && shots.length > previewCount && (
+            <Button
+              type="button"
+              variant="ghost"
+              aria-expanded={expanded}
+              aria-controls={listId}
+              className="w-full gap-1.5 rounded-none border-t text-xs text-muted-foreground focus-visible:ring-inset pointer-coarse:min-h-11"
+              onClick={(event) => {
+                const toggle = event.currentTarget;
+                setExpanded(!expanded);
+                if (expanded)
+                  requestAnimationFrame(() =>
+                    toggle.scrollIntoView?.({ block: "nearest" }),
+                  );
+                else if (event.detail === 0)
+                  requestAnimationFrame(() => nextShot.current?.focus());
+              }}
+            >
+              {expanded
+                ? "收起分镜"
+                : `展开其余 ${shots.length - previewCount} 镜`}
+              <ChevronDown
+                className={expanded ? "rotate-180" : undefined}
+                aria-hidden
+              />
+            </Button>
+          )}
+        </>
       )}
       <Dialog
         open={!!current && !live}

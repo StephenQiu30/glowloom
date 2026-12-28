@@ -1,3 +1,4 @@
+import {summaryGoalLine} from './summary-source.helper.js';
 import type {Message} from '@earendil-works/pi-ai';
 import {Injectable} from '@nestjs/common';
 import {ReasoningSanitizerService} from '../reasoning/reasoning-sanitizer.service.js';
@@ -185,15 +186,15 @@ export class ContextAssemblerService {
     }
 
     // Layer 7: Current session interval summaries (account for header and seq prefix).
-    const includedSummaries: ContextSummarySlice[] = [];
+    const reservedSummaries: ContextSummarySlice[] = [];
     const summaryHeaderCost = this.tokenBudget.estimateTokens(SUMMARY_HEADER);
     for (const summary of input.summaries ?? []) {
       const headerOverhead =
-        includedSummaries.length === 0 ? summaryHeaderCost : 0;
+        reservedSummaries.length === 0 ? summaryHeaderCost : 0;
       const rendered = `[#${summary.fromSeq}-${summary.throughSeq}] ${summary.summaryText}`;
       const cost = headerOverhead + this.tokenBudget.estimateTokens(rendered);
       if (usedTokens + cost <= budget.availableInputTokens) {
-        includedSummaries.push(summary);
+        reservedSummaries.push(summary);
         usedTokens += cost;
       }
     }
@@ -236,6 +237,29 @@ export class ContextAssemblerService {
       usedTokens += cost;
     }
     const history = keptReversed.reverse().flat();
+
+    // Reserve summaries first so a dropped turn never loses its fallback.
+    // Only exact, single-line goals in the final user messages are redundant.
+    const goals = new Set<string>();
+    if (reservedSummaries.length) {
+      for (const message of history) {
+        if (
+          message.role === 'user' &&
+          typeof message.content === 'string' &&
+          !message.content.includes('\n')
+        )
+          goals.add(summaryGoalLine(message.content));
+      }
+    }
+    const includedSummaries = reservedSummaries.filter(summary => {
+      if (!goals.has(summary.summaryText)) return true;
+      usedTokens -= this.tokenBudget.estimateTokens(
+        `[#${summary.fromSeq}-${summary.throughSeq}] ${summary.summaryText}`,
+      );
+      return false;
+    });
+    if (reservedSummaries.length && !includedSummaries.length)
+      usedTokens -= summaryHeaderCost;
 
     // L2-B Cross-session episodic memory: strictly capped at min(8% window, 1200 tokens)
     // and allocated only from remaining budget so it never displaces [E1] or recent turns.
