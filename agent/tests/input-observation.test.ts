@@ -362,7 +362,10 @@ it('reminds a direct rewrite who is speaking only for the requested point of vie
       )
     ).userGoal;
   const request = '把这两句改成售票员的第一人称，保留车站名，只给正文。';
-  expect(await prepare(request)).toContain('区分说话者');
+  const goal = await prepare(request);
+  expect(goal.endsWith('\n\n' + request)).toBe(true);
+  expect(goal).toContain('用“我”自述');
+  expect(goal.length - request.length).toBeLessThanOrEqual(30);
   expect(await prepare('把上面一句改成两句独白，只给正文。')).toContain(
     '区分说话者',
   );

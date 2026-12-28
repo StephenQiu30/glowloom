@@ -517,8 +517,7 @@ export async function prepareRunInput(
     requestsRoleRewrite(author) &&
     canOmitDefaultSkills(input)
   )
-    userGoal +=
-      '\n\n按本轮指定的角色和人称重写。区分说话者与被描述的对象，第一人称由角色用“我”说出自己正在做的事或感受。保留必要的专名，不沿用旧文中冲突的内容。';
+    userGoal = '区分说话者和对象。用“我”自述，按本轮要求分句。\n\n' + userGoal;
   const observation: TurnInputs = {
     selection: selected?.length ?? 0,
     references: referenceCount,
