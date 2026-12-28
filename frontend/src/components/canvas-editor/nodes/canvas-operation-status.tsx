@@ -3,7 +3,10 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
 import { createPortal } from "react-dom";
-import { useCanvasGenerationTask } from "@/components/generation/use-canvas-generation-task";
+import {
+  useCanvasGenerationTask,
+  useThreadTaskStatus,
+} from "@/components/generation/use-canvas-generation-task";
 import { GenerationPlaceholder } from "@/components/generation/generation-placeholder";
 import {
   activeTask,
@@ -68,13 +71,15 @@ function OperationStatus({
   onStopped,
   onCompleted,
 }: Parameters<typeof CanvasOperationStatus>[0]) {
-  const query = useCanvasGenerationTask({
+  const source = {
     identity,
     projectID,
     canvasID,
     nodeID,
     operationID,
-  });
+  };
+  const threadStatus = useThreadTaskStatus(source);
+  const query = useCanvasGenerationTask(threadStatus ? null : source);
   const completed = useRef(false);
   const task = query.data;
   const interrupted =
@@ -265,7 +270,7 @@ function OperationStatus({
     const status = (
       <>
         <GenerationPlaceholder
-          task={task ?? null}
+          task={threadStatus ?? task ?? null}
           waitingFor={waitingFor}
           inline={overlay}
         />

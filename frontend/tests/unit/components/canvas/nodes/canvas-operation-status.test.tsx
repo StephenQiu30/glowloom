@@ -20,6 +20,14 @@ jest.doMock("@/api/operations", () => ({ getOperation: api.get }));
 
 const { CanvasOperationStatus } =
   require("@/components/canvas-editor/nodes/canvas-operation-status.tsx") as typeof import("@/components/canvas-editor/nodes/canvas-operation-status.tsx");
+const { TaskDetail } =
+  require("@/components/generation/task-detail") as typeof import("@/components/generation/task-detail");
+const { CanvasApprovalScope } =
+  require("@/components/conversations/canvas-approval") as typeof import("@/components/conversations/canvas-approval");
+const { SessionContext } =
+  require("@/components/auth/session") as typeof import("@/components/auth/session");
+const { SpaceContext } =
+  require("@/components/spaces/space-context") as typeof import("@/components/spaces/space-context");
 
 const props = {
   projectID: "11111111-1111-4111-8111-111111111111",
@@ -48,6 +56,126 @@ beforeEach(() => {
   api.get.mockReset().mockResolvedValue(task("submitted"));
 });
 afterEach(cleanup);
+function studio(
+  onCompleted: () => void,
+  card = true,
+  identity = props.identity,
+) {
+  return (
+    <SWRConfig value={{ provider: () => new Map() }}>
+      <SessionContext.Provider
+        value={{ actor: { id: "actor" } } as API.EmailSessionView}
+      >
+        <SpaceContext.Provider
+          value={
+            { selected: { id: "scope", writable: true } } as React.ContextType<
+              typeof SpaceContext
+            >
+          }
+        >
+          <CanvasApprovalScope>
+            {card && (
+              <TaskDetail
+                presentation="conversation"
+                id={props.operationID}
+                projectID={props.projectID}
+              />
+            )}
+            <CanvasOperationStatus
+              {...props}
+              identity={identity}
+              onCompleted={onCompleted}
+            />
+          </CanvasApprovalScope>
+        </SpaceContext.Provider>
+      </SessionContext.Provider>
+    </SWRConfig>
+  );
+}
+const limited = {
+  ...task("unknown"),
+  origin: "agent_creation",
+  capability: "image.generate",
+  failure_code: "provider_request_limited",
+};
+it("同一原单在断线时只保留对话卡补查，恢复后仍由画布独立核验交付", async () => {
+  jest.useFakeTimers();
+  try {
+    const delivered = mockFn();
+    api.get.mockResolvedValue(limited);
+    const { unmount } = render(studio(delivered));
+    await act(() => jest.advanceTimersByTimeAsync(0));
+    const initial = api.get.mock.calls.length;
+    expect(screen.getByText("图片请求受限")).toBeTruthy();
+    expect(screen.getByText("结果待核对")).toBeTruthy();
+    const recheck = screen.getByRole("button", { name: "重新查询" });
+    recheck.focus();
+    api.get.mockRejectedValue(new RequestError("request_unconfirmed", 503));
+    await act(() => jest.advanceTimersByTimeAsync(30000));
+    expect(api.get).toHaveBeenCalledTimes(initial + 2);
+    expect(screen.getByText("暂时无法查询原任务，请勿重复提交")).toBeTruthy();
+    expect(screen.getByText("结果待核对")).toBeTruthy();
+    api.get.mockResolvedValue(limited);
+    expect(document.activeElement).toBe(recheck);
+    fireEvent.click(recheck);
+    await act(() => jest.advanceTimersByTimeAsync(0));
+    expect(api.get).toHaveBeenCalledTimes(initial + 3);
+    expect(screen.getByText("图片请求受限")).toBeTruthy();
+    expect(screen.queryByText(/暂时无法/)).toBeNull();
+    expect(screen.getByRole("button", { name: "重新查询" })).toBe(
+      document.activeElement,
+    );
+    expect(delivered).not.toHaveBeenCalled();
+    api.get
+      .mockResolvedValueOnce(task("completed"))
+      .mockResolvedValue(task("ingesting"));
+    await act(() => jest.advanceTimersByTimeAsync(3000));
+    // SWR revalidates a restored cache entry on the next animation frame.
+    await act(() => jest.advanceTimersToNextFrame());
+    expect(api.get).toHaveBeenCalledTimes(initial + 5);
+    expect(screen.getByText("正在保存结果")).toBeTruthy();
+    expect(delivered).not.toHaveBeenCalled();
+    api.get.mockResolvedValue(task("completed"));
+    await act(() => jest.advanceTimersByTimeAsync(2000));
+    expect(delivered).toHaveBeenCalledTimes(1);
+    for (const [request] of api.get.mock.calls)
+      expect(request).toEqual({
+        id: props.operationID,
+        project_id: props.projectID,
+      });
+    unmount();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it("身份不一致时不接管读单，关闭对话卡后画布恢复独立查询", async () => {
+  jest.useFakeTimers();
+  try {
+    const delivered = mockFn();
+    api.get.mockImplementation(
+      async (_request: unknown, options?: { signal?: AbortSignal }) =>
+        options?.signal ? limited : task("ingesting"),
+    );
+    const { rerender, unmount } = render(
+      studio(delivered, true, "other/scope"),
+    );
+    await act(() => jest.advanceTimersByTimeAsync(0));
+    expect(screen.getByText("图片请求受限")).toBeTruthy();
+    expect(screen.getByText("正在保存结果")).toBeTruthy();
+    rerender(studio(delivered));
+    await act(() => jest.advanceTimersByTimeAsync(0));
+    expect(screen.getByText("结果待核对")).toBeTruthy();
+    rerender(studio(delivered, false));
+    await act(() => jest.advanceTimersByTimeAsync(0));
+    expect(screen.getByText("正在保存结果")).toBeTruthy();
+    expect(delivered).not.toHaveBeenCalled();
+    unmount();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 it("回执未知时保留原图位置，只显示待核对，不暗示正在生图或重新派发", async () => {
   api.get.mockResolvedValue(task("unknown"));
   const onCompleted = mockFn(),

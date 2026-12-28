@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 const label = z.string().trim().min(1).max(80);
+const noteText = z.string().trim().min(1).max(500);
 const options = z
   .array(z.string().trim().min(1).max(160))
   .min(2)
@@ -12,11 +13,16 @@ const when = z
 const selectionCount = z.int().min(1).max(8).optional();
 const field = z.discriminatedUnion("component", [
   z.strictObject({ component: z.literal("Heading"), label }),
-  z.strictObject({
-    component: z.literal("Note"),
-    when,
-    label: z.string().trim().min(1).max(500),
-  }),
+  // A stored reply can put the explanation in text and a caption in label.
+  // Keep the same non-interactive field for live rendering, replay and copy.
+  z
+    .strictObject({
+      component: z.literal("Note"),
+      when,
+      label: noteText,
+      text: noteText.optional(),
+    })
+    .transform(({ text, ...note }) => (text ? { ...note, label: text } : note)),
   z.strictObject({ component: z.literal("Choice"), label, options, when }),
   z.strictObject({
     component: z.literal("Multi"),

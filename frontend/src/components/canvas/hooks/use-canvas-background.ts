@@ -1,6 +1,7 @@
 "use client";
 import { useCallback } from "react";
 import { useAccountPreferences } from "@/components/account/account-preferences";
+import { liveReadRetry } from "@/lib/read-error";
 
 export type BackgroundMode = "dots" | "lines" | "blank";
 export function backgroundIdentity(viewKey?: string) {
@@ -16,6 +17,8 @@ export function backgroundIdentity(viewKey?: string) {
 /** Focus and polling let an open canvas pick up edits made on other devices. */
 export function useCanvasBackground(identity?: string) {
   const { query, save: savePreferences } = useAccountPreferences(identity, {
+    ...liveReadRetry,
+    revalidateOnReconnect: true,
     refreshInterval: 30_000,
     revalidateOnFocus: true,
     focusThrottleInterval: 1_000,

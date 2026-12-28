@@ -33,6 +33,12 @@ it('separates a declined image order from its confirmed canvas draft', () => {
   expect(partialDelivery(rows, undefined, 'other')?.text).toBe(
     '已确认 1 项写入。',
   );
+  expect(partialDelivery(rows, undefined)?.text).toBe(
+    '已写入画布。请先核对画布内容，避免重复提交。',
+  );
+  rows[0]!.operations.draft.name = 'patch_nodes';
+  expect(partialDelivery(rows, undefined)?.text).toContain('请先核对画布内容');
+  rows[0]!.operations.draft.owner = 'business';
   expect(partialDelivery(rows, undefined)?.text).toBe('已确认 1 项写入。');
 });
 

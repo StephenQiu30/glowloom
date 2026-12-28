@@ -1,4 +1,5 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
+import { RequestError } from "@/lib/request";
 import { afterEach, expect, it, jest } from "@jest/globals";
 import { mockFn } from "../../../test-mocks";
 const tasks = mockFn(),
@@ -10,6 +11,31 @@ jest.doMock("@/api/scriptOccurrence", () => ({ queryScriptOccurrences: book }));
 const { StudioProgress } =
   require("@/components/conversations/studio-progress") as typeof import("@/components/conversations/studio-progress");
 afterEach(cleanup);
+it("跨过短暂服务中断后恢复任务和剧本进度，无需重新打开会话", async () => {
+  jest.useFakeTimers();
+  try {
+    const outage = new RequestError("dependency_unavailable", 503);
+    head.mockRejectedValueOnce(outage).mockResolvedValue({
+      state: { project_id: "restore", draft_version_id: "d" },
+    });
+    let reads = 0;
+    tasks.mockImplementation(
+      async (_: unknown, options?: { adapter?: unknown }) => {
+        if (options?.adapter) return new Promise(() => {});
+        if (++reads <= 3) throw outage;
+        return { items: [{ status: "completed", project_id: "restore" }] };
+      },
+    );
+    render(<StudioProgress pid="restore" active={false} owner="user" />);
+    await act(() => jest.advanceTimersByTimeAsync(1));
+    expect(screen.getByText(/剧本进度暂不可用.*制作进度暂不可用/)).toBeTruthy();
+    await act(() => jest.advanceTimersByTimeAsync(45_000));
+    expect(screen.queryByText(/暂不可用/)).toBeNull();
+    expect(screen.getByText(/剧本待采用.*1 已完成/)).toBeTruthy();
+  } finally {
+    jest.useRealTimers();
+  }
+});
 it("对账中的原单不计作待确认的新方案，也不提示再次批准", async () => {
   head.mockResolvedValue({ state: { project_id: "orders" } });
   tasks.mockResolvedValue({

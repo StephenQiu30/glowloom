@@ -30,7 +30,7 @@ func TestProducerLinksCanvasBeforeImageApproval(t *testing.T) {
 	if os.Getenv("GLOWLOOM_TEST_CANVAS_SERVICE_DB_DSN") == "" {
 		t.Skip("requires independent Canvas")
 	}
-	for _, scenario := range []string{"approve", "reject", "revised", "reuse", "follow", "original", "changed", "studio", "requote"} {
+	for _, scenario := range []string{"approve", "reject", "revised", "reuse", "follow", "original", "changed", "studio", "continuation", "requote"} {
 		t.Run(scenario, func(t *testing.T) { verifyLinkedImage(t, scenario) })
 	}
 }
@@ -47,7 +47,8 @@ func verifyLinkedImage(t *testing.T, scenario string) {
 	runtime := &aigateway.Runtime{DB: env.db, Provider: provider, Objects: objects}
 	var calls, notifications atomic.Int32
 	var textTurn atomic.Bool
-	studio := scenario == "studio" || scenario == "requote"
+	continuation := scenario == "continuation"
+	studio := scenario == "studio" || scenario == "requote" || continuation
 	verbatim := scenario == "original" || scenario == "changed" || studio
 	textTurn.Store(scenario == "follow" || verbatim)
 	description := "末班车驶入雨夜的站台，一把红伞映在积水中。"
@@ -55,6 +56,9 @@ func verifyLinkedImage(t *testing.T, scenario string) {
 		// The selected text is longer than the 160-character Canvas overview.
 		description = strings.Repeat(description, 9) + "最后一排仍亮着灯。"
 	}
+	var manuscript atomic.Value
+	manuscript.Store(description)
+	expected := description
 	boundary := agentwire.NewBoundary(agentfixture.BusinessDatabase(t, env.adminURL), func(_ context.Context, _ domain.Scope, _ uuid.UUID, raw json.RawMessage, _ int64) (domain.CallResult, error) {
 		var in modelInput
 		if err := json.Unmarshal(raw, &in); err != nil {
@@ -67,7 +71,7 @@ func verifyLinkedImage(t *testing.T, scenario string) {
 			if n != 1 || in.ModelKey != "boundary-chat-only" || len(in.Tools) != 0 {
 				return domain.CallResult{}, fmt.Errorf("unexpected chat-only dispatch on request %d", n)
 			}
-			output := description
+			output := manuscript.Load().(string)
 			if !textTurn.Load() {
 				data, err := json.Marshal(map[string]any{"model_key": model.Name, "params": map[string]string{"aspect_ratio": "9:16"}})
 				if err != nil {
@@ -121,13 +125,15 @@ func verifyLinkedImage(t *testing.T, scenario string) {
 		if studio {
 			goal = "雨夜车站选项\n道具：红伞\n就按这些选择写一份场景设定稿，先不出图。"
 		}
+		if continuation {
+			goal = "开场方向：末班车\n就按这个方向写第一场戏，站台上有一把红伞。"
+		}
 		start := map[string]any{"request_id": uuid.NewString(), "expected_execution_revision": 0, "canvas_id": board, "input": boundaryDraft(goal), "budget_micros": 1_000_000, "manifest": manifest}
 		decode(t, requestJSON(t, client, "POST", runs, start, nil, 202), &first)
 		initial := waitState(t, client, runs+"/"+first.RootRunId, "completed")
 		version = initial.State.ExecutionRevision
 		require.Nil(t, initial.State.Proposal)
 		require.Zero(t, provider.Sends)
-		textTurn.Store(false)
 		require.EqualValues(t, 1, calls.Swap(0))
 		require.EqualValues(t, 1, notifications.Swap(0))
 		created, err := lifecycle.ProductionState(t.Context(), env.db, actor, board)
@@ -135,6 +141,39 @@ func verifyLinkedImage(t *testing.T, scenario string) {
 		require.Len(t, created.CommandDocument.Nodes, 1)
 		reference = created.CommandDocument.Nodes[0].ID
 		require.Equal(t, graph.NodeTypeText, created.CommandDocument.Nodes[0].NodeType)
+		if continuation {
+			// No skills or explicit canvas pins. Every turn must preserve the
+			// same manuscript and the next quote must contain its final text.
+			for _, step := range []struct{ goal, suffix string }{
+				{"接着往下写，车门打开了。", "车门开了，地板上只有一串湿脚印。"},
+				{"再续写一段，留下悬念。", "她刚迈上车，身后便响起自己的声音。"},
+			} {
+				manuscript.Store(step.suffix)
+				start["request_id"] = uuid.NewString()
+				start["expected_execution_revision"] = version
+				start["input"] = boundaryDraft(step.goal)
+				var next runtimeclient.AcceptedRun
+				decode(t, requestJSON(t, client, "POST", runs, start, nil, 202), &next)
+				result := waitState(t, client, runs+"/"+next.RootRunId, "completed")
+				version = result.State.ExecutionRevision
+				require.Nil(t, result.State.Proposal)
+				require.Zero(t, provider.Sends)
+				require.EqualValues(t, 1, calls.Swap(0))
+				require.EqualValues(t, 1, notifications.Swap(0))
+				updated, err := lifecycle.ProductionState(t.Context(), env.db, actor, board)
+				require.NoError(t, err)
+				require.Len(t, updated.CommandDocument.Nodes, 1)
+				require.Equal(t, reference, updated.CommandDocument.Nodes[0].ID)
+				require.Equal(t, created.CommitSeq+1, updated.CommitSeq)
+				require.Equal(t, created.CommandDocument.Revision+1, updated.CommandDocument.Revision)
+				text, err := updated.CommandDocument.Nodes[0].TextInput()
+				require.NoError(t, err)
+				expected += "\n\n" + step.suffix
+				require.Equal(t, expected, text.PlainText)
+				created = updated
+			}
+		}
+		textTurn.Store(false)
 		if scenario == "changed" {
 			another := graph.Node{ID: uuid.New(), NodeType: "text", NodeAction: "resource", Title: "同名的末班车", Config: graph.NodeConfig{Text: &description}}
 			_, err = lifecycle.CommitProduction(t.Context(), env.db, actor, board, canvas.YjsCommandInput{
@@ -166,6 +205,9 @@ func verifyLinkedImage(t *testing.T, scenario string) {
 	}
 	if studio {
 		body["input"] = boundaryDraft("按刚才的场景设定稿，生成一张竖版图片。")
+	}
+	if continuation {
+		body["input"] = boundaryDraft("按刚才写的那段原文生成一张竖版剧照。")
 	}
 	var accepted runtimeclient.AcceptedRun
 	decode(t, requestJSON(t, client, "POST", runs, body, nil, 202), &accepted)
@@ -200,7 +242,7 @@ func verifyLinkedImage(t *testing.T, scenario string) {
 	// prompt is retained by the gateway and is not copied into event metadata.
 	quoted, err := aigateway.LockPendingCreationQuote(t.Context(), env.db, actor, scope.ProjectID, uuid.MustParse(accepted.RootRunId), binding.Operation, "agent_creation")
 	require.NoError(t, err)
-	require.Equal(t, description, quoted.Quote.FinalPrompt)
+	require.Equal(t, expected, quoted.Quote.FinalPrompt)
 	require.Equal(t, binding.Node, quoted.Source.NodeID)
 	current, err := lifecycle.ReadDocumentMetadata(t.Context(), board)
 	require.NoError(t, err)

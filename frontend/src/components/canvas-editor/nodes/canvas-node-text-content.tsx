@@ -1,5 +1,6 @@
 import { shotPresentation } from "./shot-presentation.ts";
 import type React from "react";
+import { useLayoutEffect, useRef } from "react";
 import { StoryboardShot } from "./storyboard-shot.tsx";
 import { ChevronRight, Star } from "lucide-react";
 import { cn } from "cn";
@@ -54,6 +55,27 @@ export function TextContent({
 
   const boundReferences = useBoundReferences(node);
   const shot = !isBatchRoot && !isEditingContent && shotPresentation(node);
+  const preview = useRef<HTMLDivElement>(null);
+  const previous = useRef<{ id: string; text: string } | null>(null);
+  const followEnd = useRef(true);
+  // A continuation appends a paragraph to a mounted manuscript. Follow its
+  // end in this preview only, never move keyboard focus or the canvas camera.
+  useLayoutEffect(() => {
+    const element = preview.current;
+    const last = previous.current;
+    if (!element || isBatchRoot || readOnly) {
+      previous.current = null;
+      followEnd.current = true;
+      return;
+    }
+    if (last?.id !== node.id || !content.startsWith(last.text + "\n\n")) {
+      followEnd.current = true;
+    } else if (followEnd.current) {
+      element.scrollTop = element.scrollHeight;
+    }
+    previous.current = { id: node.id, text: content };
+  }, [node.id, content, isBatchRoot, isEditingContent, readOnly, shot]);
+
   if (shot && content)
     return (
       <StoryboardShot
@@ -119,6 +141,14 @@ export function TextContent({
               paddingClass,
             )}
             data-canvas-wheel-scroll
+            ref={preview}
+            onScroll={({ currentTarget: element }) => {
+              followEnd.current =
+                element.scrollHeight -
+                  element.clientHeight -
+                  element.scrollTop <=
+                2;
+            }}
             style={textStyle}
             onWheel={(event) => event.stopPropagation()}
           >

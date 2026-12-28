@@ -10,7 +10,10 @@ import {
   type CanvasTextReference,
 } from './canvas-image-quote.helper.js';
 import {canvasImagePlanner} from './canvas-image-planner.helper.js';
-import {canvasTextPlanner} from './canvas-text-planner.helper.js';
+import {
+  canvasTextPlanner,
+  canvasContinuationPlanner,
+} from './canvas-text-planner.helper.js';
 import {
   canvasRequote,
   canvasTextFollowup,
@@ -30,6 +33,7 @@ import {
   requestedImageFrame,
   requestsCanvasImage,
   requestsCanvasText,
+  requestsStudioContinuation,
   studioDraftTitle,
   singleImageLimit,
   turnLimit,
@@ -314,14 +318,35 @@ export async function openRunTools(options: RunToolOptions) {
       ? 'pause'
       : 'draft'
     : turnLimit(options.goal ?? '', studioDraft);
-  const textTarget =
+  // Only a verified single manuscript from the direct parent can be
+  // continued. A bare "continue" never selects a canvas node by position.
+  const extending =
     draftCanvas &&
+    options.studio &&
+    !authorLimit &&
+    !options.input?.quote &&
+    !options.frozenScene &&
+    !requestsMedia(options.goal ?? '') &&
+    requestsStudioContinuation(options.goal ?? '');
+  const continuation =
+    extending && options.loadParentScene
+      ? previousCanvasPin((await options.loadParentScene())?.scene, draftCanvas)
+      : undefined;
+  const textTarget =
+    continuation?.canvas_id ??
+    (draftCanvas &&
     permitsCanvasWrite(authorLimit) &&
     (authorLimit === 'canvas-draft' || !requestsMedia(options.goal ?? '')) &&
     (studioDraft || requestsCanvasText(options.goal ?? ''))
       ? draftCanvas
-      : undefined;
-  const originalLimit = textTarget ? 'canvas-draft' : authorLimit;
+      : undefined);
+  const originalLimit = continuation
+    ? 'canvas-patch'
+    : extending
+      ? 'draft'
+      : textTarget
+        ? 'canvas-draft'
+        : authorLimit;
   const selection =
     !hasCanvasReferences &&
     !options.shotProduction &&
@@ -541,12 +566,12 @@ export async function openRunTools(options: RunToolOptions) {
     const producer = options.policy.filterTools(scopedTools, {
       role: 'producer',
     });
+    const writer = continuation ? 'canvas_patch_nodes' : 'canvas_create_scene';
     const hasSceneTools =
       !!goMcpSession &&
-      producer.canvas_create_scene ===
-        goMcpSession?.tools.canvas_create_scene &&
-      producer.canvas_inspect === goMcpSession?.tools.canvas_inspect &&
-      resolveToolEffect(producer.canvas_create_scene) === 'write' &&
+      producer[writer] === goMcpSession.tools[writer] &&
+      producer.canvas_inspect === goMcpSession.tools.canvas_inspect &&
+      resolveToolEffect(producer[writer]) === 'write' &&
       resolveToolEffect(producer.canvas_inspect) === 'read';
     const canStage =
       linkedCanvas &&
@@ -556,7 +581,9 @@ export async function openRunTools(options: RunToolOptions) {
     if (textTarget && !hasSceneTools)
       throw new DomainError(
         'domain_dependency_unavailable',
-        '画布暂时不可写，未创建文字节点。',
+        continuation
+          ? '画布暂时不可写，原稿未更新。'
+          : '画布暂时不可写，未创建文字节点。',
       );
     const evidence = new RunEvidence();
     let persistedCanvasScene: Record<string, unknown> | undefined;
@@ -920,6 +947,7 @@ export async function openRunTools(options: RunToolOptions) {
         return mayLink();
       },
       async previousCanvasReference() {
+        if (continuation) return continuation;
         if (!linkedCanvas || !followup || !options.loadParentScene) return;
         const parent = await options.loadParentScene();
         const pin = previousCanvasPin(parent?.scene, linkedCanvas);
@@ -932,8 +960,19 @@ export async function openRunTools(options: RunToolOptions) {
         return followup === 'verbatim' && !!referencedText;
       },
       bindCanvasPrompt(pin: unknown, nodes: unknown) {
-        if (!linkedCanvas || (!hasCanvasReferences && !followup)) return;
         const reference = canvasPromptReference(pin, nodes);
+        if (continuation) {
+          if (
+            reference?.canvasId !== continuation.canvas_id ||
+            reference.nodeId !== continuation.node_ids[0] ||
+            String(reference.revision) !== continuation.revision ||
+            String(reference.commitSeq) !== continuation.commit_seq
+          )
+            return false;
+          referencedText = reference;
+          return true;
+        }
+        if (!linkedCanvas || (!hasCanvasReferences && !followup)) return;
         if (reference?.canvasId === linkedCanvas)
           referencedText = requoteNode
             ? {...reference, requoteNode}
@@ -943,6 +982,8 @@ export async function openRunTools(options: RunToolOptions) {
       forSkill,
       forProducer: (stepId: string): Record<string, unknown> => {
         const offered = withReceipts(modelTools, stepId);
+        if (continuation && stepId === 'producer')
+          return canvasContinuationPlanner(offered, referencedText);
         if (textTarget && stepId === 'producer')
           return canvasTextPlanner(offered, textTarget, options.goal);
         return mayLink() && stepId === 'producer'

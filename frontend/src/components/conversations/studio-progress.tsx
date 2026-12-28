@@ -5,6 +5,7 @@ import useSWR from "swr";
 import { listProjectOperations } from "@/api/operations";
 import { getScriptWorkspace } from "@/api/script";
 import { queryScriptOccurrences } from "@/api/scriptOccurrence";
+import { liveReadRetry } from "@/lib/read-error";
 
 const pending = new Set([
   "confirmed",
@@ -104,7 +105,7 @@ export function StudioProgress({
         active || data?.active || data?.cancelling || data?.check
           ? 5000
           : 30000,
-      errorRetryCount: 2,
+      ...liveReadRetry,
     },
   );
   const book = useSWR(
@@ -112,7 +113,7 @@ export function StudioProgress({
     () => readCoverage(pid),
     {
       refreshInterval: 60000,
-      errorRetryCount: 2,
+      ...liveReadRetry,
     },
   );
   const stream = useStudioEvents(owner, pid, canvas, tasks.mutate, book.mutate);

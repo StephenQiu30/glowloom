@@ -12,6 +12,12 @@ import {
   type SetStateAction,
 } from "react";
 import { ImagePlus } from "lucide-react";
+import { useOptionalSession } from "@/components/auth/session";
+import { useSpace } from "@/components/spaces/space-context";
+import {
+  ThreadTaskContext,
+  useThreadTaskReaders,
+} from "@/components/generation/use-canvas-generation-task";
 import { QuoteCostDetail } from "@/components/generation/quote-cost-detail";
 import { isProjectID } from "@/components/projects/project";
 import { Button } from "@/components/ui/button";
@@ -53,6 +59,11 @@ const CanvasApprovalContext = createContext<Bridge | null>(null);
 // The document and the model never receive a callback that can authorize a job.
 export function CanvasApprovalScope({ children }: { children: ReactNode }) {
   const parent = useContext(CanvasApprovalContext);
+  const actorID = useOptionalSession()?.actor.id;
+  const scopeID = useSpace().selected?.id;
+  const readers = useThreadTaskReaders(
+    actorID && scopeID ? `${actorID}/${scopeID}` : undefined,
+  );
   const [offer, publish] = useState<Offer>();
   const [board, observe] = useState<Board>();
   const [admission, notify] = useState<Admission>();
@@ -63,7 +74,9 @@ export function CanvasApprovalScope({ children }: { children: ReactNode }) {
   if (parent) return children;
   return (
     <CanvasApprovalContext.Provider value={bridge}>
-      {children}
+      <ThreadTaskContext.Provider value={readers}>
+        {children}
+      </ThreadTaskContext.Provider>
     </CanvasApprovalContext.Provider>
   );
 }

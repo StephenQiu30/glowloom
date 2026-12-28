@@ -1,9 +1,27 @@
 import { RequestError } from "@/lib/request";
-import { readErrorMessage } from "@/lib/read-error";
+import { liveReadRetry, readErrorMessage } from "@/lib/read-error";
 
 import { describe, expect, it } from "@jest/globals";
 
 describe("读取状态的用户提示", () => {
+  it("只为短暂断网和服务中断保留有限的后台重读", () => {
+    for (const error of [
+      new RequestError("request_unconfirmed"),
+      new RequestError("network_error"),
+      new RequestError("dependency_unavailable", 503),
+      new RequestError("gateway_timeout", 504),
+    ])
+      expect(liveReadRetry.shouldRetryOnError(error)).toBe(true);
+    for (const error of [
+      new RequestError("invalid_receipt"),
+      new RequestError("forbidden", 403),
+      new RequestError("unauthorized", 401),
+      new RequestError("not_found", 404),
+      new RequestError("rate_limited", 429),
+      new DOMException("cancelled", "AbortError"),
+    ])
+      expect(liveReadRetry.shouldRetryOnError(error)).toBe(false);
+  });
   it.each([
     [
       new RequestError("dependency_unavailable", 503),

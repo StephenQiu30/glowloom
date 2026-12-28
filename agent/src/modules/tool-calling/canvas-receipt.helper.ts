@@ -90,7 +90,7 @@ type ReadNodes = (ids: string[]) => Promise<unknown>;
 
 // Go accepts at most 32 detail IDs per inspect. Bind each page to the
 // authorized commit, including the original order even if Go reorders rows.
-async function readDetails(
+export async function readDetails(
   canvasId: string,
   ids: string[],
   revision: number,

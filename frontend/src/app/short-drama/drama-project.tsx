@@ -759,7 +759,9 @@ function ProjectWorkspace(
     const url = new URL(tabURL("assets"), window.location.origin);
     url.searchParams.set("view", "canvas");
     if (currentSessionID) url.searchParams.set("session", currentSessionID);
-    if (focus) url.searchParams.set("node", focus);
+    // Auto-follow frames the result in chat. Only an explicit jump should
+    // reopen a selected node and its editor when this URL is reloaded.
+    if (focus && !automatic) url.searchParams.set("node", focus);
     setAgentFocus(
       focus
         ? {

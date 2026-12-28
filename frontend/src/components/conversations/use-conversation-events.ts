@@ -2,7 +2,8 @@
 import { useEffect, useEffectEvent, useRef } from "react";
 import { getAgentRun, subscribeAgentEvents } from "@/api/agent";
 import { useRefreshCreditWallet } from "@/components/billing/use-credit-wallet";
-import { sseAdapter, type ServerEvent } from "@/lib/request";
+import { isTransientReadError } from "@/lib/read-error";
+import { RequestError, sseAdapter, type ServerEvent } from "@/lib/request";
 import { compareCursor, terminalStatuses } from "./conversation-state";
 
 export function useConversationEvents({
@@ -159,6 +160,41 @@ export function useConversationEvents({
       for (const event of early) dispatch(event);
       early.length = 0;
     };
+    async function reconcile() {
+      if (controller.signal.aborted) return;
+      // EOF often arrives while the terminal snapshot is in flight. Share
+      // that read within this subscription only, then retry on failure.
+      if (!finishing && failures < 5) connection("recovering");
+      try {
+        const done = await (finishing ?? reload());
+        if (controller.signal.aborted) return;
+        if (done) {
+          connection("connected");
+          controller.abort();
+          return;
+        }
+        failures = 0;
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        if (error instanceof RequestError && !isTransientReadError(error)) {
+          connection("offline");
+          return;
+        }
+        failures++;
+        if (failures >= 5) {
+          connection("offline");
+          // Keep manual reconnect available during longer outages. Probe
+          // only this run's snapshot before resuming the subscription.
+          if (failures < 10 && isTransientReadError(error))
+            timer = setTimeout(
+              () => void reconcile(),
+              Math.min(60_000, 15_000 * 2 ** (failures - 5)),
+            );
+          return;
+        }
+      }
+      timer = setTimeout(() => void connect(), 2000);
+    }
     const connect = async () => {
       if (controller.signal.aborted) return;
       try {
@@ -174,28 +210,7 @@ export function useConversationEvents({
       } catch {
         if (controller.signal.aborted) return;
       }
-      if (controller.signal.aborted) return;
-      // EOF often arrives while the terminal snapshot is in flight. Share
-      // that read within this subscription only, then retry on failure.
-      if (!finishing) connection("recovering");
-      try {
-        const done = await (finishing ?? reload());
-        if (controller.signal.aborted) return;
-        if (done) {
-          connection("connected");
-          controller.abort();
-          return;
-        }
-        failures = 0;
-      } catch {
-        failures++;
-      }
-      if (controller.signal.aborted) return;
-      if (failures >= 5) {
-        connection("offline");
-        return;
-      }
-      timer = setTimeout(() => void connect(), 2000);
+      await reconcile();
     };
     void connect();
     return () => {

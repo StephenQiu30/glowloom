@@ -1,3 +1,4 @@
+import {ToolOrchestratorService} from '../src/modules/tool-calling/tool-orchestrator.service.js';
 import {randomUUID} from 'node:crypto';
 import {sceneProjectionDigest} from '../src/infrastructure/go-business/operation-receipt.client.js';
 import {restoreScene} from '../src/modules/tool-calling/canvas-receipt.helper.js';
@@ -433,6 +434,100 @@ describe('verified in-place canvas edits', () => {
       confirmed,
     };
   }
+
+  it('recovers a lost read-back connection with fresh authorization and one write', async () => {
+    const f = fixture();
+    const beforeRetry = jest
+      .fn<(name: string) => Promise<void>>()
+      .mockResolvedValue(undefined);
+    const supervised = new ToolOrchestratorService().superviseToolset(
+      {
+        canvas_inspect: {
+          mcp: {_meta: {effect: 'read', replay: 'safe'}},
+          execute: f.inspect,
+        },
+        canvas_patch_nodes: {mcp: {_meta: {effect: 'write'}}, execute: f.write},
+      },
+      {baseRetryDelayMs: 0, beforeRetry},
+    );
+    const tools = wrapMcpToolsetWithHarness(supervised, {
+      runId: randomUUID(),
+      verifyScene: true,
+      onCanvasSceneApplied: f.published,
+    });
+    const lost = new TypeError('fetch failed', {cause: {code: 'ECONNRESET'}});
+    await tools.canvas_inspect.execute({});
+    f.inspect.mockRejectedValueOnce(lost);
+    await tools.canvas_patch_nodes.execute(input, {confirmScene: f.confirmed});
+    expect(f.inspect).toHaveBeenCalledTimes(3);
+    expect(f.inspect.mock.calls[1]?.[0]).toEqual(f.inspect.mock.calls[2]?.[0]);
+    expect(beforeRetry.mock.calls).toEqual([['canvas_inspect']]);
+    expect(f.write).toHaveBeenCalledTimes(1);
+    expect(f.published).toHaveBeenCalledTimes(1);
+    expect(f.confirmed).toHaveBeenCalledTimes(1);
+
+    f.write.mockRejectedValueOnce(lost);
+    await expect(supervised.canvas_patch_nodes.execute(input)).rejects.toBe(
+      lost,
+    );
+    expect(f.write).toHaveBeenCalledTimes(2);
+    expect(beforeRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancels interrupted verification before another read and never retries an unsafe tool', async () => {
+    const abort = new AbortController();
+    const lost = new TypeError('fetch failed', {
+      cause: {code: 'UND_ERR_SOCKET'},
+    });
+    const read = jest.fn(async () => {
+      throw lost;
+    });
+    const beforeRetry = jest.fn(async () => {
+      abort.abort();
+    });
+    const tools = new ToolOrchestratorService().superviseToolset(
+      {
+        canvas_inspect: {mcp: {_meta: {effect: 'read'}}, execute: read},
+        external: {
+          mcp: {_meta: {effect: 'read', replay: 'unsafe'}},
+          execute: read,
+        },
+      },
+      {signal: abort.signal, baseRetryDelayMs: 0, beforeRetry},
+    );
+    await expect(tools.external.execute()).rejects.toBe(lost);
+    expect(beforeRetry).not.toHaveBeenCalled();
+    await expect(tools.canvas_inspect.execute()).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+    expect(beforeRetry).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not treat an unclassified fetch, a TLS failure or a revoked grant as a recoverable read', async () => {
+    const f = fixture();
+    const beforeRetry = jest.fn(async () => {
+      throw new Error('permission revoked');
+    });
+    const tool = new ToolOrchestratorService().superviseToolset(
+      {
+        canvas_inspect: {mcp: {_meta: {effect: 'read'}}, execute: f.inspect},
+      },
+      {baseRetryDelayMs: 0, beforeRetry},
+    ).canvas_inspect;
+    for (const cause of [undefined, {code: 'CERT_HAS_EXPIRED'}]) {
+      const failure = new TypeError('fetch failed', {cause});
+      f.inspect.mockRejectedValueOnce(failure);
+      await expect(tool.execute({})).rejects.toBe(failure);
+    }
+    expect(beforeRetry).not.toHaveBeenCalled();
+    f.inspect.mockRejectedValueOnce(
+      new TypeError('fetch failed', {cause: {code: 'ECONNREFUSED'}}),
+    );
+    await expect(tool.execute({})).rejects.toThrow('permission revoked');
+    expect(beforeRetry).toHaveBeenCalledTimes(1);
+    expect(f.inspect).toHaveBeenCalledTimes(3);
+  });
 
   it('uses the original identity for focus and verifies the exact committed revision without announcing new cards', async () => {
     const f = fixture();

@@ -1,3 +1,4 @@
+import {prepareRunInput} from '../src/modules/session/run-input.helper.js';
 import {randomUUID} from 'node:crypto';
 import {prepareStudioCanvas} from '../src/modules/agent/studio-canvas.helper.js';
 import {RunLoopBudget} from '../src/modules/pi/run-loop-budget.service.js';
@@ -387,6 +388,7 @@ function canvasFixture() {
   const effects = {
     canvas_inspect: 'read',
     canvas_create_scene: 'write',
+    canvas_patch_nodes: 'write',
     canvas_commands: 'write',
     canvas_append_drafts: 'write',
     canvas_shot_field_propose: 'write',
@@ -555,7 +557,12 @@ it.each([
     }
   }
 });
-it.each(['给她生成一张竖版定妆照。', '只生成一张竖版照片。'])(
+it.each([
+  '给她生成一张竖版定妆照。',
+  '只生成一张竖版照片。',
+  '按照刚才写的这段剧情，生成一张竖版剧照。',
+  '请只生成一张竖版剧照。',
+])(
   'keeps the studio host on the scoped portrait catalog and out of payment for %s',
   async goal => {
     const {options, handOff} = canvasFixture();
@@ -1501,4 +1508,300 @@ it('offers research alongside local tools without a command and enforces the out
   const other = await openRunTools({...options, goal: '我们上次做到哪里了？'});
   expect(other.availableNames).toEqual(['glowloom_studio_status']);
   await other.close();
+});
+
+it.each([
+  '开场方向：雨夜回信\n就按这个方向写第一场戏，约120字，有动作和对白。',
+  '请帮我写一段开场戏，主角在车站醒来。',
+])(
+  'links one finished dramatic scene in a studio conversation: %s',
+  async goal => {
+    const {options} = canvasFixture();
+    const run = await openRunTools({
+      ...options,
+      studio: true,
+      canvasId: randomUUID(),
+      goal,
+    });
+    try {
+      expect(run.linkCanvasText).toBe(true);
+      expect(run.limit).toBe('canvas-draft');
+      expect(Object.keys(run.forProducer('producer')).sort()).toEqual([
+        'canvas_create_scene',
+        'canvas_inspect',
+      ]);
+    } finally {
+      await run.close();
+    }
+  },
+);
+
+it.each([
+  '接着往下写，失踪的站长推门进来。',
+  '再续写一段。门外响起她自己的声音。',
+  '请继续写刚才那场戏，补一句对白。',
+])('restricts a studio continuation to its previous text: %s', async goal => {
+  const {options, handOff, execute} = canvasFixture();
+  const canvasId = randomUUID(),
+    node = randomUUID();
+  const run = await openRunTools({
+    ...options,
+    canvasId,
+    studio: true,
+    goal,
+    loadParentScene: async () => ({
+      scene: {
+        canvas_id: canvasId,
+        focus_node_id: node,
+        created_node_ids: [node],
+        created_count: 1,
+        revision: 3,
+        change: {version: 1, kind: 'create', revision: 3, commit_seq: 7},
+      },
+      requote: undefined,
+    }),
+  });
+  try {
+    expect(run.limit).toBe('canvas-patch');
+    expect(run.linkCanvasText).toBe(true);
+    expect(run.linkCanvasImage).toBe(false);
+    expect(await run.previousCanvasReference()).toEqual({
+      canvas_id: canvasId,
+      node_ids: [node],
+      revision: '3',
+      commit_seq: '7',
+    });
+    expect(run.availableNames).not.toContain('canvas_create_scene');
+    const pin = await run.previousCanvasReference();
+    expect(
+      run.bindCanvasPrompt(pin, [
+        {node_id: node, kind: 'image', text: '非正文'},
+      ]),
+    ).toBe(false);
+    expect(
+      run.bindCanvasPrompt({...pin, revision: '4'}, [
+        {node_id: node, kind: 'text', text: '不同版本'},
+      ]),
+    ).toBe(false);
+    expect(
+      run.bindCanvasPrompt(pin, [{node_id: node, kind: 'text', text: '正文'}]),
+    ).toBe(true);
+    expect(Object.keys(run.forProducer('producer')).sort()).toEqual([
+      'canvas_inspect',
+      'canvas_patch_nodes',
+    ]);
+    expect(handOff).not.toHaveBeenCalled();
+    expect(execute).not.toHaveBeenCalled();
+  } finally {
+    await run.close();
+  }
+});
+
+it.each([
+  '你觉得开场戏该怎么写？',
+  '写第一场戏，但只在聊天里回复。',
+  '先别写第一场戏。',
+  '如果要续写一段，我应该怎么安排？',
+  '她对他说“接着往下写”。',
+  '先给三个开场方向让我选，选完再写第一场戏。',
+  '不要续写，先聊聊剧情。',
+  '先不要生成一张竖版剧照。',
+  '别给我生成任何剧照。',
+  '不要再生成新的剧照。',
+  '仅讨论，不生成剧照。',
+  '如果我让你生成一张剧照，需要多少积分？',
+  '请不要继续写。',
+  '请续写两版。',
+  '剧情：接着往下写。',
+  '只给我建议，先不生成剧照。',
+  '教我怎么生成一张竖版剧照？',
+  '剧照的提示词怎么写？',
+  '只写一张剧照的提示词。',
+  '帮我写两场戏并分别生成剧照。',
+])(
+  'does not bind a manuscript or image for advice, refusal or multiple outputs: %s',
+  async goal => {
+    const {options} = canvasFixture();
+    const run = await openRunTools({
+      ...options,
+      canvasId: randomUUID(),
+      studio: true,
+      goal,
+      config: {...options.config, canvasMcpOrigin: 'http://canvas'},
+      loadParentScene: async () => undefined,
+    });
+    try {
+      expect(run.linkCanvasText).toBe(false);
+      expect(run.linkCanvasImage).toBe(false);
+    } finally {
+      await run.close();
+    }
+  },
+);
+it('does not guess a manuscript on a first turn or a different branch', async () => {
+  const {options} = canvasFixture();
+  const run = await openRunTools({
+    ...options,
+    studio: true,
+    canvasId: randomUUID(),
+    goal: '接着往下写。',
+    loadParentScene: async () => undefined,
+  });
+  try {
+    expect(run.linkCanvasText).toBe(false);
+    expect(run.limit).toBe('draft');
+    expect(run.availableNames).not.toContain('canvas_patch_nodes');
+    expect(run.availableNames).not.toContain('canvas_create_scene');
+  } finally {
+    await run.close();
+  }
+});
+it('reads, appends and verifies two studio turns, then binds only this version for the still', async () => {
+  const {options, handOff} = canvasFixture();
+  const canvasId = randomUUID(),
+    id = randomUUID();
+  const start = '雨点敲打着玻璃。';
+  let text = start,
+    rev = 4;
+  let parent: unknown = {
+    canvas_id: canvasId,
+    focus_node_id: id,
+    created_node_ids: [id],
+    created_count: 1,
+    revision: rev,
+    change: {version: 1, kind: 'create', revision: rev, commit_seq: rev + 2},
+  };
+  const applied: unknown[] = [];
+  const open = options.manager.openGoSession;
+  const inspect = jest.fn(async () =>
+    imageReceipt({
+      canvas_id: canvasId,
+      writable: true,
+      revision: String(rev),
+      commit_seq: String(rev + 2),
+      nodes: [],
+      details: [{id, text, title: '开场戏', node_type: 'text'}],
+    }),
+  );
+  let expectedBody = start;
+  const patch = jest.fn(async (input: unknown) => {
+    expect(input).toMatchObject({
+      canvas_id: canvasId,
+      expected_revision: rev,
+      updates: [{node_id: id, text: expectedBody}],
+    });
+    text = expectedBody;
+    rev++;
+    return imageReceipt({
+      status: 'updated',
+      operation_count: 1,
+      canvas_id: canvasId,
+      revision: rev,
+      commit_seq: rev + 2,
+    });
+  });
+  const selection = jest.fn(async (pin: unknown) =>
+    imageReceipt({
+      selection: pin,
+      nodes: [
+        {
+          node_id: id,
+          kind: 'text',
+          text,
+          content_version: String(rev),
+          title: '开场戏',
+        },
+      ],
+    }),
+  );
+  for (const [goal, reply] of [
+    ['接着往下写，门外有人。', '门外响起脚步声。'],
+    ['再续写一段。', '她锁上了门。'],
+    ['按刚才写的这段剧情，只生成一张竖版剧照。', ''],
+  ] as const) {
+    expectedBody = text + '\n\n' + reply;
+    const runId = randomUUID();
+    const run = await openRunTools({
+      ...options,
+      goal,
+      canvasId,
+      studio: true,
+      identity: {...options.identity, runId},
+      config: {...options.config, canvasMcpOrigin: 'http://canvas'},
+      loadParentScene: async () => ({scene: parent, requote: undefined}),
+      emit: async (name, payload) => {
+        if (name === 'canvas.scene.applied') applied.push(payload);
+      },
+      manager: {
+        openGoSession: async (...args) => {
+          const sess = await open(...args);
+          const tool = (
+            effect: string,
+            execute: (input: unknown) => Promise<unknown>,
+          ) => ({
+            inputSchema: schema,
+            mcp: {_meta: {effect, roles: ['producer']}},
+            execute,
+          });
+          return {
+            ...sess,
+            tools: {
+              ...sess.tools,
+              canvas_inspect: tool('read', inspect),
+              canvas_patch_nodes: tool('write', patch),
+              glowloom_canvas_selection_read: tool('read', selection),
+            },
+          };
+        },
+      },
+    });
+    try {
+      const input = await prepareRunInput(
+        {goal, manifest: {studio_context: {}, supports_pi_tools: false}},
+        runId,
+        undefined,
+        run,
+        options.signal,
+      );
+      expect(input.userGoal).toContain(text.split('\n').at(-1));
+      expect(input.userGoal).not.toContain('```studio-ui');
+      if (!reply) {
+        expect(run.linkCanvasImage).toBe(true);
+        expect(run.linkCanvasText).toBe(false);
+        expect(await run.previousCanvasReference()).toMatchObject({
+          canvas_id: canvasId,
+          node_ids: [id],
+          revision: '6',
+          commit_seq: '8',
+        });
+        break;
+      }
+      const plan = await prepareStudioCanvas({
+        runId,
+        canvasId,
+        kind: 'continuation',
+        tools: run.forProducer('producer'),
+        signal: options.signal,
+        publish: jest.fn(),
+        budget: new RunLoopBudget(1, 2),
+      });
+      if ('reply' in plan) throw new Error(plan.reply);
+      await plan.finish({text: reply});
+      expect(run.scene).toMatchObject({
+        created_count: 0,
+        focus_node_id: id,
+        revision: rev,
+        change: {kind: 'update', targets: [{node_id: id}]},
+        surface: {type: 'canvas.nodes', items: [{node_id: id}]},
+      });
+      parent = run.scene;
+    } finally {
+      await run.close();
+    }
+  }
+  expect(text).toBe(start + '\n\n门外响起脚步声。\n\n她锁上了门。');
+  expect(applied).toHaveLength(2);
+  expect(patch).toHaveBeenCalledTimes(2);
+  expect(selection).toHaveBeenCalledTimes(3);
+  expect(handOff).not.toHaveBeenCalled();
 });

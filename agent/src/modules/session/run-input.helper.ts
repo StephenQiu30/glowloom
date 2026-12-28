@@ -258,7 +258,8 @@ export async function prepareRunInput(
   }
   const inherited =
     !hasCanvasReferences &&
-    tools.linkCanvasImage &&
+    (tools.linkCanvasImage ||
+      (tools.linkCanvasText && tools.limit === 'canvas-patch')) &&
     tools.previousCanvasReference
       ? await observeInput('references', signal, tools.previousCanvasReference)
       : undefined;
@@ -374,7 +375,7 @@ export async function prepareRunInput(
         '{"component":"Range","label":"镜头时长（秒）","min":1,"max":15}',
         '```',
         '除 Heading 外均可用 "when":{"label":"视角","equals":"目击者"} 联动。只引用前面 Choice 或 Multi 的实际标签和选项，当该项可见且已选时才显示。',
-        '按本轮内容决定标题、控件类型、顺序和选项，不照抄示意。Note 为说明。每卡 label 唯一且最多80字。Range 的 min 和 max 为0至10000内递增整数。Choice 和 Multi 均给2至8个不同的短选项，严格遵守用户指定的选项个数。Multi 可用整数 min、max 约束勾选数量，例如选2至4项时写 "min":2,"max":4，不能超过选项数。正文与卡片要求须一致。',
+        '按本轮内容决定标题、控件类型、顺序和选项，不照抄示意。说明直接写在 label 中，如 {"component":"Note","label":"说明正文"}，不加 text 或其他未声明的字段。每卡 label 唯一且最多80字。Range 的 min 和 max 为0至10000内递增整数。Choice 和 Multi 均给2至8个不同的短选项，严格遵守用户指定的选项个数。Multi 可用整数 min、max 约束勾选数量，例如选2至4项时写 "min":2,"max":4，不能超过选项数。正文与卡片要求须一致。',
         '可见输入项默认必填。Text 为自由输入，仅 Text 可以使用 placeholder（不超过160字的纯文本示例）和 "optional":true（选填，不在 label 重复标注）。',
         '卡片仅收集创作偏好，用户发送后才算回答。不能作为授权、支付、审批或执行凭证，不收集秘密信息。无需在卡片里重复这些规则。',
       ].join('\n');
@@ -406,7 +407,13 @@ export async function prepareRunInput(
     tools.verbatimPrompt ? 'verbatim' : tools.linkCanvasImage,
     input.manifest.supports_pi_tools === false,
   );
-  if (tools.linkCanvasText) {
+  if (tools.linkCanvasText && tools.limit === 'canvas-patch') {
+    userGoal +=
+      (input.manifest.supports_pi_tools === false
+        ? '\n\n'
+        : '\n\n直接调用一次 canvas_patch_nodes，只填写新增正文 text。') +
+      '从原稿结尾继续，只写接下来的段落，不重复前文、标题或说明，不报价，不生成媒体。';
+  } else if (tools.linkCanvasText) {
     userGoal +=
       (input.manifest.supports_pi_tools === false
         ? '\n\n'

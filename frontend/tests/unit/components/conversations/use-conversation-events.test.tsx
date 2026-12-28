@@ -14,8 +14,13 @@ jest.doMock("@/api/agent", () => ({
   subscribeAgentEvents: subscribe,
 }));
 jest.doMock("@/lib/request", () => ({
+  RequestError:
+    jest.requireActual<typeof import("@/lib/request")>("@/lib/request")
+      .RequestError,
   sseAdapter: (handler: unknown) => handler,
 }));
+const { RequestError } =
+  require("@/lib/request") as typeof import("@/lib/request");
 const { useConversationEvents } =
   require("@/components/conversations/use-conversation-events") as typeof import("@/components/conversations/use-conversation-events");
 
@@ -107,6 +112,58 @@ it("离开会话后取消未完成的读取，不向新会话报告重连", asyn
   expect(onConnection).not.toHaveBeenCalledWith("recovering");
   expect(refreshWallet).not.toHaveBeenCalled();
 });
+
+it("长时间断线后只查询原任务，恢复已完成的文稿，不重新订阅或生成", async () => {
+  jest.useFakeTimers();
+  const { stream, onConnection, onSnapshot } = watch();
+  getRun.mockRejectedValue(new RequestError("dependency_unavailable", 503));
+  await act(async () => {
+    stream.resolve();
+    await jest.advanceTimersByTimeAsync(8100);
+  });
+  expect(onConnection).toHaveBeenLastCalledWith("offline");
+  expect(getRun).toHaveBeenCalledTimes(5);
+  const done = {
+    root_run_id: "run",
+    state: { status: "completed" },
+    snapshot_cursor: "5:1",
+  };
+  getRun.mockResolvedValue(done);
+  await act(() => jest.advanceTimersByTimeAsync(60_000));
+  expect(getRun).toHaveBeenCalledTimes(6);
+  expect(getRun.mock.calls[5]![0]).toEqual({
+    pid: "project",
+    sid: "session",
+    rid: "run",
+  });
+  expect(subscribe).toHaveBeenCalledTimes(5);
+  expect(onSnapshot).toHaveBeenCalledWith(done);
+  expect(onConnection).toHaveBeenLastCalledWith("connected");
+  expect(refreshWallet).toHaveBeenCalledTimes(1);
+});
+
+it.each(["denied", "unmount", "outage"])(
+  "延迟恢复在权限拒绝、离开页面或达到次数上限时退出 (%s)",
+  async (reason) => {
+    jest.useFakeTimers();
+    const { stream, unmount, onSnapshot } = watch();
+    getRun.mockRejectedValue(
+      new RequestError("unavailable", reason === "denied" ? 403 : 503),
+    );
+    await act(async () => {
+      stream.resolve();
+      await jest.advanceTimersByTimeAsync(8100);
+    });
+    if (reason === "unmount") unmount();
+    await act(() => jest.advanceTimersByTimeAsync(600_000));
+    expect(getRun).toHaveBeenCalledTimes(
+      reason === "denied" ? 1 : reason === "outage" ? 10 : 5,
+    );
+    expect(subscribe).toHaveBeenCalledTimes(reason === "denied" ? 1 : 5);
+    expect(onSnapshot).not.toHaveBeenCalled();
+    expect(refreshWallet).not.toHaveBeenCalled();
+  },
+);
 
 it("断流补读仍在运行时不刷新余额，离开后忽略迟到的结算", async () => {
   const final = Promise.withResolvers<unknown>();

@@ -44,6 +44,7 @@ export function partialDelivery(
 ) {
   const confirmed = new Set<string>();
   const pending = new Set<string>();
+  let canvasWrite = false;
   for (const row of rows) {
     for (const [key, value] of Object.entries(asRecord(row.operations))) {
       if (key === 'review') continue;
@@ -52,8 +53,14 @@ export function partialDelivery(
       if (op.name === 'operation_quote' || op.name === 'operation_batch_quote')
         continue;
       const id = [op.owner ?? 'business', op.callId ?? key].join('/');
-      if (op.receiptId) confirmed.add(id);
-      else pending.add(id);
+      if (op.receiptId) {
+        confirmed.add(id);
+        if (
+          op.owner === 'canvas' &&
+          (op.name === 'create_scene' || op.name === 'patch_nodes')
+        )
+          canvasWrite = true;
+      } else pending.add(id);
     }
   }
   for (const id of confirmed) pending.delete(id);
@@ -107,6 +114,14 @@ export function partialDelivery(
     confirmed.has('canvas/' + rejectedImageCall)
   )
     lines.push('已驳回生图方案。画布草稿已保留，未提交生成。');
+  else if (
+    !durable &&
+    !rejectedImageCall &&
+    canvasWrite &&
+    confirmed.size === 1 &&
+    !pending.size
+  )
+    lines.push('已写入画布。请先核对画布内容，避免重复提交。');
   else if (confirmed.size) lines.push(`已确认 ${confirmed.size} 项写入。`);
   if (pending.size) lines.push(`${pending.size} 项写入待核实，请勿重复提交。`);
   for (const [i, step] of steps.entries()) {

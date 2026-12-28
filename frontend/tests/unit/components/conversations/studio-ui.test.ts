@@ -51,7 +51,37 @@ it("does not reveal protocol text at any stream boundary and only accepts comple
   ).toEqual({ status: "loading", fields: [JSON.parse(heading)] });
   expect(readableReply(message)).toBe("选一项\n\n第一幕\n线索：车票、伞");
 });
+it("接受模型把说明正文写在 Note.text 的历史回复，保留选择和条件", () => {
+  const note = {
+    component: "Note",
+    label: "说明",
+    text: "选定方向后，继续写第一场戏。",
+    when: { label: "线索", equals: "车票" },
+  };
+  const partial = start + heading + "\n" + choice + "\n" + JSON.stringify(note);
+  expect(studioParts(partial, true)[1]).toEqual({
+    status: "loading",
+    fields: [JSON.parse(heading), JSON.parse(choice)],
+  });
+  expect(studioParts(partial + end, false)[1]).toEqual({
+    status: "ready",
+    fields: [
+      JSON.parse(heading),
+      JSON.parse(choice),
+      { component: "Note", label: note.text, when: note.when },
+    ],
+  });
+  expect(readableReply(partial + end)).toContain(note.text);
+  expect(
+    readableReply(start + '{"component":"Note","label":"保留原说明"}' + end),
+  ).toBe("选一项\n\n保留原说明");
+});
 it.each([
+  '{"component":"Note","label":"说明","text":"文字","onClick":"execute"}',
+  '{"component":"Note","label":"说明","text":{"html":"<img>"}}',
+  '{"component":"Note","label":"说明","text":" "}',
+  JSON.stringify({ component: "Note", label: "说明", text: "字".repeat(501) }),
+  '{"component":"Choice","label":"方向","options":["甲","乙"],"text":"额外"}',
   '{"component":"constructor","label":"越权"}',
   '{"component":"Choice","label":"操作","options":["是","否"],"onClick":"execute"}',
   '{"component":"Range","label":"时长","min":10,"max":1}',

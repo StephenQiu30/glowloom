@@ -68,6 +68,7 @@ import {
   generationQualityLabel,
 } from "./generation-parameters";
 import { QuoteCostDetail } from "./quote-cost-detail";
+import { usePublishThreadTask } from "./use-canvas-generation-task";
 import { referenceRoleLabel } from "./reference-source";
 import { isProjectID } from "@/components/projects/project";
 import { ResultImageGallery } from "./result-image-gallery";
@@ -157,6 +158,7 @@ function ScopedTaskDetail({
       scope: string;
       message: string;
       read?: boolean;
+      interrupted?: boolean;
     } | null>(null),
     [retry, setRetry] = useState(0),
     [confirmCancel, setConfirmCancel] = useState(false),
@@ -172,6 +174,14 @@ function ScopedTaskDetail({
     loadedTask?.id === id && loadedTask.project_id === projectID
       ? loadedTask
       : null;
+  // The card owns the single recheck action while its last receipt is pending.
+  // Never keep a denied or malformed read on the canvas.
+  usePublishThreadTask(
+    inThread &&
+      (!failure?.read || (failure.interrupted && task?.status === "unknown"))
+      ? task
+      : null,
+  );
   const cancelKey = useRef<string | null>(null);
   const recoverKey = useRef<{
     scope: string;
@@ -374,6 +384,7 @@ function ScopedTaskDetail({
               ? "暂时无法查询原任务，请勿重复提交"
               : flowError(e),
             read: true,
+            interrupted,
           });
           if (interrupted && recheckIfOffline) {
             recheckIfOffline = false;
@@ -940,8 +951,10 @@ function ScopedTaskDetail({
         (output) =>
           (!outputID || output.id === outputID) && usableTextOutput(output),
       );
+    // Keep the original order and its focused query button mounted when a
+    // status read is interrupted. Only the explanation changes on recovery.
     const limit =
-      !error &&
+      (!error || failure?.interrupted) &&
       !recoverable &&
       !hasResult &&
       task?.status === "unknown" &&
@@ -1043,7 +1056,7 @@ function ScopedTaskDetail({
             actions={
               <div className="flex flex-col gap-2">
                 <p className="text-[13px] text-muted-foreground">
-                  结果和费用尚未确认，请勿重复提交。
+                  {error || "结果和费用尚未确认，请勿重复提交。"}
                 </p>
                 <div className="flex flex-wrap items-center justify-end gap-1">
                   {feeAction}

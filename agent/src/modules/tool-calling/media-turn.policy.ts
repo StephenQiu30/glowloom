@@ -110,7 +110,7 @@ export function singleChoiceSize(goal: string) {
   const text = unquotedGoal(goal).replace(/\s+/gu, '');
   if (
     !/让我选|供我选|我来选|我想选|单选/u.test(text) ||
-    /多选|表单|滑块|滑杆|范围|输入框|分别|每[个道题项]|至少|最多|左右|[至到~-][一二两三四五六七八九十\d]/u.test(
+    /多选|表单|滑块|滑杆|范围|输入框|分别|每[个道题项]|至少|最多|左右|[一二两三四五六七八九十\d](?:个|种|版|套|条|项)?[至到~～–-][一二两三四五六七八九十\d]/u.test(
       text.replace(/每个选项/gu, ''),
     )
   )
@@ -303,7 +303,7 @@ export function requestsCanvasText(goal: string) {
 // Studio creators can ask for a finished, single written asset without
 // naming an editor. Form labels, quoted lines and requests for ideas do
 // not authorize the writer. The turn ceiling below still applies.
-export function studioDraftTitle(goal: string): string | undefined {
+function studioWritingRequest(goal: string) {
   const unquoted = unquotedGoal(goal).trim();
   const answer = /^[^：:\n]{1,80}[：:]/u;
   // StudioReply can prefix the answers with a model-written heading.
@@ -317,7 +317,7 @@ export function studioDraftTitle(goal: string): string | undefined {
     .join('。')
     .replace(/\s+/gu, '');
   if (
-    /(?:如果|假如|教我|举例|示例|能否|怎么|如何|是否|[?？]|讨论|建议|聊聊|挑一挑|选完|考虑|再决定|备选|选项|只在(?:聊天|对话)|只(?:用|给|要)?(?:纯)?文字回答|不用工具|批量|分别|各一|多个|多份|[2-9二两三四五六七八九十几](?:份|版|个)|剧本|脚本|分镜|修改|续写|替换)/u.test(
+    /(?:如果|假如|教我|举例|示例|能否|怎么|如何|是否|[?？]|讨论|建议|聊聊|挑一挑|选完|考虑|再决定|备选|选项|只在(?:聊天|对话)|只(?:用|给|要)?(?:纯)?文字回答|不用工具|批量|分别|各一|多个|多份|[2-9二两三四五六七八九十几](?:份|版|个)|剧本|脚本|分镜|修改|替换|选一|让我选|只要文字|只给文字|只给正文)/u.test(
       text,
     ) ||
     /(?:先不|暂时?不|不要|不许|不用|不必|别|禁止|无需|不想|不能|不需要)[^，。！,!；;]{0,16}(?:写|创作|整理|保存|画布|节点|定稿|成稿)/u.test(
@@ -325,10 +325,36 @@ export function studioDraftTitle(goal: string): string | undefined {
     )
   )
     return;
+  return text;
+}
+
+export function requestsStudioContinuation(goal: string) {
+  const text = studioWritingRequest(goal);
+  return (
+    !!text &&
+    !/(?:重新|重写|改写|改成|替换|翻译|润色|另写|另外|从头|多段|几段|[2-9二两三四五六七八九十](?:段|场|篇)|选择|联网|查找|查询|设定稿|定妆稿|小传|文档|文件|附件|生图|出图|画布|节点|新建|删除|参考图|工具|搜索|视频|直接发布)/u.test(
+      text,
+    ) &&
+    /(?:^|[，。！；,!;])(?:请|帮我|给我|麻烦|请你|就|再|沿着刚才的情节|按这个方向){0,3}(?:接着(?:往下)?写|继续(?:往下)?写|往下写|续写)(?=$|[，,。！!；;]|一段|一点|下去|后面|下文|剧情|这段|这场|这个故事|上文|上一段|上段|刚才|约?\d+字)/u.test(
+      text,
+    )
+  );
+}
+
+export function studioDraftTitle(goal: string): string | undefined {
+  const text = studioWritingRequest(goal);
+  if (!text || /续写|接着写|往下写|继续写/u.test(text)) return;
   const assets = text.match(
-    /(?:定妆(?:设计)?稿|人物小传|角色小传|角色(?:设定|设计)稿|造型稿|场景设定稿)/gu,
+    /(?:定妆(?:设计)?稿|人物小传|角色小传|角色(?:设定|设计)稿|造型稿|场景设定稿|第[一1]场戏|开场戏)/gu,
   );
   if (assets?.length !== 1) return;
+  if (
+    assets[0]!.endsWith('场戏') &&
+    /(?:灵感|参考|示范|样例|提示词|思路|大纲|提纲|方向让|方案让|两场|[二三四五六七八九十几2-9]场|多场|下一场|第二场)/u.test(
+      text,
+    )
+  )
+    return;
   const before = text.slice(0, text.indexOf(assets[0]!));
   if (
     /(?:写(?:好|出|成)?|整理成|创作|完成|拟(?:好|出)?|撰写|定稿为)[^。，；！,;!]{0,20}$/u.test(
@@ -403,11 +429,11 @@ export function turnLimit(
     return 'draft';
 
   const negative =
-    /(?:别再?|不要再?|暂时?不|先不|不用|不需要|无需|禁止|(?:^|[，,。.!！?？；;])不)(?:直接|实际|真的|自动|立即|马上)?(?:生图|出图|生成(?:任何|这段|这张|这个|该)?(?:新的?)?(?:图片|图像|视频|成片|内容)?|做成?视频|出视频|提交生成)(?=了|[，,。.!！?？；;]|$)/gu;
+    /(?:别再?|不要再?|暂时?不|先不|不用|不需要|无需|禁止|(?:^|[，,。.!！?？；;])不)(?:直接|实际|真的|自动|立即|马上|给我|为我|帮我){0,2}(?:生图|出图|生成(?:任何|这段|这张|这个|该)?(?:新的?)?(?:图片|图像|视频|成片|内容|剧照)?|做成?视频|出视频|提交生成)(?=了|[，,。.!！?？；;]|$)/gu;
   const remaining = text
     .replace(negative, '')
     .replace(
-      /(?:不要|别|不必|禁止|不用|无需|暂时?不|先不|不需要)(?:直接|自动|再|立即|马上)?(?:画(?:一张|一幅|图|海报|封面|插画)|(?:做|制作|生成)(?:一张|一幅)?(?:海报|封面|插画|照片|定妆照|图片))/gu,
+      /(?:不要|别|不必|禁止|不用|无需|暂时?不|先不|不需要)(?:直接|自动|再|立即|马上|给我|帮我|为我){0,2}(?:画(?:一张|一幅|图|海报|封面|插画)|(?:做|制作|生成)(?:[一1][张幅])?(?:竖版|横版|竖屏|横屏|竖构图|横构图)?(?:海报|封面|插画|照片|定妆照|剧照|图片))/gu,
       '',
     );
   if (
@@ -537,7 +563,7 @@ export function singleImageLimit(
 ): SingleImageLimit | undefined {
   const text = unquotedGoal(goal).replace(/\s+/gu, '');
   if (
-    !/(?:只|仅)(?:想|需要|需|要|为我|给我|帮我|再|保留|先|生成|输出|做|制作|画|出|给|交付|来|做成){0,4}(?:一|1|单)张(?:[^\n。！!？?；;]{0,25}(?:图|海报|封面|照片|插画)|[，,。！!？?；;]|$)/u.test(
+    !/(?:只|仅)(?:想|需要|需|要|为我|给我|帮我|再|保留|先|生成|输出|做|制作|画|出|给|交付|来|做成){0,4}(?:一|1|单)张(?:[^\n。！!？?；;]{0,25}(?:图|海报|封面|照片|剧照|插画)|[，,。！!？?；;]|$)/u.test(
       text,
     ) ||
     /(?:每(?:人|个角色|张|镜|条|个镜头)|各自?)(?:都)?(?:只|仅)/u.test(text)
@@ -597,13 +623,13 @@ export function requestedImageFrame(
 // A prompt as the source of a new image is different from a request to
 // write the prompt itself. Only the current author's unquoted words count.
 const imageFromText =
-  /(?:根据|按照|用|把|将|按).{0,24}(?:提示词|文案|方案).{0,15}(?:生图|出图|(?:生成|做|制作|画).{0,16}(?:图|海报|插画|封面|定妆照))(?!的?提示词)/u;
+  /(?:根据|按照|用|把|将|按).{0,24}(?:提示词|文案|方案).{0,15}(?:生图|出图|(?:生成|做|制作|画).{0,16}(?:图|海报|插画|封面|定妆照|剧照))(?!的?提示词)/u;
 export function requestsMedia(goal: string) {
   const action = unquotedGoal(goal);
   return (
     !!singleImageLimit(goal) ||
     imageFromText.test(action) ||
-    (/(?:生图|出图|画[一1][张幅]|出视频|转视频|图转视频|让.{0,15}动起来|(?:生成|制作|画|做|渲染).{0,35}(?:图|视频|海报|短片|分镜图|封面|定妆照|插画|照片)|(?:generate|create|make) .{0,30}(?:image|video))/iu.test(
+    (/(?:生图|出图|画[一1][张幅]|出视频|转视频|图转视频|让.{0,15}动起来|(?:生成|制作|画|做|渲染).{0,35}(?:图|视频|海报|短片|分镜图|封面|定妆照|插画|剧照|照片)|(?:generate|create|make) .{0,30}(?:image|video))/iu.test(
       action,
     ) &&
       !/(?:提示词|文案|怎么|如何|方案|思路|多少钱)/u.test(action))
@@ -622,12 +648,12 @@ export function requestsCanvasImage(goal: string) {
   )
     return false;
   if (
-    /(?:怎么|如何|怎样|比较|对比|设计.{0,12}方案|(?:图|图片|海报|插画|定妆照)的?提示词)/u.test(
+    /(?:怎么|如何|怎样|比较|对比|设计.{0,12}方案|(?:图|图片|海报|插画|定妆照|剧照)的?提示词)/u.test(
       text,
     )
   )
     return false;
-  return /(?:生图|出图|画[一1][张幅]|图像|图片|插画|海报|封面|定妆照|照片|[张竖横]图|(?:做|生成|画|制(?:作)?|渲染).{0,20}图|image\b)/iu.test(
+  return /(?:生图|出图|画[一1][张幅]|图像|图片|插画|海报|封面|定妆照|剧照|照片|[张竖横]图|(?:做|生成|画|制(?:作)?|渲染).{0,20}图|image\b)/iu.test(
     text,
   );
 }

@@ -1,5 +1,25 @@
 import { RequestError } from "./request";
 
+/** Only retry reads interrupted in transit or by a temporary service outage. */
+export function isTransientReadError(error: unknown) {
+  if (!(error instanceof RequestError)) return false;
+  if (error.status === 0)
+    return [
+      "request_unconfirmed",
+      "network_unavailable",
+      "network_error",
+    ].includes(error.code);
+  return [408, 500, 502, 503, 504].includes(error.status);
+}
+
+// SWR pauses interval polling while an error is cached. Allow a bounded
+// exponential backoff across a restart for mounted, read-only projections.
+export const liveReadRetry = {
+  shouldRetryOnError: isTransientReadError,
+  errorRetryInterval: 2000,
+  errorRetryCount: 6,
+};
+
 /** Read failures must not expose transport details or imply a write succeeded. */
 export function readErrorMessage(error: unknown): string {
   if (error instanceof RequestError) {

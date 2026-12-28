@@ -399,3 +399,52 @@ it("keeps selected ports usable while the composer opens and yields focus to a c
   expect(focus).not.toHaveBeenCalled();
   expect(screen.getByRole("button", { name: "连接输出节点" })).toBe(button);
 });
+
+it("follows new paragraphs in the same preview without selecting the node or moving the composer", () => {
+  const p = props();
+  const draw = (content: string, id = node.id, readOnly = false) => (
+    <>
+      <input aria-label="创作要求" />
+      <CanvasNode
+        {...p}
+        data={{ ...node, id, metadata: { content } }}
+        readOnly={readOnly}
+      />
+    </>
+  );
+  const view = render(draw("开场"));
+  const preview = view.container.querySelector<HTMLElement>(
+    "[data-canvas-wheel-scroll]",
+  )!;
+  Object.defineProperties(preview, {
+    clientHeight: { value: 100 },
+    scrollHeight: { get: () => preview.querySelectorAll("p").length * 80 },
+  });
+  const composer = screen.getByLabelText("创作要求");
+  composer.focus();
+  const next = "开场\n\n门外的声音";
+  view.rerender(draw(next));
+  expect(preview.scrollTop).toBeGreaterThan(0);
+  expect(document.activeElement).toBe(composer);
+  expect(p.onContentChange).not.toHaveBeenCalled();
+
+  // A reader looking back through earlier paragraphs owns the scroll position.
+  fireEvent.scroll(preview, { target: { scrollTop: 18 } });
+  const end = next + "\n\n脚印";
+  view.rerender(draw(end));
+  expect(preview.scrollTop).toBe(18);
+  fireEvent.scroll(preview, {
+    target: { scrollTop: preview.scrollHeight - preview.clientHeight },
+  });
+  const before = preview.scrollTop;
+  view.rerender(draw(end + "\n\n来信"));
+  expect(preview.scrollTop).toBeGreaterThan(before);
+
+  preview.scrollTop = 0;
+  view.rerender(draw("另一篇文稿"));
+  expect(preview.scrollTop).toBe(0);
+  view.rerender(draw("另一篇文稿\n\n后文", "other"));
+  expect(preview.scrollTop).toBe(0);
+  view.rerender(draw("另一篇文稿\n\n后文\n\n余音", "other", true));
+  expect(preview.scrollTop).toBe(0);
+});

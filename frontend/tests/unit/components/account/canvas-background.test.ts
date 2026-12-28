@@ -5,6 +5,7 @@ import { SWRConfig } from "swr";
 import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
 
 import { mockFn, mockedFunction } from "../../../test-mocks";
+import { RequestError } from "@/lib/request";
 
 jest.doMock("@/api/identity", () => ({
   getMyPreferences: mockFn(),
@@ -34,6 +35,31 @@ beforeEach(() => {
   mockedFunction(getMyPreferences).mockResolvedValue(initial);
 });
 afterEach(cleanup);
+it("自动恢复中断的画布偏好读取，不重放偏好写入", async () => {
+  jest.useFakeTimers();
+  try {
+    mockedFunction(getMyPreferences)
+      .mockRejectedValueOnce(new RequestError("dependency_unavailable", 503))
+      .mockResolvedValueOnce({ ...initial, canvas_background: "lines" });
+    const { result } = renderHook(
+      () => {
+        const [mode, , { error }] = useCanvasBackground("outage");
+        return { mode, error };
+      },
+      { wrapper },
+    );
+    await act(() => jest.advanceTimersByTimeAsync(1));
+    expect(result.current.error).toBeInstanceOf(RequestError);
+    await act(() => jest.advanceTimersByTimeAsync(6500));
+    expect(result.current.error).toBeUndefined();
+    expect(result.current.mode).toBe("lines");
+    expect(getMyPreferences).toHaveBeenCalledTimes(2);
+    expect(updateMyPreferences).not.toHaveBeenCalled();
+  } finally {
+    mockedFunction(getMyPreferences).mockReset();
+    jest.useRealTimers();
+  }
+});
 it("shares one preference read across consumers and publishes the CAS receipt", async () => {
   const { result } = renderHook(
     () => [useCanvasBackground("a"), useCanvasBackground("a")] as const,

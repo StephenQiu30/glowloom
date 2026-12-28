@@ -23,6 +23,28 @@ export interface ToolTelemetryEvent {
   errorCategory?: ToolErrorCategory;
 }
 
+// Node fetch hides the socket error in cause. A generic fetch failure may
+// also be a certificate or policy error; never authorize replay on that alone.
+function lostConnection(error: unknown) {
+  if (!(error instanceof TypeError) || error.message !== 'fetch failed')
+    return false;
+  const cause = error.cause;
+  return (
+    !!cause &&
+    typeof cause === 'object' &&
+    'code' in cause &&
+    typeof cause.code === 'string' &&
+    [
+      'ECONNRESET',
+      'ECONNREFUSED',
+      'EPIPE',
+      'EAI_AGAIN',
+      'UND_ERR_SOCKET',
+      'UND_ERR_CONNECT_TIMEOUT',
+    ].includes(cause.code)
+  );
+}
+
 export function classifyToolError(error: unknown): ToolErrorCategory {
   if (error instanceof ZodError) return 'validation_error';
   const msg = (
@@ -46,6 +68,7 @@ export function classifyToolError(error: unknown): ToolErrorCategory {
     return 'conflict_error';
   }
   if (
+    lostConnection(error) ||
     msg.includes('timeout') ||
     msg.includes('timed out') ||
     msg.includes('etimedout') ||
@@ -161,9 +184,18 @@ export class ToolOrchestratorService {
                 !signal?.aborted
               ) {
                 retryCount += 1;
-                if (baseDelayMs > 0) {
+                // A restarted grant authority may need time to return between
+                // a committed write and the read that verifies it. Keep the
+                // normal retry cap, cancellation and fresh grant per attempt.
+                const backoff =
+                  name === 'canvas_inspect' &&
+                  options.baseRetryDelayMs === undefined &&
+                  lostConnection(error)
+                    ? 5_000
+                    : baseDelayMs;
+                if (backoff > 0) {
                   await delay(
-                    baseDelayMs * Math.pow(3, retryCount - 1),
+                    backoff * Math.pow(3, retryCount - 1),
                     undefined,
                     {signal},
                   );

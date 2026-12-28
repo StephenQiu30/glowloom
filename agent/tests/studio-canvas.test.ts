@@ -1,7 +1,10 @@
 import {expect, it, jest} from '@jest/globals';
 import {randomUUID} from 'node:crypto';
 import {prepareStudioCanvas} from '../src/modules/agent/studio-canvas.helper.js';
-import {canvasTextPlanner} from '../src/modules/mcp/canvas-text-planner.helper.js';
+import {
+  canvasContinuationPlanner,
+  canvasTextPlanner,
+} from '../src/modules/mcp/canvas-text-planner.helper.js';
 import {canvasImagePlanner} from '../src/modules/mcp/canvas-image-planner.helper.js';
 import {RunLoopBudget} from '../src/modules/pi/run-loop-budget.service.js';
 
@@ -218,4 +221,131 @@ it('uses the actual image catalog, reuses the pinned prompt and exposes only a q
     expect.objectContaining({linkCanvasImage: true}),
   );
   expect(confirm).not.toHaveBeenCalled();
+});
+
+function continuing(
+  text = body.text,
+  overrides: Record<string, unknown> = {},
+  count = 0,
+) {
+  const id = randomUUID(),
+    base = setup();
+  const snapshot = {
+    canvas_id: owner,
+    writable: true,
+    revision: '3',
+    commit_seq: '8',
+    nodes: [],
+    details: [{id, title: body.title, text}],
+    ...overrides,
+  };
+  const inspect = jest
+    .fn<(input: unknown, context: unknown) => Promise<unknown>>()
+    .mockResolvedValue({structuredContent: snapshot});
+  const write = jest.fn(
+    async (_data: unknown, ctx: {confirmScene: (n: number) => void}) => {
+      ctx.confirmScene(count);
+      return {ok: true};
+    },
+  );
+  const chars = Array.from(text);
+  const tools = canvasContinuationPlanner(
+    {
+      canvas_inspect: {execute: inspect},
+      canvas_patch_nodes: {execute: write},
+      canvas_create_scene: {execute: base.create},
+    },
+    {
+      canvasId: owner,
+      nodeId: id,
+      revision: 3,
+      commitSeq: 8,
+      text: chars.length > 2000 ? chars.slice(0, 2000).join('') + '…' : text,
+    },
+  );
+  return {
+    options: {...base.options, kind: 'continuation' as const, tools},
+    id,
+    write,
+    inspect,
+    create: base.create,
+  };
+}
+it('appends once on the verified parent, including the tail beyond the bounded preview', async () => {
+  const text = '列车驶入站台。🌧'.repeat(330) + '雨声戛然而止。';
+  const {options, write, inspect, id, create} = continuing(text);
+  const plan = await prepared(options);
+  expect(inspect).toHaveBeenCalledWith(
+    {canvas_id: owner, node_ids: [id], include_edges: false},
+    expect.anything(),
+  );
+  expect(plan.instructions).toContain('新增正文');
+  expect(plan.instructions).not.toContain('雨声戛然而止');
+  expect(plan.manuscriptEnd).toContain('雨声戛然而止');
+  expect(Array.from(plan.manuscriptEnd ?? '').length).toBeLessThanOrEqual(800);
+  expect(write).not.toHaveBeenCalled();
+  const next = '旧站长推门而入。';
+  expect(await plan.finish({text: next})).toBe(next);
+  expect(write).toHaveBeenCalledWith(
+    {
+      canvas_id: owner,
+      expected_revision: 3,
+      updates: [{node_id: id, text: text + '\n\n' + next}],
+    },
+    expect.anything(),
+  );
+  expect(write).toHaveBeenCalledTimes(1);
+  expect(create).not.toHaveBeenCalled();
+});
+it.each([
+  {revision: '4'},
+  {commit_seq: '9'},
+  {commit_seq: undefined},
+  {canvas_id: randomUUID()},
+  {writable: false},
+  {details: []},
+  {details: [{id: randomUUID(), title: body.title, text: body.text}]},
+])(
+  'rejects changed or incomplete sources before writing a continuation %j',
+  async overrides => {
+    const {options, write} = continuing(body.text, overrides);
+    await expect(prepared(options)).rejects.toThrow();
+    expect(write).not.toHaveBeenCalled();
+  },
+);
+it('keeps destination, prefix and duplicate-write control out of model arguments', async () => {
+  const {options, write, id} = continuing();
+  const {canvas_inspect: inspect, canvas_patch_nodes: patch} = options.tools;
+  const context = {confirmScene: jest.fn()};
+  const text = '有人敲门。';
+  await expect(patch.execute({text}, context)).rejects.toThrow();
+  await inspect.execute({canvas_id: randomUUID(), node_ids: [randomUUID()]});
+  await expect(
+    patch.execute({node_id: randomUUID(), text}, context),
+  ).rejects.toThrow();
+  await expect(patch.execute({text: body.text}, context)).rejects.toThrow();
+  await expect(patch.execute({text})).rejects.toThrow();
+  expect(write).not.toHaveBeenCalled();
+  await patch.execute({text: body.text + '\n' + text}, context);
+  await expect(patch.execute({text}, context)).rejects.toThrow();
+  expect(write).toHaveBeenCalledTimes(1);
+  expect(write).toHaveBeenCalledWith(
+    expect.objectContaining({
+      updates: [{node_id: id, text: body.text + '\n\n' + text}],
+    }),
+    context,
+  );
+});
+it('requires a verified update and refuses to treat a creation receipt as a continuation', async () => {
+  const {options} = continuing(body.text, {}, 1);
+  const plan = await prepared(options);
+  await expect(plan.finish({text: '灯灭了。'})).rejects.toThrow(
+    'canvas_scene_unconfirmed',
+  );
+});
+it('never truncates the original to fit a continuation', async () => {
+  const {options, write} = continuing('文'.repeat(9999));
+  const plan = await prepared(options);
+  await expect(plan.finish({text: '灯灭了。'})).rejects.toThrow();
+  expect(write).not.toHaveBeenCalled();
 });

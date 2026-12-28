@@ -10,7 +10,7 @@ import {canvasSceneContext} from '../tool-calling/canvas-receipt.helper.js';
 type StudioCanvas = {
   runId: string;
   canvasId: string;
-  kind: 'text' | 'image' | 'verbatim';
+  kind: 'text' | 'continuation' | 'image' | 'verbatim';
   studioDraftTitle?: string | undefined;
   signal: AbortSignal;
   budget: RunLoopBudget;
@@ -21,6 +21,7 @@ type StudioCanvas = {
 type Output = {text: string; truncated?: boolean};
 export type StudioCanvasPlan = {
   instructions: string;
+  manuscriptEnd?: string;
   finish: (result: Output) => Promise<string>;
 };
 
@@ -118,23 +119,38 @@ export async function prepareStudioCanvas(
       }
     };
   };
-  if (kind === 'text') {
-    const create = tool('canvas_create_scene');
+  if (kind === 'text' || kind === 'continuation') {
+    const append = kind === 'continuation';
+    const write = tool(append ? 'canvas_patch_nodes' : 'canvas_create_scene');
     const result = await tool('canvas_inspect')({
       canvas_id: canvasId,
       include_edges: false,
     });
-    canvasSceneContext(canvasId, canvasReadData(result));
+    const data = canvasReadData(result);
+    canvasSceneContext(canvasId, data);
+    // A long selection ends at the preview limit. Send its verified ending
+    // as data with the user turn, never as producer instructions.
+    const full = append
+      ? Array.from(
+          z.tuple([z.object({text: z.string()})]).parse(data?.details)[0].text,
+        )
+      : [];
     return {
-      instructions: input.studioDraftTitle
-        ? '本轮交付一份可直接使用的成稿。只输出完整正文，保留创作者选定的具体细节和篇幅。不要添加标题、解释、命令、卡片或执行状态。'
-        : '本轮为工作室撰写一份可直接使用的成稿。只返回一个 JSON 对象 {"title":"简短标题","text":"完整正文"}。正文不要重复标题，保留创作者选定的具体细节和篇幅。不要加入命令、解释、卡片或执行状态。',
+      ...(full.length > 2000 ? {manuscriptEnd: full.slice(-800).join('')} : {}),
+      instructions: append
+        ? '续写原稿。只输出承接末尾的新增正文，沿用原稿格式和人物设定，不复述前文，不添加标题、解释、命令或卡片。'
+        : input.studioDraftTitle
+          ? '本轮交付一份可直接使用的成稿。只输出完整正文，保留创作者选定的具体细节和篇幅。不要添加标题、解释、命令、卡片或执行状态。'
+          : '本轮为工作室撰写一份可直接使用的成稿。只返回一个 JSON 对象 {"title":"简短标题","text":"完整正文"}。正文不要重复标题，保留创作者选定的具体细节和篇幅。不要加入命令、解释、卡片或执行状态。',
       async finish(output) {
-        const draft = manuscript(output, input.studioDraftTitle);
+        const draft = manuscript(
+          output,
+          append ? '续写' : input.studioDraftTitle,
+        );
         let verified = false;
-        await create(draft, {
+        await write(append ? {text: draft.text} : draft, {
           confirmScene: (count: number) => {
-            verified = count === 1;
+            verified = count === (append ? 0 : 1);
           },
         });
         if (!verified) throw new Error('canvas_scene_unconfirmed');

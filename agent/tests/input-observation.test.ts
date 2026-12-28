@@ -225,6 +225,7 @@ it('only describes one local control for a single bounded creative choice', asyn
   for (const [request, count] of [
     ['接着这一镜，给我两个结尾让我选。只提供一个单选问题。', 2],
     ['给我三个下一镜的动作让我选一个。', 3],
+    ['她收到一个明天才会寄出的包裹。给我三个开场方向让我选。', 3],
     ['我想选一个画面基调，给四个不同的选项。', 4],
   ] as const) {
     const result = await prepareRunInput(
@@ -255,6 +256,8 @@ it('only describes one local control for a single bounded creative choice', asyn
     '给我三个动作让我选，多选题。',
     '给我两个方向让我选，还要一个时长滑块。',
     '三个开头、两个结尾让我选',
+    '给我一到三个开场方向让我选。',
+    '给我一个至三个开场方向让我选。',
     '用表单让我选四个动作。',
   ]) {
     const result = await prepareRunInput(
@@ -265,6 +268,9 @@ it('only describes one local control for a single bounded creative choice', asyn
       signal,
     );
     expect(result.userGoal).toContain('Multi');
+    expect(result.userGoal).toContain(
+      '{"component":"Note","label":"说明正文"}',
+    );
   }
 });
 it('enables inline choices in regular creation without injecting forms into named skills or final deliveries', async () => {
