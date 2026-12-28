@@ -263,7 +263,7 @@ export function ProjectAssetDialog({
                   </TabsList>
                 </Tabs>
               )}
-              <div className="canvas-material-filters flex flex-col gap-4">
+              <div className="flex max-h-[40dvh] shrink-0 flex-col gap-2 overflow-y-auto">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <ToggleGroup
                     className="max-w-full flex-wrap"
@@ -305,8 +305,8 @@ export function ProjectAssetDialog({
                     上传素材
                   </Button>
                 </div>
-                <div className="flex items-center gap-2">
-                  <InputGroup>
+                <div className="flex min-w-0 flex-wrap items-end gap-2">
+                  <InputGroup className="min-w-0 grow basis-48">
                     <InputGroupAddon>
                       <Search />
                     </InputGroupAddon>

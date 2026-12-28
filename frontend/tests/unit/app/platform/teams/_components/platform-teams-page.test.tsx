@@ -139,7 +139,7 @@ it("团队 Select 保留 FormData 语义，全部条件不进入 API", async () 
     key: "ArrowDown",
   });
   fireEvent.click(await screen.findByRole("option", { name: "正常" }));
-  fireEvent.click(screen.getByRole("button", { name: "更多筛选" }));
+
   fireEvent.keyDown(screen.getByRole("combobox", { name: "治理状态" }), {
     key: "ArrowDown",
   });
@@ -177,11 +177,11 @@ it("团队 Select 保留 FormData 语义，全部条件不进入 API", async () 
   });
 });
 
-it("收起团队高级筛选后仍应用条件，重置后清除条件", async () => {
+it("团队筛选直接展示并应用条件，重置后清除条件", async () => {
   mockedFunction(request).mockResolvedValue({ items: [] });
   render(<PlatformTeamsPage />);
   await screen.findByText("没有符合条件的团队");
-  fireEvent.click(screen.getByRole("button", { name: "更多筛选" }));
+
   const teamId = "61616161-6161-4161-8161-616161616161";
   fireEvent.change(screen.getByRole("textbox", { name: "团队 ID" }), {
     target: { value: teamId },
@@ -190,8 +190,11 @@ it("收起团队高级筛选后仍应用条件，重置后清除条件", async (
     key: "ArrowDown",
   });
   fireEvent.click(await screen.findByRole("option", { name: "正常" }));
-  fireEvent.click(screen.getByRole("button", { name: "收起筛选" }));
-  expect(screen.queryByRole("textbox", { name: "团队 ID" })).toBeNull();
+
+  expect(screen.getByRole("textbox", { name: "团队 ID" })).toHaveProperty(
+    "value",
+    teamId,
+  );
   fireEvent.click(screen.getByRole("button", { name: "查询" }));
   await waitFor(() =>
     expect(request).toHaveBeenLastCalledWith(
@@ -211,7 +214,7 @@ it("收起团队高级筛选后仍应用条件，重置后清除条件", async (
     expect(options?.params).not.toHaveProperty("id");
     expect(options?.params).not.toHaveProperty("governance_blocked");
   });
-  fireEvent.click(screen.getByRole("button", { name: "更多筛选" }));
+
   expect(screen.getByRole("textbox", { name: "团队 ID" })).toHaveProperty(
     "value",
     "",

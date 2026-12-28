@@ -4,15 +4,12 @@ import { X } from "lucide-react";
 import type { ReactNode } from "react";
 import { PageHeader } from "@/components/layout/page-header";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
+import { ButtonGroup } from "@/components/ui/button-group";
 import { ToolbarGroup } from "@/components/ui/toolbar";
 
 /** Selected actions occupy the same space as the default page actions. */
 export function SelectionToolbar({ children }: { children: ReactNode }) {
-  return (
-    <ToolbarGroup appearance="plain" data-toolbar-default className="flex-wrap">
-      {children}
-    </ToolbarGroup>
-  );
+  return <ButtonGroup data-toolbar-default>{children}</ButtonGroup>;
 }
 
 /** Owned by the persistent application shell, outside route loading boundaries. */

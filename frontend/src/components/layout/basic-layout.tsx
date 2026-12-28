@@ -87,6 +87,11 @@ function Shell({
   }, [contentKey, screen]);
   const session = useOptionalSession();
   const adminSection = resolveAdminSection(screen);
+  const headerList = [
+    "users",
+    "platform/teams",
+    "platform/notifications",
+  ].includes(screen);
   const page = (
     <SpaceGate
       loading={<ScreenLoading screen={screen} message="正在确认创作归属…" />}
@@ -139,7 +144,9 @@ function Shell({
             if (!auth) mobileNavigationTrigger.current?.focus();
           }}
           toolbarRef={setToolbarTarget}
-          actionsRef={isMobile ? undefined : setHeaderActionsTarget}
+          actionsRef={
+            isMobile && !headerList ? undefined : setHeaderActionsTarget
+          }
           actor={session?.actor}
           isMobile={isMobile}
           navigationOpen={openMobile}
@@ -154,7 +161,12 @@ function Shell({
             tabIndex={-1}
             className="product-main"
           >
-            <PageToolsProvider onBaseHiddenChange={setSearchHidden}>
+            <PageToolsProvider
+              headerList={
+                headerList ? (isMobile ? "compact" : "inline") : undefined
+              }
+              onBaseHiddenChange={setSearchHidden}
+            >
               <PageOptionsContext.Provider value={setPageOptions}>
                 <HeaderActionsContext.Provider value={headerActionsTarget}>
                   <PageToolbarContext.Provider value={toolbarTarget}>

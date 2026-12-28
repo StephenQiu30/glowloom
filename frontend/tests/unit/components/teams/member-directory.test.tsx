@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 
 import { afterEach, expect, it, jest } from "@jest/globals";
 
@@ -135,7 +141,7 @@ it("普通成员目录不显示管理动作，即使列表含有可见版本字�
   );
   await screen.findByText(/Other/);
   expect(screen.queryByRole("button", { name: "Other的更多操作" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "筛选成员" }));
+
   await screen.findByLabelText("团队角色");
   expect(screen.queryByLabelText("加入时间起")).toBeNull();
   expect(screen.queryByLabelText("成员状态")).toBeNull();
@@ -192,7 +198,7 @@ it("应用和重置高级筛选保留搜索，允许只设加入时间的下限"
   });
   fireEvent.click(screen.getByRole("button", { name: "查询成员" }));
   await screen.findByText("Other");
-  fireEvent.click(screen.getByRole("button", { name: "筛选成员" }));
+
   fireEvent.change(await screen.findByLabelText("团队角色"), {
     target: { value: "member" },
   });
@@ -214,7 +220,7 @@ it("应用和重置高级筛选保留搜索，允许只设加入时间的下限"
       }),
     ),
   );
-  fireEvent.click(screen.getByRole("button", { name: "筛选成员" }));
+
   fireEvent.click(await screen.findByRole("button", { name: "重置筛选" }));
   await waitFor(() =>
     expect(request).toHaveBeenLastCalledWith(
@@ -238,7 +244,7 @@ it("管理员能设置只读身份，不能提拔管理员或移交所有权", a
     />,
   );
   const role = await screen.findByRole("combobox", { name: "Other的团队身份" });
-  expect(screen.queryByRole("option", { name: "团队管理员" })).toBeNull();
+  expect(within(role).queryByRole("option", { name: "团队管理员" })).toBeNull();
   fireEvent.change(role, { target: { value: "viewer" } });
   await choose.mock.calls[0][0].run(
     "只读成员身份",

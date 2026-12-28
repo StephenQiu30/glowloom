@@ -153,20 +153,19 @@ it("Select 角色和状态的选择进入查询，全部值不会发送给服务
   );
 });
 
-it("高级筛选收起后仍可查询，重置清除条件并返回第一页", async () => {
+it("筛选条件直接展示并可查询，重置清除条件并返回第一页", async () => {
   mockedFunction(request).mockResolvedValue({ items: [], next_cursor: "next" });
   render(<UserDirectory />);
   await screen.findByText("没有匹配的用户");
 
-  fireEvent.click(screen.getByRole("button", { name: "更多筛选" }));
   const from = "2026-10-01T09:30";
   fireEvent.change(screen.getByLabelText("注册时间起"), {
     target: { value: from },
   });
-  fireEvent.click(screen.getByRole("button", { name: "收起更多筛选" }));
-  expect(screen.queryByLabelText("注册时间起")).toBeNull();
+
+  expect(screen.getByLabelText("注册时间起")).toHaveProperty("value", from);
   fireEvent.click(screen.getByRole("button", { name: "查询" }));
-  await screen.findByRole("button", { name: "更多筛选（1）" });
+  expect(screen.queryByRole("button", { name: /更多筛选/ })).toBeNull();
   expect(request).toHaveBeenLastCalledWith(
     "/api/platform/users",
     expect.objectContaining({
@@ -196,7 +195,7 @@ it("高级筛选收起后仍可查询，重置清除条件并返回第一页", a
     expect(options?.params).toMatchObject({ cursor: undefined, search: "" });
     expect(options?.params).not.toHaveProperty("from");
   });
-  fireEvent.click(screen.getByRole("button", { name: "更多筛选" }));
+
   expect(screen.getByLabelText("注册时间起")).toHaveProperty("value", "");
 });
 

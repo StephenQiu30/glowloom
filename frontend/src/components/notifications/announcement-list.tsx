@@ -20,12 +20,12 @@ import { useMemo, useRef, useState } from "react";
 import useSWR from "swr";
 import { listPlatformNotifications } from "@/api/notifications";
 import { useSession } from "@/components/auth/session";
-import { useIsMobile } from "@/hooks/use-mobile";
+
 import { PageLayout } from "@/components/layout/page-layout";
 import { ContentState } from "@/components/layout/content-state";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { FilterPopover } from "@/components/layout/filter-popover";
+
 import { FieldGroup } from "@/components/ui/field";
 import {
   NotificationSelect,
@@ -56,16 +56,11 @@ const initialFilters = {
 
 export function AnnouncementList() {
   const { actor } = useSession();
-  const mobile = useIsMobile();
+
   const [query, setQuery] = useState("");
   const [keyword, setKeyword] = useState("");
   const [filters, setFilters] = useState(initialFilters);
   const [draft, setDraft] = useState(initialFilters);
-  const appliedCount = Object.entries(filters).filter(
-    ([key, value]) =>
-      (mobile || key !== "status") &&
-      value !== initialFilters[key as keyof typeof initialFilters],
-  ).length;
   const [editing, setEditing] = useState<{
     actorID: string;
     item?: Announcement;
@@ -130,15 +125,10 @@ export function AnnouncementList() {
   const statusFilter = (
     <NotificationSelect
       label="状态"
-      value={mobile ? draft.status : filters.status}
+      value={draft.status}
       options={announcementStates}
       onChange={(status) => {
-        if (mobile) {
-          setDraft((value) => ({ ...value, status }));
-          return;
-        }
-        setFilters((value) => ({ ...value, status }));
-        setCursors([undefined]);
+        setDraft((value) => ({ ...value, status }));
       }}
     />
   );
@@ -149,113 +139,80 @@ export function AnnouncementList() {
         <PageActionToolbar
           label="通知管理工具栏"
           filters={
-            <>
-              <form
-                aria-label="通知筛选"
-                className="flex min-w-0 items-center gap-2"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  setKeyword(query.trim());
-                  setCursors([undefined]);
-                }}
-              >
-                <ListSearch
-                  submitLabel="搜索通知标题"
-                  ref={searchInput}
-                  aria-label="搜索通知"
-                  placeholder={mobile ? "搜索" : "搜索通知标题"}
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
+            <form
+              aria-label="通知筛选"
+              className="flex w-full min-w-0 flex-wrap items-end gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                setKeyword(query.trim());
+                setFilters(draft);
+                setCursors([undefined]);
+              }}
+            >
+              <ListSearch
+                ref={searchInput}
+                aria-label="搜索通知"
+                placeholder="搜索通知标题"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+              <FieldGroup className="grid w-full min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] items-end gap-2">
+                {statusFilter}
+                <NotificationSelect
+                  label="展示位置"
+                  value={draft.placement}
+                  onChange={(value) =>
+                    setDraft((current) => ({
+                      ...current,
+                      placement: value,
+                    }))
+                  }
+                  options={[["all", "全部位置"], ...positionOptions]}
                 />
-                {!mobile && (
-                  <FieldGroup className="w-28 shrink-0 [&_[data-slot=field-label]]:sr-only">
-                    {statusFilter}
-                  </FieldGroup>
-                )}
-              </form>
-              <ButtonGroup aria-label="筛选操作">
-                <FilterPopover
-                  label="筛选"
-                  className="sm:w-lg"
-                  count={appliedCount}
-                  onOpen={() => setDraft(filters)}
-                >
-                  {(close) => (
-                    <form
-                      className="flex flex-col gap-3"
-                      onSubmit={(event) => {
-                        event.preventDefault();
-                        setFilters(
-                          mobile ? draft : { ...draft, status: filters.status },
-                        );
-                        setCursors([undefined]);
-                        close();
-                      }}
-                    >
-                      <FieldGroup className="grid gap-3 sm:grid-cols-2">
-                        {mobile && statusFilter}
-                        <NotificationSelect
-                          label="展示位置"
-                          value={draft.placement}
-                          onChange={(value) =>
-                            setDraft((current) => ({
-                              ...current,
-                              placement: value,
-                            }))
-                          }
-                          options={[["all", "全部位置"], ...positionOptions]}
-                        />
-                        <NotificationSelect
-                          label="接收范围"
-                          value={draft.audience}
-                          onChange={(value) =>
-                            setDraft((current) => ({
-                              ...current,
-                              audience: value,
-                            }))
-                          }
-                          options={[["all", "全部范围"], ...audienceOptions]}
-                        />
-                        <NotificationDateField
-                          label="生效开始日期"
-                          value={draft.from}
-                          onChange={(value) =>
-                            setDraft((current) => ({ ...current, from: value }))
-                          }
-                        />
-                        <NotificationDateField
-                          label="生效结束日期"
-                          value={draft.to}
-                          onChange={(value) =>
-                            setDraft((current) => ({ ...current, to: value }))
-                          }
-                        />
-                      </FieldGroup>
-
-                      <Button type="submit" className="self-end">
-                        应用筛选
-                      </Button>
-                    </form>
-                  )}
-                </FilterPopover>
-                {query ||
-                keyword ||
-                filters.status !== initialFilters.status ||
-                appliedCount > 0 ? (
+                <NotificationSelect
+                  label="接收范围"
+                  value={draft.audience}
+                  onChange={(value) =>
+                    setDraft((current) => ({
+                      ...current,
+                      audience: value,
+                    }))
+                  }
+                  options={[["all", "全部范围"], ...audienceOptions]}
+                />
+                <NotificationDateField
+                  label="生效开始日期"
+                  value={draft.from}
+                  onChange={(value) =>
+                    setDraft((current) => ({ ...current, from: value }))
+                  }
+                />
+                <NotificationDateField
+                  label="生效结束日期"
+                  value={draft.to}
+                  onChange={(value) =>
+                    setDraft((current) => ({ ...current, to: value }))
+                  }
+                />
+                <ButtonGroup aria-label="筛选操作">
+                  <Button type="submit" variant="outline">
+                    筛选
+                  </Button>
                   <IconAction
                     label="重置筛选"
                     variant="outline"
                     icon={FunnelX}
                     onClick={() => {
+                      setDraft(initialFilters);
                       setFilters(initialFilters);
                       setKeyword("");
                       setQuery("");
                       setCursors([undefined]);
                     }}
                   />
-                ) : null}
-              </ButtonGroup>
-            </>
+                </ButtonGroup>
+              </FieldGroup>
+            </form>
           }
         >
           <SelectionToolbar>

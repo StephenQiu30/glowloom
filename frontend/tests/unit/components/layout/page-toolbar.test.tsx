@@ -161,8 +161,14 @@ it("mounts secondary tabs alongside page actions and removes both on navigation"
   expect(target.childElementCount).toBe(0);
 });
 
-it("切换一级导航时查询和工具始终留在同一列表栏", () => {
-  function ShellFixture({ withNav }: { withNav: boolean | "tabs" }) {
+it("无页签列表与头像共用顶栏，有页签时查询和操作回到列表", () => {
+  function ShellFixture({
+    withNav,
+    mobile = false,
+  }: {
+    withNav: boolean | "tabs";
+    mobile?: boolean;
+  }) {
     const [navHost, setNavHost] = useState<HTMLDivElement | null>(null);
     const [actionsHost, setActionsHost] = useState<HTMLDivElement | null>(null);
     return (
@@ -170,13 +176,15 @@ it("切换一级导航时查询和工具始终留在同一列表栏", () => {
         <ProductHeader
           toolbarRef={setNavHost}
           actionsRef={setActionsHost}
-          isMobile={false}
+          isMobile={mobile}
           navigationOpen={false}
           onOpenNavigation={mockFn()}
           onLogin={mockFn()}
           onLogout={mockFn()}
         />
-        <PageToolsProvider>
+        <PageToolsProvider
+          headerList={withNav ? undefined : mobile ? "compact" : "inline"}
+        >
           <HeaderActionsContext.Provider value={actionsHost}>
             <PageToolbarContext.Provider value={navHost}>
               {withNav === "tabs" ? (
@@ -205,13 +213,19 @@ it("切换一级导航时查询和工具始终留在同一列表栏", () => {
   const header = screen.getByRole("banner");
   const search = screen.getByRole("searchbox", { name: "邮箱或显示名" });
   const refresh = screen.getByRole("button", { name: "刷新" });
-  expect(header.contains(search)).toBe(false);
-  expect(header.contains(refresh)).toBe(false);
-  const bar = search.closest(".product-page-bar");
-  expect(bar).not.toBeNull();
-  expect(refresh.closest(".product-page-bar")).toBe(bar);
-
+  expect(header.contains(search)).toBe(true);
+  expect(header.contains(refresh)).toBe(true);
+  rerender(<ShellFixture withNav={false} mobile />);
+  expect(header.contains(screen.getByRole("searchbox"))).toBe(false);
+  expect(header.contains(screen.getByRole("button", { name: "刷新" }))).toBe(
+    true,
+  );
   rerender(<ShellFixture withNav />);
+  const bar = screen.getByRole("searchbox").closest(".product-page-bar");
+  expect(bar).not.toBeNull();
+  expect(
+    screen.getByRole("button", { name: "刷新" }).closest(".product-page-bar"),
+  ).toBe(bar);
   expect(
     header.contains(screen.getByRole("button", { name: "一级导航" })),
   ).toBe(true);
@@ -231,6 +245,8 @@ it("切换一级导航时查询和工具始终留在同一列表栏", () => {
   ).toBe(bar);
   expect(header.contains(screen.getByRole("searchbox"))).toBe(false);
   rerender(<ShellFixture withNav={false} />);
-  expect(screen.getByRole("searchbox")).toBe(search);
-  expect(search.closest(".product-page-bar")).toBe(bar);
+  expect(header.contains(screen.getByRole("searchbox"))).toBe(true);
+  expect(header.contains(screen.getByRole("button", { name: "刷新" }))).toBe(
+    true,
+  );
 });

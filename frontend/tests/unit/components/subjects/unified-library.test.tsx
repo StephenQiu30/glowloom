@@ -178,12 +178,7 @@ it("改变筛选退出批量，普通卡片勾选直接进入批量", async () =
   await screen.findByRole("button", { name: "设置主体 海边香氛" });
   fireEvent.click(screen.getByRole("checkbox", { name: "选择主体 海边香氛" }));
   expect(screen.getByText("已选择 1 项内容")).toBeTruthy();
-  fireEvent.keyDown(screen.getByRole("button", { name: "筛选" }), {
-    key: "ArrowDown",
-  });
-  fireEvent.click(
-    await screen.findByRole("menuitemcheckbox", { name: "收藏" }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: "仅显示收藏" }));
   await waitFor(() =>
     expect(screen.queryByText(/已选择 .* 项内容/)).toBeNull(),
   );
@@ -383,16 +378,20 @@ it("主体批量操作与筛选共用顶栏并保留公共账号，路由卸载�
   const view = render(<HeaderLibraryHarness />);
   await screen.findByRole("button", { name: "设置主体 海边香氛" });
   const header = screen.getByRole("banner", { name: "页面顶栏" });
-  expect(within(header).getByRole("button", { name: "筛选" })).toBeTruthy();
+  expect(
+    within(header).getByRole("button", { name: "仅显示收藏" }),
+  ).toBeTruthy();
   expect(
     within(screen.getByRole("main")).queryByRole("button", {
-      name: "筛选",
+      name: "仅显示收藏",
     }),
   ).toBeNull();
   fireEvent.click(within(header).getByRole("button", { name: "批量操作" }));
   fireEvent.click(screen.getByRole("checkbox", { name: "选择主体 海边香氛" }));
   expect(within(header).getByText("已选择 1 项内容")).toBeTruthy();
-  expect(within(header).getByRole("button", { name: "筛选" })).toBeTruthy();
+  expect(
+    within(header).getByRole("button", { name: "仅显示收藏" }),
+  ).toBeTruthy();
   expect(within(header).getByRole("button", { name: "账号菜单" })).toBeTruthy();
   expect(
     within(header)
@@ -400,7 +399,9 @@ it("主体批量操作与筛选共用顶栏并保留公共账号，路由卸载�
       .hasAttribute("disabled"),
   ).toBe(false);
   fireEvent.click(within(header).getByRole("button", { name: "取消选择" }));
-  expect(within(header).getByRole("button", { name: "筛选" })).toBeTruthy();
+  expect(
+    within(header).getByRole("button", { name: "仅显示收藏" }),
+  ).toBeTruthy();
   await waitFor(() =>
     expect(document.activeElement).toBe(
       within(header).getByRole("button", { name: "批量操作" }),
@@ -412,7 +413,9 @@ it("主体批量操作与筛选共用顶栏并保留公共账号，路由卸载�
       ?.getAttribute("aria-checked"),
   ).toBe("false");
   view.rerender(<HeaderLibraryHarness show={false} />);
-  expect(within(header).queryByRole("button", { name: "筛选" })).toBeNull();
+  expect(
+    within(header).queryByRole("button", { name: "仅显示收藏" }),
+  ).toBeNull();
   expect(within(header).getByRole("button", { name: "账号菜单" })).toBeTruthy();
 });
 
@@ -420,10 +423,14 @@ it("嵌入式主体选择器即使存在顶栏宿主也保留内联工具", asyn
   render(<HeaderLibraryHarness embedded />);
   await screen.findByRole("button", { name: "设置主体 海边香氛" });
   expect(
-    within(screen.getByRole("main")).getByRole("button", { name: "筛选" }),
+    within(screen.getByRole("main")).getByRole("button", {
+      name: "仅显示收藏",
+    }),
   ).toBeTruthy();
   expect(
-    within(screen.getByRole("banner")).queryByRole("button", { name: "筛选" }),
+    within(screen.getByRole("banner")).queryByRole("button", {
+      name: "仅显示收藏",
+    }),
   ).toBeNull();
 });
 
@@ -739,13 +746,8 @@ it.each(["", "不存在"])(
         query={query}
       />,
     );
-    await screen.findByRole("button", { name: "筛选" });
-    fireEvent.keyDown(screen.getByRole("button", { name: "筛选" }), {
-      key: "ArrowDown",
-    });
-    fireEvent.click(
-      await screen.findByRole("menuitemcheckbox", { name: "收藏" }),
-    );
+    await screen.findByRole("button", { name: "仅显示收藏" });
+    fireEvent.click(screen.getByRole("button", { name: "仅显示收藏" }));
     expect(
       await screen.findByRole("heading", {
         name: "当前已开启筛选，部分内容可能被隐藏",
@@ -753,9 +755,11 @@ it.each(["", "不存在"])(
     ).toBeTruthy();
     expect(screen.queryByText("调整筛选条件后重试。")).toBeNull();
     expect(screen.queryByRole("heading", { name: "暂无相关资产" })).toBeNull();
-    expect(screen.getByRole("button", { name: "收藏" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "清空筛选" }));
-    expect(screen.getByRole("button", { name: "筛选" })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "仅显示收藏", pressed: true }),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "仅显示收藏" }));
+    expect(screen.getByRole("button", { name: "仅显示收藏" })).toBeTruthy();
     await waitFor(() =>
       expect(api.list.mock.lastCall?.[0].favorite).toBeUndefined(),
     );
@@ -772,13 +776,8 @@ it("仅日期筛选无结果保留新建卡，清空收藏不影响日期", asyn
   expect(screen.getByRole("button", { name: "新建主体" })).toBeTruthy();
   expect(screen.queryByText("此时间范围内没有主体")).toBeNull();
   expect(screen.queryByText("调整筛选条件后重试。")).toBeNull();
-  fireEvent.keyDown(screen.getByRole("button", { name: "筛选" }), {
-    key: "ArrowDown",
-  });
-  fireEvent.click(
-    await screen.findByRole("menuitemcheckbox", { name: "收藏" }),
-  );
-  fireEvent.click(screen.getByRole("button", { name: "清空筛选" }));
+  fireEvent.click(screen.getByRole("button", { name: "仅显示收藏" }));
+  fireEvent.click(screen.getByRole("button", { name: "仅显示收藏" }));
   await waitFor(() =>
     expect(api.list.mock.lastCall?.[0]).toMatchObject({
       favorite: undefined,

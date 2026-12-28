@@ -6,7 +6,7 @@ import {
 } from "@/components/layout/list-filters";
 import { Toolbar } from "@/components/ui/toolbar";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
-import { Separator } from "@/components/ui/separator";
+
 import { requiresPlatformAdmin } from "@/components/layout/routes";
 import { isPlatformAdmin } from "@/components/auth/platform-role";
 import { IconAction } from "@/components/ui/icon-action";
@@ -173,7 +173,7 @@ function TeamAdministration() {
   const [cursors, setCursors] = useState<string[]>([""]);
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [loading, setLoading] = useState(true);
-  const [advanced, setAdvanced] = useState(false);
+
   const [filterStatus, setFilterStatus] = useState("all");
   const [filterGovernance, setFilterGovernance] = useState("all");
   const filterId = useId();
@@ -211,10 +211,7 @@ function TeamAdministration() {
     setSelection(generation);
     return generation;
   }, [setAction, setTeam, setSelection]);
-  const appliedAdvancedCount =
-    Number(Boolean(filters.administrator_id)) +
-    Number(Boolean(filters.id)) +
-    Number(filters.governance_blocked !== undefined);
+
   function applyFilters(next: API.platformTeamsParams) {
     setPage(null);
     setError("");
@@ -491,128 +488,105 @@ function TeamAdministration() {
       <PageActionToolbar
         label="团队管理工具栏"
         filters={
-          <Collapsible asChild open={advanced} onOpenChange={setAdvanced}>
-            <form
-              aria-label="团队筛选"
-              className="flex min-w-0 flex-col gap-3"
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (locked) return;
-                const data = new FormData(event.currentTarget);
-                const next: Record<string, string | boolean> = {};
-                for (const [key, value] of data) {
-                  if (
-                    typeof value === "string" &&
-                    value.trim() &&
-                    !(
-                      ["status", "governance_blocked"].includes(key) &&
-                      value === "all"
-                    )
-                  ) {
-                    next[key] =
-                      key === "governance_blocked"
-                        ? value === "true"
-                        : value.trim();
-                  }
+          <form
+            aria-label="团队筛选"
+            className="flex min-w-0 flex-col gap-3"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (locked) return;
+              const data = new FormData(event.currentTarget);
+              const next: Record<string, string | boolean> = {};
+              for (const [key, value] of data) {
+                if (
+                  typeof value === "string" &&
+                  value.trim() &&
+                  !(
+                    ["status", "governance_blocked"].includes(key) &&
+                    value === "all"
+                  )
+                ) {
+                  next[key] =
+                    key === "governance_blocked"
+                      ? value === "true"
+                      : value.trim();
                 }
-                applyFilters(next);
-              }}
-              onReset={() => {
-                setFilterStatus("all");
-                setFilterGovernance("all");
-                applyFilters({});
-              }}
-            >
-              <Toolbar className="flex-wrap">
-                <ListSearch
-                  name="search"
-                  defaultValue={filters.search}
-                  ref={searchInput}
-                  aria-label="搜索团队名称"
-                  placeholder="团队名称"
-                  className="grow basis-44 sm:max-w-52"
-                  disabled={locked}
-                />
-                <ListFilterSelect
-                  label="团队状态"
-                  name="status"
-                  disabled={locked}
-                  value={filterStatus}
-                  onValueChange={setFilterStatus}
-                >
-                  <SelectItem value="all">全部状态</SelectItem>
-                  {Object.entries(statusLabels).map(([k, v]) => (
-                    <SelectItem key={k} value={k}>
-                      {v}
-                    </SelectItem>
-                  ))}
-                </ListFilterSelect>
-
-                <ListFilterActions
-                  expanded={advanced}
-                  count={appliedAdvancedCount}
-                  disabled={locked}
-                  collapseLabel="收起筛选"
-                />
-              </Toolbar>
-              <CollapsibleContent
-                forceMount
-                hidden={!advanced}
-                className="flex flex-col gap-3"
+              }
+              applyFilters(next);
+            }}
+            onReset={() => {
+              setFilterStatus("all");
+              setFilterGovernance("all");
+              applyFilters({});
+            }}
+          >
+            <Toolbar className="flex-wrap">
+              <ListSearch
+                name="search"
+                defaultValue={filters.search}
+                ref={searchInput}
+                aria-label="搜索团队名称"
+                placeholder="团队名称"
+                className="grow basis-44 sm:max-w-52"
+                disabled={locked}
+              />
+              <ListFilterSelect
+                label="团队状态"
+                name="status"
+                disabled={locked}
+                value={filterStatus}
+                onValueChange={setFilterStatus}
               >
-                <Separator />
-                <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2 xl:grid-cols-3">
-                  <Field>
-                    <FieldLabel htmlFor={`${filterId}-administrator`}>
-                      团队管理员 ID
-                    </FieldLabel>
-                    <Input
-                      id={`${filterId}-administrator`}
-                      name="administrator_id"
-                      defaultValue={filters.administrator_id}
-                      disabled={locked}
-                    />
-                  </Field>
-                  <Field>
-                    <FieldLabel htmlFor={`${filterId}-team`}>
-                      团队 ID
-                    </FieldLabel>
-                    <Input
-                      id={`${filterId}-team`}
-                      name="id"
-                      defaultValue={filters.id}
-                      disabled={locked}
-                    />
-                  </Field>
-                  <Field>
-                    <FieldLabel htmlFor={`${filterId}-governance`}>
-                      治理状态
-                    </FieldLabel>
-                    <Select
-                      name="governance_blocked"
-                      disabled={locked}
-                      value={filterGovernance}
-                      onValueChange={setFilterGovernance}
-                    >
-                      <SelectTrigger
-                        id={`${filterId}-governance`}
-                        className="w-full"
-                      >
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectGroup>
-                          <SelectItem value="all">全部治理状态</SelectItem>
-                          <SelectItem value="true">待接管</SelectItem>
-                          <SelectItem value="false">正常</SelectItem>
-                        </SelectGroup>
-                      </SelectContent>
-                    </Select>
-                  </Field>
-                </div>
-              </CollapsibleContent>
-            </form>
-          </Collapsible>
+                <SelectItem value="all">全部状态</SelectItem>
+                {Object.entries(statusLabels).map(([k, v]) => (
+                  <SelectItem key={k} value={k}>
+                    {v}
+                  </SelectItem>
+                ))}
+              </ListFilterSelect>
+
+              <Input
+                className="w-35 max-w-full"
+                aria-label="团队管理员 ID"
+                placeholder="团队管理员 ID"
+                id={`${filterId}-administrator`}
+                name="administrator_id"
+                defaultValue={filters.administrator_id}
+                disabled={locked}
+              />
+
+              <Input
+                className="w-35 max-w-full"
+                aria-label="团队 ID"
+                placeholder="团队 ID"
+                id={`${filterId}-team`}
+                name="id"
+                defaultValue={filters.id}
+                disabled={locked}
+              />
+
+              <Select
+                name="governance_blocked"
+                disabled={locked}
+                value={filterGovernance}
+                onValueChange={setFilterGovernance}
+              >
+                <SelectTrigger
+                  id={`${filterId}-governance`}
+                  aria-label="治理状态"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    <SelectItem value="all">全部治理状态</SelectItem>
+                    <SelectItem value="true">待接管</SelectItem>
+                    <SelectItem value="false">正常</SelectItem>
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+              <ListFilterActions disabled={locked} />
+            </Toolbar>
+          </form>
         }
       >
         <TeamCreationPolicy

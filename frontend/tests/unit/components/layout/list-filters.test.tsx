@@ -5,7 +5,6 @@ import {
   ListFilterActions,
   ListSearch,
 } from "@/components/layout/list-filters";
-import { Collapsible } from "@/components/ui/collapsible";
 
 afterEach(cleanup);
 
@@ -42,7 +41,7 @@ it("带提交按钮的搜索保留表单字段、焦点引用和禁用状态", (
   expect(queries).toEqual(["provider.delete"]);
 });
 
-it("组合筛选只有一个查询入口，展开和原生重置不会触发提交", () => {
+it("组合筛选只有一个查询入口，原生重置不会触发提交", () => {
   let submits = 0;
   render(
     <form
@@ -52,16 +51,13 @@ it("组合筛选只有一个查询入口，展开和原生重置不会触发提�
       }}
     >
       <ListSearch aria-label="搜索团队名称" defaultValue="原始" />
-      <Collapsible>
-        <ListFilterActions count={2} disabled={false} expanded={false} />
-      </Collapsible>
+
+      <ListFilterActions disabled={false} />
     </form>,
   );
   const input = screen.getByRole("searchbox") as HTMLInputElement;
   fireEvent.change(input, { target: { value: "新的团队" } });
-  const trigger = screen.getByRole("button", { name: "更多筛选（2）" });
-  fireEvent.click(trigger);
-  expect(trigger.getAttribute("aria-expanded")).toBe("true");
+  expect(screen.queryByRole("button", { name: /更多筛选/ })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "重置筛选" }));
   expect(input.value).toBe("原始");
   expect(submits).toBe(0);

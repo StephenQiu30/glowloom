@@ -195,7 +195,7 @@ it.each(["保存草稿", "发布"])(
     );
     const search = screen.getByRole("searchbox", { name: "搜索通知" });
     fireEvent.change(search, { target: { value: "维护" } });
-    fireEvent.click(screen.getByRole("button", { name: "搜索通知标题" }));
+    fireEvent.click(screen.getByRole("button", { name: "筛选" }));
     fireEvent.click(await screen.findByRole("button", { name: "下一页" }));
     await waitFor(() =>
       expect(api.listPlatformNotifications).toHaveBeenCalledWith(
@@ -251,7 +251,7 @@ it("通知移出筛选结果后将焦点还给搜索框", async () => {
   await waitFor(() => expect(document.activeElement).toBe(search));
 });
 
-it("通知筛选就地应用日期范围，关闭浮层后不遮挡列表", async () => {
+it("通知筛选就地应用日期范围，表单始终可见", async () => {
   mockedFunction(api.listPlatformNotifications).mockResolvedValue({
     items: [saved],
   });
@@ -262,19 +262,17 @@ it("通知筛选就地应用日期范围，关闭浮层后不遮挡列表", asyn
   );
   await screen.findByRole("button", { name: "编辑 维护通知" });
   expect(screen.getByRole("combobox", { name: "状态" })).toBeTruthy();
-  const trigger = screen.getByRole("button", { name: "筛选" });
-  fireEvent.click(trigger);
-  const filters = screen.getByRole("dialog", { name: "筛选" });
-  expect(filters.getAttribute("data-slot")).toBe("popover-content");
+  const filters = screen.getByRole("form", { name: "通知筛选" });
+  expect(screen.queryByRole("dialog")).toBeNull();
   fireEvent.change(within(filters).getByLabelText("生效开始日期"), {
     target: { value: "2026-12-21" },
   });
   fireEvent.change(within(filters).getByLabelText("生效结束日期"), {
     target: { value: "2026-12-27" },
   });
-  fireEvent.click(within(filters).getByRole("button", { name: "应用筛选" }));
-  expect(trigger.getAttribute("aria-expanded")).toBe("false");
-  expect(screen.getByText("已应用 2 项条件")).toBeTruthy();
+  fireEvent.click(within(filters).getByRole("button", { name: "筛选" }));
+  expect(screen.getByRole("form", { name: "通知筛选" })).toBe(filters);
+
   await waitFor(() =>
     expect(api.listPlatformNotifications).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -301,9 +299,8 @@ it("手机通知列表在筛选中选择状态，应用后能独立重置", asyn
     </SWRConfig>,
   );
   await screen.findByRole("button", { name: "编辑 维护通知" });
-  expect(screen.queryByRole("combobox", { name: "状态" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "筛选" }));
-  const panel = within(screen.getByRole("dialog", { name: "筛选" }));
+  expect(screen.getByRole("combobox", { name: "状态" })).toBeTruthy();
+  const panel = within(screen.getByRole("form", { name: "通知筛选" }));
   fireEvent.keyDown(panel.getByRole("combobox", { name: "状态" }), {
     key: "ArrowDown",
   });
@@ -311,15 +308,17 @@ it("手机通知列表在筛选中选择状态，应用后能独立重置", asyn
   expect(api.listPlatformNotifications).not.toHaveBeenCalledWith(
     expect.objectContaining({ status: "draft" }),
   );
-  fireEvent.click(panel.getByRole("button", { name: "应用筛选" }));
+  fireEvent.click(panel.getByRole("button", { name: "筛选" }));
   await waitFor(() =>
     expect(api.listPlatformNotifications).toHaveBeenCalledWith(
       expect.objectContaining({ status: "draft", cursor: undefined }),
     ),
   );
-  expect(screen.getByText("已应用 1 项条件")).toBeTruthy();
+
   fireEvent.click(screen.getByRole("button", { name: "重置筛选" }));
-  expect(screen.queryByText("已应用 1 项条件")).toBeNull();
+
   expect(screen.queryByRole("dialog")).toBeNull();
-  expect(screen.queryByRole("button", { name: "重置筛选" })).toBeNull();
+  expect(
+    panel.getByRole("combobox", { name: "状态" }).textContent,
+  ).not.toContain("草稿");
 });

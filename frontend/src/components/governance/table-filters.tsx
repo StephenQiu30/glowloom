@@ -1,9 +1,9 @@
 "use client";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { useId, useState } from "react";
-import { FunnelX } from "lucide-react";
+
 import { toast } from "@/components/feedback/notification";
-import { IconAction } from "@/components/ui/icon-action";
+
 import { Button } from "@/components/ui/button";
 import { FieldGroup, Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -11,7 +11,6 @@ import {
   NativeSelectOption,
   NativeSelect,
 } from "@/components/ui/native-select";
-import { FilterPopover } from "@/components/layout/filter-popover";
 
 export function filterQuery(
   draft: Record<string, string>,
@@ -84,12 +83,11 @@ export function TableFilters({
     ([key, value]) => value && value !== defaults[key],
   ).length;
   const id = useId();
-  function submit(close: () => void) {
+  function submit() {
     try {
       const query = filterQuery(draft, maxDays);
       onApply(query);
       setApplied(query);
-      close();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "请检查筛选条件");
     }
@@ -100,82 +98,60 @@ export function TableFilters({
     onApply(defaults);
   }
   return (
-    <ButtonGroup aria-label="筛选操作">
-      <FilterPopover
-        label="筛选条件"
-        className={fields.length > 1 ? "sm:w-lg" : undefined}
-        description={maxDays ? `最多${maxDays}天，上海时间` : undefined}
-        count={appliedCount}
-      >
-        {(close) => (
-          <form
-            className="flex min-w-0 flex-col gap-3"
-            onSubmit={(e) => {
-              e.preventDefault();
-              submit(close);
-            }}
-          >
-            <FieldGroup
-              className={
-                fields.length > 1 ? "grid gap-3 sm:grid-cols-2" : undefined
-              }
-            >
-              {fields.map((f) => (
-                <Field key={f.key}>
-                  <FieldLabel htmlFor={`${id}-${f.key}`}>{f.label}</FieldLabel>
-                  {f.options ? (
-                    <NativeSelect
-                      id={`${id}-${f.key}`}
-                      value={draft[f.key] ?? ""}
-                      onChange={(e) =>
-                        setDraft({ ...draft, [f.key]: e.target.value })
-                      }
-                    >
-                      {f.options.map(([value, label]) => (
-                        <NativeSelectOption value={value} key={value}>
-                          {label}
-                        </NativeSelectOption>
-                      ))}
-                    </NativeSelect>
-                  ) : (
-                    <Input
-                      id={`${id}-${f.key}`}
-                      type={f.type ?? "text"}
-                      value={draft[f.key] ?? ""}
-                      onChange={(e) =>
-                        setDraft({ ...draft, [f.key]: e.target.value })
-                      }
-                    />
-                  )}
-                </Field>
-              ))}
-            </FieldGroup>
-            <ButtonGroup aria-label="筛选表单操作" className="self-end">
-              <Button type="submit" variant="secondary">
-                筛选
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  reset();
-                  close();
-                }}
+    <form
+      aria-label="筛选条件"
+      className="flex min-w-0 grow basis-80 flex-col gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        submit();
+      }}
+    >
+      <FieldGroup className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))] items-end gap-2">
+        {fields.map((f) => (
+          <Field key={f.key}>
+            <FieldLabel htmlFor={`${id}-${f.key}`}>{f.label}</FieldLabel>
+            {f.options ? (
+              <NativeSelect
+                id={`${id}-${f.key}`}
+                value={draft[f.key] ?? ""}
+                onChange={(e) =>
+                  setDraft({ ...draft, [f.key]: e.target.value })
+                }
               >
-                重置筛选
-              </Button>
-            </ButtonGroup>
-          </form>
+                {f.options.map(([value, label]) => (
+                  <NativeSelectOption value={value} key={value}>
+                    {label}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            ) : (
+              <Input
+                id={`${id}-${f.key}`}
+                type={f.type ?? "text"}
+                value={draft[f.key] ?? ""}
+                onChange={(e) =>
+                  setDraft({ ...draft, [f.key]: e.target.value })
+                }
+              />
+            )}
+          </Field>
+        ))}
+
+        <ButtonGroup aria-label="筛选表单操作" className="self-end">
+          <Button type="submit" variant="secondary">
+            筛选
+          </Button>
+          <Button type="button" variant="outline" onClick={reset}>
+            重置筛选
+          </Button>
+        </ButtonGroup>
+      </FieldGroup>
+      <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+        {maxDays && <span>最多{maxDays}天，上海时间</span>}
+        {appliedCount > 0 && (
+          <span className="sr-only">已应用 {appliedCount} 项条件</span>
         )}
-      </FilterPopover>
-      {appliedCount ? (
-        <IconAction
-          label="重置筛选"
-          icon={FunnelX}
-          variant="outline"
-          onClick={reset}
-        />
-      ) : null}
-    </ButtonGroup>
+      </div>
+    </form>
   );
 }

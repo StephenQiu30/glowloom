@@ -452,25 +452,30 @@ it("独立参考素材按游标续载，保留已展示素材和批量选择", a
   }
 });
 
-async function toggleFavoriteFilter() {
-  fireEvent.keyDown(screen.getByRole("button", { name: /筛选素材/ }), {
-    key: "Enter",
+async function selectScope(name: string) {
+  fireEvent.keyDown(screen.getByRole("combobox", { name: "显示范围" }), {
+    key: "ArrowDown",
   });
-  fireEvent.click(
-    await screen.findByRole("menuitemcheckbox", { name: "仅显示收藏" }),
+  fireEvent.click(await screen.findByRole("option", { name }));
+}
+async function toggleFavoriteFilter() {
+  await selectScope(
+    screen.getByRole("combobox", { name: "显示范围" }).textContent ===
+      "仅显示收藏"
+      ? "全部素材"
+      : "仅显示收藏",
   );
 }
-
-it("收藏统一从筛选菜单开启，返回保留类型和时间且不修改素材", async () => {
+it("收藏从常驻显示范围开启，返回保留类型和时间且不修改素材", async () => {
   render(<AssetsPage />);
   await screen.findByText("这里还没有素材");
   fireEvent.click(screen.getByRole("radio", { name: "视频" }));
   fireEvent.click(screen.getByRole("button", { name: "最近30天" }));
   expect(screen.queryByRole("button", { name: /^收藏$/ })).toBeNull();
   await toggleFavoriteFilter();
-  expect(
-    screen.getByRole("button", { name: "筛选素材：收藏" }).textContent,
-  ).toBe("收藏");
+  expect(screen.getByRole("combobox", { name: "显示范围" }).textContent).toBe(
+    "仅显示收藏",
+  );
   await screen.findByText("暂无匹配的收藏");
   fireEvent.click(screen.getByRole("button", { name: "返回素材" }));
   await waitFor(() =>
@@ -512,8 +517,8 @@ it("收藏加载中和失败后均可返回，菜单取消后恢复筛选入口"
   await screen.findByText("无法读取素材");
   await toggleFavoriteFilter();
   await screen.findByText("这里还没有素材");
-  expect(screen.getByRole("button", { name: /^筛选素材$/ }).textContent).toBe(
-    "筛选",
+  expect(screen.getByRole("combobox", { name: "显示范围" }).textContent).toBe(
+    "全部素材",
   );
 });
 
@@ -521,16 +526,11 @@ it("从回收站切换收藏时恢复活动素材范围", async () => {
   render(<AssetsPage />);
   await screen.findByText("这里还没有素材");
   expect(screen.queryByRole("button", { name: /^回收站$/ })).toBeNull();
-  fireEvent.keyDown(screen.getByRole("button", { name: /筛选素材/ }), {
-    key: "Enter",
-  });
-  fireEvent.click(
-    await screen.findByRole("menuitemcheckbox", { name: "回收站" }),
-  );
+  await selectScope("回收站");
   await screen.findByText("回收站为空");
-  expect(
-    screen.getByRole("button", { name: "筛选素材：回收站" }).textContent,
-  ).toBe("回收站");
+  expect(screen.getByRole("combobox", { name: "显示范围" }).textContent).toBe(
+    "回收站",
+  );
   await toggleFavoriteFilter();
   await waitFor(() =>
     expect(request).toHaveBeenLastCalledWith(
@@ -568,15 +568,12 @@ it("关闭素材预览恢复到打开它的封面按钮", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Close" }));
   await waitFor(() => expect(document.activeElement).toBe(opener));
 });
-it("筛选菜单不再重复批量入口，右侧操作可进入批量模式", async () => {
+it("显示范围与排序常驻，右侧操作可进入批量模式", async () => {
   render(<AssetsPage />);
   await screen.findByText("这里还没有素材");
-  const filter = screen.getByRole("button", { name: "筛选素材" });
-  fireEvent.keyDown(filter, { key: "Enter" });
-  const menu = await screen.findByRole("menu");
-  expect(menu.textContent).not.toContain("批量操作");
-  fireEvent.keyDown(menu, { key: "Escape" });
-  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  expect(screen.getByRole("combobox", { name: "显示范围" })).toBeTruthy();
+  expect(screen.getByRole("combobox", { name: "素材排序" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "筛选素材" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "批量操作" }));
   expect(screen.getByRole("checkbox", { name: "选择已加载素材" })).toBeTruthy();
 });

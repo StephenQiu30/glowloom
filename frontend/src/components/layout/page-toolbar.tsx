@@ -26,9 +26,11 @@ export type PageActionsRegistration = {
   owner: symbol;
   presentation: "adjacent" | "replace-base";
 };
+type HeaderList = "compact" | "inline";
 export const PageActionsContext = createContext<
   | {
       target: HTMLElement | null;
+      headerList?: HeaderList;
       filtersTarget?: HTMLElement | null;
       setPresentation?: Dispatch<
         SetStateAction<PageActionsRegistration | null>
@@ -71,9 +73,11 @@ export function PageBar({
 export function PageToolsProvider({
   children,
   base,
+  headerList,
   onBaseHiddenChange,
 }: {
   children: ReactNode;
+  headerList?: HeaderList;
   base?: (hidden: boolean) => ReactNode;
   onBaseHiddenChange?: (hidden: boolean) => void;
 }) {
@@ -91,9 +95,10 @@ export function PageToolsProvider({
     () => ({
       target,
       filtersTarget,
+      headerList,
       setPresentation,
     }),
-    [target, filtersTarget],
+    [target, filtersTarget, headerList],
   );
   return (
     <PageActionsContext.Provider value={value}>
@@ -174,6 +179,7 @@ export function PageActionToolbar({
 }) {
   const host = useContext(PageActionsContext);
   const headerActionsHost = useContext(HeaderActionsContext);
+  const headerList = !local && !selection && host?.headerList;
   const queryControls = filters ? (
     <Toolbar
       role="group"
@@ -185,13 +191,13 @@ export function PageActionToolbar({
     </Toolbar>
   ) : null;
   const useHeaderSlot =
-    !filters &&
+    (!filters || headerList) &&
     !local &&
     Boolean(host) &&
     !selection &&
     Boolean(headerActionsHost);
   const actions = children ? (
-    useHeaderSlot ? (
+    useHeaderSlot && !headerList ? (
       <ToolbarGroup
         separated
         role="group"
@@ -224,7 +230,10 @@ export function PageActionToolbar({
   return (
     <>
       {queryControls && (
-        <PageToolbar portal slot="filters">
+        <PageToolbar
+          portal
+          slot={headerList === "inline" ? "navigation" : "filters"}
+        >
           {queryControls}
         </PageToolbar>
       )}

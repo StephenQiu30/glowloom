@@ -471,11 +471,17 @@ it("切换媒体类型清除图片多选规格并从第一页读取，切回不�
     <ProjectAssetDialog projectID={pid} onClose={mockFn()} onAdd={mockFn()} />,
   );
   await screen.findByText("当前项目暂无此类素材");
-  fireEvent.click(screen.getByRole("button", { name: "来源与规格筛选" }));
-  fireEvent.click(screen.getByRole("checkbox", { name: "1K" }));
-  fireEvent.click(screen.getByRole("checkbox", { name: "2K" }));
-  fireEvent.click(screen.getByRole("checkbox", { name: "16:9" }));
-  fireEvent.click(screen.getByRole("checkbox", { name: "1:1" }));
+  fireEvent.keyDown(screen.getByRole("button", { name: "实际分辨率" }), {
+    key: "Enter",
+  });
+  fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "1K" }));
+  fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "2K" }));
+  fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+  fireEvent.keyDown(screen.getByRole("button", { name: "图片比例" }), {
+    key: "Enter",
+  });
+  fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "16:9" }));
+  fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "1:1" }));
   await waitFor(() =>
     expect(api.list.mock.lastCall![0]).toMatchObject({
       kind: "image",
@@ -484,9 +490,7 @@ it("切换媒体类型清除图片多选规格并从第一页读取，切回不�
       page: 1,
     }),
   );
-  fireEvent.click(
-    screen.getByRole("button", { name: "来源与规格筛选，已选 4 项" }),
-  );
+  fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
   fireEvent.click(screen.getByRole("radio", { name: "视频" }));
   await waitFor(() =>
     expect(api.list.mock.lastCall![0]).toMatchObject({
@@ -505,8 +509,12 @@ it("切换媒体类型清除图片多选规格并从第一页读取，切回不�
       page: 1,
     }),
   );
-  fireEvent.click(screen.getByRole("button", { name: "来源与规格筛选" }));
+  fireEvent.keyDown(screen.getByRole("button", { name: "实际分辨率" }), {
+    key: "Enter",
+  });
   expect(
-    screen.getByRole("checkbox", { name: "2K" }).getAttribute("data-state"),
+    screen
+      .getByRole("menuitemcheckbox", { name: "2K" })
+      .getAttribute("data-state"),
   ).toBe("unchecked");
 });

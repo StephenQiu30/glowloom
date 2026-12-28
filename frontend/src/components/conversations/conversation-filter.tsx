@@ -1,14 +1,8 @@
 "use client";
 
-import { Funnel, Search, X } from "lucide-react";
+import { OptionSelect } from "@/components/ui/option-select";
 import { Button } from "@/components/ui/button";
-import { FieldSet, FieldLegend } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
 import {
   creationTypes,
   type CreationType,
@@ -35,109 +29,42 @@ export function ConversationSearchTools({
   onChange: (next: ConversationFilter) => void;
 }) {
   return (
-    <>
-      <Popover>
-        <PopoverTrigger asChild>
-          <Button
-            variant={value.query ? "secondary" : "ghost"}
-            size="icon"
-            data-size="toolbar-icon"
-            aria-label="搜索对话"
-            title="搜索对话"
-          >
-            <Search aria-hidden />
-          </Button>
-        </PopoverTrigger>
-        <PopoverContent
-          data-conversation-search
-          align="end"
-          className="flex w-72 items-center gap-1 p-2"
-        >
-          <Input
-            type="search"
-            aria-label="搜索提示词和回复"
-            placeholder="搜索提示词和回复"
-            value={value.query}
-            maxLength={200}
-            onChange={(e) => onChange({ ...value, query: e.target.value })}
-          />
-          {value.query && (
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="清空搜索"
-              onClick={() => onChange({ ...value, query: "" })}
-            >
-              <X aria-hidden />
-            </Button>
-          )}
-        </PopoverContent>
-      </Popover>
-      <Popover>
-        <PopoverTrigger asChild>
-          <Button
-            variant={value.type || value.days ? "secondary" : "ghost"}
-            size="icon"
-            data-size="toolbar-icon"
-            aria-label="筛选对话"
-            title="筛选对话"
-          >
-            <Funnel aria-hidden />
-          </Button>
-        </PopoverTrigger>
-        <PopoverContent
-          data-conversation-search
-          align="end"
-          className="grid w-72 gap-3 p-3"
-        >
-          <FieldSet className="gap-1">
-            <FieldLegend className="mb-2 text-xs text-muted-foreground">
-              时间
-            </FieldLegend>
-            <div className="grid grid-cols-2 gap-1">
-              {periods.map((period) => (
-                <Button
-                  key={period.value}
-                  variant={value.days === period.value ? "secondary" : "ghost"}
-                  size="sm"
-                  aria-pressed={value.days === period.value}
-                  onClick={() => onChange({ ...value, days: period.value })}
-                >
-                  {period.label}
-                </Button>
-              ))}
-            </div>
-          </FieldSet>
-          <FieldSet className="gap-1">
-            <FieldLegend className="mb-2 text-xs text-muted-foreground">
-              创作类型
-            </FieldLegend>
-            <div className="grid grid-cols-2 gap-1">
-              {[{ id: "", label: "全部类型" } as const, ...creationTypes].map(
-                (mode) => (
-                  <Button
-                    key={mode.id}
-                    variant={value.type === mode.id ? "secondary" : "ghost"}
-                    size="sm"
-                    aria-pressed={value.type === mode.id}
-                    onClick={() => onChange({ ...value, type: mode.id })}
-                  >
-                    {mode.label}
-                  </Button>
-                ),
-              )}
-            </div>
-          </FieldSet>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => onChange({ ...value, days: 0, type: "" })}
-          >
-            重置筛选
-          </Button>
-        </PopoverContent>
-      </Popover>
-    </>
+    <div
+      role="group"
+      aria-label="对话筛选"
+      data-conversation-search
+      className="flex min-w-0 flex-wrap items-center gap-2"
+    >
+      <Input
+        type="search"
+        className="min-w-0 flex-1 basis-48 sm:max-w-64"
+        aria-label="搜索提示词和回复"
+        placeholder="搜索提示词和回复"
+        value={value.query}
+        maxLength={200}
+        onChange={(e) => onChange({ ...value, query: e.target.value })}
+      />
+      <OptionSelect
+        label="时间"
+        value={String(value.days)}
+        options={periods.map((p) => ({ ...p, value: String(p.value) }))}
+        onValueChange={(days) => onChange({ ...value, days: Number(days) })}
+      />
+      <OptionSelect
+        label="创作类型"
+        value={value.type}
+        options={[
+          { value: "", label: "全部类型" },
+          ...creationTypes.map((t) => ({ value: t.id, label: t.label })),
+        ]}
+        onValueChange={(type) =>
+          onChange({ ...value, type: type as ConversationFilter["type"] })
+        }
+      />
+      <Button variant="outline" onClick={() => onChange(noFilter)}>
+        重置筛选
+      </Button>
+    </div>
   );
 }
 

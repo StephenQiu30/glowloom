@@ -164,7 +164,7 @@ it("keeps the personal page personal for an administrator and gates the platform
 it("does not apply draft filters until submit, then all requests use the applied source/scope", async () => {
   render(<Analytics management />);
   await screen.findByText("已受理任务");
-  fireEvent.click(screen.getByRole("button", { name: "筛选条件" }));
+
   fireEvent.change(screen.getByLabelText("创作来源"), {
     target: { value: "canvas" },
   });
@@ -318,16 +318,16 @@ it("same-scope refresh retains content and marks the region busy until the new d
 it("mobile filter sheet keeps unsubmitted draft when dismissed and applies explicitly", async () => {
   render(<Analytics management />);
   await screen.findByText("已受理任务");
-  fireEvent.click(screen.getByRole("button", { name: "筛选条件" }));
-  let dialog = await screen.findByRole("dialog");
+
+  const dialog = screen.getByRole("form", { name: "筛选条件" });
   fireEvent.change(within(dialog).getByLabelText("创作来源"), {
     target: { value: "agent" },
   });
   fireEvent.keyDown(dialog, { key: "Escape" });
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(mocks.creation).toHaveBeenCalledTimes(1);
-  fireEvent.click(screen.getByRole("button", { name: "筛选条件" }));
-  dialog = await screen.findByRole("dialog");
+
+  expect(screen.getByRole("form", { name: "筛选条件" })).toBe(dialog);
   expect(
     (within(dialog).getByLabelText("创作来源") as HTMLSelectElement).value,
   ).toBe("agent");
@@ -368,12 +368,12 @@ it("403 refresh closes audit private detail, and retry cannot reopen the old aut
   expect(screen.queryByText("private-reason")).toBeNull();
   expect(screen.queryByRole("dialog")).toBeNull();
 });
-it("keeps advanced fields in the filter popover and exposes the applied count on the page", async () => {
+it("shows all fields inline and exposes the applied count on the page", async () => {
   render(<Analytics management />);
   await screen.findByText("已受理任务");
-  expect(screen.queryByLabelText("模型版本 UUID")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "筛选条件" }));
-  const dialog = await screen.findByRole("dialog");
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  const dialog = screen.getByRole("form", { name: "筛选条件" });
   expect(within(dialog).getByLabelText("模型版本 UUID")).toBeTruthy();
   fireEvent.change(within(dialog).getByLabelText("创作来源"), {
     target: { value: "canvas" },
@@ -385,7 +385,7 @@ it("keeps advanced fields in the filter popover and exposes the applied count on
 it("keeps applied platform filters and datetime drafts consistent after business tab round-trip", async () => {
   render(<Analytics management />);
   await screen.findByText("已受理任务");
-  fireEvent.click(screen.getByRole("button", { name: "筛选条件" }));
+
   fireEvent.change(screen.getByLabelText("分析范围"), {
     target: { value: "platform" },
   });
@@ -419,7 +419,7 @@ it("keeps applied platform filters and datetime drafts consistent after business
   await screen.findByText("已受理任务");
   expect(screen.getByText("已应用 4 项条件")).toBeTruthy();
   expect(mocks.creation.mock.calls.at(-1)![0]).toEqual(applied);
-  fireEvent.click(screen.getByRole("button", { name: "筛选条件" }));
+
   expect((screen.getByLabelText("分析范围") as HTMLSelectElement).value).toBe(
     "platform",
   );
@@ -441,7 +441,7 @@ it("keeps applied platform filters and datetime drafts consistent after business
 it("keeps unsubmitted drafts through tab round-trip but clears them synchronously on identity change", async () => {
   const view = render(<Analytics management />);
   await screen.findByText("已受理任务");
-  fireEvent.click(screen.getByRole("button", { name: "筛选条件" }));
+
   fireEvent.change(screen.getByLabelText("分析范围"), {
     target: { value: "platform" },
   });
@@ -450,12 +450,10 @@ it("keeps unsubmitted drafts through tab round-trip but clears them synchronousl
   });
   fireEvent.click(screen.getByRole("button", { name: "筛选" }));
   await waitFor(() => expect(mocks.creation).toHaveBeenCalledTimes(2));
-  fireEvent.click(screen.getByRole("button", { name: "筛选条件" }));
+
   fireEvent.change(screen.getByLabelText("创作来源"), {
     target: { value: "agent" },
   });
-  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   fireEvent.mouseDown(screen.getByRole("tab", { name: "经营" }), {
     button: 0,
     ctrlKey: false,
@@ -471,7 +469,7 @@ it("keeps unsubmitted drafts through tab round-trip but clears them synchronousl
     origin: "canvas",
   });
   expect(screen.getByText("已应用 2 项条件")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "筛选条件" }));
+
   expect((screen.getByLabelText("创作来源") as HTMLSelectElement).value).toBe(
     "agent",
   );
@@ -482,7 +480,7 @@ it("keeps unsubmitted drafts through tab round-trip but clears them synchronousl
   view.rerender(<Analytics management />);
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.queryByText(/已应用 \d+ 项条件/)).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "筛选条件" }));
+
   expect((screen.getByLabelText("分析范围") as HTMLSelectElement).value).toBe(
     "personal",
   );

@@ -1,9 +1,9 @@
 "use client";
 
 import type { ComponentProps, ReactNode } from "react";
-import { FunnelX, Search, SlidersHorizontal } from "lucide-react";
+import { FunnelX, Search } from "lucide-react";
 import { ButtonGroup } from "@/components/ui/button-group";
-import { CollapsibleTrigger } from "@/components/ui/collapsible";
+
 import { IconAction } from "@/components/ui/icon-action";
 import {
   InputGroup,
@@ -69,30 +69,14 @@ export function ListFilterSelect({
 }
 
 export function ListFilterActions({
-  expanded,
-  count,
   disabled,
   onReset,
-  collapseLabel = "收起更多筛选",
 }: {
-  expanded: boolean;
-  count: number;
   disabled: boolean;
   onReset?: () => void;
-  collapseLabel?: string;
 }) {
-  const label = expanded
-    ? collapseLabel
-    : "更多筛选" + (count ? "（" + count + "）" : "");
   return (
     <ButtonGroup aria-label="筛选操作">
-      <CollapsibleTrigger asChild>
-        <IconAction
-          icon={SlidersHorizontal}
-          label={label}
-          variant={expanded || count ? "secondary" : "outline"}
-        />
-      </CollapsibleTrigger>
       <IconAction
         type="submit"
         variant="outline"

@@ -221,22 +221,3 @@
     border-radius: 0;
   }
 }
-
-@media (min-width: 640px) {
-  [data-canvas-picker] .canvas-material-filters {
-    flex-direction: row;
-    align-items: center;
-    gap: 8px;
-  }
-  [data-canvas-picker] .canvas-material-filters > div:first-child {
-    display: contents;
-  }
-  [data-canvas-picker] .canvas-material-filters > div:last-child {
-    flex: 1;
-    min-width: 0;
-    order: 1;
-  }
-  [data-canvas-picker] .canvas-material-filters > div:first-child > button {
-    order: 2;
-  }
-}

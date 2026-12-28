@@ -21,7 +21,7 @@ import { Separator } from "@/components/ui/separator";
 import { TabsContent, TabsTrigger, Tabs, TabsList } from "@/components/ui/tabs";
 
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { ToolbarGroup } from "@/components/ui/toolbar";
+
 import {
   CollectionFilterBar,
   CollectionSortMenu,
@@ -265,45 +265,39 @@ function WorkspaceScope({
                           className="max-md:hidden"
                         />
                       )}
-                      <ToolbarGroup
-                        appearance="plain"
-                        separated
-                        aria-label="筛选与排序"
-                      >
-                        <AssetFilterMenu
-                          teamID={view === "history" ? teamID : undefined}
-                          kind={view === "history" ? kind : undefined}
-                          value={filters}
-                          disabled={!authenticated || locked}
-                          onChange={setFilters}
-                        />
-                        <CollectionDateRange
-                          from={filters.from}
-                          through={filters.through}
-                          disabled={!authenticated || locked}
-                          panelLabel="资产时间范围"
-                          onChange={(from, through) =>
-                            setFilters((current) => ({
-                              ...current,
-                              from,
-                              through,
-                            }))
-                          }
-                        />
-                        <CollectionSortMenu
-                          order={filters.order}
-                          sort={filters.sort}
-                          showSortField={view !== "history"}
-                          disabled={!authenticated || locked}
-                          label="资产排序"
-                          onOrderChange={(order) =>
-                            setFilters((current) => ({ ...current, order }))
-                          }
-                          onSortChange={(sort) =>
-                            setFilters((current) => ({ ...current, sort }))
-                          }
-                        />
-                      </ToolbarGroup>
+                      <AssetFilterMenu
+                        teamID={view === "history" ? teamID : undefined}
+                        kind={view === "history" ? kind : undefined}
+                        value={filters}
+                        disabled={!authenticated || locked}
+                        onChange={setFilters}
+                      />
+                      <CollectionDateRange
+                        from={filters.from}
+                        through={filters.through}
+                        disabled={!authenticated || locked}
+                        panelLabel="资产时间范围"
+                        onChange={(from, through) =>
+                          setFilters((current) => ({
+                            ...current,
+                            from,
+                            through,
+                          }))
+                        }
+                      />
+                      <CollectionSortMenu
+                        order={filters.order}
+                        sort={filters.sort}
+                        showSortField={view !== "history"}
+                        disabled={!authenticated || locked}
+                        label="资产排序"
+                        onOrderChange={(order) =>
+                          setFilters((current) => ({ ...current, order }))
+                        }
+                        onSortChange={(sort) =>
+                          setFilters((current) => ({ ...current, sort }))
+                        }
+                      />
                     </CollectionFilterBar>
                   }
                 />

@@ -1,24 +1,15 @@
 "use client";
 
 import type { Ref } from "react";
-import { ChevronDown } from "lucide-react";
+
 import { Toolbar, ToolbarGroup } from "@/components/ui/toolbar";
 import {
   CollectionFilterBar,
-  CollectionFilterField,
   CollectionSortMenu,
 } from "@/components/layout/collection-filter-bar";
 import { CollectionDateRange } from "@/components/layout/collection-date-range";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
-import {
-  DropdownMenu,
-  DropdownMenuTrigger,
-  DropdownMenuContent,
-  DropdownMenuCheckboxItem,
-  DropdownMenuGroup,
-  DropdownMenuLabel,
-} from "@/components/ui/dropdown-menu";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   subjectTypes,
@@ -96,48 +87,14 @@ export function UnifiedSubjectToolbar({
         <Separator orientation="vertical" className="max-md:hidden" />
       )}
       <ToolbarGroup appearance="plain" separated aria-label="筛选与排序">
-        <DropdownMenu>
-          <CollectionFilterField
-            active={value.favorite}
-            disabled={disabled}
-            clearLabel="清空筛选"
-            onClear={() => onChange({ ...value, favorite: false })}
-          >
-            <DropdownMenuTrigger asChild>
-              <Button
-                size="lg"
-                data-variant="filter"
-                variant={value.favorite ? "secondary" : "ghost"}
-                data-active={value.favorite || undefined}
-                disabled={disabled}
-              >
-                <span className="max-w-[190px] truncate">
-                  {value.favorite ? "收藏" : "筛选"}
-                </span>
-                <ChevronDown
-                  data-icon="inline-end"
-                  className={
-                    value.favorite ? "collection-filter-chevron" : undefined
-                  }
-                />
-              </Button>
-            </DropdownMenuTrigger>
-          </CollectionFilterField>
-          <DropdownMenuContent
-            align="start"
-            className="collection-filter-menu unified-subject-menu"
-          >
-            <DropdownMenuGroup>
-              <DropdownMenuLabel>操作</DropdownMenuLabel>
-              <DropdownMenuCheckboxItem
-                checked={value.favorite}
-                onCheckedChange={(favorite) => onChange({ ...value, favorite })}
-              >
-                收藏
-              </DropdownMenuCheckboxItem>
-            </DropdownMenuGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <Button
+          variant={value.favorite ? "secondary" : "ghost"}
+          disabled={disabled}
+          aria-pressed={value.favorite}
+          onClick={() => onChange({ ...value, favorite: !value.favorite })}
+        >
+          仅显示收藏
+        </Button>
         <CollectionDateRange
           from={value.from}
           through={value.through}

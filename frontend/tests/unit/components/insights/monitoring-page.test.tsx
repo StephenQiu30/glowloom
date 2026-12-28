@@ -99,7 +99,7 @@ it("默认进入用户页，主导航与专题分开，切换到年历即移除�
   });
 });
 
-it("专题直接展示日期与对照区间，收起更多条件后仍能提交筛选", async () => {
+it("专题直接展示日期与对照区间，其他条件可直接提交", async () => {
   params = new URLSearchParams("panel=business&page=2");
   readDataCenter.mockResolvedValueOnce({
     generation: "snapshot",
@@ -120,13 +120,12 @@ it("专题直接展示日期与对照区间，收起更多条件后仍能提交�
   fireEvent.change(filters.getByLabelText("对照区间"), {
     target: { value: "weekday" },
   });
-  const more = filters.getByRole("button", { name: "更多筛选" });
-  expect(more.getAttribute("aria-expanded")).toBe("false");
-  fireEvent.click(more);
+  expect(filters.queryByRole("button", { name: "更多筛选" })).toBeNull();
+
   fireEvent.change(filters.getByLabelText("来源入口"), {
     target: { value: "canvas" },
   });
-  fireEvent.click(more);
+
   expect(screen.queryByRole("dialog")).toBeNull();
   fireEvent.click(filters.getByRole("button", { name: "筛选" }));
   expect(push).toHaveBeenCalledTimes(1);

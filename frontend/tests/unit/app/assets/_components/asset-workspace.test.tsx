@@ -1011,10 +1011,10 @@ it.each([
   expect(state.templates).not.toHaveBeenCalled();
 });
 
-it("高级筛选按组发CSV，切换媒体清理不兼容条件", async () => {
+it("常驻筛选按组发CSV，切换媒体清理不兼容条件", async () => {
   render(<AssetWorkspace />);
   await screen.findByText("暂无生成历史");
-  fireEvent.pointerDown(screen.getByRole("button", { name: "筛选资产" }), {
+  fireEvent.pointerDown(screen.getByRole("button", { name: "分辨率" }), {
     button: 0,
     ctrlKey: false,
   });

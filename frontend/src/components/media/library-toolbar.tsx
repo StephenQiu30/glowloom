@@ -6,10 +6,8 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 
 import {
-  ChevronDown,
   Copy,
   CheckSquare,
-  Filter,
   FolderPlus,
   ListChecks,
   Upload,
@@ -25,18 +23,7 @@ import {
 } from "@/components/canvas-editor/controls/canvas-asset-toolbar";
 import { PageHeader } from "@/components/layout/page-header";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import {
-  DropdownMenu,
-  DropdownMenuTrigger,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuCheckboxItem,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuLabel,
-} from "@/components/ui/dropdown-menu";
-
+import { OptionSelect } from "@/components/ui/option-select";
 export const mediaKinds = [
   { id: "image", label: "图片" },
   { id: "video", label: "视频" },
@@ -97,125 +84,53 @@ export function LibraryToolbar({
   };
 }) {
   const inactive = disabled || locked;
-  const filterActive = filter.favorite || filter.trash || filter.recent;
-  const filterMenu = (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        {panel ? (
-          <CanvasToolbarButton
-            variant={filterActive ? "secondary" : "ghost"}
-            disabled={inactive}
-            aria-label="筛选素材"
-            title="筛选素材"
-          >
-            <Filter />
-          </CanvasToolbarButton>
-        ) : (
-          <Button
-            variant={filterActive ? "secondary" : "ghost"}
-            size="lg"
-            disabled={inactive}
-            aria-label={
-              filter.favorite
-                ? "筛选素材：收藏"
-                : filter.trash
-                  ? "筛选素材：回收站"
-                  : "筛选素材"
-            }
-            data-active={filterActive || undefined}
-          >
-            {filter.favorite ? "收藏" : filter.trash ? "回收站" : "筛选"}
-            <ChevronDown data-icon="inline-end" />
-          </Button>
-        )}
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align={panel ? "end" : "start"}
-        className="collection-filter-menu library-filter-menu w-56"
-      >
-        {panel && (
-          <DropdownMenuGroup>
-            <DropdownMenuLabel>素材类型</DropdownMenuLabel>
-            <DropdownMenuRadioGroup
-              value={filter.kind}
-              onValueChange={(kind) => onFilter({ ...filter, kind })}
-            >
-              {mediaKinds.map(({ id, label }) => (
-                <DropdownMenuRadioItem key={id} value={id}>
-                  {label}
-                </DropdownMenuRadioItem>
-              ))}
-            </DropdownMenuRadioGroup>
-          </DropdownMenuGroup>
-        )}
-        <DropdownMenuGroup>
-          <DropdownMenuLabel>显示范围</DropdownMenuLabel>
-          {personal && (
-            <DropdownMenuCheckboxItem
-              checked={filter.favorite}
-              onCheckedChange={(favorite) =>
-                onFilter({
-                  ...filter,
-                  favorite,
-                  trash: favorite ? false : filter.trash,
-                })
-              }
-            >
-              仅显示收藏
-            </DropdownMenuCheckboxItem>
-          )}
-          {panel && (
-            <DropdownMenuCheckboxItem
-              checked={filter.recent}
-              onCheckedChange={(recent) => onFilter({ ...filter, recent })}
-            >
-              最近 30 天
-            </DropdownMenuCheckboxItem>
-          )}
-          <DropdownMenuCheckboxItem
-            checked={filter.trash}
-            onCheckedChange={(trash) =>
-              onFilter({
-                ...filter,
-                trash,
-                favorite: false,
-                folder: "",
-              })
-            }
-          >
-            回收站
-          </DropdownMenuCheckboxItem>
-        </DropdownMenuGroup>
-        <DropdownMenuGroup>
-          <DropdownMenuLabel>排序</DropdownMenuLabel>
-          <DropdownMenuRadioGroup
-            value={filter.order}
-            onValueChange={(order) => onFilter({ ...filter, order })}
-          >
-            {orders.map((order) => (
-              <DropdownMenuRadioItem key={order.value} value={order.value}>
-                {order.label}
-              </DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
-        </DropdownMenuGroup>
-        {writable && panel && !batch && (
-          <DropdownMenuGroup>
-            <DropdownMenuLabel>管理素材</DropdownMenuLabel>
-            {onImport && (
-              <DropdownMenuItem onSelect={onImport}>
-                <Copy />
-                从个人空间复制
-              </DropdownMenuItem>
-            )}
-            <DropdownMenuItem disabled={!canCreateFolder} onSelect={onFolder}>
-              <FolderPlus />
-              新建文件夹
-            </DropdownMenuItem>
-          </DropdownMenuGroup>
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
+  const fields = (
+    <>
+      {panel && (
+        <OptionSelect
+          label="素材类型"
+          disabled={inactive}
+          value={filter.kind}
+          options={mediaKinds.map((k) => ({ value: k.id, label: k.label }))}
+          onValueChange={(kind) => onFilter({ ...filter, kind })}
+        />
+      )}
+      <OptionSelect
+        label="显示范围"
+        disabled={inactive}
+        value={filter.favorite ? "favorite" : filter.trash ? "trash" : "all"}
+        options={[
+          { value: "all", label: "全部素材" },
+          ...(personal ? [{ value: "favorite", label: "仅显示收藏" }] : []),
+          { value: "trash", label: "回收站" },
+        ]}
+        onValueChange={(scope) =>
+          onFilter({
+            ...filter,
+            trash: scope === "trash",
+            favorite: scope === "favorite",
+            folder: scope === "trash" || filter.trash ? "" : filter.folder,
+          })
+        }
+      />
+      <OptionSelect
+        label="素材排序"
+        disabled={inactive}
+        options={orders}
+        value={filter.order}
+        onValueChange={(order) => onFilter({ ...filter, order })}
+      />
+      {panel && (
+        <Button
+          variant="outline"
+          disabled={inactive}
+          aria-pressed={filter.recent}
+          onClick={() => onFilter({ ...filter, recent: !filter.recent })}
+        >
+          最近 30 天
+        </Button>
+      )}
+    </>
   );
   if (panel)
     return (
@@ -234,7 +149,28 @@ export function LibraryToolbar({
                 <ListChecks />
               </CanvasToolbarButton>
             )}
-            {filterMenu}
+            {writable && !batch && (
+              <>
+                {onImport && (
+                  <CanvasToolbarButton
+                    disabled={inactive}
+                    aria-label="从个人空间复制"
+                    title="从个人空间复制"
+                    onClick={onImport}
+                  >
+                    <Copy />
+                  </CanvasToolbarButton>
+                )}
+                <CanvasToolbarButton
+                  disabled={inactive || !canCreateFolder}
+                  aria-label="新建文件夹"
+                  title="新建文件夹"
+                  onClick={onFolder}
+                >
+                  <FolderPlus />
+                </CanvasToolbarButton>
+              </>
+            )}
             <CanvasAssetLayoutButton
               layout={panel.layout}
               onChange={panel.onLayoutChange}
@@ -251,6 +187,7 @@ export function LibraryToolbar({
             )}
           </CanvasToolbarGroup>
         </div>
+        <div className="flex flex-wrap items-center gap-2">{fields}</div>
         {batch && batchActions}
       </>
     );
@@ -298,7 +235,7 @@ export function LibraryToolbar({
                     </ToggleGroupItem>
                   ))}
                 </ToggleGroup>
-                {filterMenu}
+                {fields}
                 <Button
                   variant={filter.recent ? "secondary" : "ghost"}
                   data-active={filter.recent || undefined}

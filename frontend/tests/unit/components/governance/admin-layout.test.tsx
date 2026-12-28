@@ -32,30 +32,25 @@ it("关闭筛选保留草稿，提交后可恢复默认", () => {
       onApply={apply}
     />,
   );
-  const trigger = screen.getByRole("button", { name: "筛选条件" });
-  expect(trigger.getAttribute("aria-expanded")).toBe("false");
-  fireEvent.click(trigger);
+  expect(screen.queryByRole("button", { name: "筛选条件" })).toBeNull();
   fireEvent.change(screen.getByLabelText("名称"), {
     target: { value: "  模型一  " },
   });
-  const panel = screen.getByRole("dialog", { name: "筛选条件" });
-  expect(panel.getAttribute("data-slot")).toBe("popover-content");
+  const panel = screen.getByRole("form", { name: "筛选条件" });
+  expect(screen.queryByRole("dialog")).toBeNull();
   expect(document.querySelector('[data-slot="sheet-overlay"]')).toBeNull();
   fireEvent.keyDown(panel, { key: "Escape" });
-  fireEvent.click(trigger);
+
   expect(screen.getByLabelText("名称")).toHaveProperty("value", "  模型一  ");
-  fireEvent.click(
-    within(screen.getByRole("dialog")).getByRole("button", { name: "筛选" }),
-  );
+  fireEvent.click(within(panel).getByRole("button", { name: "筛选" }));
   expect(apply).toHaveBeenLastCalledWith({ search: "模型一" });
-  expect(trigger.getAttribute("aria-expanded")).toBe("false");
-  fireEvent.click(trigger);
+
   fireEvent.click(
-    within(screen.getByRole("dialog")).getByRole("button", {
+    within(panel).getByRole("button", {
       name: "重置筛选",
     }),
   );
   expect(apply).toHaveBeenLastCalledWith({});
-  fireEvent.click(trigger);
+
   expect(screen.getByLabelText("名称")).toHaveProperty("value", "");
 });

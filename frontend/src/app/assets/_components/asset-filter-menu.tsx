@@ -1,19 +1,10 @@
 "use client";
 
 import { type AssetFilters } from "@/components/assets/asset-collection";
-import { ChevronDown } from "lucide-react";
-import { CollectionFilterField } from "@/components/layout/collection-filter-bar";
+import { MultiFilterSelect } from "@/components/layout/multi-filter-select";
+import { OptionSelect } from "@/components/ui/option-select";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuCheckboxItem,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuTrigger,
-  DropdownMenuLabel,
-} from "@/components/ui/dropdown-menu";
 
-import { useState } from "react";
 import { teamMemberOptions } from "@/components/teams/member-options";
 import { useInsightRead } from "@/components/insights/use-insight-read";
 import { historySources, type AssetKind } from "./asset-query";
@@ -58,11 +49,8 @@ export function AssetFilterMenu({
   disabled: boolean;
   onChange: (value: AssetFilters) => void;
 }) {
-  const [opened, setOpened] = useState(false);
-  const directory = useInsightRead(
-    JSON.stringify([teamID, opened]),
-    async (signal) =>
-      teamID && opened ? teamMemberOptions(teamID, signal) : null,
+  const directory = useInsightRead(JSON.stringify([teamID]), async (signal) =>
+    teamID ? teamMemberOptions(teamID, signal) : null,
   );
   const groups: {
     label: string;
@@ -101,22 +89,74 @@ export function AssetFilterMenu({
       field: "generationModes",
       choices: kind === "video" ? videoModes : audioModes,
     });
-  const active =
-    !!value.authorID ||
-    !!value.source ||
-    value.favorite ||
-    groups.some((group) => value[group.field].length > 0);
   return (
-    <DropdownMenu
-      onOpenChange={(open) => {
-        if (open) setOpened(true);
-      }}
-    >
-      <CollectionFilterField
-        active={active}
+    <>
+      <Button
+        variant={value.favorite ? "secondary" : "ghost"}
+        aria-pressed={value.favorite}
         disabled={disabled}
-        clearLabel="清空筛选"
-        onClear={() =>
+        onClick={() => onChange({ ...value, favorite: !value.favorite })}
+      >
+        仅显示收藏
+      </Button>
+      {teamID && (
+        <>
+          <OptionSelect
+            label="作品来源"
+            disabled={disabled}
+            value={value.source || ""}
+            options={[
+              { value: "", label: "全部来源" },
+              ...Array.from(historySources, ([value, label]) => ({
+                value,
+                label,
+              })),
+            ]}
+            onValueChange={(source) =>
+              onChange({ ...value, source: source || undefined })
+            }
+          />
+          {directory.error ? (
+            <Button
+              disabled={disabled}
+              variant="outline"
+              onClick={directory.refresh}
+            >
+              重新读取成员
+            </Button>
+          ) : (
+            <OptionSelect
+              label="作者"
+              disabled={disabled}
+              value={value.authorID || ""}
+              options={[
+                { value: "", label: "全部作者" },
+                ...(directory.data || []).map((m) => ({
+                  value: m.user_id,
+                  label: m.display_name,
+                })),
+              ]}
+              onValueChange={(authorID) =>
+                onChange({ ...value, authorID: authorID || undefined })
+              }
+            />
+          )}
+        </>
+      )}
+      {groups.map((g) => (
+        <MultiFilterSelect
+          key={g.field}
+          label={g.label}
+          disabled={disabled}
+          value={value[g.field]}
+          options={g.choices}
+          onChange={(items) => onChange({ ...value, [g.field]: items })}
+        />
+      ))}
+      <Button
+        variant="ghost"
+        disabled={disabled}
+        onClick={() =>
           onChange({
             ...value,
             favorite: false,
@@ -129,107 +169,8 @@ export function AssetFilterMenu({
           })
         }
       >
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant={active ? "secondary" : "ghost"}
-            size="lg"
-            data-variant="filter"
-            data-active={active || undefined}
-            disabled={disabled}
-            aria-label={value.favorite ? "筛选资产：收藏" : "筛选资产"}
-          >
-            <span className="max-w-[190px] truncate">
-              {value.favorite ? "收藏" : "筛选"}
-            </span>
-            <ChevronDown
-              data-icon="inline-end"
-              className={active ? "collection-filter-chevron" : undefined}
-            />
-          </Button>
-        </DropdownMenuTrigger>
-      </CollectionFilterField>
-      <DropdownMenuContent
-        align="start"
-        className="collection-filter-menu w-64"
-      >
-        <DropdownMenuGroup>
-          <DropdownMenuLabel>操作</DropdownMenuLabel>
-          <DropdownMenuCheckboxItem
-            checked={value.favorite}
-            onSelect={(event) => event.preventDefault()}
-            onCheckedChange={(favorite) =>
-              onChange({ ...value, favorite: favorite === true })
-            }
-          >
-            收藏
-          </DropdownMenuCheckboxItem>
-        </DropdownMenuGroup>
-        {teamID && (
-          <>
-            <DropdownMenuGroup>
-              <DropdownMenuLabel>作品来源</DropdownMenuLabel>
-              {Array.from(historySources, ([key, label]) => (
-                <DropdownMenuCheckboxItem
-                  key={key}
-                  checked={value.source === key}
-                  onCheckedChange={(checked) =>
-                    onChange({ ...value, source: checked ? key : undefined })
-                  }
-                >
-                  {label}
-                </DropdownMenuCheckboxItem>
-              ))}
-            </DropdownMenuGroup>
-            <DropdownMenuGroup>
-              <DropdownMenuLabel>作者</DropdownMenuLabel>
-              {directory.error && (
-                <DropdownMenuCheckboxItem onSelect={directory.refresh}>
-                  重新读取成员
-                </DropdownMenuCheckboxItem>
-              )}
-              {directory.data?.map((m) => (
-                <DropdownMenuCheckboxItem
-                  key={m.user_id}
-                  checked={value.authorID === m.user_id}
-                  onCheckedChange={(checked) =>
-                    onChange({
-                      ...value,
-                      authorID: checked ? m.user_id : undefined,
-                    })
-                  }
-                >
-                  {m.display_name}
-                </DropdownMenuCheckboxItem>
-              ))}
-            </DropdownMenuGroup>
-          </>
-        )}
-        {groups.map((group) => (
-          <DropdownMenuGroup key={group.field}>
-            <DropdownMenuLabel>{group.label}</DropdownMenuLabel>
-            {group.choices.map((choice) => (
-              <DropdownMenuCheckboxItem
-                key={choice.value}
-                checked={value[group.field].includes(choice.value)}
-                onSelect={(event) => event.preventDefault()}
-                onCheckedChange={(checked) =>
-                  onChange({
-                    ...value,
-                    [group.field]:
-                      checked === true
-                        ? [...value[group.field], choice.value]
-                        : value[group.field].filter(
-                            (item) => item !== choice.value,
-                          ),
-                  })
-                }
-              >
-                {choice.label}
-              </DropdownMenuCheckboxItem>
-            ))}
-          </DropdownMenuGroup>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
+        清空筛选
+      </Button>
+    </>
   );
 }

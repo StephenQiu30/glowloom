@@ -22,7 +22,7 @@ export function ColumnMenu({
       <DropdownMenuTrigger asChild>
         <IconAction
           type="button"
-          variant="ghost"
+          variant="outline"
           icon={Columns3}
           label="显示列"
         />

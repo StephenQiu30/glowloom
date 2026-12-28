@@ -21,19 +21,9 @@ import {
   NativeSelect,
   NativeSelectOption,
 } from "@/components/ui/native-select";
-import {
-  Collapsible,
-  CollapsibleTrigger,
-  CollapsibleContent,
-} from "@/components/ui/collapsible";
+
 import { useRouter, useSearchParams } from "next/navigation";
-import {
-  Download,
-  Link2,
-  MoreHorizontal,
-  RefreshCw,
-  ListFilter,
-} from "lucide-react";
+import { Download, Link2, MoreHorizontal, RefreshCw } from "lucide-react";
 import {
   readDataCenter,
   openDataCenterView,
@@ -121,18 +111,7 @@ function Filters({
         ? "拆解指标"
         : undefined;
   const showWindow = taskTab === "delivery" || taskTab === "adoption";
-  const advancedCount = [
-    c?.organization,
-    c?.scope,
-    c?.project,
-    c?.model,
-    c?.origin,
-    c?.modality,
-    c?.space_type,
-    c?.zone && c.zone !== "Asia/Shanghai",
-    taskTab === "delivery" && c?.unit && c.unit !== "actor",
-    showWindow && c?.window && c.window !== 7,
-  ].filter(Boolean).length;
+
   const initialSort = useSearchParams().get("sort");
   const [metric, setMetric] = useState(c?.metric || "failure");
   const [sort, setSort] = useState(
@@ -171,7 +150,7 @@ function Filters({
         );
       }}
     >
-      <Collapsible className="flex min-w-0 flex-col gap-3">
+      <div className="flex min-w-0 flex-col gap-3">
         <FieldGroup className="flex-row flex-wrap items-center gap-2">
           <ReportDateRange from={c?.from} to={c?.to} />
           {usage ? (
@@ -268,101 +247,88 @@ function Filters({
               </NativeSelect>
             </>
           )}
-
-          <ButtonGroup aria-label="筛选操作">
-            <CollapsibleTrigger asChild>
-              <Button type="button" variant="outline">
-                <ListFilter data-icon="inline-start" />
-                更多筛选
-                {advancedCount > 0 && (
-                  <Badge variant="secondary">{advancedCount}</Badge>
-                )}
-              </Button>
-            </CollapsibleTrigger>
-            <Button type="submit">筛选</Button>
-          </ButtonGroup>
         </FieldGroup>
-        <CollapsibleContent forceMount className="data-[state=closed]:hidden">
-          <FieldGroup className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {(
-              [
-                ["organization", "组织编号"],
-                ["scope", "空间编号"],
-                ["project", "项目编号"],
-                ["model", "模型编号"],
-                ["origin", "来源入口"],
-                ["modality", "模型能力"],
-              ] as const
-            ).map(([key, label]) => (
-              <Field key={key}>
-                <FieldLabel htmlFor={"data-" + key}>{label}</FieldLabel>
-                <Input
-                  id={"data-" + key}
-                  name={key}
-                  defaultValue={c?.[key] ?? ""}
-                />
-              </Field>
-            ))}
+
+        <FieldGroup className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-2">
+          {(
+            [
+              ["organization", "组织编号"],
+              ["scope", "空间编号"],
+              ["project", "项目编号"],
+              ["model", "模型编号"],
+              ["origin", "来源入口"],
+              ["modality", "模型能力"],
+            ] as const
+          ).map(([key, label]) => (
+            <Field key={key}>
+              <FieldLabel htmlFor={"data-" + key}>{label}</FieldLabel>
+              <Input
+                id={"data-" + key}
+                name={key}
+                defaultValue={c?.[key] ?? ""}
+              />
+            </Field>
+          ))}
+          <Field>
+            <FieldLabel htmlFor="data-space">空间类型</FieldLabel>
+            <NativeSelect
+              id="data-space"
+              name="space_type"
+              defaultValue={c?.space_type ?? ""}
+            >
+              <NativeSelectOption value="">全部空间</NativeSelectOption>
+              <NativeSelectOption value="personal">个人</NativeSelectOption>
+              <NativeSelectOption value="team">团队</NativeSelectOption>
+            </NativeSelect>
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="data-zone">业务时区</FieldLabel>
+            <NativeSelect
+              id="data-zone"
+              name="zone"
+              defaultValue={c?.zone ?? "Asia/Shanghai"}
+            >
+              {[
+                "Asia/Shanghai",
+                "UTC",
+                "America/Los_Angeles",
+                "Europe/London",
+              ].map((zone) => (
+                <NativeSelectOption key={zone}>{zone}</NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </Field>
+          {taskTab === "delivery" && (
             <Field>
-              <FieldLabel htmlFor="data-space">空间类型</FieldLabel>
+              <FieldLabel htmlFor="data-unit">漏斗计数单位</FieldLabel>
               <NativeSelect
-                id="data-space"
-                name="space_type"
-                defaultValue={c?.space_type ?? ""}
+                id="data-unit"
+                name="unit"
+                defaultValue={c?.unit ?? "actor"}
               >
-                <NativeSelectOption value="">全部空间</NativeSelectOption>
-                <NativeSelectOption value="personal">个人</NativeSelectOption>
-                <NativeSelectOption value="team">团队</NativeSelectOption>
+                <NativeSelectOption value="actor">按用户</NativeSelectOption>
+                <NativeSelectOption value="project">按项目</NativeSelectOption>
               </NativeSelect>
             </Field>
+          )}
+          {showWindow && (
             <Field>
-              <FieldLabel htmlFor="data-zone">业务时区</FieldLabel>
-              <NativeSelect
-                id="data-zone"
-                name="zone"
-                defaultValue={c?.zone ?? "Asia/Shanghai"}
-              >
-                {[
-                  "Asia/Shanghai",
-                  "UTC",
-                  "America/Los_Angeles",
-                  "Europe/London",
-                ].map((zone) => (
-                  <NativeSelectOption key={zone}>{zone}</NativeSelectOption>
-                ))}
-              </NativeSelect>
+              <FieldLabel htmlFor="data-window">观察窗（天）</FieldLabel>
+              <Input
+                id="data-window"
+                name="window"
+                type="number"
+                min="1"
+                max="30"
+                defaultValue={c?.window ?? 7}
+              />
             </Field>
-            {taskTab === "delivery" && (
-              <Field>
-                <FieldLabel htmlFor="data-unit">漏斗计数单位</FieldLabel>
-                <NativeSelect
-                  id="data-unit"
-                  name="unit"
-                  defaultValue={c?.unit ?? "actor"}
-                >
-                  <NativeSelectOption value="actor">按用户</NativeSelectOption>
-                  <NativeSelectOption value="project">
-                    按项目
-                  </NativeSelectOption>
-                </NativeSelect>
-              </Field>
-            )}
-            {showWindow && (
-              <Field>
-                <FieldLabel htmlFor="data-window">观察窗（天）</FieldLabel>
-                <Input
-                  id="data-window"
-                  name="window"
-                  type="number"
-                  min="1"
-                  max="30"
-                  defaultValue={c?.window ?? 7}
-                />
-              </Field>
-            )}
-          </FieldGroup>
-        </CollapsibleContent>
-      </Collapsible>
+          )}
+        </FieldGroup>
+        <Button type="submit" className="self-end">
+          筛选
+        </Button>
+      </div>
     </form>
   );
 }

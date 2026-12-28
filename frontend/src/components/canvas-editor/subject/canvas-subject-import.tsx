@@ -1,12 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { ListFilter, Search, Star, X } from "lucide-react";
-import {
-  DropdownMenu,
-  DropdownMenuTrigger,
-  DropdownMenuContent,
-  DropdownMenuCheckboxItem,
-} from "@/components/ui/dropdown-menu";
+import { Search, Star, X } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TaskStatusIcon } from "@/components/feedback/task-status-icon";
 import { batchSubjects, getSubjectVersion } from "@/api/subjects";
@@ -319,30 +313,19 @@ export function CanvasSubjectImport({
               }}
             />
           </div>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label="筛选主体"
-                aria-pressed={favorite}
-                disabled={selectionLocked}
-              >
-                <ListFilter />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="z-[120]">
-              <DropdownMenuCheckboxItem
-                checked={favorite}
-                onCheckedChange={(value) => {
-                  setFavorite(value);
-                  setPage(1);
-                }}
-              >
-                收藏
-              </DropdownMenuCheckboxItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <Button
+            variant={favorite ? "secondary" : "ghost"}
+            size="icon"
+            aria-label="仅显示收藏"
+            aria-pressed={favorite}
+            disabled={selectionLocked}
+            onClick={() => {
+              setFavorite(!favorite);
+              setPage(1);
+            }}
+          >
+            <Star />
+          </Button>
         </div>
         <div className="canvas-subject-import-grid">
           {listing.page?.items.map((subject) => (
