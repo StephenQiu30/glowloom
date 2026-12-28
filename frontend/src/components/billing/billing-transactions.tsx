@@ -210,7 +210,7 @@ export function BillingTransactions({
                         "—"
                       )}
                     </TableCell>
-                    <TableCell className="text-right font-medium wrap-anywhere whitespace-normal tabular-nums">
+                    <TableCell className="text-right font-medium whitespace-nowrap tabular-nums">
                       {movement.amount}
                     </TableCell>
                   </TableRow>
@@ -240,7 +240,8 @@ export function BillingTransactions({
             {sizeControl}
             <Button
               variant="outline"
-              size="icon-sm"
+              size="icon"
+              className="max-md:size-11"
               aria-label="上一页"
               onClick={onPrevious}
               disabled={!onPrevious}
@@ -249,7 +250,8 @@ export function BillingTransactions({
             </Button>
             <Button
               variant="outline"
-              size="icon-sm"
+              size="icon"
+              className="max-md:size-11"
               aria-label="下一页"
               onClick={onNext}
               disabled={!onNext}

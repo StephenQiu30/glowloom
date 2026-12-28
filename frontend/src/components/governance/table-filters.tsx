@@ -138,7 +138,11 @@ export function TableFilters({
         ))}
 
         <ButtonGroup aria-label="筛选表单操作" className="self-end">
-          <Button type="submit" variant="secondary">
+          <Button
+            type="submit"
+            variant="secondary"
+            className="border border-input"
+          >
             筛选
           </Button>
           <Button type="button" variant="outline" onClick={reset}>

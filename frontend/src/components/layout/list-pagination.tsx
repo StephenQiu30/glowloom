@@ -93,6 +93,7 @@ export function ListPagination(props: NumberedProps | CursorProps) {
               label="上一页"
               variant="outline"
               icon={ChevronLeft}
+              className="max-md:size-11"
               disabled={previousDisabled}
               href={previousDisabled ? undefined : getPageHref?.(page - 1)}
               onClick={onPageChange && (() => onPageChange(page - 1))}
@@ -113,6 +114,7 @@ export function ListPagination(props: NumberedProps | CursorProps) {
               label="下一页"
               variant="outline"
               icon={ChevronRight}
+              className="max-md:size-11"
               disabled={nextDisabled}
               href={nextDisabled ? undefined : getPageHref?.(page + 1)}
               onClick={onPageChange && (() => onPageChange(page + 1))}

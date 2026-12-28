@@ -43,7 +43,7 @@ export function PageSizeSelect({
         <SelectTrigger
           id={id}
           aria-label={label}
-          className="w-20 text-sm data-[size=default]:h-9 max-md:data-[size=default]:h-11"
+          className="w-20 text-sm data-[size=default]:h-8 max-md:data-[size=default]:h-11"
         >
           <SelectValue />
         </SelectTrigger>

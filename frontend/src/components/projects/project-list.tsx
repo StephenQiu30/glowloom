@@ -1,6 +1,6 @@
 "use client";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
-import { Toolbar } from "@/components/ui/toolbar";
+import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { ContentState } from "@/components/layout/content-state";
 import { readErrorMessage } from "@/lib/read-error";
 import { useEffect, useRef, useState } from "react";
@@ -171,42 +171,77 @@ export function ProjectList({
   return (
     <div aria-busy={loading}>
       <ProjectCreationStatus />
-      <Toolbar
+      <div
         ref={toolbar}
-        role="group"
-        aria-label="画布管理工具栏"
         tabIndex={-1}
-        className="mb-(--layout-gap) flex-wrap outline-none focus-visible:ring-1 focus-visible:ring-ring/50"
+        className="mb-(--layout-gap) outline-none focus-visible:ring-1 focus-visible:ring-ring/50"
       >
-        {managing ? (
-          <>
-            <Label className="flex items-center gap-2 text-sm">
-              <Checkbox
-                aria-label="选择本页"
-                checked={
-                  chosen.length === 0
-                    ? false
-                    : chosen.length === selectable.length
-                      ? true
-                      : "indeterminate"
-                }
-                disabled={loading || !!operation || selectable.length === 0}
-                onCheckedChange={(checked) =>
-                  setSelected(checked ? selectable.map((p) => p.id) : [])
-                }
-              />
-              选择本页
-            </Label>
-            <span role="status" className="text-sm text-muted-foreground">
-              已选择 {chosen.length} 项
-            </span>
-            <div className="ml-auto flex flex-wrap gap-2">
+        <PageActionToolbar
+          local
+          selection={managing}
+          label="画布管理工具栏"
+          filters={
+            managing ? (
+              <>
+                <Label className="flex items-center gap-2 text-sm">
+                  <Checkbox
+                    aria-label="选择本页"
+                    checked={
+                      chosen.length === 0
+                        ? false
+                        : chosen.length === selectable.length
+                          ? true
+                          : "indeterminate"
+                    }
+                    disabled={loading || !!operation || selectable.length === 0}
+                    onCheckedChange={(checked) =>
+                      setSelected(checked ? selectable.map((p) => p.id) : [])
+                    }
+                  />
+                  选择本页
+                </Label>
+                <span role="status" className="text-sm text-muted-foreground">
+                  已选择 {chosen.length} 项
+                </span>
+              </>
+            ) : (
+              <>
+                <StatusFilter
+                  label="画布状态"
+                  value={filter}
+                  onChange={onFilterChange}
+                  options={[
+                    ["active", "画布"],
+                    ["archived", "已归档"],
+                    ["deleted", "回收站"],
+                  ]}
+                />
+                <Select
+                  value={sort}
+                  onValueChange={(value) =>
+                    onSortChange?.(value as "recent_content" | "metadata")
+                  }
+                >
+                  <SelectTrigger aria-label="画布排序" className="w-32">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      <SelectItem value="recent_content">最近修改</SelectItem>
+                      <SelectItem value="metadata">项目更新</SelectItem>
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              </>
+            )
+          }
+        >
+          {managing ? (
+            <>
               {actions.map((action) => (
                 <Button
                   key={action}
                   variant="outline"
-                  size="sm"
-                  data-size="toolbar"
                   disabled={
                     loading ||
                     !!operation ||
@@ -222,8 +257,6 @@ export function ProjectList({
               ))}
               <Button
                 variant="ghost"
-                size="sm"
-                data-size="toolbar"
                 disabled={!!operation}
                 onClick={() => {
                   setManaging(false);
@@ -232,49 +265,18 @@ export function ProjectList({
               >
                 取消
               </Button>
-            </div>
-          </>
-        ) : (
-          <>
-            <StatusFilter
-              label="画布状态"
-              value={filter}
-              onChange={onFilterChange}
-              options={[
-                ["active", "画布"],
-                ["archived", "已归档"],
-                ["deleted", "回收站"],
-              ]}
-            />
-            <Select
-              value={sort}
-              onValueChange={(value) =>
-                onSortChange?.(value as "recent_content" | "metadata")
-              }
-            >
-              <SelectTrigger aria-label="画布排序" className="w-32">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  <SelectItem value="recent_content">最近修改</SelectItem>
-                  <SelectItem value="metadata">项目更新</SelectItem>
-                </SelectGroup>
-              </SelectContent>
-            </Select>
+            </>
+          ) : (
             <Button
-              className="ml-auto"
               variant="outline"
-              size="sm"
-              data-size="toolbar"
               disabled={!writable || loading || selectable.length === 0}
               onClick={() => setManaging(true)}
             >
               批量管理
             </Button>
-          </>
-        )}
-      </Toolbar>
+          )}
+        </PageActionToolbar>
+      </div>
       {loading && !page && (
         <ContentState state="loading" title="正在读取画布" />
       )}

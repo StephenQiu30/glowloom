@@ -42,3 +42,9 @@
 .navigation[data-overlay] > .arrow:disabled {
   visibility: hidden;
 }
+
+@media (max-width: 767px), (pointer: coarse) {
+  .navigation > .arrow {
+    display: none;
+  }
+}

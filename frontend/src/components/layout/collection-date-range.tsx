@@ -221,7 +221,6 @@ export function CollectionDateRange({
             variant={active ? "secondary" : "ghost"}
             data-variant="filter"
             data-active={active || undefined}
-            size="lg"
             disabled={disabled}
             aria-label="时间"
           >

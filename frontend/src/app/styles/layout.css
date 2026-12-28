@@ -485,6 +485,12 @@
     gap: var(--product-toolbar-gap);
   }
 }
+@media (max-width: 767px) {
+  .product-page-bar:has(> .product-page-filters > [data-table-filters])
+    > .product-page-filters {
+    flex-basis: 100%;
+  }
+}
 .product-page-tools,
 .product-page-action-group {
   display: flex;

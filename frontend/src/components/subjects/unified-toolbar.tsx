@@ -125,7 +125,6 @@ export function UnifiedSubjectToolbar({
       </ToolbarGroup>
       {showBatchAction ? (
         <Button
-          size="lg"
           variant="ghost"
           ref={batchTriggerRef}
           className="ml-auto"

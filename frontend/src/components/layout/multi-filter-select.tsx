@@ -27,7 +27,9 @@ export function MultiFilterSelect({
       <DropdownMenuTrigger asChild>
         <Button
           type="button"
-          variant="outline"
+          variant={value.length ? "secondary" : "ghost"}
+          data-variant="filter"
+          data-active={value.length > 0 || undefined}
           disabled={disabled}
           aria-label={label}
         >

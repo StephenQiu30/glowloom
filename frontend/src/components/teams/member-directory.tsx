@@ -21,7 +21,14 @@ import { useCursorPage } from "@/components/layout/use-cursor-page";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { ContentState } from "@/components/layout/content-state";
 import { DirectoryTools } from "@/components/directory/directory-tools";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   getTeamCredits,
   listTeamMembers,
@@ -39,6 +46,7 @@ import { Button } from "@/components/ui/button";
 import { Download, Ellipsis, Pencil, Search } from "lucide-react";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { PageToolPanel } from "@/components/layout/page-tool-panel";
+import { Field, FieldLabel } from "@/components/ui/field";
 import { IconAction } from "@/components/ui/icon-action";
 import {
   InputGroup,
@@ -72,6 +80,7 @@ export function MemberDirectory({
   onMemberCount?: (count: number) => void;
   onAction: (a: ConfirmAction) => void;
 }) {
+  const searchFieldId = useId();
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const { cursor, current, changePage, reset } = useCursorPage();
   const [page, setPage] = useState<API.TeamMemberPageView | null>(null);
@@ -451,7 +460,7 @@ export function MemberDirectory({
   }
   const searchForm = (
     <form
-      className="w-44 min-w-0 sm:w-52"
+      className="w-full min-w-0 sm:w-52"
       role="search"
       aria-label="搜索团队成员"
       onSubmit={(event) => {
@@ -459,28 +468,32 @@ export function MemberDirectory({
         applyCriteria({ ...facetFilters, search: search.trim() });
       }}
     >
-      <InputGroup className="h-10 max-md:h-11">
-        <InputGroupInput
-          type="search"
-          className="max-[350px]:placeholder:text-xs"
-          autoComplete="off"
-          aria-label="搜索团队成员"
-          placeholder={canReadGovernance ? "名称或邮箱" : "显示名"}
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-        />
-        <InputGroupAddon align="inline-end">
-          <InputGroupButton
-            type="submit"
-            size="icon-sm"
-            disabled={pending}
-            aria-label="查询成员"
-            title="查询成员"
-          >
-            <Search />
-          </InputGroupButton>
-        </InputGroupAddon>
-      </InputGroup>
+      <Field>
+        <FieldLabel htmlFor={searchFieldId}>搜索成员</FieldLabel>
+        <InputGroup className="h-8 max-md:h-11">
+          <InputGroupInput
+            id={searchFieldId}
+            type="search"
+            className="max-[350px]:placeholder:text-xs"
+            autoComplete="off"
+            aria-label="搜索团队成员"
+            placeholder={canReadGovernance ? "名称或邮箱" : "显示名"}
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+          <InputGroupAddon align="inline-end">
+            <InputGroupButton
+              type="submit"
+              size="icon-xs"
+              disabled={pending}
+              aria-label="查询成员"
+              title="查询成员"
+            >
+              <Search />
+            </InputGroupButton>
+          </InputGroupAddon>
+        </InputGroup>
+      </Field>
     </form>
   );
   const filterPanel = (

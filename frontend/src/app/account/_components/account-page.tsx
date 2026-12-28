@@ -459,7 +459,6 @@ export function Settings({
                   {inline && <ProfileShare actorId={session.actor.id} />}
                   <Button
                     variant="secondary"
-                    size="sm"
                     disabled={busy}
                     onClick={() => {
                       setName(profile.display_name);

@@ -371,6 +371,15 @@ body {
     --removed-body-scroll-bar-size: 0px;
   }
 }
+select[data-slot="native-select"] {
+  -webkit-appearance: none;
+  appearance: none;
+  background-image: none;
+}
+select[data-slot="native-select"]::picker-icon {
+  display: none;
+  content: "";
+}
 button,
 a,
 input,

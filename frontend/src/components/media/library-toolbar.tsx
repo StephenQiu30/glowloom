@@ -200,16 +200,11 @@ export function LibraryToolbar({
         filters={
           <>
             {onBack === false ? null : onBack ? (
-              <Button
-                size="lg"
-                variant="ghost"
-                disabled={locked}
-                onClick={onBack}
-              >
+              <Button variant="ghost" disabled={locked} onClick={onBack}>
                 返回资产
               </Button>
             ) : (
-              <Button size="lg" variant="ghost" asChild>
+              <Button variant="ghost" asChild>
                 <Link href="/assets">返回资产</Link>
               </Button>
             )}
@@ -239,7 +234,6 @@ export function LibraryToolbar({
                 <Button
                   variant={filter.recent ? "secondary" : "ghost"}
                   data-active={filter.recent || undefined}
-                  size="lg"
                   disabled={inactive}
                   aria-pressed={filter.recent}
                   onClick={() =>
@@ -259,7 +253,6 @@ export function LibraryToolbar({
           <>
             <Button
               variant="ghost"
-              size="lg"
               disabled={inactive}
               onClick={onBatch}
               aria-pressed={batch}
@@ -269,7 +262,6 @@ export function LibraryToolbar({
             </Button>
             <Button
               variant="ghost"
-              size="lg"
               disabled={inactive || !canCreateFolder}
               onClick={onFolder}
             >
@@ -277,18 +269,12 @@ export function LibraryToolbar({
               新建文件夹
             </Button>
             {onImport && (
-              <Button
-                variant="ghost"
-                size="lg"
-                disabled={inactive}
-                onClick={onImport}
-              >
+              <Button variant="ghost" disabled={inactive} onClick={onImport}>
                 <Copy data-icon="inline-start" />
                 从个人空间复制
               </Button>
             )}
             <Button
-              size="lg"
               aria-label="上传素材"
               disabled={inactive}
               onClick={onUpload}

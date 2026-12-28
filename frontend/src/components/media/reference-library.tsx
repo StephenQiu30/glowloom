@@ -730,7 +730,7 @@ function Library({
                   <Card
                     key={item.id}
                     data-variant="media"
-                    className="asset-card"
+                    className="asset-card gap-2 bg-transparent py-0 shadow-none ring-0"
                     role="listitem"
                   >
                     <CardContent className="p-0">

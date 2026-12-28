@@ -17,6 +17,7 @@ import { useInsightRead } from "@/components/insights/use-insight-read";
 import { ContentState } from "@/components/layout/content-state";
 import { DataTable } from "@/components/layout/data-table";
 import { ListPagination } from "@/components/layout/list-pagination";
+import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { useCursorPage } from "@/components/layout/use-cursor-page";
 import {
   Collapsible,
@@ -211,48 +212,54 @@ export function TeamLedger({ team, reload, events = false }: Props) {
         </div>
       )}
       {manager && (
-        <div className="flex flex-wrap items-center gap-2">
-          <h3 className="mr-auto text-sm font-medium">{title}</h3>
-          {!events && (
-            <Button
-              size="sm"
-              variant="outline"
-              aria-expanded={analytics}
-              onClick={() => setAnalytics((v) => !v)}
-            >
-              {analytics ? "收起分析" : "用量分析"}
-            </Button>
-          )}
-          <TableFilters
-            fields={
-              events
-                ? dateFields
-                : [
-                    {
-                      key: "user_id",
-                      label: "成员",
-                      options: members.map(
-                        (m) => [m.user_id, m.display_name] as const,
-                      ),
-                    },
-                    { key: "project_id", label: "项目 ID" },
-                    { key: "request_id", label: "任务 ID" },
-                    ...dateFields,
-                  ]
+        <div className="flex min-w-0 flex-col gap-2">
+          <h3 className="text-sm font-medium">{title}</h3>
+          <PageActionToolbar
+            local
+            label={title + "操作"}
+            filters={
+              <TableFilters
+                fields={
+                  events
+                    ? dateFields
+                    : [
+                        {
+                          key: "user_id",
+                          label: "成员",
+                          options: members.map(
+                            (m) => [m.user_id, m.display_name] as const,
+                          ),
+                        },
+                        { key: "project_id", label: "项目 ID" },
+                        { key: "request_id", label: "任务 ID" },
+                        ...dateFields,
+                      ]
+                }
+                onApply={(q) => {
+                  reset();
+                  setFilters(q);
+                }}
+              />
             }
-            onApply={(q) => {
-              reset();
-              setFilters(q);
-            }}
-          />
-          <IconAction
-            label={"刷新" + title}
-            icon={RefreshCw}
-            onClick={() => {
-              reset();
-              refresh();
-            }}
-          />
+          >
+            {!events && (
+              <Button
+                variant="outline"
+                aria-expanded={analytics}
+                onClick={() => setAnalytics((v) => !v)}
+              >
+                {analytics ? "收起分析" : "用量分析"}
+              </Button>
+            )}
+            <IconAction
+              label={"刷新" + title}
+              icon={RefreshCw}
+              onClick={() => {
+                reset();
+                refresh();
+              }}
+            />
+          </PageActionToolbar>
         </div>
       )}
       {analytics && manager && !events && <TaskUsage teamID={team.id} />}

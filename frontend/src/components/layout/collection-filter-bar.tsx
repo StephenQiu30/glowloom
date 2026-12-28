@@ -89,7 +89,6 @@ export function CollectionSortMenu({
         <Button
           variant="ghost"
           data-variant="filter"
-          size="lg"
           disabled={disabled}
           aria-label={label}
         >
