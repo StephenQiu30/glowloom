@@ -8,6 +8,7 @@ import {
   type Model,
 } from '@earendil-works/pi-ai';
 import {runIdentifier} from '@/infrastructure/identity/run-identifier.helper.js';
+import {gatewayFailureMessage} from '@/modules/gateway/gateway-failure.helper.js';
 import type {
   GatewayDispatchIdentity,
   GatewayOrchestratorLike,
@@ -66,7 +67,7 @@ function pushOrchestratorError(
       (error.name === 'AbortError' || error.name === 'TimeoutError'));
   const message = assistantMessage(descriptor);
   message.stopReason = aborted ? 'aborted' : 'error';
-  message.errorMessage = error instanceof Error ? error.message : String(error);
+  message.errorMessage = gatewayFailureMessage(error);
   eventStream.push({
     type: 'error',
     reason: aborted ? 'aborted' : 'error',

@@ -19,6 +19,8 @@ import type {ContextMemoryRepository} from '@/modules/context/context-memory.rep
 import {ContextCompactorService} from '@/modules/context/context-compactor.service.js';
 import {TokenBudgetService} from '@/modules/context/token-budget.service.js';
 import type {GatewayOrchestratorService} from '@/modules/gateway/gateway-orchestrator.service.js';
+import {BusinessHttpError} from '@/infrastructure/go-business/business-http.client.js';
+import {isInsufficientFunds} from '@/modules/gateway/gateway-failure.helper.js';
 import {
   assistantMessage,
   createOrchestratorStreamFn,
@@ -467,6 +469,59 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
     expect(final.stopReason).toBe('error');
     expect(final.errorMessage).toContain('upstream gateway 502');
   });
+
+  it.each([false, true])(
+    'preserves insufficient funds through the Pi reply boundary, streaming=%s',
+    async streaming => {
+      const fail = async (): Promise<never> => {
+        throw new BusinessHttpError(
+          402,
+          'insufficient_funds',
+          'Go business HTTP 402: insufficient_funds',
+        );
+      };
+      const orchestrator = {
+        generateText: fail,
+        streamText: async function* () {
+          await fail();
+        },
+      } as unknown as GatewayOrchestratorService;
+      const producer = createScopedPiProducer({
+        prompts,
+        workspace: undefined,
+        stageOnly: false,
+        experts: [],
+        streamFactory: ({stepMs, streaming: stream}) => ({
+          descriptor: piModelFromKey('test-model'),
+          streamFn: createOrchestratorStreamFn(orchestrator, {
+            identity: {
+              actorId: 'a',
+              orgId: 'o',
+              scopeId: 's',
+              projectId: 'p',
+              runId: 'r',
+            },
+            modelKey: 'test-model',
+            runId: 'r',
+            stepMs,
+            ...(stream !== undefined ? {streaming: stream} : {}),
+          }),
+        }),
+      });
+      let failure: unknown;
+      try {
+        await producer.generate('有哪些人物', {
+          maxSteps: 3,
+          streaming,
+          abortSignal: new AbortController().signal,
+        });
+      } catch (error) {
+        failure = error;
+      }
+      expect(isInsufficientFunds(failure)).toBe(true);
+      expect(isInsufficientFunds(new Error('some other failure'))).toBe(false);
+    },
+  );
 
   it.each([
     ['read', 2],

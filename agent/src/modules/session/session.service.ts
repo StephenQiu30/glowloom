@@ -1,4 +1,4 @@
-import {BusinessHttpError} from '@/infrastructure/go-business/business-http.client.js';
+import {isInsufficientFunds} from '@/modules/gateway/gateway-failure.helper.js';
 import type {RunInput} from '@/modules/session/run-input.types.js';
 import {canOmitDefaultSkills} from '@/modules/session/run-input.helper.js';
 import {InputIssue} from '@/modules/context/input-observation.helper.js';
@@ -1005,9 +1005,7 @@ export class SessionService implements AgentApplication {
             ? cause.message
             : error instanceof DomainError
               ? error.code
-              : error instanceof BusinessHttpError &&
-                  error.status === 402 &&
-                  error.problemCode === 'insufficient_funds'
+              : isInsufficientFunds(error)
                 ? 'insufficient_funds'
                 : failedPlan
                   ? 'plan_incomplete'
