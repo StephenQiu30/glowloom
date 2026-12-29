@@ -1,8 +1,9 @@
 package script_test
 
 import (
-	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/domain"
 	"testing"
+
+	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/domain"
 )
 
 func TestDocumentLayoutRecognition(t *testing.T) {

@@ -158,7 +158,7 @@ func (h *PublicHandler) historyBatch(ctx context.Context, actor identity.Princip
 	if err != nil || response == nil || response.Body == nil {
 		return nil, "", domain.ErrUnavailable
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode == http.StatusBadRequest || response.StatusCode == http.StatusUnprocessableEntity {
 		return nil, "", domain.ErrInvalid
 	}

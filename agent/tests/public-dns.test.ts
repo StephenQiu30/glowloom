@@ -13,7 +13,9 @@ describe('public DNS resolution', () => {
   ];
 
   it('resolves an explicitly allowed synthetic host through the public resolver', async () => {
-    const resolveDoh = jest.fn(async (_host: string) => publicAddress);
+    const resolveDoh = jest
+      .fn<(host: string) => Promise<PublicDnsAddress[]>>()
+      .mockResolvedValue(publicAddress);
     await expect(
       resolvePublicHost(hostname, {
         lookupHost: async () => synthetic,

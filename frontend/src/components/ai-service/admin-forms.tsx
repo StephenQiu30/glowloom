@@ -199,8 +199,10 @@ export function CreditsForm({
                     {recipient.label} ·{" "}
                     {recipient.kind === "team" ? "团队" : "个人"}
                   </span>
-                  <button
+                  <Button
                     type="button"
+                    variant="ghost"
+                    size="icon-xs"
                     aria-label={`移除 ${recipient.label}`}
                     onClick={() => {
                       clearPreview();
@@ -212,7 +214,7 @@ export function CreditsForm({
                     }}
                   >
                     ×
-                  </button>
+                  </Button>
                 </Badge>
               ))}
             </div>
