@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { ChevronsUpDown } from "lucide-react";
 import { searchAiCreditRecipients } from "@/api/aiGateway";
 import {
@@ -17,6 +17,11 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import { Field, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import {
+  NativeSelect,
+  NativeSelectOption,
+} from "@/components/ui/native-select";
 
 export function CreditRecipientPicker({
   value,
@@ -27,32 +32,102 @@ export function CreditRecipientPicker({
   value?: API.CreditRecipient;
   onSelect: (value: API.CreditRecipient | undefined) => void;
   disabled: boolean;
-  kind?: "personal" | "team";
+  kind: "personal" | "team";
 }) {
+  const id = useId();
+  const [query, setQuery] = useState("");
+  const [rows, setRows] = useState<API.CreditRecipient[]>([]);
+  const [status, setStatus] = useState<"loading" | "ready" | "error">(
+    "loading",
+  );
+  const [revision, retry] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      void searchAiCreditRecipients(
+        { q: query, kind },
+        { signal: controller.signal },
+      ).then(
+        (results) => {
+          if (controller.signal.aborted) return;
+          setRows(results.filter((row) => row.kind === kind));
+          setStatus("ready");
+        },
+        () => {
+          if (!controller.signal.aborted) setStatus("error");
+        },
+      );
+    }, 120);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [query, kind, revision]);
+  const options =
+    value && !rows.some((row) => row.scope_id === value.scope_id)
+      ? [value, ...rows]
+      : rows;
   return (
-    <Field>
-      <FieldLabel htmlFor="credit-recipient">发放对象</FieldLabel>
-      {value ? (
-        <Button
-          id="credit-recipient"
-          variant="outline"
-          type="button"
+    <div className="grid min-w-0 gap-3">
+      <Field className="min-w-0">
+        <FieldLabel htmlFor={id + "-search"}>
+          搜索{kind === "team" ? "团队" : "个人"}
+        </FieldLabel>
+        <Input
+          id={id + "-search"}
+          type="search"
+          value={query}
           disabled={disabled}
-          className="justify-between"
-          onClick={() => onSelect(undefined)}
-        >
-          {recipientLabel(value)}
-          <ChevronsUpDown />
-        </Button>
-      ) : (
-        <RecipientSearch
-          key={kind}
-          kind={kind}
-          disabled={disabled}
-          onSelect={onSelect}
+          placeholder={
+            kind === "team" ? "团队名称或空间 ID" : "姓名、账号或空间 ID"
+          }
+          onChange={(event) => {
+            setQuery(event.target.value);
+            setRows([]);
+            setStatus("loading");
+          }}
         />
-      )}
-    </Field>
+      </Field>
+      <Field className="min-w-0">
+        <FieldLabel htmlFor={id + "-recipient"}>发放对象</FieldLabel>
+        <NativeSelect
+          id={id + "-recipient"}
+          className="w-full min-w-0"
+          disabled={disabled || status === "error"}
+          value={value?.scope_id || ""}
+          onChange={(event) => {
+            onSelect(
+              options.find((row) => row.scope_id === event.target.value),
+            );
+          }}
+        >
+          <NativeSelectOption value="">
+            {status === "loading" ? "正在查询…" : "选择发放对象"}
+          </NativeSelectOption>
+          {options.map((row) => (
+            <NativeSelectOption key={row.scope_id} value={row.scope_id}>
+              {recipientLabel(row)}
+            </NativeSelectOption>
+          ))}
+        </NativeSelect>
+        {status === "ready" && !options.length && (
+          <p className="text-sm text-muted-foreground">没有匹配的对象</p>
+        )}
+        {status === "error" && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setStatus("loading");
+              retry((n) => n + 1);
+            }}
+          >
+            查询失败，重试
+          </Button>
+        )}
+      </Field>
+    </div>
   );
 }
 

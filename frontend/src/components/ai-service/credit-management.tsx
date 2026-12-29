@@ -256,7 +256,7 @@ export function CreditManagement({ actorID }: { actorID: string }) {
           }}
         >
           <DialogContent
-            className="max-h-[90dvh] overflow-y-auto"
+            className="max-h-[90dvh] min-w-0 overflow-x-hidden overflow-y-auto sm:max-w-md"
             onCloseAutoFocus={(e) => {
               e.preventDefault();
               (trigger.current?.isConnected
@@ -282,8 +282,8 @@ export function CreditManagement({ actorID }: { actorID: string }) {
             >
               {action === "fund" ? (
                 <CreditsForm
-                  onIssued={(order) => {
-                    notifyGrantReceipt(order);
+                  onIssued={(orders) => {
+                    orders.forEach(notifyGrantReceipt);
                     close();
                     refreshBilling();
                   }}

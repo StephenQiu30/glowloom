@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Coins, ReceiptText } from "lucide-react";
 import {
   issueAiCreditGrant,
@@ -9,6 +9,7 @@ import {
 } from "@/api/aiGateway";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { FieldDescription, FieldGroup, FieldSet } from "@/components/ui/field";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
@@ -31,6 +32,12 @@ export interface UnknownReconciliationRow {
   timed_tariff?: boolean;
 }
 
+type GrantPlan = {
+  recipient: API.CreditRecipient;
+  terms: API.CreditGrantTerms;
+  preview: API.CreditGrantPreview;
+};
+
 export function CreditsForm({
   run,
   busy,
@@ -40,127 +47,227 @@ export function CreditsForm({
   run: RunMutation;
   busy: boolean;
   onRecipientChange: () => void;
-  onIssued: (order: API.CreditGrantOrder) => void;
+  onIssued: (orders: API.CreditGrantOrder[]) => void;
 }) {
-  const [repeat, setRepeat] = useState<API.CreditGrantPreview>();
-  const [recipient, setRecipient] = useState<API.CreditRecipient>();
-  const [recipientKind, setRecipientKind] = useState<"personal" | "team">(
-    "personal",
-  );
+  const [mode, setMode] = useState<"personal" | "team" | "batch">("personal");
+  const [batchKind, setBatchKind] = useState<"personal" | "team">("personal");
+  const [recipients, setRecipients] = useState<API.CreditRecipient[]>([]);
+  const [duplicates, setDuplicates] = useState<API.CreditGrantOrder[]>([]);
+  const [started, setStarted] = useState(false);
+  const [completed, setCompleted] = useState(0);
+  const plan = useRef<GrantPlan[] | undefined>(undefined);
+  const receipts = useRef<API.CreditGrantOrder[]>([]);
+
+  function clearPreview() {
+    if (started) return;
+    plan.current = undefined;
+    setDuplicates([]);
+  }
+
+  function selectRecipient(value?: API.CreditRecipient) {
+    clearPreview();
+    onRecipientChange();
+    if (mode === "batch") {
+      if (value)
+        setRecipients((current) =>
+          current.some((r) => r.scope_id === value.scope_id)
+            ? current
+            : [...current, value],
+        );
+    } else {
+      setRecipients(value ? [value] : []);
+    }
+  }
 
   return (
     <form
       aria-label="赠送积分"
-      onChange={() => setRepeat(undefined)}
+      className="grid min-w-0 gap-4"
+      onChange={clearPreview}
       onSubmit={(event) => {
         event.preventDefault();
-        const form = event.currentTarget;
-        const data = new FormData(form);
-        if (!recipient || busy) return;
-        const terms = {
-          scope_id: recipient.scope_id,
-          credits: num(data, "credits"),
-          reason: text(data, "reason"),
-        };
+        if (!recipients.length || busy) return;
+        const data = new FormData(event.currentTarget);
+        const credits = num(data, "credits");
+        const reason = text(data, "reason");
         void run(
           async () => {
-            const preview = repeat ?? (await previewCreditGrant(terms));
-            if (!repeat && preview.previous) {
-              setRepeat(preview);
-              return;
+            if (!plan.current) {
+              const next: GrantPlan[] = [];
+              for (const recipient of recipients) {
+                const terms = { scope_id: recipient.scope_id, credits, reason };
+                const preview = await previewCreditGrant(terms);
+                next.push({ recipient, terms, preview });
+              }
+              plan.current = next;
+              const previous = next.flatMap((item) =>
+                item.preview.previous ? [item.preview.previous] : [],
+              );
+              if (previous.length) {
+                setDuplicates(previous);
+                return;
+              }
             }
-            const order = await issueAiCreditGrant({
-              ...terms,
-              key: preview.key,
-            });
-            if (
-              order.state !== "issued" ||
-              !order.event_id ||
-              order.scope_id !== recipient.scope_id ||
-              order.recipient_kind !== recipientKind ||
-              order.credits !== terms.credits
-            )
-              throw new Error("尚未确认到账，请在赠送单中核对原单。");
-            onIssued(order);
+            setStarted(true);
+            for (const item of plan.current) {
+              if (
+                receipts.current.some(
+                  (order) => order.scope_id === item.recipient.scope_id,
+                )
+              )
+                continue;
+              const order = await issueAiCreditGrant({
+                ...item.terms,
+                key: item.preview.key,
+              });
+              if (
+                order.state !== "issued" ||
+                !order.event_id ||
+                order.scope_id !== item.recipient.scope_id ||
+                order.recipient_kind !== item.recipient.kind ||
+                order.credits !== item.terms.credits
+              )
+                throw new Error("尚未确认到账，请重试以核对原单。");
+              receipts.current.push(order);
+              setCompleted(receipts.current.length);
+            }
+            onIssued(receipts.current);
           },
           "",
           false,
         );
       }}
     >
-      <FieldSet disabled={busy}>
-        <FieldGroup>
+      <FieldSet disabled={busy || started} className="min-w-0">
+        <FieldGroup className="min-w-0 gap-4">
           <ToggleGroup
             type="single"
-            aria-label="发放对象类型"
-            value={recipientKind}
-            disabled={busy}
+            aria-label="发放方式"
+            value={mode}
+            variant="outline"
+            spacing={0}
             onValueChange={(value) => {
-              if (value !== "personal" && value !== "team") return;
-              setRecipientKind(value);
-              setRepeat(undefined);
-              setRecipient(undefined);
+              if (value !== "personal" && value !== "team" && value !== "batch")
+                return;
+              clearPreview();
+              setMode(value);
+              setRecipients([]);
               onRecipientChange();
             }}
           >
             <ToggleGroupItem value="personal">个人</ToggleGroupItem>
             <ToggleGroupItem value="team">团队</ToggleGroupItem>
+            <ToggleGroupItem value="batch">批量</ToggleGroupItem>
           </ToggleGroup>
-          <FieldGroup className="grid sm:grid-cols-2">
-            <CreditRecipientPicker
-              kind={recipientKind}
-              value={recipient}
-              onSelect={(value) => {
-                setRepeat(undefined);
-                setRecipient(value);
-                onRecipientChange();
+          {mode === "batch" && (
+            <ToggleGroup
+              type="single"
+              aria-label="批量对象类型"
+              value={batchKind}
+              variant="outline"
+              onValueChange={(value) => {
+                if (value === "personal" || value === "team") {
+                  setBatchKind(value);
+                  clearPreview();
+                  onRecipientChange();
+                }
               }}
-              disabled={busy}
-            />
-            <InputField
-              label="赠送积分"
-              name="credits"
-              type="number"
-              min={1}
-              max={1000000000}
-              step={1}
-            />
-          </FieldGroup>
-          <InputField label="赠送原因" name="reason" maxLength={500} />
-          {repeat?.previous && (
-            <Alert>
-              <AlertTitle>已有相同发放记录</AlertTitle>
-              <AlertDescription className="break-all">
-                <p>
-                  {repeat.previous.recipient_label} 已到账{" "}
-                  {repeat.previous.credits} 积分 ·{" "}
-                  {new Date(repeat.previous.created_at).toLocaleString(
-                    "zh-CN",
-                    { timeZone: "Asia/Shanghai" },
-                  )}
-                </p>
-                <p>发放单 {repeat.previous.id}</p>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    if (repeat.previous) onIssued(repeat.previous);
-                  }}
-                >
-                  查看原回执
-                </Button>
-              </AlertDescription>
-            </Alert>
+            >
+              <ToggleGroupItem value="personal">个人</ToggleGroupItem>
+              <ToggleGroupItem value="team">团队</ToggleGroupItem>
+            </ToggleGroup>
           )}
-          <SubmitButton
-            busy={busy}
-            disabled={!recipient}
-            icon={Coins}
-            label={repeat ? "确认另发一笔" : "确认发放"}
+          <CreditRecipientPicker
+            key={mode === "batch" ? batchKind : mode}
+            kind={mode === "batch" ? batchKind : mode}
+            value={mode === "batch" ? undefined : recipients[0]}
+            onSelect={selectRecipient}
+            disabled={busy || started}
           />
+          {mode === "batch" && recipients.length > 0 && (
+            <div
+              className="flex min-w-0 flex-wrap gap-2"
+              aria-label="已选发放对象"
+            >
+              {recipients.map((recipient) => (
+                <Badge
+                  key={recipient.scope_id}
+                  variant="secondary"
+                  className="max-w-full"
+                >
+                  <span className="truncate">
+                    {recipient.label} ·{" "}
+                    {recipient.kind === "team" ? "团队" : "个人"}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label={`移除 ${recipient.label}`}
+                    onClick={() => {
+                      clearPreview();
+                      setRecipients((current) =>
+                        current.filter(
+                          (r) => r.scope_id !== recipient.scope_id,
+                        ),
+                      );
+                    }}
+                  >
+                    ×
+                  </button>
+                </Badge>
+              ))}
+            </div>
+          )}
+          <InputField
+            label={mode === "batch" ? "每个对象的赠送积分" : "赠送积分"}
+            name="credits"
+            type="number"
+            min={1}
+            max={1000000000}
+            step={1}
+          />
+          <InputField label="赠送原因" name="reason" maxLength={500} />
         </FieldGroup>
       </FieldSet>
+      {duplicates.length > 0 && !started && (
+        <Alert>
+          <AlertTitle>已有相同发放记录</AlertTitle>
+          <AlertDescription className="break-all">
+            {duplicates.map((order) => (
+              <p key={order.id}>
+                {order.recipient_label} 已到账 {order.credits} 积分 · {order.id}
+              </p>
+            ))}
+            {mode !== "batch" && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => onIssued(duplicates)}
+              >
+                查看原回执
+              </Button>
+            )}
+          </AlertDescription>
+        </Alert>
+      )}
+      {started && mode === "batch" && (
+        <p role="status" className="text-sm text-muted-foreground">
+          已确认到账 {completed} / {recipients.length} 个对象
+        </p>
+      )}
+      <Button
+        type="submit"
+        disabled={busy || !recipients.length}
+        className="w-full"
+      >
+        <Coins data-icon="inline-start" />
+        {busy
+          ? "正在发放…"
+          : started
+            ? "核对并继续"
+            : duplicates.length
+              ? "确认另发一笔"
+              : "确认发放"}
+      </Button>
     </form>
   );
 }
