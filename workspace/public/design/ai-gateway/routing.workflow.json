@@ -1,0 +1,279 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "号池怎么分流 · 资源优先与只读试算提案",
+    "locale": "zh-CN",
+    "quality_profile": "showcase",
+    "output": ".archify/workflow-gateway-routing-20261229-154658/routing.html",
+    "parentHref": "architecture.html",
+    "legend": {
+      "mode": "hidden"
+    }
+  },
+  "lanes": [
+    {
+      "id": "simulate",
+      "label": "只读试算"
+    },
+    {
+      "id": "choose",
+      "label": "选择与核对"
+    },
+    {
+      "id": "execute",
+      "label": "真实执行"
+    },
+    {
+      "id": "fail",
+      "label": "停止与恢复",
+      "variant": "exception"
+    }
+  ],
+  "phases": [
+    {
+      "id": "allow",
+      "label": "先确认谁能接",
+      "fromCol": 0,
+      "toCol": 1
+    },
+    {
+      "id": "weigh",
+      "label": "比较同级余量",
+      "fromCol": 2,
+      "toCol": 3,
+      "variant": "emphasis"
+    },
+    {
+      "id": "deliver",
+      "label": "执行前逐次批准",
+      "fromCol": 4,
+      "toCol": 5
+    }
+  ],
+  "mainPath": [
+    "input",
+    "allowlist",
+    "combine",
+    "score",
+    "reserve",
+    "approval",
+    "send"
+  ],
+  "nodes": [
+    {
+      "id": "input",
+      "lane": "choose",
+      "col": 0,
+      "type": "backend",
+      "label": "读取合同",
+      "sublabel": "主体与模型版本",
+      "explanation": "实际调用必须有 Go 授权。试算读取已获准查看的发布与草稿，仅作假设评估。"
+    },
+    {
+      "id": "allowlist",
+      "lane": "choose",
+      "col": 1,
+      "type": "security",
+      "label": "筛选可用线路",
+      "sublabel": "按优先级取首层",
+      "explanation": "在允许集合内校验能力、地域、采购上界、版本、健康和状态。只在整个优先层不可用且合同允许时下探。"
+    },
+    {
+      "id": "combine",
+      "lane": "choose",
+      "col": 2,
+      "type": "database",
+      "label": "合并共享额度",
+      "sublabel": "每组只算一次",
+      "explanation": "同一项目的三把 Key 共享十个槽位时，总量最多仍为十。存在多级限制时也要检查共同父级。"
+    },
+    {
+      "id": "score",
+      "lane": "choose",
+      "col": 3,
+      "type": "backend",
+      "label": "计算同级份额",
+      "sublabel": "容量 × 偏好 × 健康",
+      "explanation": "将并发、速率、Token、预算换算成同类请求数，取最紧限制。未掌握强制限制时不参与分配。"
+    },
+    {
+      "id": "draft",
+      "lane": "simulate",
+      "col": 3,
+      "type": "frontend",
+      "label": "返回试算",
+      "sublabel": "份额与落选原因",
+      "explanation": "只用快照和样例，禁止连接上游、解密凭据、获取租约、推进游标或预占。"
+    },
+    {
+      "id": "unavailable",
+      "lane": "fail",
+      "col": 1,
+      "type": "security",
+      "label": "不发出",
+      "sublabel": "没有合格线路",
+      "explanation": "所有获准层都检查过仍无可用成员。明确未发才可以请求释放。"
+    },
+    {
+      "id": "reserve",
+      "lane": "execute",
+      "col": 3,
+      "type": "database",
+      "label": "共享准入",
+      "sublabel": "核对现有硬限制",
+      "explanation": "按预计份额选组和凭据。既有共享准入负责已验证的并发与 RPM，Go 核对业务预算。缺少必需的执行组件时禁止发布。"
+    },
+    {
+      "id": "busy",
+      "lane": "fail",
+      "col": 3,
+      "type": "messagebus",
+      "label": "有限重算",
+      "sublabel": "超时停止",
+      "explanation": "资源申请失败不计真实发送。只在原授权和剩余期限内查找合格线路，无法满足则停止。"
+    },
+    {
+      "id": "approval",
+      "lane": "execute",
+      "col": 4,
+      "type": "security",
+      "label": "申请本次批准",
+      "sublabel": "Go 绑定实际成员",
+      "explanation": "核验所选凭据、版本、限额和前次证据。批准响应丢失时按原序号查询。"
+    },
+    {
+      "id": "deny",
+      "lane": "choose",
+      "col": 4,
+      "type": "security",
+      "label": "禁止发送",
+      "sublabel": "保留原单查证",
+      "explanation": "明确拒绝时撤销未消耗预留。结果未知要核对同一序号，不能新建一次购买。"
+    },
+    {
+      "id": "send",
+      "lane": "execute",
+      "col": 5,
+      "type": "cloud",
+      "label": "访问上游",
+      "sublabel": "记录真实尝试",
+      "explanation": "先持久化唯一尝试再发送。返回结果、交付与核销分别留证。打开时序图查看改道条件。",
+      "href": "dispatch.html"
+    },
+    {
+      "id": "recover",
+      "lane": "choose",
+      "col": 5,
+      "type": "messagebus",
+      "label": "查询原操作",
+      "sublabel": "不再创建",
+      "explanation": "已经受理、已经交付片段或受理状态未知时，只能核对原操作。"
+    }
+  ],
+  "edges": [
+    {
+      "id": "input-allowlist",
+      "from": "input",
+      "to": "allowlist"
+    },
+    {
+      "id": "allowlist-combine",
+      "from": "allowlist",
+      "to": "combine",
+      "label": "合格"
+    },
+    {
+      "id": "combine-score",
+      "from": "combine",
+      "to": "score"
+    },
+    {
+      "id": "score-draft",
+      "from": "score",
+      "to": "draft",
+      "label": "仅预览",
+      "variant": "dashed",
+      "role": "branch"
+    },
+    {
+      "id": "allowlist-unavailable",
+      "from": "allowlist",
+      "to": "unavailable",
+      "label": "全层为空",
+      "variant": "security",
+      "role": "error"
+    },
+    {
+      "id": "score-reserve",
+      "from": "score",
+      "to": "reserve",
+      "label": "真实请求",
+      "variant": "emphasis"
+    },
+    {
+      "id": "reserve-busy",
+      "from": "reserve",
+      "to": "busy",
+      "label": "竞争失败",
+      "variant": "dashed",
+      "role": "branch"
+    },
+    {
+      "id": "reserve-approval",
+      "from": "reserve",
+      "to": "approval",
+      "label": "已占用",
+      "variant": "emphasis"
+    },
+    {
+      "id": "approval-deny",
+      "from": "approval",
+      "to": "deny",
+      "label": "未获批",
+      "variant": "security",
+      "role": "error"
+    },
+    {
+      "id": "approval-send",
+      "from": "approval",
+      "to": "send",
+      "label": "已批准",
+      "variant": "emphasis"
+    },
+    {
+      "id": "send-recover",
+      "from": "send",
+      "to": "recover",
+      "label": "受理不明",
+      "variant": "dashed",
+      "role": "branch"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "同级合成样例",
+      "items": [
+        "A 有 8 个空位，B 有 2 个",
+        "每次 6 秒，目标份额 80% 与 20%"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Token 变为限制",
+      "items": [
+        "A 只够 5 次，B 仍能接 20 次",
+        "新目标 20% 与 80%，备用层不抢流"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "试算与执行",
+      "items": [
+        "试算不移动游标，不占用额度",
+        "点击“访问上游”查看改道时序"
+      ]
+    }
+  ]
+}

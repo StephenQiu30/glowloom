@@ -40,6 +40,8 @@ status: migrating
 
 <a id="gateway-business-boundary"></a>
 
+2026-12-29 的[独立网关架构评审稿](../../01-AI网关/design/02-独立AI网关与号池调度架构设计.md#gw-ownership)描述派发从 Agent 进程迁出后的职责和版本兼容。下面保留现行设计与迁移背景。当前 HTTP 接口和独立运行限制见[源码核对](../../01-AI网关/research/01-Magpie与织光AI网关路由调研.md#gw-current)。
+
 ### 同一次创作的三类调用
 
 按[服务分工](01-Pi架构与技术选型设计.md#agent-service-owners)分开记录下表的身份。**一次模型推理、一次批准和一次供应商尝试的数量可能各不相同。** 当前 RPC 以 `backend/api/proto/glowloom/agent/runtime.proto` 为准。统一网关是接入方向，每种模型按已验证发布能力分别开放。

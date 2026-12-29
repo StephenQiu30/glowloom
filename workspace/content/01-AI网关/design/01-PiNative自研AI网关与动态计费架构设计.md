@@ -5,6 +5,8 @@ status: active
 
 # Pi-Native 自研 AI 网关与动态计费架构设计
 
+独立部署的[架构评审稿](../design/02-独立AI网关与号池调度架构设计.md)补充服务入口、限流与熔断组件复用、号池调度与运行诊断。第 4 节描述既有设计目标，现有实现差异见[源码与实验](../research/01-Magpie与织光AI网关路由调研.md#gw-current)。
+
 > 关联需求：[需求41 · Pi-Native 自研 AI 网关与动态计费重构需求](../requirement/01-PiNative自研AI网关与动态计费重构需求.md) · 关联产品：[PRD45 · Pi-Native 自研 AI 网关与动态计费](../prd/01-PiNative自研AI网关与动态计费.md#aigw-ac) · 关联计划：[Plan54 · Pi-Native 自研 AI 网关与动态计费实施计划](../plan/01-PiNative自研AI网关与动态计费实施计划.md#aigw-tasks) · 关联设计：[设计54 · Agent 服务 AI 运行时网关与 Prisma 数据层设计](../../02-Agent运行时/design/02-AI运行时网关与Prisma数据层设计.md) · 视觉规范：[DESIGN.md](../../../../DESIGN.md#管理表格)
 
 <a id="arch-overview"></a>

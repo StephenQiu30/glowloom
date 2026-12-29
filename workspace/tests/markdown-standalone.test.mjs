@@ -101,12 +101,41 @@ test('standalone docs prevent negotiated cache mixing and serve original Markdow
   assert.equal(historicalSearch.status, 200);
   assert.doesNotMatch(await historicalSearch.text(), /11-运维与治理\/03-/);
 
+  const gatewayTopic = '01-AI网关/research/01-Magpie与织光AI网关路由调研';
+  const gatewayResearch = await get('/docs/' + gatewayTopic);
+  assert.equal(gatewayResearch.status, 200);
+  const gatewayHtml = await gatewayResearch.text();
+  assert.match(gatewayHtml, /调研与依据/);
+  assert.match(gatewayHtml, /id="gw-lab"/);
+  for (const file of [
+    'run.mjs',
+    'replica.mjs',
+    'limits_test.go',
+    'manifest.json',
+  ]) {
+    const fixture = 'workspace/tests/fixtures/ai-gateway/' + file;
+    assert.ok(
+      [...gatewayHtml.matchAll(/href="(https:\/\/github\.com\/[^"]+)"/g)].some(
+        ([, href]) => href.endsWith('/' + fixture),
+      ),
+      'Missing repository link for ' + fixture,
+    );
+  }
+  const gatewaySearch = await get('/api/search?query=Magpie');
+  assert.equal(gatewaySearch.status, 200);
+  const gatewayResults = await gatewaySearch.text();
+  assert.ok(
+    gatewayResults.includes(gatewayTopic) ||
+      gatewayResults.includes(encodeURI(gatewayTopic)),
+  );
+
   const topic = '04-Go核心服务/design/05-Workspace官方Fumadocs设计.md';
   for (const [url, file] of [
     ['/docs/architecture.md', 'ARCHITECTURE.md'],
     ['/docs.md', 'content/index.mdx'],
     [archive + '.md', 'content/11-运维与治理/03-架构治理台账.md'],
     [`/docs/${topic}`, `content/${topic}`],
+    [`/docs/${gatewayTopic}.md`, `content/${gatewayTopic}.md`],
   ]) {
     const original = await get(url);
     assert.equal(original.status, 200);
@@ -128,6 +157,11 @@ test('standalone docs prevent negotiated cache mixing and serve original Markdow
     assert.match(text, /architecture/);
     assert.doesNotMatch(text, /^# .*\(\/docs\/11-运维与治理\/03-/m);
     if (path === '/llms.txt') {
+      const gateway = text
+        .split('- AI 网关\n')[1]
+        ?.split('\n- Agent 运行时')[0];
+      assert.ok(gateway?.includes('  - 调研与依据\n'));
+      assert.ok(gateway.includes(`/docs/${gatewayTopic}.md`));
       const agent = text
         .split('- Agent 运行时\n')[1]
         ?.split('\n- Canvas 画布服务')[0];

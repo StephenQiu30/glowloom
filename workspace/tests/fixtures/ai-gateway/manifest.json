@@ -1,0 +1,19 @@
+{
+  "name": "glowloom-gateway-study",
+  "private": true,
+  "packageManager": "pnpm@12.4.2",
+  "dependencies": {
+    "@fastify/circuit-breaker": "4.0.4",
+    "@fastify/rate-limit": "11.3.1",
+    "@nestjs/common": "12.6.3",
+    "@nestjs/core": "12.6.3",
+    "@nestjs/platform-fastify": "12.6.3",
+    "@nestjs/terminus": "12.2.1",
+    "@nestjs/throttler": "6.8.0",
+    "fastify": "5.12.9",
+    "ioredis": "6.2.0",
+    "opossum": "10.0.0",
+    "reflect-metadata": "0.2.2",
+    "rxjs": "7.8.2"
+  }
+}

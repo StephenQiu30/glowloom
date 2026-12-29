@@ -236,7 +236,7 @@ Agent 本地 lint、格式、类型、构建通过。隔离 PostgreSQL、Tempora
 
 - [上下文](../../../../agent/src/modules/context/run-context.service.ts)按名称和内容摘要核对当前项目可发现的技能。意图路由、主智能体和计划步骤共用这份候选清单，按准入时固定的包执行。发现失败时关闭自动候选。显式选择仍走原合同和授权检查。
 - [Pi 执行循环](../../../../agent/src/modules/pi/pi-producer.service.ts)按本次委派核对工具结果。工具子智能体缺少有效读取或写入回执时，委派不能标为完成。编排技能可由模型主动激活。模型直接请求创建场景时，若仅有一个具备检查和创建权限的匹配技能，工具说明携带该技能的操作要求，派发前记录激活并收紧权限。多个候选须由模型选择。禁止重放已经派发的写入。
-- [画布适配器](../../../../agent/src/modules/tool-calling/canvas-tool-harness.adapter.ts)核对目标、修订和新增节点内容。读回成功后按 Run 租约记录画布事件，再确认本次交付。失败或取消后，[会话](../../../../frontend/src/components/conversations/conversation-state.ts)可从事件恢复画布入口。部分交付按操作所属服务和调用 ID 统计写入，只展示已发布的完成步骤摘要。
+- [画布适配器](../../../../agent/src/modules/tool-calling/canvas-tool-guard.adapter.ts)核对目标、修订和新增节点内容。读回成功后按 Run 租约记录画布事件，再确认本次交付。失败或取消后，[会话](../../../../frontend/src/components/conversations/conversation-state.ts)可从事件恢复画布入口。部分交付按操作所属服务和调用 ID 统计写入，只展示已发布的完成步骤摘要。
 - 复现步骤和限制见[画布执行与中断恢复实测](../../../archive/legacy-docs/research/03-短剧制作平台源码与发行包对照调研.md#scene-activation)。
 
 ## 5. 交付检查与遗留事项

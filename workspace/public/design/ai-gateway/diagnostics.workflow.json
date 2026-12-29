@@ -1,0 +1,277 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "运行诊断 · 为何这笔请求没有回答",
+    "locale": "zh-CN",
+    "quality_profile": "showcase",
+    "output": ".archify/workflow-gateway-diagnostics-20261229-154658/diagnostics.html",
+    "parentHref": "architecture.html",
+    "legend": {
+      "mode": "hidden"
+    }
+  },
+  "lanes": [
+    {
+      "id": "scope",
+      "label": "入口与实例"
+    },
+    {
+      "id": "trace",
+      "label": "请求追踪"
+    },
+    {
+      "id": "recover",
+      "label": "隔离与恢复"
+    },
+    {
+      "id": "stop",
+      "label": "停止与核对",
+      "variant": "exception"
+    }
+  ],
+  "phases": [
+    {
+      "id": "entry",
+      "label": "先查有没有发出",
+      "fromCol": 0,
+      "toCol": 1
+    },
+    {
+      "id": "failure",
+      "label": "定位影响范围",
+      "fromCol": 2,
+      "toCol": 3,
+      "variant": "emphasis"
+    },
+    {
+      "id": "action",
+      "label": "处理新单并核实恢复",
+      "fromCol": 4,
+      "toCol": 5
+    }
+  ],
+  "mainPath": [
+    "lookup",
+    "sent",
+    "effect",
+    "domain",
+    "isolate",
+    "choose",
+    "verify"
+  ],
+  "nodes": [
+    {
+      "id": "lookup",
+      "lane": "trace",
+      "col": 0,
+      "type": "frontend",
+      "label": "定位入口号",
+      "sublabel": "服务 · 主体 · 版本",
+      "explanation": "从告警时间或调用方提供的入口号开始。核对受影响的请求、操作阶段及变更时间。没有记录先核对入口与采集延迟。"
+    },
+    {
+      "id": "sent",
+      "lane": "trace",
+      "col": 1,
+      "type": "backend",
+      "label": "核对出站",
+      "sublabel": "实际发送证据",
+      "explanation": "查询每次尝试。候选、预留和批准均不能证明已发出。若不能排除发送，进入受理核对，禁止再次生成。"
+    },
+    {
+      "id": "rejected",
+      "lane": "scope",
+      "col": 1,
+      "type": "security",
+      "label": "查看拒绝原因",
+      "sublabel": "权限 · 限流 · 就绪",
+      "explanation": "调用方限额 429 与组件不可用 503 分开。实例存活不代表能接新单。排队超时、无可用成员都可能没有出站，不应归责上游。"
+    },
+    {
+      "id": "effect",
+      "lane": "trace",
+      "col": 2,
+      "type": "security",
+      "label": "确认受理状态",
+      "sublabel": "回包 · 片段 · 任务号",
+      "explanation": "先核实上游是否明确拒绝且未产生效果。受理未知或部分交付时，保留原单。后续新请求独立评估故障。"
+    },
+    {
+      "id": "original",
+      "lane": "stop",
+      "col": 2,
+      "type": "database",
+      "label": "只查原单",
+      "sublabel": "不再发起生成",
+      "explanation": "受理未知、部分交付、已获任务号时只查原单，核对交付与费用。独立评估线路对后续新单的影响，禁止将本单改投。"
+    },
+    {
+      "id": "domain",
+      "lane": "trace",
+      "col": 3,
+      "type": "backend",
+      "label": "区分故障范围",
+      "sublabel": "账号 · 配额 · 端点",
+      "explanation": "凭据失效仅影响对应版本，配额不足影响真实共享组，端点故障影响相同故障域。只有明确拒绝才进入有条件的原单重选。"
+    },
+    {
+      "id": "evidence",
+      "lane": "scope",
+      "col": 3,
+      "type": "frontend",
+      "label": "复核健康证据",
+      "sublabel": "探活 · 时效 · 样本",
+      "explanation": "按实例检查就绪和探测时效。目录可查不能证明模型可调用。故障归属不清时暂停风险线路，先查证据。"
+    },
+    {
+      "id": "isolate",
+      "lane": "recover",
+      "col": 3,
+      "type": "security",
+      "label": "隔离故障资源",
+      "sublabel": "按组件实际范围",
+      "explanation": "读取已有组件报告。入口和上游各自承担不同责任。开路时阻止普通流量，撤权、人工摘流优先。"
+    },
+    {
+      "id": "choose",
+      "lane": "recover",
+      "col": 4,
+      "type": "backend",
+      "label": "检查可用备用",
+      "sublabel": "同模型 · 已批准",
+      "explanation": "优先处理后续新单。原单另需明确未受理、无输出且获下一次批准。检查地区、成本和能力，具备等价授权才可切换。"
+    },
+    {
+      "id": "nosupply",
+      "lane": "trace",
+      "col": 4,
+      "type": "messagebus",
+      "label": "拒绝新单",
+      "sublabel": "无合格线路",
+      "explanation": "S-17 p1 只有 A，故障时返回可追踪的不可用说明。不能改用未授权后端。原任务仍保留恢复通道。"
+    },
+    {
+      "id": "verify",
+      "lane": "recover",
+      "col": 5,
+      "type": "cloud",
+      "label": "核实备用接管",
+      "sublabel": "故障线路分开观察",
+      "explanation": "S-17 p2 可用自建 H 服务获批请求。A 的恢复由其组件状态和后续有效样本判断，H 应答不证明 A 已恢复。"
+    },
+    {
+      "id": "local",
+      "lane": "trace",
+      "col": 5,
+      "type": "security",
+      "label": "保持隔离",
+      "sublabel": "证据不足或已停用",
+      "explanation": "多副本试探峰值须有实测支持。状态过期或人工停用时不能据单次健康检查强行恢复。"
+    }
+  ],
+  "edges": [
+    {
+      "id": "lookup-sent",
+      "from": "lookup",
+      "to": "sent"
+    },
+    {
+      "id": "sent-rejected",
+      "from": "sent",
+      "to": "rejected",
+      "label": "未发送",
+      "variant": "dashed",
+      "role": "branch"
+    },
+    {
+      "id": "sent-effect",
+      "from": "sent",
+      "to": "effect",
+      "label": "可能已发"
+    },
+    {
+      "id": "effect-original",
+      "from": "effect",
+      "to": "original",
+      "label": "已受理或未知",
+      "variant": "security",
+      "role": "error"
+    },
+    {
+      "id": "effect-domain",
+      "from": "effect",
+      "to": "domain",
+      "label": "明确拒绝"
+    },
+    {
+      "id": "domain-evidence",
+      "from": "domain",
+      "to": "evidence",
+      "label": "待定位",
+      "variant": "dashed",
+      "role": "branch"
+    },
+    {
+      "id": "domain-isolate",
+      "from": "domain",
+      "to": "isolate",
+      "label": "已定位",
+      "variant": "emphasis"
+    },
+    {
+      "id": "isolate-choose",
+      "from": "isolate",
+      "to": "choose"
+    },
+    {
+      "id": "choose-nosupply",
+      "from": "choose",
+      "to": "nosupply",
+      "label": "无备用",
+      "variant": "security",
+      "role": "error"
+    },
+    {
+      "id": "choose-verify",
+      "from": "choose",
+      "to": "verify",
+      "label": "可降级",
+      "variant": "emphasis"
+    },
+    {
+      "id": "verify-local",
+      "from": "verify",
+      "to": "local",
+      "label": "原线路未恢复",
+      "variant": "dashed",
+      "role": "branch"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "区分两个 429",
+      "items": [
+        "调用方超限时没有新增出站",
+        "上游限额按真实共享组隔离"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "接下来谁能服务",
+      "items": [
+        "A 故障，p1 无备用就拒绝新单",
+        "p2 可由同规格 H 承接新单"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "何时能恢复",
+      "items": [
+        "检查恢复样本和组件作用范围",
+        "每实例放行一次，两实例共两次"
+      ]
+    }
+  ]
+}

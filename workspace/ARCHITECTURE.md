@@ -29,8 +29,7 @@ flowchart LR
   Backend["Backend<br/>Go 模块化单体"]
   Canvas["Canvas<br/>独立 Go 服务"]
   Yjs["Canvas 内部<br/>Yjs CRDT"]
-  Agent["Agent 独立服务<br/>NestJS 12 · Pi · Vercel AI SDK · Prisma 7"]
-  Temporal["Temporal"]
+  Agent["Agent 与内嵌网关<br/>NestJS 12 · Pi · Prisma 7"]
   Workspace["Workspace<br/>Fumadocs · 1130"]
   Git["Git 项目文档"]
   Postgres[("PostgreSQL")]
@@ -46,18 +45,20 @@ flowchart LR
   Backend <-->|生命周期与鉴权 gRPC| Canvas
   Canvas -->|gRPC| Yjs
   Agent -->|Canvas MCP| Canvas
-  Backend <-->|gRPC、AI 网关| Agent
+  Backend <-->|会话与网关 HTTP、SSE| Agent
   Backend --> Postgres
   Canvas --> CanvasDB
   Canvas -->|提交事件| Infra
   Agent -->|受限 Agent 数据| Postgres
-  Agent -->|长任务与审批恢复| Temporal
   Backend --> Infra
-  Agent -->|模型推理| Providers
+  Agent -->|网关推理| Providers
+  Backend -->|模型发现、图片账单等| Providers
   Backend -.->|迁移中的候选计算| Yjs
 ```
 
 Frontend 和 Workspace 使用宿主回环端口。Backend 的 API、Canvas 的 HTTP 与 MCP、各服务的 gRPC 都使用 Compose 私有网络。`--role=all` 进程运行 Backend API、Worker 与 Kafka Relay，`--role=canvas` 进程接收画布命令、保存并广播修订。[应用入口](../docker-compose.yml) · [基础设施入口](../docker-compose-env.yml)
+
+当前 Compose 由 Go 访问 Agent 地址。Agent 默认装配[本地网关](../agent/src/app.module.ts)，由 [Pi 适配器](../agent/src/modules/pi/pi-gateway.adapter.ts)承接文本调用。[会话客户端](../backend/internal/agent/adapter/runtimeclient/client.go)和[模型调用客户端](../backend/internal/agent/adapter/runtimeclient/ai_gateway.go)使用内部 HTTP，流式文本使用 SSE。[独立网关入口](../agent/src/gateway-app.module.ts)已存在，仍需迁移模型发现、探测回退与费用查询等路径。详见[已核实的出口](content/01-AI网关/research/01-Magpie与织光AI网关路由调研.md#gw-current)和[现状图](/design/ai-gateway/current.html)。
 
 ## 4. 业务域与权威数据
 
@@ -66,7 +67,7 @@ Frontend 和 Workspace 使用宿主回环端口。Backend 的 API、Canvas 的 H
 | 身份与空间           | 账号、会话、个人空间、团队成员资格及项目访问范围                                                                                                                            | [用户系统](content/05-用户与团队系统/design/01-用户系统总体设计.md) · [团队创作](content/05-用户与团队系统/design/01-用户系统总体设计.md)                                                                                                                                                                                                                                     |
 | 创作与媒体           | 项目、正式剧本、主体及媒体资产的当前版本和采用关系。媒体域维护对象定位与可见性                                                                                              | [项目与画布](content/03-Canvas画布服务/design/03-项目与画布创建及一致性详细设计.md) · [主体库](content/06-创作工作台与资产主体/design/02-统一主体库与创作引用设计.md) · [文件与对象存储](content/04-Go核心服务/design/02-文件上传服务调研与架构设计.md)                                                                                                                       |
 | Canvas               | 独立 Go 服务接收 MCP 调用，在独立库保存修订并通过 WebSocket 广播。同容器的 Yjs 进程生成协作候选                                                                             | [独立 Canvas](content/03-Canvas画布服务/design/01-独立Canvas服务架构设计.md)                                                                                                                                                                                                                                                                                                  |
-| Agent 与执行         | 独立 `agent/` 服务以 Prisma 7（`agent` schema）保存会话、运行、记忆与网关派发轨迹，通过 Vercel AI SDK 执行模型选路与流式推理。Go 校验授权、业务工具、模型目录与唯一钱包写入 | [Agent 架构](content/02-Agent运行时/design/01-Pi架构与技术选型设计.md) · [AI 运行时网关与 Prisma](content/02-Agent运行时/design/02-AI运行时网关与Prisma数据层设计.md) · [短剧编排](content/07-短剧工作室与导演台/design/03-AI短剧制作三层Agent与六阶段Workflow设计.md) · [模型号池与采购对账](archive/legacy-ai-gateway/design/40-模型号池与路由设计.md#procurement-metering) |
+| Agent 与执行         | 独立 `agent/` 服务以 Prisma 7（`agent` schema）保存会话、运行、记忆与网关派发轨迹，通过 `pi-ai` 执行文本推理与流式响应。Go 校验业务授权、管理模型发布与定价，并独占钱包写入 | [Agent 架构](content/02-Agent运行时/design/01-Pi架构与技术选型设计.md) · [AI 运行时网关与 Prisma](content/02-Agent运行时/design/02-AI运行时网关与Prisma数据层设计.md) · [短剧编排](content/07-短剧工作室与导演台/design/03-AI短剧制作三层Agent与六阶段Workflow设计.md) · [模型号池与采购对账](archive/legacy-ai-gateway/design/40-模型号池与路由设计.md#procurement-metering) |
 | Workspace 与项目知识 | Workspace 发布 Git 工程文档；登录后的项目知识由 Go 受权读取，项目证据由来源业务维护                                                                                         | [Workspace 设计](content/04-Go核心服务/design/05-Workspace官方Fumadocs设计.md) · [创作项目知识库](content/07-短剧工作室与导演台/design/04-创作项目知识库设计.md)                                                                                                                                                                                                              |
 
 PostgreSQL 保存业务记录、版本、回执和持久任务。`backend/db/schema.sql` 按依赖顺序加载数据库结构模块，Agent 通过受限数据库角色访问框架记忆与服务级运行状态。对象存储保存媒体字节，数据库登记关联及访问状态。部署和离线结构变更按[工程规范](./PROJECT.md#3-数据与契约)执行。
@@ -74,7 +75,7 @@ PostgreSQL 保存业务记录、版本、回执和持久任务。`backend/db/sch
 ## 5. 关键链路
 
 1. **项目与画布。** 浏览器经前端同源入口发起业务请求或协作连接；Go 验证会话、空间和项目。协作候选经 Canvas 计算后由 Go 核对修订、持久化并广播。
-2. **Agent 创作。** Go 核对请求范围与运行授权，经 gRPC 启动 Agent。Agent 维护会话、角色、运行和事件，以授权工具取证或提交候选。模型网关按批准的线路调用并报告用量，Backend 保有原单、任务和钱包。当前仅部分入口能写入草稿或处理单项业务回执。正式接入要求从同一运行追到可定位的画布节点、采用版本和请求的交付物。[生产运行与交付合同](content/02-Agent运行时/design/01-Pi架构与技术选型设计.md#agent-production-contract)
+2. **Agent 创作。** Go 核对请求范围与运行授权，经内部 HTTP 启动 Agent。Agent 维护会话、角色、运行和事件，以授权工具取证或提交候选。模型网关按批准的线路调用并报告用量，Backend 保有原单、任务和钱包。当前仅部分入口能写入草稿或处理单项业务回执。正式接入要求从同一运行追到可定位的画布节点、采用版本和请求的交付物。[生产运行与交付合同](content/02-Agent运行时/design/01-Pi架构与技术选型设计.md#agent-production-contract)
 3. **资料查询。** 现有 Agent 工具查询当前项目证据并带回来源、版本和定位。拟新增项目知识库面板和资料管理流程，复用同一 Go 检索及权限边界。
 
 <a id="creative-agent-architecture"></a>
@@ -104,6 +105,8 @@ Agent 负责本轮决策与委派，Backend 负责业务授权、项目作品和
 - Go 通过进程内接口组织业务域，跨域不变量使用 PostgreSQL 事务；跨服务接线使用版本化 Protobuf。详细约束见 [Go 模块化单体设计](content/04-Go核心服务/design/01-Go模块化单体架构与RPC集成设计.md)。
 - 项目查询不依赖模型、独立 RAG 服务或向量库。Agent 按授权装配任务上下文，个人记忆与项目证据隔离，资料归原业务域。
 - 收费请求使用统一模型网关和原始回执。重放、恢复和正式采用各自保留业务身份和版本。 已确认的目标架构由 Agent 服务统一执行模型调用并编排计费，Go 管理模型接入、预设、验证发布及钱包写入。现有部署拓扑沿上文。 [设计48 §4.4](content/02-Agent运行时/design/01-Pi架构与技术选型设计.md#ai-runtime-ownership-review)。
+
+**2026-12-29 提案，待评审。** [独立 AI 网关](content/01-AI网关/design/02-独立AI网关与号池调度架构设计.md#gw-ownership)拟向业务提供统一模型 API，独立控制流量、探活、降级与出站，保留 Agent 任务编排和 Go 授权、核销。厂商直连、自建推理与外部中转分别接入。限流和熔断采用[现成组件](content/01-AI网关/design/02-独立AI网关与号池调度架构设计.md#gw-components)。参见[运行诊断](/design/ai-gateway/diagnostics.html)、[服务总览](/design/ai-gateway/guide.html)、[目标服务边界](/design/ai-gateway/architecture.html)和[按入口迁移与回退](content/01-AI网关/plan/02-独立AI网关迁移与验收计划.md#gw-matrix)。
 
 ## 8. 实施与验证入口
 

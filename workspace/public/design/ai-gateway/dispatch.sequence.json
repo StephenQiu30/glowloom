@@ -1,0 +1,325 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "一次请求、两次尝试、一次核销 · R-42 合成验收样例",
+    "locale": "zh-CN",
+    "quality_profile": "showcase",
+    "output": ".archify/sequence-gateway-dispatch-20261229-133102/dispatch.html",
+    "parentHref": "architecture.html"
+  },
+  "participants": [
+    {
+      "id": "caller",
+      "type": "frontend",
+      "label": "工作室 Agent",
+      "sublabel": "用户 U-17",
+      "explanation": "用户在工作室发起一次已授权的文本请求。"
+    },
+    {
+      "id": "authority",
+      "type": "security",
+      "label": "Go 业务服务",
+      "sublabel": "原单与账本",
+      "explanation": "在同一请求下批准具体成员和独立尝试，核准后一次有效结算。"
+    },
+    {
+      "id": "gateway",
+      "type": "backend",
+      "label": "AI 网关",
+      "sublabel": "派发与存证",
+      "explanation": "通过相同派发标识关联每次批准。只有前一次可证明未受理，才可请求第二次授权。"
+    },
+    {
+      "id": "quota",
+      "type": "database",
+      "label": "共享额度",
+      "sublabel": "独立组 A 与 B",
+      "explanation": "两组限额独立。若 K1 和 K2 属于同一受限组，不能按此例改道。"
+    },
+    {
+      "id": "one",
+      "type": "cloud",
+      "label": "厂商直连 A",
+      "sublabel": "凭据 K1",
+      "explanation": "受控桩明确拒绝受理，也给出了未计费证据。仅有状态码不足以作出此判断。"
+    },
+    {
+      "id": "two",
+      "type": "cloud",
+      "label": "中转服务 B",
+      "sublabel": "凭据 K2",
+      "explanation": "只能证明连接到 B。响应声明模型有对应授权，未披露的更深一跳保持未知。"
+    }
+  ],
+  "segments": [
+    {
+      "from": 149,
+      "to": 255,
+      "label": "原单与授权"
+    },
+    {
+      "from": 264,
+      "to": 481,
+      "label": "第一次尝试"
+    },
+    {
+      "from": 489,
+      "to": 703,
+      "label": "第二次尝试"
+    },
+    {
+      "from": 712,
+      "to": 832,
+      "label": "结算与交付"
+    }
+  ],
+  "messages": [
+    {
+      "id": "request",
+      "from": "caller",
+      "to": "gateway",
+      "y": 168,
+      "label": "调用 text-pro@17",
+      "variant": "emphasis",
+      "payload": {
+        "sample": {
+          "request": "R-42",
+          "actor": "U-17",
+          "project": "P-6",
+          "purpose": "工作室文本",
+          "requested_model": "text-pro@17"
+        },
+        "contentType": "application/json"
+      }
+    },
+    {
+      "id": "resolve",
+      "from": "gateway",
+      "to": "authority",
+      "y": 201,
+      "label": "核验身份与预算",
+      "variant": "security"
+    },
+    {
+      "id": "grant",
+      "from": "authority",
+      "to": "gateway",
+      "y": 234,
+      "label": "预占一次，允许 A、B",
+      "variant": "return",
+      "payload": {
+        "sample": {
+          "grant": "G-42",
+          "allowed_members": [
+            "A/K1",
+            "B/K2"
+          ],
+          "max_attempts": 2,
+          "policy": "v7"
+        },
+        "contentType": "application/json"
+      }
+    },
+    {
+      "id": "reserveone",
+      "from": "gateway",
+      "to": "quota",
+      "y": 282,
+      "label": "申请 A 组额度",
+      "variant": "default"
+    },
+    {
+      "id": "reservedone",
+      "from": "quota",
+      "to": "gateway",
+      "y": 312,
+      "label": "预留成功",
+      "variant": "return"
+    },
+    {
+      "id": "authone",
+      "from": "gateway",
+      "to": "authority",
+      "y": 342,
+      "label": "登记实际成员 A / K1",
+      "variant": "security"
+    },
+    {
+      "id": "approvedone",
+      "from": "authority",
+      "to": "gateway",
+      "y": 372,
+      "label": "批准尝试 T1",
+      "variant": "return"
+    },
+    {
+      "id": "sendone",
+      "from": "gateway",
+      "to": "one",
+      "y": 402,
+      "label": "T1 落证后发送",
+      "variant": "emphasis"
+    },
+    {
+      "id": "reject",
+      "from": "one",
+      "to": "gateway",
+      "y": 432,
+      "label": "429，确证未受理且未计费",
+      "variant": "return",
+      "payload": {
+        "sample": {
+          "attempt": "T1",
+          "http": 429,
+          "accepted": false,
+          "billable": false,
+          "evidence": "模拟服务明确拒绝",
+          "delivered": false
+        },
+        "contentType": "application/json"
+      }
+    },
+    {
+      "id": "cool",
+      "from": "gateway",
+      "to": "quota",
+      "y": 462,
+      "label": "冷却 A，归还并发槽",
+      "variant": "default"
+    },
+    {
+      "id": "reservetwo",
+      "from": "gateway",
+      "to": "quota",
+      "y": 507,
+      "label": "申请独立 B 组额度",
+      "variant": "default"
+    },
+    {
+      "id": "reservedtwo",
+      "from": "quota",
+      "to": "gateway",
+      "y": 537,
+      "label": "预留成功",
+      "variant": "return"
+    },
+    {
+      "id": "authtwo",
+      "from": "gateway",
+      "to": "authority",
+      "y": 567,
+      "label": "交 T1 证据，申请 K2",
+      "variant": "security"
+    },
+    {
+      "id": "approvedtwo",
+      "from": "authority",
+      "to": "gateway",
+      "y": 597,
+      "label": "原单批准 T2",
+      "variant": "return",
+      "payload": {
+        "sample": {
+          "request": "R-42",
+          "attempt": "T2",
+          "prior": "T1",
+          "member": "B/K2",
+          "new_hold": false
+        },
+        "contentType": "application/json"
+      }
+    },
+    {
+      "id": "sendtwo",
+      "from": "gateway",
+      "to": "two",
+      "y": 627,
+      "label": "T2 落证后发送",
+      "variant": "emphasis"
+    },
+    {
+      "id": "answer",
+      "from": "two",
+      "to": "gateway",
+      "y": 657,
+      "label": "返回结果、声明模型与用量",
+      "variant": "return",
+      "payload": {
+        "sample": {
+          "service": "中转 B",
+          "response_model": "relay-text-v3",
+          "downstream_provider": null,
+          "usage_source": "供应商回执"
+        },
+        "contentType": "application/json"
+      }
+    },
+    {
+      "id": "release",
+      "from": "gateway",
+      "to": "quota",
+      "y": 687,
+      "label": "归还槽位，校正用量",
+      "variant": "default"
+    },
+    {
+      "id": "report",
+      "from": "gateway",
+      "to": "authority",
+      "y": 731,
+      "label": "报 T2 凭证与用量",
+      "variant": "security"
+    },
+    {
+      "id": "settled",
+      "from": "authority",
+      "to": "gateway",
+      "y": 766,
+      "label": "核销一次，确认原账",
+      "variant": "return",
+      "payload": {
+        "sample": {
+          "request": "R-42",
+          "final_attempt": "T2",
+          "effective_settlements": 1
+        },
+        "contentType": "application/json"
+      }
+    },
+    {
+      "id": "deliver",
+      "from": "gateway",
+      "to": "caller",
+      "y": 803,
+      "label": "交付一份完整答复",
+      "variant": "return"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "这是同步文本样例",
+      "items": [
+        "两次尝试拥有不同批准 ID",
+        "共用一个请求和一份预占"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "何时必须停下",
+      "items": [
+        "裸 429、普通 500 都不证明安全",
+        "已受理、已输出或结果未知只查原单"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "怎样核对事实",
+      "items": [
+        "最终应答为中转 B，凭据为 K2",
+        "确认丢失时仅补报同一份凭证"
+      ]
+    }
+  ]
+}

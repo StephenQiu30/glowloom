@@ -1,0 +1,216 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "织光 AI 网关 · 独立模型服务提案",
+    "locale": "zh-CN",
+    "quality_profile": "showcase",
+    "output": ".archify/architecture-gateway-architecture-20261229-154658/architecture.html",
+    "parentHref": "guide.html",
+    "views": [
+      {
+        "id": "serve",
+        "label": "单一直连",
+        "focus": [
+          "app",
+          "gateway",
+          "authority",
+          "route",
+          "direct"
+        ],
+        "note": "只需一个已授权应用和一条厂商直连，即可完成 S-17 的首次调用。"
+      },
+      {
+        "id": "protect",
+        "label": "运行保护",
+        "focus": [
+          "console",
+          "gateway",
+          "guard",
+          "route",
+          "diagnose"
+        ],
+        "note": "按调用方保护入口，按真实故障范围隔离出站。可点击诊断查看故障处理。"
+      },
+      {
+        "id": "supply",
+        "label": "多种上游",
+        "focus": [
+          "gateway",
+          "route",
+          "direct",
+          "hosted",
+          "relay"
+        ],
+        "note": "每次按授权选择一个目标。自建推理与第三方中转分别按需接入。"
+      }
+    ]
+  },
+  "layout": {
+    "mode": "auto"
+  },
+  "components": [
+    {
+      "id": "app",
+      "type": "external",
+      "label": "业务应用",
+      "sublabel": "工作室 · SDK · Agent",
+      "explanation": "工作室可独立调用。原 SDK 仍可通过 Go 兼容入口接入，Agent 的每个模型步骤同样经过网关。点击查看现状。",
+      "href": "current.html"
+    },
+    {
+      "id": "gateway",
+      "type": "backend",
+      "label": "织光 AI 网关",
+      "sublabel": "稳定入口 · 协议适配",
+      "explanation": "自有模型 API 中转服务。校验服务与用户身份，生成入口号，记录逻辑模型和实际发出型号，按合同返回结果。"
+    },
+    {
+      "id": "authority",
+      "type": "security",
+      "label": "Go 业务授权",
+      "sublabel": "模型发布 · 原单核销",
+      "explanation": "Go 负责范围、发布、价格、逐次批准和回执核销。未获批准不能发送，重复回执不重复扣费。"
+    },
+    {
+      "id": "console",
+      "type": "frontend",
+      "label": "网关控制台",
+      "sublabel": "服务与调用方 · 策略",
+      "explanation": "登记模型服务及调用方。设置可用上游、保护范围和降级选择。试算不占额度。"
+    },
+    {
+      "id": "guard",
+      "type": "database",
+      "label": "流量保护",
+      "sublabel": "共享限额 · 在途并发",
+      "explanation": "入口使用经过验证的现成限流组件。已有出站共享配额与业务预算分别归属。缺少硬保障时暂停对应请求。"
+    },
+    {
+      "id": "route",
+      "type": "backend",
+      "label": "上游调度",
+      "sublabel": "按授权与容量选路",
+      "explanation": "按可用性和主备层过滤，再按独立组容量选一个后端并申请批准。空号池也能使用单一直连。点击查看调度细节。",
+      "href": "routing.html"
+    },
+    {
+      "id": "diagnose",
+      "type": "security",
+      "label": "运行与诊断",
+      "sublabel": "探活 · 熔断 · 降级",
+      "explanation": "按实例、服务、调用方与上游检查。依据组件报告和人工停用隔离故障。点击查看诊断路径。",
+      "href": "diagnostics.html"
+    },
+    {
+      "id": "direct",
+      "type": "external",
+      "label": "厂商直连 A",
+      "sublabel": "首个服务只用 A",
+      "explanation": "逻辑模型 text-pro 映射到 text-pro-v3，使用 K1.v3。记录实际应答方和声明型号。"
+    },
+    {
+      "id": "hosted",
+      "type": "cloud",
+      "label": "自建推理 H",
+      "sublabel": "可选 · 同合同备用",
+      "explanation": "只有 p2 授权的等价部署才能承接新的请求。受理未知的请求保持原单。"
+    },
+    {
+      "id": "relay",
+      "type": "external",
+      "label": "外部中转 B",
+      "sublabel": "可选 · 独立线路",
+      "explanation": "与厂商、自建并列。中转内部未披露的目标保留未知。点击查看已授权的双线路示例。",
+      "href": "dispatch.html"
+    }
+  ],
+  "connections": [
+    {
+      "id": "app-gateway",
+      "from": "app",
+      "to": "gateway",
+      "label": "逻辑模型",
+      "variant": "emphasis"
+    },
+    {
+      "id": "console-gateway",
+      "from": "console",
+      "to": "gateway",
+      "label": "发布策略"
+    },
+    {
+      "id": "gateway-authority",
+      "from": "gateway",
+      "to": "authority",
+      "label": "批准与回执",
+      "variant": "security"
+    },
+    {
+      "id": "gateway-guard",
+      "from": "gateway",
+      "to": "guard",
+      "label": "检查流量"
+    },
+    {
+      "id": "gateway-route",
+      "from": "gateway",
+      "to": "route",
+      "label": "获准范围",
+      "variant": "emphasis"
+    },
+    {
+      "id": "diagnose-route",
+      "from": "diagnose",
+      "to": "route",
+      "label": "健康范围"
+    },
+    {
+      "id": "route-direct",
+      "from": "route",
+      "to": "direct",
+      "label": "首条线路",
+      "variant": "emphasis"
+    },
+    {
+      "id": "route-hosted",
+      "from": "route",
+      "to": "hosted",
+      "label": "允许降级",
+      "variant": "dashed"
+    },
+    {
+      "id": "route-relay",
+      "from": "route",
+      "to": "relay",
+      "label": "按需接入",
+      "variant": "dashed"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "先接入一个服务",
+      "items": [
+        "应用只需网关身份和模型别名",
+        "不依赖外部中转或会话 Agent"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "一笔操作的证据",
+      "items": [
+        "入口拒绝也能查到原因",
+        "每次出站都要有事前批准"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "点击节点继续查看",
+      "items": [
+        "运行与诊断 → 定位故障",
+        "上游调度 → 试算与选路"
+      ]
+    }
+  ]
+}

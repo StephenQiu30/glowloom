@@ -6,6 +6,7 @@ const groups = [
   ['design', '技术设计'],
   ['prd', '产品验收（PRD）'],
   ['plan', '实施计划'],
+  ['research', '调研与依据'],
 ] as const;
 
 export function readDomains(markdown: string) {

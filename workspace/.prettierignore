@@ -13,3 +13,8 @@ public/design/project-knowledge/*.html
 public/design/project-knowledge/*.workflow.json
 
 public/design/workspace/guide.html
+
+# Preserve the exact Archify exports and the sources used to validate them.
+public/design/ai-gateway/*.html
+public/design/ai-gateway/*.*.json
+public/design/ai-gateway/guide.archify.md

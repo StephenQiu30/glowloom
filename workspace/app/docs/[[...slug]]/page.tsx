@@ -29,6 +29,7 @@ export default async function Page(props: PageProps<'/docs/[[...slug]]'>) {
     if (
       !file.href.startsWith(repository + 'workspace/') ||
       file.href.startsWith(repository + 'workspace/archive/') ||
+      file.href.startsWith(repository + 'workspace/tests/') ||
       file.pathname.endsWith('/workspace/README.md')
     )
       return file.href;

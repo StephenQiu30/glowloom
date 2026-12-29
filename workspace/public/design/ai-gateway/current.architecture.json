@@ -1,0 +1,417 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "当前实现 · Agent 文本请求与两条 Go 直连路径",
+    "locale": "zh-CN",
+    "quality_profile": "showcase",
+    "output": ".archify/architecture-gateway-current-20261229-133102/current.html",
+    "parentHref": "architecture.html",
+    "repository": {
+      "url": "https://github.com/StephenQiu30/glowloom.git",
+      "revision": "16adf54a21e6e5ea1b44427b7fdb1ccc736873ee"
+    },
+    "views": [
+      {
+        "id": "text",
+        "label": "文本请求",
+        "focus": [
+          "pi",
+          "embedded",
+          "remote",
+          "engine",
+          "driver",
+          "service"
+        ],
+        "note": "内嵌和远程是两种执行位置，运行时择一。"
+      },
+      {
+        "id": "policy",
+        "label": "谁能发出",
+        "focus": [
+          "engine",
+          "admission",
+          "selector",
+          "driver"
+        ],
+        "note": "有效方案和成功申请的租约共同约束出站。"
+      },
+      {
+        "id": "direct",
+        "label": "Go 直连",
+        "focus": [
+          "catalog",
+          "billing",
+          "service"
+        ],
+        "note": "两个只读操作也需要纳入统一出口。"
+      }
+    ]
+  },
+  "layout": {
+    "mode": "auto"
+  },
+  "components": [
+    {
+      "id": "pi",
+      "type": "backend",
+      "label": "Pi 调用方",
+      "sublabel": "Agent 进程",
+      "explanation": "Pi 步骤使用已经装配的文本接口。远程地址决定使用远程客户端还是进程内执行。",
+      "sources": [
+        {
+          "path": "agent/src/modules/pi/pi-gateway.adapter.ts",
+          "line": 195,
+          "end_line": 224,
+          "label": "流式与普通文本"
+        },
+        {
+          "path": "agent/src/main.ts",
+          "line": 377,
+          "end_line": 391,
+          "label": "读取远程地址"
+        },
+        {
+          "path": "agent/src/app.module.ts",
+          "line": 46,
+          "end_line": 71,
+          "label": "装配远程或本地模块"
+        }
+      ]
+    },
+    {
+      "id": "embedded",
+      "type": "backend",
+      "label": "内嵌网关",
+      "sublabel": "随 Agent 运行",
+      "explanation": "没有远程地址时，即使角色为 agent 也会装配本地模块。是否公开网关路由与是否在本地执行是两件事。",
+      "sources": [
+        {
+          "path": "agent/src/app.module.ts",
+          "line": 46,
+          "end_line": 56,
+          "label": "本地模块条件"
+        },
+        {
+          "path": "agent/src/main.ts",
+          "line": 436,
+          "end_line": 466,
+          "label": "业务桥与注入"
+        },
+        {
+          "path": "agent/src/modules/gateway/gateway.module.ts",
+          "line": 31,
+          "end_line": 47,
+          "label": "绑定编排器"
+        }
+      ]
+    },
+    {
+      "id": "remote",
+      "type": "cloud",
+      "label": "远程网关入口",
+      "sublabel": "合并或独立进程",
+      "explanation": "远程客户端通过内部 HTTP 请求文本或 SSE。独立网关角色可单独装配，服务地址存在不等于确认目标部署拓扑。",
+      "sources": [
+        {
+          "path": "agent/src/modules/gateway/remote-gateway.client.ts",
+          "line": 245,
+          "end_line": 313,
+          "label": "发送 HTTP 请求"
+        },
+        {
+          "path": "agent/src/modules/transport/http/ai-gateway.controller.ts",
+          "line": 238,
+          "end_line": 305,
+          "label": "交给文本编排器"
+        },
+        {
+          "path": "agent/src/gateway-app.module.ts",
+          "line": 30,
+          "end_line": 51,
+          "label": "独立入口"
+        }
+      ]
+    },
+    {
+      "id": "engine",
+      "type": "backend",
+      "label": "文本编排",
+      "sublabel": "在所选进程中执行",
+      "explanation": "两种入口使用同一套编排代码。若没有预置方案且装配了业务桥，首先向 Go 申请。无有效候选或取不到租约则停止。",
+      "sources": [
+        {
+          "path": "agent/src/modules/gateway/gateway-orchestrator.service.ts",
+          "line": 975,
+          "end_line": 1008,
+          "label": "查找授权方案"
+        },
+        {
+          "path": "agent/src/modules/gateway/gateway-orchestrator.service.ts",
+          "line": 143,
+          "end_line": 212,
+          "label": "占槽再调驱动"
+        },
+        {
+          "path": "agent/src/modules/gateway/gateway-orchestrator.service.ts",
+          "line": 407,
+          "end_line": 475,
+          "label": "流式分支"
+        }
+      ]
+    },
+    {
+      "id": "admission",
+      "type": "security",
+      "label": "Go 业务授权",
+      "sublabel": "核验运行与模型",
+      "explanation": "运行、主体、项目与选定模型须匹配。先取得一个主候选，目录存在时再尝试加载同线路的其他凭据。",
+      "sources": [
+        {
+          "path": "backend/internal/app/aigateway/agent_dispatch_control.go",
+          "line": 98,
+          "end_line": 164,
+          "label": "核验并返回候选"
+        },
+        {
+          "path": "backend/internal/app/aigateway/agent_dispatch_control.go",
+          "line": 309,
+          "end_line": 385,
+          "label": "仅扩展同线路"
+        },
+        {
+          "path": "agent/src/modules/gateway/gateway-business-bridge.factory.ts",
+          "line": 5,
+          "end_line": 43,
+          "label": "解析业务答复"
+        }
+      ]
+    },
+    {
+      "id": "selector",
+      "type": "backend",
+      "label": "额度与选路",
+      "sublabel": "按优先级与供应商",
+      "explanation": "先分优先级，再轮换供应商和选择组内凭据。配置 Redis 时执行共享并发与 RPM 检查。要求共享配额的候选不能回退本地。",
+      "sources": [
+        {
+          "path": "agent/src/modules/gateway/route-selector.service.ts",
+          "line": 84,
+          "end_line": 104,
+          "label": "申请与释放"
+        },
+        {
+          "path": "agent/src/modules/gateway/route-selector.service.ts",
+          "line": 124,
+          "end_line": 195,
+          "label": "选择顺序"
+        },
+        {
+          "path": "agent/src/modules/gateway/route-selector.service.ts",
+          "line": 345,
+          "end_line": 385,
+          "label": "Redis 限额"
+        }
+      ]
+    },
+    {
+      "id": "driver",
+      "type": "backend",
+      "label": "Pi 文本驱动",
+      "sublabel": "受控 HTTP 出站",
+      "explanation": "驱动接受实际候选，在受控请求中使用该凭据，配置 SDK 不额外重试。",
+      "sources": [
+        {
+          "path": "agent/src/modules/gateway/provider-factory.service.ts",
+          "line": 155,
+          "end_line": 185,
+          "label": "发送器和失败观察"
+        },
+        {
+          "path": "agent/src/modules/gateway/provider-factory.service.ts",
+          "line": 206,
+          "end_line": 210,
+          "label": "凭据与重试"
+        },
+        {
+          "path": "agent/src/modules/gateway/provider-factory.service.ts",
+          "line": 294,
+          "end_line": 299,
+          "label": "模型调用"
+        }
+      ]
+    },
+    {
+      "id": "catalog",
+      "type": "backend",
+      "label": "Go 模型发现",
+      "sublabel": "管理端读取目录",
+      "explanation": "已授权的接入请求可由 Go 直接读取目录。对于不支持目录的格式，仅提示手工输入。",
+      "sources": [
+        {
+          "path": "backend/internal/gateway/ingress/http.go",
+          "line": 278,
+          "end_line": 298,
+          "label": "模型查询入口"
+        },
+        {
+          "path": "backend/internal/gateway/catalog/discovery.go",
+          "line": 52,
+          "end_line": 104,
+          "label": "协议分支"
+        },
+        {
+          "path": "backend/internal/gateway/catalog/discovery.go",
+          "line": 118,
+          "end_line": 152,
+          "label": "目录读取"
+        }
+      ]
+    },
+    {
+      "id": "billing",
+      "type": "backend",
+      "label": "Go 费用恢复",
+      "sublabel": "原图片账单",
+      "explanation": "仅对匹配的 OpenRouter 图片账单和原生标识执行查询。该查询不创建图片。",
+      "sources": [
+        {
+          "path": "backend/internal/app/aigateway/worker.go",
+          "line": 152,
+          "end_line": 170,
+          "label": "读取待确认记录"
+        },
+        {
+          "path": "backend/internal/app/aigateway/agent_gateway_provider.go",
+          "line": 66,
+          "end_line": 71,
+          "label": "委托账单读取"
+        },
+        {
+          "path": "backend/internal/execution/gateway/adapter/provider/image_billing.go",
+          "line": 18,
+          "end_line": 62,
+          "label": "匹配后发出 GET"
+        }
+      ]
+    },
+    {
+      "id": "service",
+      "type": "external",
+      "label": "供应商接口",
+      "sublabel": "连接目标依操作而定",
+      "explanation": "这一节点代表平台直接访问的不同供应商接口。图中三类操作不一定属于同一厂商。",
+      "sources": [
+        {
+          "path": "agent/src/modules/gateway/provider-factory.service.ts",
+          "line": 168,
+          "end_line": 184,
+          "label": "模型端点"
+        },
+        {
+          "path": "backend/internal/gateway/catalog/discovery.go",
+          "line": 139,
+          "end_line": 149,
+          "label": "目录端点"
+        },
+        {
+          "path": "backend/internal/execution/gateway/adapter/provider/image_billing.go",
+          "line": 47,
+          "end_line": 57,
+          "label": "账单端点"
+        }
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "pi-embedded",
+      "from": "pi",
+      "to": "embedded",
+      "label": "无远程地址"
+    },
+    {
+      "id": "pi-remote",
+      "from": "pi",
+      "to": "remote",
+      "label": "指定地址 · HTTP"
+    },
+    {
+      "id": "embedded-engine",
+      "from": "embedded",
+      "to": "engine",
+      "label": "进程内调用"
+    },
+    {
+      "id": "remote-engine",
+      "from": "remote",
+      "to": "engine",
+      "label": "文本或流式"
+    },
+    {
+      "id": "engine-admission",
+      "from": "engine",
+      "to": "admission",
+      "label": "无方案且有业务桥",
+      "variant": "security"
+    },
+    {
+      "id": "engine-selector",
+      "from": "engine",
+      "to": "selector",
+      "label": "按候选申请租约"
+    },
+    {
+      "id": "engine-driver",
+      "from": "engine",
+      "to": "driver",
+      "label": "取得租约后",
+      "variant": "emphasis"
+    },
+    {
+      "id": "driver-service",
+      "from": "driver",
+      "to": "service",
+      "label": "文本推理",
+      "variant": "emphasis"
+    },
+    {
+      "id": "catalog-service",
+      "from": "catalog",
+      "to": "service",
+      "label": "支持目录时直查"
+    },
+    {
+      "id": "billing-service",
+      "from": "billing",
+      "to": "service",
+      "label": "原标识匹配时直查"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "先看调用位置",
+      "items": [
+        "两条入口共用文本编排逻辑",
+        "远程地址指向哪个进程取决于部署"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "再看授权",
+      "items": [
+        "无有效方案或无租约就不发送",
+        "同一线路的凭据仍受发布合同限制"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "还有两处直连",
+      "items": [
+        "目录发现与图片账单仍可从 Go 发出",
+        "图示为代码路径，线上拓扑待核实"
+      ]
+    }
+  ]
+}

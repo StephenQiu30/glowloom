@@ -1,5 +1,7 @@
 # Pi-Native 自研 AI 网关与动态计费重构需求
 
+2026-12-29 新增的[独立网关需求](../requirement/02-独立AI网关与统一路由需求.md)承接独立模型服务、运行保护、统一出口、号池与追踪。FR-AIGW-03、04、07、08 的分工和待决差异见新稿，核价与发布仍由本专题负责。
+
 > 2026-12-24 · 本需求面向 Glowloom 类 OpenRouter 的自研 AI 网关完整重构，彻底收口旧版单线路核价与新统一网关并存的双轨遗留问题。
 >
 > **关联文档**：[主设计60 · Pi-Native 自研 AI 网关与动态计费架构设计](../design/01-PiNative自研AI网关与动态计费架构设计.md) · [产品交付 PRD45](../prd/01-PiNative自研AI网关与动态计费.md#aigw-ac) · [实施计划 Plan54](../plan/01-PiNative自研AI网关与动态计费实施计划.md#aigw-tasks) · [设计54 · Agent 服务 AI 运行时网关与 Prisma 数据层设计](../../02-Agent运行时/design/02-AI运行时网关与Prisma数据层设计.md) · [视觉规范 DESIGN](../../../../DESIGN.md#管理表格)
