@@ -10,6 +10,13 @@ import {
 } from "@assistant-ui/react-markdown";
 import { cn } from "cn";
 import { Copy } from "lucide-react";
+import type { Root } from "mdast";
+import {
+  createContext,
+  useContext,
+  type ComponentProps,
+  type ReactNode,
+} from "react";
 import ReactMarkdown, { type Options } from "react-markdown";
 import { toast } from "@/components/feedback/notification";
 import { Button } from "@/components/ui/button";
@@ -26,8 +33,43 @@ import { safeContentLink } from "@/lib/content-link";
 import { lineBreak, markdownPlugins } from "@/lib/markdown";
 import styles from "./markdown-text.module.css";
 
+type Blocks = ReadonlyMap<number, ReactNode>;
+const BlockContent = createContext<Blocks | undefined>(undefined);
+const Incomplete = createContext(false);
+
+// Replace only host-validated top-level nodes, retaining a single Markdown
+// document for reference links and footnotes across interactive sections.
+function customBlocks(offsets: number[]) {
+  const selected = new Set(offsets);
+  return (tree: Root) => {
+    for (const [index, node] of tree.children.entries()) {
+      const offset = node.position?.start.offset;
+      if (
+        offset === undefined ||
+        !selected.has(offset) ||
+        (node.type !== "code" && node.type !== "table")
+      )
+        continue;
+      tree.children[index] = {
+        type: "paragraph",
+        children: [],
+        data: { hName: "div", hProperties: { "data-reply-offset": offset } },
+      };
+    }
+  };
+}
+
+function ReplyBlock(
+  props: ComponentProps<"div"> & { "data-reply-offset"?: number },
+) {
+  const blocks = useContext(BlockContent);
+  const offset = props["data-reply-offset"];
+  return offset === undefined ? <div {...props} /> : blocks?.get(offset);
+}
+
 function CodeHeader({ code, language }: CodeHeaderProps) {
   const { status } = useMessagePartText();
+  const incomplete = useContext(Incomplete);
   async function copy() {
     try {
       await navigator.clipboard.writeText(code);
@@ -39,7 +81,7 @@ function CodeHeader({ code, language }: CodeHeaderProps) {
   return (
     <div className="mt-3 flex min-h-10 items-center justify-between gap-3 rounded-t-lg border-b bg-muted px-3 text-xs text-muted-foreground [&+pre]:mt-0 [&+pre]:rounded-t-none">
       <span className="truncate font-mono">{language || "代码"}</span>
-      {status.type === "complete" && (
+      {!incomplete && status.type === "complete" && (
         <Button
           type="button"
           variant="ghost"
@@ -56,6 +98,7 @@ function CodeHeader({ code, language }: CodeHeaderProps) {
 }
 
 const components = memoizeMarkdownComponents({
+  div: ReplyBlock,
   h1: (props) => (
     <h1 className="mt-6 mb-3 text-xl leading-snug font-semibold" {...props} />
   ),
@@ -201,14 +244,26 @@ const options = {
   },
 } satisfies Options;
 
-export function MarkdownText() {
+export function MarkdownText({
+  blocks,
+  incomplete = false,
+}: { blocks?: Blocks; incomplete?: boolean } = {}) {
   return (
-    <MarkdownTextPrimitive
-      {...options}
-      defer
-      smooth={false}
-      className="min-w-0 text-[15px] leading-[1.7] wrap-anywhere [&>:first-child]:mt-0 [&>:last-child]:mb-0"
-    />
+    <Incomplete.Provider value={incomplete}>
+      <BlockContent.Provider value={blocks}>
+        <MarkdownTextPrimitive
+          {...options}
+          remarkPlugins={
+            blocks?.size
+              ? [...markdownPlugins, [customBlocks, Array.from(blocks.keys())]]
+              : markdownPlugins
+          }
+          defer={false}
+          smooth={false}
+          className="min-w-0 text-[15px] leading-[1.7] wrap-anywhere [&>:first-child]:mt-0 [&>:last-child]:mb-0"
+        />
+      </BlockContent.Provider>
+    </Incomplete.Provider>
   );
 }
 

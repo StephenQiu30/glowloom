@@ -127,3 +127,28 @@ it("distinguishes incomplete final output and independent cards", () => {
     "```js\nconst x=1;\n```",
   ]);
 });
+
+it.each(["````md", "~~~markdown", "    ", "> "])(
+  "keeps studio examples literal inside %s",
+  (outer) => {
+    const example = "```studio-ui\n" + choice + end;
+    const source =
+      outer.trim().length > 1
+        ? [outer, example, outer.startsWith("~") ? "~~~" : "````"].join("\n")
+        : example
+            .split("\n")
+            .map((line) => outer + line)
+            .join("\n");
+    expect(studioParts(source, false)).toEqual([source]);
+    expect(readableReply(source)).toBe(source);
+  },
+);
+it("never promotes partial or rejected fields to quoted answers", () => {
+  expect(studioParts(start + choice + "\n    ```", false)[1]).toMatchObject({
+    status: "invalid",
+  });
+  expect(readableReply(start + choice)).not.toMatch(/伞|线索|component/);
+  expect(readableReply(start + choice + "\n{broken" + end)).not.toMatch(
+    /伞|线索|component/,
+  );
+});

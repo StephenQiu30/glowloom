@@ -561,6 +561,8 @@ export function ConversationThread({
                     )
                   : undefined);
               const completed = state.status === "completed";
+              const interrupted =
+                !completed && terminalStatuses.has(state.status);
               const next = rows[rowIndex + 1];
               const following =
                 completed &&
@@ -766,10 +768,7 @@ export function ConversationThread({
                       ) : null}
                       {s.input?.quote ? (
                         <blockquote className="mt-2 line-clamp-3 border-l-2 pl-2 text-xs text-muted-foreground">
-                          <ReplyQuote
-                            text={s.input.quote.text ?? ""}
-                            drama={drama}
-                          />
+                          <ReplyQuote text={s.input.quote.text ?? ""} />
                         </blockquote>
                       ) : null}
                     </ChatPanelUserMessage>
@@ -922,6 +921,10 @@ export function ConversationThread({
                               key={"reply-" + item.id}
                               text={item.text}
                               live={!!streaming}
+                              incomplete={
+                                interrupted ||
+                                completedPayload?.truncated === true
+                              }
                             />
                           );
                         const { message, index } = item;
@@ -964,6 +967,7 @@ export function ConversationThread({
                             key={"reply-" + message.id}
                             text={message.text}
                             live={false}
+                            incomplete={interrupted}
                             nextInput={
                               last &&
                               following &&

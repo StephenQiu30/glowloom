@@ -1,5 +1,47 @@
 import {Injectable} from '@nestjs/common';
+import type {Usage as PiUsage} from '@earendil-works/pi-ai';
+import {z} from 'zod';
 import type {GatewayNormalizedUsage} from '@/modules/gateway/gateway.types.js';
+
+// Live Pi responses and legacy snapshots must use the same final counters.
+// Cache buckets are portions of input, reasoning is part of output.
+const tokenCount = z.int().nonnegative();
+export const providerAnswerUsage = z
+  .object({
+    source: z.literal('provider_usage'),
+    inputTokens: tokenCount.positive(),
+    cachedInputTokens: tokenCount,
+    cacheWriteTokens: tokenCount,
+    outputTokens: tokenCount,
+    reasoningTokens: tokenCount.default(0),
+    totalTokens: tokenCount,
+  })
+  .refine(
+    u =>
+      u.inputTokens + u.outputTokens === u.totalTokens &&
+      u.cachedInputTokens + u.cacheWriteTokens <= u.inputTokens &&
+      u.reasoningTokens <= u.outputTokens,
+  );
+
+// Pi accounts for uncached input separately. A missing receipt has no
+// measured input and must not inherit possibly conflicting SDK counters.
+export function piAnswerUsage(
+  receipt?: GatewayNormalizedUsage,
+  cost?: PiUsage['cost'],
+): PiUsage {
+  const usage = providerAnswerUsage.safeParse(receipt).data;
+  return {
+    input: usage
+      ? usage.inputTokens - usage.cachedInputTokens - usage.cacheWriteTokens
+      : 0,
+    output: usage?.outputTokens ?? 0,
+    cacheRead: usage?.cachedInputTokens ?? 0,
+    cacheWrite: usage?.cacheWriteTokens ?? 0,
+    ...(usage?.reasoningTokens ? {reasoning: usage.reasoningTokens} : {}),
+    totalTokens: usage?.totalTokens ?? 0,
+    cost: cost ?? {input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0},
+  };
+}
 
 function isTokenCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;

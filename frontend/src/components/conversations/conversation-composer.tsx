@@ -577,11 +577,22 @@ export function ConversationComposer({
       <AtSign aria-hidden="true" />
     </ComposerToolbarButton>
   );
+  const latest = (c.activeRunID ? c.runMap?.[c.activeRunID] : c.runs?.at(-1))
+    ?.snapshot;
   const usage = (
     <ContextRing
-      events={
-        (c.activeRunID ? c.runMap?.[c.activeRunID] : c.runs?.at(-1))?.snapshot
-          .events
+      run={latest}
+      models={c.models}
+      previous={
+        latest && latest.state.status !== "completed"
+          ? c.runs?.findLast(
+              ({ snapshot }) =>
+                snapshot.session_id === latest.session_id &&
+                snapshot.state.status === "completed" &&
+                snapshot.state.execution_revision <
+                  latest.state.execution_revision,
+            )?.snapshot
+          : undefined
       }
     />
   );
@@ -595,7 +606,7 @@ export function ConversationComposer({
       <ComposerBar
         role="group"
         ref={anchor}
-        className="conversation-composer relative min-w-0 text-left"
+        className="conversation-composer @container/composer relative min-w-0 text-left"
         data-storyboard-input={!!textReference || undefined}
         data-compact-entry={compactEntry || undefined}
         data-has-input={
@@ -618,7 +629,7 @@ export function ConversationComposer({
                 {c.quotePending ? (
                   <span role="status">正在读取引用…</span>
                 ) : (
-                  c.quote && <ReplyQuote text={c.quote.text} drama={drama} />
+                  c.quote && <ReplyQuote text={c.quote.text} />
                 )}
               </p>
             </div>

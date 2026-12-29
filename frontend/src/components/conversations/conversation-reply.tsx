@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect, useState, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Check, Copy, Ellipsis, Quote } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
@@ -15,19 +15,14 @@ import { StudioReply } from "./studio-reply";
 import { markdownQuote } from "@/lib/markdown";
 import { readableReply } from "./studio-ui";
 import { readScreenplay } from "./screenplay-reply";
-import { readStoryboardTable } from "./storyboard-table";
+import { readStoryboardTable, storyboardBlocks } from "./storyboard-table";
 import type { AskAboutShot } from "./storyboard-view";
 
 const iconClass = "max-md:size-11 pointer-coarse:size-11";
 
-export const ReplyQuote = memo(function ReplyQuote({
-  text,
-  drama,
-}: {
-  text: string;
-  drama?: boolean;
-}) {
-  const script = readScreenplay(text);
+export const ReplyQuote = memo(function ReplyQuote({ text }: { text: string }) {
+  const value = readableReply(text);
+  const script = readScreenplay(value);
   if (script)
     return (
       <span>
@@ -37,9 +32,20 @@ export const ReplyQuote = memo(function ReplyQuote({
           : script.scenes.length + " 场"}
       </span>
     );
-  const value = drama ? readableReply(text) : text;
-  const board = readStoryboardTable(value);
-  if (board) return <span>分镜 · {board.shots.length} 镜</span>;
+  if (value.includes("|") && /镜号|镜头|分镜/u.test(value)) {
+    const boards = storyboardBlocks(value);
+    const total = boards.reduce((sum, board) => sum + board.shots.length, 0);
+    if (boards.length > 1)
+      return (
+        <span>
+          分镜 · {boards.length} 组 · {total} 镜
+        </span>
+      );
+    if (total) return <span>分镜 · {total} 镜</span>;
+  } else if (!value.includes("|")) {
+    const board = readStoryboardTable(value);
+    if (board) return <span>分镜 · {board.shots.length} 镜</span>;
+  }
   return markdownQuote(value);
 });
 
@@ -56,7 +62,15 @@ type Actions = {
   showAttribution: boolean;
 };
 
-function ReplyActions({ text, actions }: { text: string; actions: Actions }) {
+function ReplyActions({
+  text,
+  actions,
+  incomplete,
+}: {
+  text: string;
+  actions: Actions;
+  incomplete: boolean;
+}) {
   const [copyState, setCopyState] = useState<"idle" | "copied" | "error">(
     "idle",
   );
@@ -74,6 +88,7 @@ function ReplyActions({ text, actions }: { text: string; actions: Actions }) {
     }
   }
   const { onUseReply, onDraftProjectMemory } = actions;
+  const copyLabel = incomplete ? "复制未完回复" : "复制回复";
   return (
     <>
       {actions.truncated && (
@@ -94,8 +109,8 @@ function ReplyActions({ text, actions }: { text: string; actions: Actions }) {
           variant="ghost"
           size="icon-sm"
           className={iconClass}
-          aria-label="复制回复"
-          title="复制回复"
+          aria-label={copyLabel}
+          title={copyLabel}
           onClick={() => void copy()}
         >
           {copyState === "copied" ? <Check /> : <Copy />}
@@ -112,7 +127,7 @@ function ReplyActions({ text, actions }: { text: string; actions: Actions }) {
           <Quote />
         </Button>
         {actions.retry}
-        {text.trim() && (onUseReply || onDraftProjectMemory) ? (
+        {!incomplete && text.trim() && (onUseReply || onDraftProjectMemory) ? (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
@@ -140,13 +155,13 @@ function ReplyActions({ text, actions }: { text: string; actions: Actions }) {
             </DropdownMenuContent>
           </DropdownMenu>
         ) : null}
-        {actions.custom?.(text)}
+        {!incomplete && actions.custom?.(text)}
         {actions.showAttribution && (
           <span className="ms-2 text-xs">AI 生成</span>
         )}
         {copyState === "copied" && (
           <span role="status" className="sr-only">
-            已复制回复
+            {incomplete ? "已复制未完回复" : "已复制回复"}
           </span>
         )}
         {copyState === "error" && (
@@ -165,6 +180,7 @@ function ReplyActions({ text, actions }: { text: string; actions: Actions }) {
 export function ConversationReply({
   text,
   live,
+  incomplete = false,
   apply,
   nextInput,
   actions,
@@ -173,25 +189,39 @@ export function ConversationReply({
 }: {
   text: string;
   live: boolean;
+  incomplete?: boolean;
   apply?: (value: string) => void;
   nextInput?: string;
   actions?: Actions;
   body?: ReactNode;
   children?: ReactNode;
 }) {
+  const partial = incomplete || !!actions?.truncated;
+  const hasActions = !!actions;
+  const actionText = useMemo(
+    () => (hasActions ? readableReply(text) : ""),
+    [hasActions, text],
+  );
   return (
     <article className="min-w-0" aria-busy={live || undefined}>
       {body ?? (
         <StudioReply
           text={text}
           live={live}
+          incomplete={partial}
           apply={apply}
           onAsk={actions?.onAskShot}
           nextInput={nextInput}
         />
       )}
       {children}
-      {actions && <ReplyActions text={readableReply(text)} actions={actions} />}
+      {actions && (
+        <ReplyActions
+          text={actionText}
+          actions={actions}
+          incomplete={partial}
+        />
+      )}
     </article>
   );
 }

@@ -4,6 +4,7 @@ import {
   RunInputComposer,
   appendConversationDraft,
 } from "./run-input-composer";
+import { ContextRing } from "./context-ring";
 import { mediaBinding } from "@/components/generation/reference-source";
 import { readProjectMediaPreview } from "@/components/media/project-preview";
 import { useSpaceSwitchGuard } from "@/components/spaces/space-switch-guard";
@@ -1006,8 +1007,9 @@ export function ConversationWorkspace({
                 <div
                   role="group"
                   aria-label="本轮操作"
-                  className="flex items-center justify-end gap-3 py-2"
+                  className="@container/composer flex flex-wrap items-center justify-end gap-3 py-2"
                 >
+                  <ContextRing run={currentRun} models={c.models} />
                   <Button
                     variant="outline"
                     className="max-md:min-h-11 pointer-coarse:min-h-11"

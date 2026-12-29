@@ -6,6 +6,7 @@ import type {
 import {AgentError, type AgentErrorCode} from '@/common/errors/agent.errors.js';
 import type {HttpClientService} from '@/infrastructure/http/http-client.service.js';
 import type {GatewaySettlementStatus} from '@/modules/gateway/dispatch-status.types.js';
+import {piAnswerUsage} from '@/modules/gateway/usage-normalizer.service.js';
 import type {
   GatewayEmbeddingInput,
   GatewayEmbeddingResult,
@@ -126,12 +127,6 @@ function buildPiAssistantMessage(params: {
       arguments: tc.input as ToolCall['arguments'],
     });
   }
-  const nonCachedInput = Math.max(
-    0,
-    params.usage.inputTokens -
-      params.usage.cachedInputTokens -
-      params.usage.cacheWriteTokens,
-  );
   return {
     role: 'assistant',
     api: 'glowloom-gateway',
@@ -141,17 +136,7 @@ function buildPiAssistantMessage(params: {
     content,
     stopReason: mapFinishReasonToPiStopReason(params.finishReason),
     timestamp: Date.now(),
-    usage: {
-      input: nonCachedInput,
-      output: params.usage.outputTokens,
-      cacheRead: params.usage.cachedInputTokens,
-      cacheWrite: params.usage.cacheWriteTokens,
-      ...(params.usage.reasoningTokens > 0
-        ? {reasoning: params.usage.reasoningTokens}
-        : {}),
-      totalTokens: params.usage.totalTokens,
-      cost: {input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0},
-    },
+    usage: piAnswerUsage(params.usage),
   };
 }
 

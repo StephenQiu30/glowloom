@@ -107,6 +107,13 @@ try {
   await send("给一款琥珀色香水设计五秒的日落海边广告，用两个镜头。");
   await button("思考").click();
   await label("思考中").waitFor();
+  const estimate = button("本次预计输入 0.41%");
+  await estimate.focus();
+  await page.keyboard.press("Enter");
+  const meter = page.getByRole("meter", { name: "上下文输入预算" });
+  assert.equal(await meter.getAttribute("aria-valuenow"), "4211");
+  await page.keyboard.press("Escape");
+  await expectFocus(estimate);
   assert.equal(await label("思考中").count(), 1);
   await button("工具").click();
   await button("正在处理 2 项任务").click();
@@ -122,6 +129,16 @@ try {
   for (const width of [320, 375, 481, 768]) {
     await page.setViewportSize({ width, height: 790 });
     await assertFits();
+    await estimate.click();
+    const popup = page.getByRole("dialog", { name: "上下文用量" });
+    await popup.waitFor();
+    const rect = await popup.boundingBox();
+    assert.ok(
+      rect && rect.x >= 0 && rect.x + rect.width <= width && rect.y >= 0,
+      "Usage details fit at " + width,
+    );
+    await page.keyboard.press("Escape");
+    await popup.waitFor({ state: "hidden" });
   }
   await field("调整内容").fill("先听到海浪声，瓶身留到第二镜再出现。");
   await button("发送调整").click();
@@ -131,6 +148,15 @@ try {
   await label("让观众先听见潮声，再看见香水。").waitFor();
   await button("完成").click();
   await page.getByText(/夕阳刚好落在瓶盖边缘/).waitFor();
+  const measured = button("上次回答输入 0.38%");
+  await measured.click();
+  assert.equal(await meter.getAttribute("aria-valuenow"), "3939");
+  assert.equal(await meter.getAttribute("aria-valuemax"), "1038336");
+  await label("未带入历史问答").waitFor();
+  await page.keyboard.press("Escape");
+  console.log(
+    "Verified the streamed estimate, final input, desktop keyboard and narrow-screen details.",
+  );
   assert.equal(await label("让观众先听见潮声，再看见香水。").count(), 1);
   const board = page.getByRole("region", { name: "分镜表" });
   await board.getByText("5 秒", { exact: true }).waitFor();
@@ -192,6 +218,9 @@ try {
   await button("工具").click();
   await button("正在处理 2 项任务").waitFor();
   await button("工具失败").click();
+  await measured.click();
+  await label("带入 1 轮问答").waitFor();
+  await page.keyboard.press("Escape");
   await button("回复完成 · 1 次工具调用失败").click();
   await page.getByText(/查询可用模型 · 1 次未完成/).waitFor();
   console.log(
@@ -202,6 +231,9 @@ try {
   await button("失败").click();
   const retry = button("重新生成").last();
   await label("回复失败").last().waitFor();
+  await button("本次用量未知").click();
+  await page.getByText(/上次成功回答输入 0.38%/).waitFor();
+  await page.keyboard.press("Escape");
   await Promise.all([openStream(), retry.click()]);
   await button("思考").click();
   await label("思考中").waitFor();
@@ -210,6 +242,15 @@ try {
   assert.equal(await label("思考中").count(), 0);
   assert.equal(await page.getByText(/夕阳刚好落在瓶盖边缘/).count(), 3);
   console.log("Verified retry starts a fresh run.");
+  await page.goto(fixture + "?journey&history&theme=dark");
+  await measured.click();
+  await label("带入 1 轮问答").waitFor();
+  assert.equal(await meter.getAttribute("aria-valuenow"), "3939");
+  assert.equal(await estimate.count(), 0);
+  await page.keyboard.press("Escape");
+  console.log(
+    "Verified that a fresh history load retains final input and context coverage.",
+  );
 
   await page.setViewportSize({ width: 1068, height: 820 });
   await page.goto(fixture + "?mixed");
@@ -218,6 +259,34 @@ try {
   const comparison = page.getByRole("table").filter({ hasText: "英文旁白" });
   await comparison.getByRole("columnheader", { name: "英文旁白" }).waitFor();
   assert.equal(await comparison.getByRole("cell").count(), 8);
+  assert.equal(
+    await comparison
+      .locator("strong")
+      .getByText("“晚风”", { exact: true })
+      .count(),
+    1,
+  );
+  assert.equal(await board.count(), 2);
+  assert.equal(await button("车票").count(), 0);
+  assert.match(await page.locator("pre code").innerText(), /studio-ui/);
+  const info = page.getByRole("link", { name: "拍摄说明" });
+  assert.equal(await info.getAttribute("href"), "https://example.org/shoot");
+  await board.first().getByRole("button", { name: "查看分镜 01" }).click();
+  await page
+    .getByRole("dialog")
+    .getByText(/阳光映在海浪上/)
+    .waitFor();
+  await page.keyboard.press("Escape");
+  await board.last().getByRole("button", { name: "查看分镜 01" }).click();
+  await page
+    .getByRole("dialog")
+    .getByText(/轻纱绕过瓶口/)
+    .waitFor();
+  await page.keyboard.press("Escape");
+  await comparison.scrollIntoViewIfNeeded();
+  console.log(
+    "Verified CJK emphasis, reference links, two interactive boards and an inert fenced example.",
+  );
   const tableLayout = () =>
     comparison.evaluate((table) => {
       const viewport = table.parentElement;

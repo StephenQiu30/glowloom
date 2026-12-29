@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/assistant-ui/elements/composer";
 import type { ConversationController } from "./use-conversation";
 import { inputAttempt } from "./conversation-live";
+import { ContextRing } from "./context-ring";
 
 export function appendConversationDraft(
   c: ConversationController,
@@ -224,7 +225,7 @@ export function RunInputComposer({
     <ComposerBar
       role="group"
       aria-label="运行中输入"
-      className="conversation-composer min-w-0 text-left"
+      className="conversation-composer @container/composer min-w-0 text-left"
     >
       <Textarea
         ref={editor}
@@ -255,7 +256,7 @@ export function RunInputComposer({
           {tooLong ? "每次最多输入 4000 个字符" : error}
         </p>
       )}
-      <ComposerToolbar>
+      <ComposerToolbar className="flex-wrap">
         <ToggleGroup
           type="single"
           aria-label="补充方式"
@@ -288,6 +289,7 @@ export function RunInputComposer({
           </ToggleGroupItem>
         </ToggleGroup>
         <ComposerActions className="ml-auto">
+          <ContextRing run={run} models={c.models} />
           {(!!text || sending) && (
             <ComposerSend
               streaming={false}

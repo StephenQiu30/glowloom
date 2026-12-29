@@ -11,6 +11,12 @@ import {
   type NestFastifyApplication,
 } from '@nestjs/platform-fastify';
 import {AppModule} from '@/app.module.js';
+import {
+  piStepIdentity,
+  runIdentifier,
+} from '@/infrastructure/identity/run-identifier.helper.js';
+import {studioAssignment} from '@/modules/agent/studio-specialist.helper.js';
+import {ContextMemoryRepository} from '@/modules/context/context-memory.repository.js';
 import {createPrismaDatabaseBundle} from '@/infrastructure/prisma/prisma.service.js';
 import {createAgentLogger} from '@/infrastructure/observability/agent-logger.factory.js';
 import {PromptRegistry} from '@/infrastructure/observability/prompt-registry.service.js';
@@ -31,7 +37,100 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
   let app: NestFastifyApplication;
   let base: string;
   const modelInputs: string[] = [];
+  let canReadStudio = true;
+  const episode = {
+    version_id: randomUUID(),
+    revision: 'a'.repeat(64),
+    episode_no: 60,
+    episode_id: randomUUID(),
+    body: '本集唯一原文：姐姐和弟弟在山顶放纸风车。',
+  };
+  const otherEpisode = {
+    ...episode,
+    episode_no: 59,
+    episode_id: randomUUID(),
+    body: '第 59 集，海边的航标灯亮了。',
+  };
+  const progress = {scenes: 0, verified: 0, failed: 0, unassigned: 0};
+  const studio = {
+    canvas_id: null,
+    script_available: true,
+    has_more: false,
+    operations: [],
+    script: {
+      ...progress,
+      version_id: episode.version_id,
+      revision: episode.revision,
+      episodes: 60,
+      missing_structures: 1,
+      pending: 0,
+      complete: false,
+    },
+    episode_progress: [
+      {
+        ...progress,
+        episode_no: 60,
+        episode_id: episode.episode_id,
+        structured: false,
+      },
+    ],
+  };
+  const studioTool = {
+    name: 'studio_status',
+    inputSchema: {type: 'object'},
+    _meta: {
+      effect: 'read',
+      'glowloom.dev/capability': {
+        capability_id: 'studio_status',
+        contract_version: 'v1',
+        effect: 'read',
+        replay: 'safe',
+      },
+    },
+  };
   const mock = createServer(async (request, response) => {
+    if (request.url === '/internal/agent-mcp') {
+      if (request.method !== 'POST') {
+        response.writeHead(405).end();
+        return;
+      }
+      const chunks: Buffer[] = [];
+      for await (const chunk of request) chunks.push(chunk);
+      const {method, id, params} = JSON.parse(Buffer.concat(chunks).toString());
+      if (id === undefined) {
+        response.writeHead(202).end();
+        return;
+      }
+      const result =
+        method === 'initialize'
+          ? {
+              protocolVersion: params.protocolVersion,
+              serverInfo: {name: 'owner', version: '1'},
+              capabilities: {tools: {}},
+            }
+          : method === 'tools/list'
+            ? {tools: canReadStudio ? [studioTool] : []}
+            : {
+                content: [
+                  {
+                    type: 'text',
+                    text: JSON.stringify({
+                      status: 'completed',
+                      result:
+                        params.arguments?.read_episode === 59
+                          ? otherEpisode
+                          : params.arguments?.read_episode
+                            ? episode
+                            : studio,
+                    }),
+                  },
+                ],
+              };
+      response
+        .writeHead(200, {'Content-Type': 'application/json'})
+        .end(JSON.stringify({id, jsonrpc: '2.0', result}));
+      return;
+    }
     if (request.url !== '/api/ai/chat/completions') {
       response.writeHead(404).end();
       return;
@@ -159,6 +258,7 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         recoveryPollMs: 5000,
       });
     service = createService();
+    service.attachContextMemory(new ContextMemoryRepository(db.db));
     app = await NestFactory.create<NestFastifyApplication>(
       AppModule.register({
         service,
@@ -179,22 +279,20 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
       await new Promise<void>(resolve => mock.close(() => resolve()));
   });
 
-  it('continues from a direct creation through two Pi turns, a duplicate send and a session reload', async () => {
-    const owner = identity(),
-      operationId = randomUUID();
-    const session = await service.attachOperation({
-      identity: owner,
-      operationId,
-      creationType: 'image',
-      acceptedAt: '2025-12-26T00:00:00.000Z',
-      title: '纸风车',
-    });
-    const start = async (goal: string, expected: number) => {
+  const sendTo =
+    (owner: ReturnType<typeof identity>, session: {id: string}) =>
+    async (
+      goal: string,
+      expected: number,
+      manifest: Record<string, unknown> = {},
+      retryOf?: string,
+    ) => {
       const body = JSON.stringify({
         ...wire(owner),
         request_id: randomUUID(),
         goal,
-        manifest: {},
+        manifest,
+        ...(retryOf ? {retry_of_run_id: retryOf} : {}),
         input: {schema_version: 1, plain_text: goal, media_pins: []},
         expected_execution_revision: expected,
       });
@@ -222,6 +320,229 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
       );
       return service.getRun(owner, receipt.root_run_id);
     };
+  it('sends the previous public question and answer once to the same local episode reader', async () => {
+    const owner = identity();
+    const session = await draft(owner);
+    const start = sendTo(owner, session);
+    const before = modelInputs.length;
+    const firstGoal =
+      '解析剧本第 60 集，按风车顺序梳理剧情。只给分析，不生成媒体。';
+    const first = await start(firstGoal, 0, {
+      studio_context: {episode_id: episode.episode_id},
+    });
+    const second = await start(
+      '有哪些人物呢，人物之前的关系是什么呢',
+      first.state.execution_revision,
+    );
+    expect(modelInputs).toHaveLength(before + 2);
+    for (const [turn, run] of [first, second].entries()) {
+      expect(
+        run.events.find(e => e.event_type === 'delegation.started')?.payload,
+      ).toMatchObject({
+        expert_id: 'studio-script',
+        step_id: 'episode:60',
+      });
+      const usage = run.events.filter(e => e.event_type === 'context.usage');
+      expect(usage).toHaveLength(2);
+      expect(usage[1]?.payload).toMatchObject({
+        source: 'provider_usage',
+        phase: 'answer',
+        history_turns: turn,
+        input_tokens: 30,
+        output_tokens: 20,
+        context_id: usage[0]?.payload.context_id,
+      });
+    }
+    const sent = modelInputs.at(-1)!;
+    expect(sent.split(firstGoal)).toHaveLength(2);
+    expect(sent.split('逆光下，纸风车缓慢转动。')).toHaveLength(2);
+    expect(sent.split(episode.body)).toHaveLength(2);
+    expect((await service.getSession(owner, session.id)).run?.events).toEqual(
+      second.events,
+    );
+  }, 25000);
+  it('regenerates against the original parent without carrying answers from the superseded branch', async () => {
+    const owner = identity();
+    const start = sendTo(owner, await draft(owner));
+    const first = await start('解析剧本第 60 集，按蓝风车顺序。', 0, {
+      studio_context: {episode_id: episode.episode_id},
+    });
+    const question = '人物关系呢？以贝壳为标题。';
+    const second = await start(question, first.state.execution_revision);
+    const third = await start(
+      '按银杏叶顺序列出角色出场。',
+      second.state.execution_revision,
+    );
+    const retry = await start(
+      question,
+      third.state.execution_revision,
+      {},
+      second.root_run_id,
+    );
+    const sent = modelInputs.at(-1)!;
+    expect(sent).toContain('蓝风车');
+    expect(sent.split('贝壳')).toHaveLength(2);
+    expect(sent.split('逆光下，纸风车缓慢转动。')).toHaveLength(2);
+    expect(sent).not.toContain('银杏叶');
+    expect(
+      retry.events.filter(e => e.event_type === 'context.usage').at(-1)
+        ?.payload,
+    ).toMatchObject({history_turns: 1, episode_verified: true});
+  }, 25000);
+  it('retains the verified selection after a numbered question and rejects a superseded script version', async () => {
+    const owner = identity();
+    const session = await draft(owner);
+    const start = sendTo(owner, session);
+    const first = await start('解析剧本第 60 集，按纸风车顺序梳理。', 0, {
+      studio_context: {episode_id: episode.episode_id},
+    });
+    // Explicit numbers intentionally clear inherited selections on admission.
+    const numbered = await start(
+      '第 60 集的人物关系呢？用银杏叶作小标题。',
+      first.state.execution_revision,
+    );
+    expect(modelInputs.at(-1)).toContain('按纸风车顺序');
+    const third = await start(
+      '后者的动机是什么？',
+      numbered.state.execution_revision,
+    );
+    expect(
+      third.events.filter(e => e.event_type === 'context.usage').at(-1)
+        ?.payload,
+    ).toMatchObject({
+      episode_verified: true,
+      history_turns: 2,
+    });
+    const sent = modelInputs.at(-1)!;
+    expect(sent.split('银杏叶')).toHaveLength(2);
+    expect(sent.split(episode.body)).toHaveLength(2);
+    const original = episode.version_id;
+    try {
+      studio.script.version_id = episode.version_id = randomUUID();
+      const changed = await start(
+        '还有哪些人物呢？',
+        third.state.execution_revision,
+      );
+      expect(modelInputs.at(-1)).not.toMatch(/按纸风车顺序|银杏叶|后者的动机/);
+      expect(
+        changed.events.filter(e => e.event_type === 'context.usage').at(-1)
+          ?.payload,
+      ).toMatchObject({
+        episode_verified: true,
+        history_turns: 0,
+      });
+    } finally {
+      studio.script.version_id = episode.version_id = original;
+    }
+  }, 25000);
+  it('does not use a former answer in place of revoked studio access or replay the failed read', async () => {
+    const owner = identity();
+    const start = sendTo(owner, await draft(owner));
+    const first = await start('解析剧本第 60 集，按纸风车顺序梳理。', 0, {
+      studio_context: {episode_id: episode.episode_id},
+    });
+    let revision: number;
+    try {
+      canReadStudio = false;
+      const revoked = await start(
+        '有哪些人物呢？请按字母排序。',
+        first.state.execution_revision,
+      );
+      revision = revoked.state.execution_revision;
+      expect(modelInputs.at(-1)).toContain('无法核实');
+      expect(modelInputs.at(-1)).not.toMatch(
+        /按纸风车顺序|逆光下，纸风车|山顶放纸风车/,
+      );
+    } finally {
+      canReadStudio = true;
+    }
+    const restored = await start('那她呢？', revision);
+    expect(modelInputs.at(-1)).toContain(episode.body);
+    expect(modelInputs.at(-1)).toContain('按纸风车顺序');
+    expect(modelInputs.at(-1)).not.toContain('请按字母排序');
+    expect(
+      restored.events.filter(e => e.event_type === 'context.usage').at(-1)
+        ?.payload,
+    ).toMatchObject({
+      history_turns: 1,
+      episode_verified: true,
+    });
+  }, 25000);
+  it('rechecks episode dialogue even when a formatting follow-up has no script keywords', async () => {
+    const owner = identity();
+    const start = sendTo(owner, await draft(owner));
+    const first = await start('解析剧本第 60 集，按照纸风车顺序。', 0, {
+      studio_context: {episode_id: episode.episode_id},
+    });
+    const reformatted = await start(
+      '请把上面那段整理成一张表。',
+      first.state.execution_revision,
+    );
+    expect(modelInputs.at(-1)).toContain('按照纸风车顺序');
+    expect(modelInputs.at(-1)).toContain('逆光下，纸风车');
+    expect(modelInputs.at(-1)).not.toContain(episode.body);
+    expect(
+      reformatted.events.filter(e => e.event_type === 'context.usage').at(-1)
+        ?.payload,
+    ).toMatchObject({history_turns: 1});
+    try {
+      canReadStudio = false;
+      const denied = await start(
+        '再精简一点。',
+        reformatted.state.execution_revision,
+      );
+      expect(modelInputs.at(-1)).not.toMatch(
+        /按照纸风车顺序|逆光下，纸风车|上面那段|山顶放纸风车/,
+      );
+      expect(
+        denied.events.filter(e => e.event_type === 'context.usage').at(-1)
+          ?.payload,
+      ).toMatchObject({history_turns: 0});
+    } finally {
+      canReadStudio = true;
+    }
+  }, 25000);
+  it('does not carry dialogue across episodes or fall back to old answers when the selected source is stale', async () => {
+    const owner = identity();
+    const start = sendTo(owner, await draft(owner));
+    const first = await start('解析剧本第 60 集，按纸风车顺序梳理。', 0, {
+      studio_context: {episode_id: episode.episode_id},
+    });
+    const next = await start(
+      '解析剧本第 59 集，按地点分类。',
+      first.state.execution_revision,
+      {studio_context: {episode_id: otherEpisode.episode_id}},
+    );
+    const switched = modelInputs.at(-1)!;
+    expect(switched).toContain(otherEpisode.body);
+    expect(switched).not.toMatch(/按纸风车顺序|逆光下，纸风车/);
+    expect(
+      next.events.filter(e => e.event_type === 'context.usage').at(-1)?.payload,
+    ).toMatchObject({
+      history_turns: 0,
+      episode_verified: true,
+    });
+    // The receipt for 59 does not belong to this newly selected episode.
+    await start(
+      '解析剧本第 59 集，人物关系呢？',
+      next.state.execution_revision,
+      {studio_context: {episode_id: episode.episode_id}},
+    );
+    const stale = modelInputs.at(-1)!;
+    expect(stale).toContain('无法核实');
+    expect(stale).not.toMatch(/按纸风车顺序|按地点分类|逆光下，纸风车|航标灯/);
+  }, 25000);
+  it('continues from a direct creation through two Pi turns, a duplicate send and a session reload', async () => {
+    const owner = identity(),
+      operationId = randomUUID();
+    const session = await service.attachOperation({
+      identity: owner,
+      operationId,
+      creationType: 'image',
+      acceptedAt: '2025-12-26T00:00:00.000Z',
+      title: '纸风车',
+    });
+    const start = sendTo(owner, session);
     const first = await start('请写风车的第一镜，只输出一句话。', 0);
     const assistant = first.messages_page.items.find(
       part => part.kind === 'assistant',
@@ -240,6 +561,25 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
     expect(modelInputs.at(-1)).toContain('第一镜');
     const visible = await service.getSession(owner, session.id);
     expect(visible.run?.root_run_id).toBe(second.root_run_id);
+    for (const [turn, snapshot] of [first, second].entries()) {
+      const usage = snapshot.events.filter(
+        e => e.event_type === 'context.usage',
+      );
+      expect(usage).toHaveLength(2);
+      expect(usage[0]?.payload).toMatchObject({
+        source: 'estimate',
+        phase: 'assembled',
+      });
+      expect(usage[1]?.payload).toMatchObject({
+        source: 'provider_usage',
+        phase: 'answer',
+        context_id: usage[0]?.payload.context_id,
+        history_turns: turn,
+        input_tokens: 30,
+        output_tokens: 20,
+      });
+    }
+    expect(visible.run?.events).toEqual(second.events);
     const page = await service.listRuns(owner, session.id, 20, undefined, true);
     expect(page.timeline?.map(item => item.id)).toEqual([
       operationId,
@@ -248,6 +588,140 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
     ]);
     expect(page.items).toHaveLength(2);
   }, 25000);
+
+  it('projects only an unambiguous final reader receipt on reload without changing stored events', async () => {
+    const owner = identity();
+    const session = await draft(owner);
+    const {id: runId} = await seedRun(session.id, 1);
+    const modelKey = 'test/reader';
+    await db.db.serviceRun.update({
+      where: {id: runId},
+      data: {manifest: {model_key: modelKey}},
+    });
+    const {id, role, stepId, delegationId} = studioAssignment(
+      runId,
+      'script',
+      60,
+    );
+    const assignment = {
+      expert_id: id,
+      role,
+      step_id: stepId!,
+      delegation_id: delegationId,
+    };
+    const estimate = {
+      estimated_input_tokens: 4211,
+      available_input_tokens: 1038336,
+    };
+    await db.db.serviceRunEvent.createMany({
+      data: [
+        {runId, seq: 1n, eventType: 'context.usage', payload: estimate},
+        {runId, seq: 2n, eventType: 'delegation.started', payload: assignment},
+        {
+          runId,
+          seq: 3n,
+          eventType: 'delegation.completed',
+          payload: {...assignment, status: 'completed', is_error: false},
+        },
+      ],
+    });
+    const usage = async () =>
+      (await service.getRun(owner, runId)).events.find(
+        e => e.event_type === 'context.usage',
+      )?.payload;
+    expect(await usage()).toEqual(estimate);
+    const {requestLabel, idempotencyKey} = piStepIdentity(runId, 1, {
+      delegationId,
+    });
+    const attemptId = randomUUID();
+    const dispatch = {
+      ...owner,
+      runId,
+      modelKey,
+      protocol: 'stream_text',
+      inputHash: 'b'.repeat(64),
+      status: 'succeeded',
+      requestId: runIdentifier(runId, requestLabel),
+      idempotencyKey,
+    };
+    const counts = {
+      source: 'provider_usage',
+      inputTokens: 3939,
+      outputTokens: 1010,
+      totalTokens: 4949,
+      cachedInputTokens: 400,
+      cacheWriteTokens: 0,
+    };
+    const created = await db.db.gatewayDispatch.create({
+      data: {
+        ...dispatch,
+        id: randomUUID(),
+        finalAttemptId: attemptId,
+        settlementStatus: 'settled',
+        attempts: {
+          create: {
+            id: attemptId,
+            attemptNo: 1,
+            channelId: randomUUID(),
+            providerId: 'local',
+            upstreamModelId: 'reader',
+            credentialVersion: 'fixture',
+            purchaseRevision: 0n,
+            status: 'succeeded',
+            finishReason: 'stop',
+            normalizedUsage: counts,
+          },
+        },
+      },
+    });
+    expect(await usage()).toEqual({
+      ...estimate,
+      source: 'provider_usage',
+      phase: 'answer',
+      input_tokens: 3939,
+      output_tokens: 1010,
+      cache_read_tokens: 400,
+    });
+    expect(
+      (await db.db.serviceRunEvent.findFirstOrThrow({where: {runId, seq: 1n}}))
+        .payload,
+    ).toEqual(estimate);
+    const where = {id: created.id};
+    await db.db.gatewayDispatch.update({where, data: {actorId: randomUUID()}});
+    expect(await usage()).toEqual(estimate);
+    await db.db.gatewayDispatch.update({
+      where,
+      data: {actorId: owner.actorId, finalAttemptId: randomUUID()},
+    });
+    expect(await usage()).toEqual(estimate);
+    await db.db.gatewayDispatch.update({
+      where,
+      data: {finalAttemptId: attemptId},
+    });
+    for (const invalid of [
+      {...counts, totalTokens: 4980},
+      {...counts, source: 'missing'},
+      {...counts, cachedInputTokens: 4000},
+    ]) {
+      await db.db.gatewayAttempt.update({
+        where: {id: attemptId},
+        data: {normalizedUsage: invalid},
+      });
+      expect(await usage()).toEqual(estimate);
+    }
+    await db.db.gatewayAttempt.update({
+      where: {id: attemptId},
+      data: {normalizedUsage: counts},
+    });
+    await db.db.gatewayDispatch.create({
+      data: {
+        ...dispatch,
+        id: randomUUID(),
+        idempotencyKey: idempotencyKey + '/other',
+      },
+    });
+    expect(await usage()).toEqual(estimate);
+  });
 
   it('links a verified receipt once and paginates it between real turns', async () => {
     const owner = identity(),

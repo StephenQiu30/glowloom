@@ -17,6 +17,8 @@ export interface PiSubAgentAssignment {
   id: string;
   delegationId: string;
   role: Exclude<PiAgentRole, 'producer'>;
+  /** Only the host can opt a direct local reader into recent public dialogue. */
+  historyPolicy?: 'conversation';
   stepId?: string;
   instructions?: string;
 }

@@ -181,6 +181,11 @@ export class RunRuntimeRepository {
       SELECT previous.accepted_revision revision,
         previous.created_at AS created, reply.replied,
         previous.manifest->>'model_key' AS model,
+        CASE WHEN audit.manifest ? 'verifiedEpisode'
+          THEN audit.manifest->'verifiedEpisode'->>'id'
+          ELSE previous.manifest->'studio_context'->>'episode_id'
+        END AS "episodeId",
+        audit.manifest->'verifiedEpisode'->>'version' AS "episodeVersion",
         left(coalesce(previous.input->>'plain_text',previous.goal),8192) goal,
         left(reply.content,16384) content,
         finished.payload->'pi_turns' AS transcript,
@@ -194,6 +199,7 @@ export class RunRuntimeRepository {
           WHERE q.run_id=previous.id AND q.event_type='run.input.queued'),'[]'::jsonb) AS inputs
       FROM branch b
       JOIN agent.service_runs previous ON previous.id=b.id
+      LEFT JOIN agent.context_manifests audit ON audit.run_id=previous.id AND audit.session_id=b.session_id
       JOIN agent.service_runs current ON current.id=${runId}::uuid
       LEFT JOIN agent.service_run_events finished ON finished.run_id=previous.id AND finished.event_type='run.completed'
       JOIN LATERAL (

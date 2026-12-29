@@ -1,3 +1,5 @@
+import { markdownBlocks } from "@/lib/markdown";
+
 // A table is a read-only presentation of the public reply. It never supplies
 // canvas identities, editor actions, URLs or generation parameters.
 export type ShotSummary = {
@@ -278,6 +280,28 @@ export function readStoryboardTable(text: string, live = false) {
     after: lines.slice(end).join("\n").trimStart(),
     shots,
   };
+}
+
+// Validate each original GFM table separately. The parser excludes quoted
+// examples and code and provides offsets even if several boards share a reply.
+export function storyboardBlocks(
+  text: string,
+  live = false,
+  nodes = markdownBlocks(text),
+) {
+  if (text.length > 65536) return [];
+  return nodes.flatMap((node) => {
+    const start = node.position?.start.offset;
+    const end = node.position?.end.offset;
+    if (node.type !== "table" || start === undefined || end === undefined)
+      return [];
+    const board = readStoryboardTable(
+      text.slice(start, end),
+      live && end === text.length,
+    );
+    if (!board || board.before || board.after) return [];
+    return [{ start, shots: board.shots }];
+  });
 }
 
 function seconds(raw?: string) {

@@ -1,4 +1,4 @@
-import {createHash, randomUUID} from 'node:crypto';
+import {randomUUID} from 'node:crypto';
 import type {StreamFn} from '@/modules/pi/pi-runtime.types.js';
 import {
   createAssistantMessageEventStream,
@@ -7,10 +7,15 @@ import {
   type AssistantMessage,
   type Model,
 } from '@earendil-works/pi-ai';
-import {runIdentifier} from '@/infrastructure/identity/run-identifier.helper.js';
+import {
+  piStepIdentity,
+  runIdentifier,
+} from '@/infrastructure/identity/run-identifier.helper.js';
 import {gatewayFailureMessage} from '@/modules/gateway/gateway-failure.helper.js';
+import {piAnswerUsage} from '@/modules/gateway/usage-normalizer.service.js';
 import type {
   GatewayDispatchIdentity,
+  GatewayNormalizedUsage,
   GatewayOrchestratorLike,
   GatewayToolSpec,
 } from '@/modules/gateway/gateway.types.js';
@@ -78,17 +83,6 @@ function pushOrchestratorError(
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-function deriveStepRequestId(
-  runId: string,
-  stepSeq: number,
-  scope: string,
-): string {
-  if (UUID_RE.test(runId)) {
-    return runIdentifier(runId, `pi:${scope}step:${stepSeq}`);
-  }
-  return randomUUID();
-}
-
 export function piModelFromKey(modelKey: string): Model<'glowloom-gateway'> {
   return {
     id: modelKey,
@@ -117,16 +111,6 @@ export function createOrchestratorStreamFn(
   binding: PiGatewayBinding,
 ): StreamFn {
   let stepSeq = 0;
-  const scope = binding.resumeId
-    ? 'resume:' + binding.resumeId + ':'
-    : binding.delegationId
-      ? 'delegate:' +
-        createHash('sha256')
-          .update(binding.delegationId)
-          .digest('hex')
-          .slice(0, 32) +
-        ':'
-      : '';
 
   return async (descriptor, transcript, options) => {
     const eventStream = createAssistantMessageEventStream();
@@ -158,8 +142,14 @@ export function createOrchestratorStreamFn(
         }),
       );
       const messages = transcript.messages.filter(m => m.role !== 'system');
-      const requestId = deriveStepRequestId(binding.runId, stepSeq, scope);
-      const idempotencyKey = `pi-run/${binding.runId}/${scope}step/${stepSeq}`;
+      const {requestLabel, idempotencyKey} = piStepIdentity(
+        binding.runId,
+        stepSeq,
+        binding,
+      );
+      const requestId = UUID_RE.test(binding.runId)
+        ? runIdentifier(binding.runId, requestLabel)
+        : randomUUID();
 
       commonInput = {
         onAssistantMessage: message => {
@@ -206,6 +196,7 @@ export function createOrchestratorStreamFn(
     void (async () => {
       try {
         let finish: string | undefined;
+        let receipt: GatewayNormalizedUsage | undefined;
         if (binding.streaming) {
           armTimer();
           for await (const frame of orchestrator.streamText({
@@ -221,10 +212,15 @@ export function createOrchestratorStreamFn(
               throw new Error(
                 frame.errorMessage || frame.errorCode || 'Gateway stream error',
               );
-            if (frame.frameType === 'finish') finish = frame.finishReason;
+            if (frame.frameType === 'finish') {
+              finish = frame.finishReason;
+              receipt = frame.usage;
+            }
           }
         } else {
-          finish = (await orchestrator.generateText(commonInput)).finishReason;
+          const result = await orchestrator.generateText(commonInput);
+          finish = result.finishReason;
+          receipt = result.usage;
         }
         requestSignal.throwIfAborted();
         const message = nativeMessage;
@@ -255,7 +251,14 @@ export function createOrchestratorStreamFn(
               new Set(calls.map(call => call.id)).size !== calls.length))
         )
           throw new Error('Model tool arguments are incomplete or ambiguous');
-        eventStream.push({type: 'done', reason, message});
+        eventStream.push({
+          type: 'done',
+          reason,
+          message: {
+            ...message,
+            usage: piAnswerUsage(receipt, message.usage.cost),
+          },
+        });
       } catch (error: unknown) {
         pushOrchestratorError(eventStream, descriptor, error, requestSignal);
       } finally {

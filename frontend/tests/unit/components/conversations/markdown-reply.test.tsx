@@ -153,3 +153,191 @@ it("only offers to copy completed fenced code and keeps reply copy lossless", as
     else Reflect.deleteProperty(navigator, "clipboard");
   }
 });
+
+it.each([
+  ["**夜景（外）。**镜头推进", "夜景（外）。镜头推进", "夜景（外）。"],
+  ["她说**“不要走”**然后转身", "她说“不要走”然后转身", "“不要走”"],
+  ["用**第 2 集（夜）**接上。", "用第 2 集（夜）接上。", "第 2 集（夜）"],
+  ["**第 2 集**开场", "第 2 集开场", "第 2 集"],
+  ["引用：~~“旧片”~~已撤下", "引用：“旧片”已撤下", "“旧片”"],
+])(
+  "checks display, finite stream and quotation for %s",
+  (input, summary, mark) => {
+    const view = render(<ConversationReply text="" live />);
+    for (let index = 1; index <= input.length; index++) {
+      view.rerender(<ConversationReply text={input.slice(0, index)} live />);
+      expect(view.container.querySelector("img,script")).toBeNull();
+    }
+    expect(view.container.textContent).toBe(summary);
+    expect(view.container.querySelector("strong,del")?.textContent).toBe(mark);
+    view.rerender(<ConversationReply text={input} live={false} />);
+    expect(view.container.textContent).toBe(summary);
+    view.rerender(<ReplyQuote text={input} />);
+    expect(view.container.textContent).toBe(summary);
+  },
+);
+it.each([
+  ["访问 https://example.org/script。继续核对", "https://example.org/script"],
+  ["https://example.org/path，稍后。", "https://example.org/path"],
+  ["https://example.org/中文/剧本。", "https://example.org/中文/剧本"],
+  [
+    "[原文](https://example.org/中文) 与 " +
+      String.fromCharCode(96) +
+      "**原样。**显示" +
+      String.fromCharCode(96),
+    "https://example.org/中文",
+  ],
+])(
+  "limits bare links and preserves explicit destinations %s",
+  (input, href) => {
+    const view = render(<ConversationReply text={input} live={false} />);
+    expect(screen.getByRole("link").getAttribute("href")).toBe(
+      new URL(href).href,
+    );
+    if (input.includes("原样"))
+      expect(view.container.querySelector("code")?.textContent).toBe(
+        "**原样。**显示",
+      );
+  },
+);
+it("continues to block unsafe URLs and remote image rendering", () => {
+  const view = render(
+    <ConversationReply
+      text="![图注](https://example.org/i.png) [测试](javascript:alert(1))"
+      live={false}
+    />,
+  );
+  expect(view.container.querySelector("a, img, script")).toBeNull();
+  expect(view.container.textContent).toBe("图注 测试");
+});
+it("restores the same table after a stream cut anywhere in the row", () => {
+  const input =
+    "| 人物 | 关系 |\n| --- | --- |\n| **小李（弟）。**上场 | 兄弟\\|朋友<br>访问 https://example.org/script。继续核对 |";
+  const view = render(<ConversationReply text="" live />);
+  for (let index = 1; index <= input.length; index++)
+    view.rerender(<ConversationReply text={input.slice(0, index)} live />);
+  const table = screen.getByRole("table");
+  expect(table.querySelector("strong")?.textContent).toBe("小李（弟）。");
+  expect(table.querySelector("br")).toBeTruthy();
+  expect(table.textContent).toContain("兄弟|朋友");
+  expect(screen.getByRole("link").getAttribute("href")).toBe(
+    "https://example.org/script",
+  );
+  view.rerender(<ConversationReply text={input} live={false} />);
+  expect(screen.getByRole("table")).toBe(table);
+  const expected = table.innerHTML;
+  view.unmount();
+  render(<ConversationReply text={input} live={false} />);
+  expect(screen.getByRole("table").innerHTML).toBe(expected);
+});
+
+it("keeps a scrolled table and the selected option when a stream adds interactive blocks", () => {
+  const form =
+    '```studio-ui\n{"component":"Choice","label":"道具","options":["红伞","车票"]}\n```';
+  const board = "| 镜号 | 景别 | 画面 |\n|---|---|---|\n| 01 | 特写 | 纸船 |";
+  const view = render(<ConversationReply text={cast} live />);
+  const table = screen.getByRole("table");
+  const scroller = table.parentElement!;
+  scroller.scrollLeft = 140;
+  view.rerender(<ConversationReply text={cast + "\n\n" + form} live />);
+  expect(screen.getByRole("table")).toBe(table);
+  const option = screen.getByRole("button", { name: "红伞" });
+  fireEvent.click(option);
+  const text = [cast, form, board, "尾声"].join("\n\n");
+  view.rerender(<ConversationReply text={text} live />);
+  expect(screen.getByRole("region", { name: "分镜表" })).toBeTruthy();
+  view.rerender(
+    <ConversationReply text={text} live={false} apply={() => {}} />,
+  );
+  expect(screen.getByRole("table").parentElement).toBe(scroller);
+  expect(scroller.scrollLeft).toBe(140);
+  expect(screen.getByRole("button", { name: "红伞" })).toBe(option);
+  expect(option.getAttribute("aria-pressed")).toBe("true");
+});
+
+it("recognizes separate top-level boards inside one document, preserving code, links and footnotes", () => {
+  const board = "| 镜号 | 景别 | 画面 |\n|---|---|---|\n| 01 | 特写 | 纸船 |";
+  const source = [
+    "[资料][ref] 和注释[^1]",
+    board,
+    "````md\n" + board + "\n```studio-ui\n{}\n```\n````",
+    board.replace("纸船", "落叶"),
+    "> " + board.replaceAll("\n", "\n> "),
+    "[ref]: https://example.org/story",
+    "[^1]: 注释详情",
+  ].join("\n\n");
+  const view = render(<ConversationReply text={source} live={false} />);
+  const boards = screen.getAllByRole("region", { name: "分镜表" });
+  expect(boards).toHaveLength(2);
+  expect(boards[0].textContent).toContain("纸船");
+  expect(boards[1].textContent).toContain("落叶");
+  expect(view.container.querySelector("pre code")?.textContent).toContain(
+    "```studio-ui",
+  );
+  expect(view.container.querySelector("blockquote table")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "资料" }).getAttribute("href")).toBe(
+    "https://example.org/story",
+  );
+  expect(view.container.textContent).toContain("注释详情");
+  view.rerender(<ReplyQuote text={source} />);
+  expect(view.container.textContent).toBe("分镜 · 2 组 · 2 镜");
+});
+it("preserves references across a real studio form without making a nested example actionable", () => {
+  const form =
+    '```studio-ui\n{"component":"Choice","label":"道具","options":["红伞","钥匙"]}\n```';
+  const text = [
+    "[场景][ref]",
+    "~~~md\n" + form + "\n~~~",
+    form,
+    "[ref]: https://example.org/scene",
+  ].join("\n\n");
+  const view = render(
+    <ConversationReply text={text} apply={() => {}} live={false} />,
+  );
+  expect(screen.getByRole("link", { name: "场景" }).getAttribute("href")).toBe(
+    "https://example.org/scene",
+  );
+  expect(screen.getAllByRole("button", { name: "红伞" })).toHaveLength(1);
+  expect(view.container.querySelector("pre code")?.textContent).toContain(
+    "studio-ui",
+  );
+});
+it("does not offer complete-code copy or actions for unfinished replies", () => {
+  const source = "示例\n\n```ts\nconst value =";
+  const view = render(
+    <ConversationReply
+      text={source}
+      live={false}
+      actions={{
+        showAttribution: true,
+        useReplyLabel: "使用",
+        truncated: true,
+      }}
+    />,
+  );
+  expect(screen.queryByRole("button", { name: "复制代码" })).toBeNull();
+  expect(screen.getByRole("button", { name: "复制未完回复" })).toBeTruthy();
+  expect(view.container.querySelector("pre code")?.textContent).toContain(
+    "const value",
+  );
+  view.rerender(
+    <ConversationReply
+      text={
+        '```studio-ui\n{"component":"Choice","label":"道具","options":["车票","伞"]}'
+      }
+      live={false}
+      apply={() => {}}
+    />,
+  );
+  expect(screen.queryByRole("button", { name: "放入草稿" })).toBeNull();
+  expect(screen.getByText(/交互内容不完整/)).toBeTruthy();
+  view.rerender(
+    <ReplyQuote
+      text={
+        '开场\n\n```studio-ui\n{"component":"Choice","label":"道具","options":["车票","伞"]}'
+      }
+    />,
+  );
+  expect(view.container.textContent).not.toMatch(/component|车票/);
+  expect(view.container.textContent).toContain("交互内容不完整");
+});

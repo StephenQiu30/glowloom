@@ -111,6 +111,7 @@ export function studioAssignment(
     id: expert.id,
     role: expert.role,
     instructions: expert.instructions,
+    ...(kind === 'script' ? {historyPolicy: 'conversation' as const} : {}),
     stepId,
     delegationId: runIdentifier(
       runId,
@@ -217,7 +218,16 @@ export function studioDigest(raw: unknown) {
     : undefined;
 }
 
-export function needsStudioSnapshot(goal: string) {
+export function needsStudioSnapshot(goal: string, selectedEpisode = false) {
+  // Short references only imply a script read in a conversation already
+  // anchored to an episode. Leave unrelated requests and writing actions alone.
+  if (
+    selectedEpisode &&
+    /^(?:那|那么|还有|请问)?(?:他|她|它|这两人|这两个人|这个人|那个人)(?:们|俩)?(?:呢|是谁|之间是什么关系|是什么关系|怎么了|为什么.{1,30})[？?。！!]*$/u.test(
+      goal.trim(),
+    )
+  )
+    return true;
   return /^(?:请|帮我|我们)?(?:继续上次|接着上次|接着之前|接上次|延续上次)|(?:动机|指代|前者|后者|真实身份|身份揭晓|假扮|冒充|到底是谁|为什么要|人物.{0,12}关系|角色.{0,12}关系|有哪些人物|有哪些角色|人物出场|角色出场|道具流转|谁拿着|谁持有|状态变化|全剧|整部剧|整本剧本|整个剧本|全本剧本|跨集|各集|每一集|全部分集|剧本解析|解析剧本|剧本核对|剧本拆解|拆解剧本)/u.test(
     goal.trim(),
   );
@@ -250,6 +260,7 @@ export async function episodeReading(
     args: Record<string, unknown>,
   ) => Promise<unknown>,
   expectedID?: string,
+  verifyDialogue = false,
 ) {
   const match = /^请?解析剧本第\s*([1-9]\d{0,3})\s*集(?:[，。,.\s]|$)/u.exec(
     question.trim(),
@@ -261,7 +272,9 @@ export async function episodeReading(
       question,
     );
   const localFollowup =
-    expectedID && needsStudioSnapshot(question) && !wholeWork;
+    expectedID &&
+    (verifyDialogue || needsStudioSnapshot(question, true)) &&
+    !wholeWork;
   let selectedNumber = page?.episode_progress?.find(
     e => e.episode_id === expectedID,
   )?.episode_no;
@@ -331,7 +344,7 @@ export async function episodeReading(
       (known && value.episode_id !== known.episode_id)
     )
       return unavailable;
-    return {episode: n, body: value.body};
+    return {episode: n, episodeId: value.episode_id, version, body: value.body};
   }
   if (page.script.source_index_pending) return unavailable;
   const id = page.episode_progress?.find(e => e.episode_no === n)?.episode_id;
@@ -371,5 +384,5 @@ export async function episodeReading(
   const body = parts.join('');
   if (body.length > 24000)
     return '此集超出单次精读范围，请作者选择较短的原文片段，不要推断未读内容。';
-  return {episode: n, body};
+  return {episode: n, episodeId: id, version, body};
 }

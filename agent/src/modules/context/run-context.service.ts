@@ -184,8 +184,21 @@ export class RunContext {
     question: string,
     snapshot: Awaited<ReturnType<RunContext['load']>>,
     missing: readonly string[],
+    episode?: ContextManifest['verifiedEpisode'],
   ) {
-    const {rawHistory, availableSkills} = snapshot;
+    const {availableSkills} = snapshot;
+    // A verified episode can use its own prior dialogue. Session summaries
+    // and other sessions are not pinned to that episode. A failed read must
+    // never silently reintroduce the source through an older answer.
+    const rawHistory = snapshot.rawHistory.filter(turn =>
+      episode === undefined
+        ? !turn.episodeId
+        : episode &&
+          turn.episodeId === episode.id &&
+          (!turn.episodeVersion || turn.episodeVersion === episode.version),
+    );
+    const allowSummaries =
+      episode === undefined && rawHistory.length === snapshot.rawHistory.length;
     const {
       identity: mcpIdentity,
       sessionId,
@@ -306,10 +319,10 @@ export class RunContext {
             preferenceKeys: memoryContext.preferenceKeys,
           }
         : {}),
-      ...(memoryContext.summaries.length > 0
+      ...(allowSummaries && memoryContext.summaries.length > 0
         ? {summaries: memoryContext.summaries}
         : {}),
-      ...(memoryContext.crossSessionMemories.length > 0
+      ...(allowSummaries && memoryContext.crossSessionMemories.length > 0
         ? {crossSessionMemories: memoryContext.crossSessionMemories}
         : {}),
       recentHistory,
@@ -326,14 +339,18 @@ export class RunContext {
             : {systemInstructions: baseInstructions}),
         })
       : shared;
+    if (episode !== undefined) context.manifest.verifiedEpisode = episode;
     this.lastManifest = context.manifest;
     const persistContextAudit = () => {
       if (!this.options.memory) return;
-      void this.options.memory
+      const write = this.options.memory
         .recordContextManifest(sessionId, reasoningEffort, context.manifest)
         .catch(() => undefined);
+      // A follow-up can arrive immediately after completion. Do not race the
+      // verified episode reference against admission of that next request.
+      if (episode !== undefined) return write;
     };
-    if (this.options.memory) {
+    if (this.options.memory && allowSummaries) {
       if (context.manifest.compactionRecommended && rawHistory.length >= 6) {
         const summarize = this.buildSessionSummarizer(
           mcpIdentity,
@@ -366,6 +383,8 @@ export class RunContext {
       context,
       packages: snapshot.packages,
       sharedInstructions: shared.systemPrompt,
+      episodeVerified: !!episode,
+      summaryCount: shared.manifest.includedSummaryIds.length,
       baseInstructions,
       reasoningEffort,
       reasoningBudgetTokens,

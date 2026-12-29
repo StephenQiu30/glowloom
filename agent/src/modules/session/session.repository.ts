@@ -416,6 +416,11 @@ export class SessionStore {
       return input;
 
     const {orgId, scopeId} = sessionScope(input.identity);
+    const selection = {
+      id: true,
+      manifest: true,
+      contextManifest: {select: {manifest: true}},
+    } as const;
     let previous = await this.db.serviceRun.findFirst({
       where: {
         sessionId: input.sessionId,
@@ -434,7 +439,7 @@ export class SessionStore {
             }),
       },
       orderBy: {acceptedRevision: 'desc'},
-      select: {id: true, manifest: true},
+      select: selection,
     });
     // Older failed turns may have omitted the studio reference. Retries use
     // the original accepted parent, matching the conversation history branch.
@@ -458,12 +463,19 @@ export class SessionStore {
             sessionId: input.sessionId,
             status: 'completed',
           },
-          select: {id: true, manifest: true},
+          select: selection,
         });
       }
     }
+    // A numbered request clears inherited pins. Carry the episode actually
+    // read on that branch, never the number from an unverified prompt.
+    const verified = z
+      .object({id: z.uuid(), version: z.uuid()})
+      .safeParse(asRecord(previous?.contextManifest?.manifest).verifiedEpisode);
     const studio = studioContext.safeParse(
-      asRecord(previous?.manifest).studio_context,
+      verified.success
+        ? {episode_id: verified.data.id}
+        : asRecord(previous?.manifest).studio_context,
     );
     // Source video segments require a fresh explicit selection. An episode ID
     // is a reference only and its access and revision are checked on read.

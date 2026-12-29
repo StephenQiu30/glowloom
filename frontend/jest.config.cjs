@@ -19,6 +19,8 @@ const createConfig = nextJest({ dir: "./" })({
   setupFilesAfterEnv: ["<rootDir>/tests/setup.ts"],
   moduleNameMapper: {
     ...prosemirrorModules,
+    // The package only exposes an import condition. Next Jest also uses require.
+    "^@streamdown/cjk$": "<rootDir>/node_modules/@streamdown/cjk/dist/index.js",
     "^three$": require
       .resolve("three")
       .replace(/three\.cjs$/, "three.module.js"),

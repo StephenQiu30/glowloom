@@ -7,7 +7,7 @@ import {NestFactory} from '@nestjs/core';
 import {FastifyAdapter} from '@nestjs/platform-fastify';
 import {Redis} from 'ioredis';
 import {AiGatewayHttpController} from '../../dist/src/modules/transport/http/ai-gateway.controller.js';
-import {AGENT_SERVICE_TOKEN} from '../../dist/src/common/tokens.js';
+import {AGENT_SERVICE_TOKEN} from '../../dist/src/common/injection.tokens.js';
 import {GatewaySettlementRecovery} from '../../dist/src/modules/gateway/gateway-settlement.service.js';
 import {GatewayDispatchRepository} from '../../dist/src/modules/gateway/gateway-dispatch.repository.js';
 import {createPrismaDatabaseBundle} from '../../dist/src/infrastructure/prisma/prisma.service.js';
@@ -85,6 +85,15 @@ const gateway = new GatewayOrchestratorService(
 if (TEST_PI) {
   try {
     const binding = JSON.parse(TEST_PI);
+    // The local Go provider reports 1,000 input (including 200 cached) and
+    // 500 output on each request. Pi exposes the cache buckets separately.
+    function assertAnswerUsage(usage) {
+      assert.equal(usage.input, 800);
+      assert.equal(usage.cacheRead, 200);
+      assert.equal(usage.cacheWrite, 0);
+      assert.equal(usage.output, 500);
+      assert.equal(usage.totalTokens, 1500);
+    }
     for (const streaming of [false, true]) {
       const stream = createOrchestratorStreamFn(gateway, {
         ...binding,
@@ -99,6 +108,7 @@ if (TEST_PI) {
       );
       const final = await reply.result();
       assert.equal(final.stopReason, 'stop', final.errorMessage);
+      assertAnswerUsage(final.usage);
       assert.equal(
         final.content.find(part => part.type === 'text')?.text,
         'local proof',
@@ -144,6 +154,7 @@ if (TEST_PI) {
     const reply = await toolStep(model, {messages}, {});
     const final = await reply.result();
     assert.equal(final.stopReason, 'stop', final.errorMessage);
+    assertAnswerUsage(final.usage);
     assert.equal(
       final.content.find(part => part.type === 'text')?.text,
       'local proof',

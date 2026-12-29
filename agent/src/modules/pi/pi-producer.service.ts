@@ -19,6 +19,7 @@ import {
   isRepeatableLookup,
 } from '@/modules/tool-calling/tool-delivery.helper.js';
 import {delegationTools} from '@/modules/pi/pi-delegate.helper.js';
+import {readerDialogue} from '@/modules/pi/pi-history.helper.js';
 import {
   ToolPolicyService,
   allowsRole,
@@ -90,6 +91,7 @@ export interface GenerateOptions {
   reviewFrames?: {type: 'image'; data: string; mimeType: 'image/jpeg'}[];
   currentCanvasId?: string;
   history?: readonly Message[];
+  historyTurnSizes?: readonly number[];
   maxSteps: number;
   maxTotalTurns?: number;
   maxExpertSteps?: number;
@@ -119,6 +121,13 @@ export interface GenerateOptions {
 }
 
 export interface GenerateResult {
+  contextUsage?: {
+    inputTokens?: number;
+    cacheReadTokens?: number;
+    outputTokens?: number;
+    historyTurns?: number;
+    historyTrimmed?: boolean;
+  };
   turns?: PiTurn[];
   text: string;
   truncated?: boolean;
@@ -296,6 +305,16 @@ export function createScopedPiProducer(
       }
 
       const fullHistory = [...(options.history ?? [])];
+      const assignedHistory =
+        options.delegation?.historyPolicy === 'conversation' &&
+        options.delegation.id === 'studio-script' &&
+        options.delegation.role === 'scriptwriter'
+          ? readerDialogue(
+              fullHistory,
+              options.historyTurnSizes ?? [],
+              EXPERT_HISTORY_WINDOW_TURNS,
+            )
+          : [];
       const starts = fullHistory.flatMap((message, index) =>
         message.role === 'user' ? [index] : [],
       );
@@ -328,6 +347,11 @@ export function createScopedPiProducer(
           descriptor,
           task,
           previous,
+          historyTurnSizes: primary
+            ? options.historyTurnSizes
+            : previous === assignedHistory
+              ? Array<number>(assignedHistory.length / 2).fill(2)
+              : undefined,
           streamFn:
             delegationId && !options.delegation
               ? createStream(delegationId).streamFn
@@ -520,7 +544,12 @@ export function createScopedPiProducer(
       );
 
       const outcome = options.delegation
-        ? await runSubAgent(options.delegation, goal, options.abortSignal, [])
+        ? await runSubAgent(
+            options.delegation,
+            goal,
+            options.abortSignal,
+            assignedHistory,
+          )
         : await run({
             role: 'producer',
             instructions: runtime.stageOnly
@@ -536,6 +565,18 @@ export function createScopedPiProducer(
       return {
         text: outcome.text,
         turns: outcome.turns,
+        ...('contextUsage' in outcome
+          ? {
+              contextUsage: {
+                ...outcome.contextUsage,
+                ...(options.delegation?.historyPolicy === 'conversation' &&
+                assignedHistory.length / 2 <
+                  (options.historyTurnSizes?.length ?? 0)
+                  ? {historyTrimmed: true}
+                  : {}),
+              },
+            }
+          : {}),
         ...(outcome.truncated ? {truncated: true} : {}),
       };
     },

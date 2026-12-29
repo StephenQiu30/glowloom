@@ -811,9 +811,13 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
   });
 
   it('bridges GatewayOrchestratorService into Pi via PiGatewayAdapter (streaming and buffered)', async () => {
+    let missing = false;
     const orchestrator = {
       async *streamText(input: GatewayTextInput) {
         const partial = assistantMessage(piModelFromKey('local'));
+        // The SDK can report its own count even when the gateway rejected
+        // the corresponding upstream counters.
+        partial.usage.input = 777;
         const delta = '来自独立网关的流式回复';
         partial.content.push(
           {type: 'thinking', thinking: '网关思考中'},
@@ -834,12 +838,12 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
           finishReason: 'stop',
           usage: {
             inputTokens: 12,
-            cachedInputTokens: 0,
-            cacheWriteTokens: 0,
+            cachedInputTokens: 4,
+            cacheWriteTokens: 2,
             outputTokens: 8,
             reasoningTokens: 4,
-            totalTokens: 24,
-            source: 'provider_usage',
+            totalTokens: 20,
+            source: missing ? 'missing' : 'provider_usage',
           },
         };
       },
@@ -863,7 +867,7 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
             cacheWriteTokens: 0,
             outputTokens: 6,
             reasoningTokens: 3,
-            totalTokens: 19,
+            totalTokens: 16,
             source: 'provider_usage' as const,
           },
           rawUsage: {},
@@ -902,6 +906,11 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
       abortSignal: new AbortController().signal,
     });
     expect(streamed.text).toBe('来自独立网关的流式回复');
+    expect(streamed.contextUsage).toMatchObject({
+      inputTokens: 12,
+      cacheReadTokens: 4,
+      outputTokens: 8,
+    });
     expect(JSON.stringify(streamed)).not.toContain('网关思考中');
 
     const buffered = await producer.generate('测试非流式网关', {
@@ -910,7 +919,19 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
       abortSignal: new AbortController().signal,
     });
     expect(buffered.text).toBe('来自独立网关的非流式回复');
+    expect(buffered.contextUsage).toMatchObject({
+      inputTokens: 10,
+      cacheReadTokens: 0,
+      outputTokens: 6,
+    });
     expect(JSON.stringify(buffered)).not.toContain('非流式思考');
+    missing = true;
+    const unknown = await producer.generate('缺失回执', {
+      maxSteps: 3,
+      streaming: true,
+      abortSignal: new AbortController().signal,
+    });
+    expect(unknown.contextUsage?.inputTokens).toBeUndefined();
   });
 
   it('folds oversized historical tool results in-loop and persists idempotent session summaries', async () => {

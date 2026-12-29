@@ -1,3 +1,4 @@
+import { cjk } from "@streamdown/cjk";
 import type { Nodes, Root } from "mdast";
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
@@ -28,10 +29,19 @@ function preserveTableText() {
   };
 }
 
-export const markdownPlugins = [remarkGfm, preserveTableText];
+export const markdownPlugins = [
+  ...cjk.remarkPluginsBefore,
+  remarkGfm,
+  ...cjk.remarkPluginsAfter,
+  preserveTableText,
+];
 export const lineBreak = /^<br\s*\/?>$/i;
 
-const parser = unified().use(remarkParse).use(remarkGfm);
+const parser = unified().use(remarkParse).use(markdownPlugins);
+
+export function markdownBlocks(text: string) {
+  return parser.parse(text).children;
+}
 const blocks = new Set([
   "root",
   "blockquote",
@@ -53,7 +63,7 @@ function plainText(node: Nodes): string {
 }
 
 export function markdownQuote(text: string) {
-  return (plainText(parser.parse(text)).trim() || text)
-    .replace(/\s+/g, " ")
-    .trim();
+  const tree = parser.parse(text);
+  parser.runSync(tree);
+  return (plainText(tree).trim() || text).replace(/\s+/g, " ").trim();
 }

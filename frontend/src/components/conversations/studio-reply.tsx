@@ -4,18 +4,28 @@ import {
   GenerativeUIRender,
   TextMessagePartProvider,
 } from "@assistant-ui/react";
-import { createContext, memo, useContext, useState } from "react";
+import {
+  createContext,
+  memo,
+  useContext,
+  useDeferredValue,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 import { ElicitationForm } from "@/components/ui/assistant-ui/elements/elicitation-form";
 import { MarkdownText } from "@/components/ui/assistant-ui/elements/markdown-text";
 import { OptionList } from "@/components/ui/assistant-ui/elements/option-list";
 import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
 import { Textarea } from "@/components/ui/textarea";
-import { readStoryboardTable } from "./storyboard-table";
+import { markdownBlocks } from "@/lib/markdown";
+import { readStoryboardTable, storyboardBlocks } from "./storyboard-table";
 import { StoryboardTable, type AskAboutShot } from "./storyboard-view";
 import {
   answerPrefix,
-  studioParts,
+  studioForms,
+  visibleStudioText,
   submittedOptions,
   type StudioField,
   type StudioPart,
@@ -214,62 +224,115 @@ function Surface({
 const ReplyText = memo(function ReplyText({
   value,
   live,
-  onAsk,
+  incomplete,
+  blocks,
 }: {
   value: string;
   live: boolean;
-  onAsk?: AskAboutShot;
+  incomplete: boolean;
+  blocks?: ReadonlyMap<number, ReactNode>;
 }) {
-  const renderText = (text: string) => (
-    <TextMessagePartProvider text={text} isRunning={live}>
-      <MarkdownText />
-    </TextMessagePartProvider>
-  );
-  const table = readStoryboardTable(value, live);
-  if (!table) return renderText(value);
   return (
-    <>
-      {table.before && renderText(table.before)}
-      <StoryboardTable shots={table.shots} live={live} onAsk={onAsk} />
-      {table.after && renderText(table.after)}
-    </>
+    <TextMessagePartProvider text={value} isRunning={live}>
+      <MarkdownText blocks={blocks} incomplete={incomplete} />
+    </TextMessagePartProvider>
   );
 });
 
-export function StudioReply({
-  text,
-  live = false,
-  apply,
-  onAsk,
-  nextInput,
-}: {
+// Changing the draft, hover state or shot callback must not reparse a long
+// completed response. Both kinds of interactive block use the same source tree.
+function parseReply(text: string, live: boolean, incomplete: boolean) {
+  const value = visibleStudioText(text, live);
+  const hasTable = value.includes("|");
+  const hasBoard =
+    !incomplete &&
+    value.length <= 65536 &&
+    hasTable &&
+    /镜号|镜头|分镜/u.test(value);
+  const hasForm = value.includes("```studio-ui");
+  const nodes = hasForm || hasBoard ? markdownBlocks(value) : [];
+  return {
+    value,
+    legacy:
+      !hasTable && !incomplete ? readStoryboardTable(value, live) : undefined,
+    forms: hasForm ? studioForms(value, live, nodes) : [],
+    boards: hasBoard ? storyboardBlocks(value, live, nodes) : [],
+  };
+}
+
+type StudioReplyProps = {
   text: string;
   live?: boolean;
+  incomplete?: boolean;
   apply?: Apply;
   onAsk?: AskAboutShot;
   nextInput?: string;
-}) {
-  const parts = studioParts(text, live);
-  const singleForm =
-    !!nextInput &&
-    parts.filter((part) => typeof part !== "string").length === 1;
-  return parts.map((part, i) =>
-    typeof part === "string" ? (
-      <ReplyText
-        key={i}
-        live={live}
-        onAsk={onAsk}
-        // The separator before a form would otherwise become a blank paragraph.
-        value={i + 1 < parts.length ? part.trimEnd() : part}
-      />
-    ) : (
-      <Surface
-        key={i}
-        part={part}
-        apply={apply}
-        live={live}
-        nextInput={singleForm ? nextInput : undefined}
-      />
-    ),
-  );
+};
+
+export function StudioReply(props: StudioReplyProps) {
+  // Defer the text and its interactive offsets together. Switching assistant-ui
+  // renderers mid-stream remounts earlier tables and loses their scroll state.
+  const pending = useDeferredValue(props.live ? props.text : null);
+  const text =
+    props.live && pending && props.text.startsWith(pending)
+      ? pending
+      : props.text;
+  return <ReplyContent {...props} text={text} />;
 }
+
+const ReplyContent = memo(function ReplyContent({
+  text,
+  live = false,
+  incomplete = false,
+  apply,
+  onAsk,
+  nextInput,
+}: StudioReplyProps) {
+  const {
+    value,
+    legacy: board,
+    forms,
+    boards,
+  } = useMemo(
+    () => parseReply(text, live, incomplete),
+    [text, live, incomplete],
+  );
+  // Legacy numbered shots have no GFM table node.
+  if (board)
+    return (
+      <>
+        {board.before && (
+          <ReplyText value={board.before} live={live} incomplete={false} />
+        )}
+        <StoryboardTable shots={board.shots} live={live} onAsk={onAsk} />
+        {board.after && (
+          <ReplyText value={board.after} live={live} incomplete={false} />
+        )}
+      </>
+    );
+  const blocks = new Map<number, ReactNode>();
+  for (const { start, part } of forms)
+    blocks.set(
+      start,
+      <Surface
+        part={part}
+        apply={incomplete ? undefined : apply}
+        live={live}
+        nextInput={forms.length === 1 ? nextInput : undefined}
+      />,
+    );
+  for (const { start, shots } of boards) {
+    blocks.set(
+      start,
+      <StoryboardTable shots={shots} live={live} onAsk={onAsk} />,
+    );
+  }
+  return (
+    <ReplyText
+      value={value}
+      live={live}
+      incomplete={incomplete}
+      blocks={blocks.size ? blocks : undefined}
+    />
+  );
+});

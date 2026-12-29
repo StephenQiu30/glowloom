@@ -4,6 +4,28 @@ import {z} from 'zod';
 export const canvasImageStageId = (runId: string) =>
   runIdentifier(runId, 'canvas:image:stage:v1');
 
+/** Use one namespace for both dispatch and read-only receipt matching. */
+export function piStepIdentity(
+  runId: string,
+  step: number,
+  binding: {resumeId?: string; delegationId?: string},
+) {
+  const scope = binding.resumeId
+    ? 'resume:' + binding.resumeId + ':'
+    : binding.delegationId
+      ? 'delegate:' +
+        createHash('sha256')
+          .update(binding.delegationId)
+          .digest('hex')
+          .slice(0, 32) +
+        ':'
+      : '';
+  return {
+    requestLabel: `pi:${scope}step:${step}`,
+    idempotencyKey: `pi-run/${runId}/${scope}step/${step}`,
+  };
+}
+
 /** Derives a stable child identity for persisted runs, submissions and approval receipts. */
 export function runIdentifier(namespace: string, label: string): string {
   const uuid = z.uuid().parse(namespace);

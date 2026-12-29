@@ -1,3 +1,4 @@
+import { markdownBlocks } from "@/lib/markdown";
 import { z } from "zod";
 
 const label = z.string().trim().min(1).max(80);
@@ -86,41 +87,43 @@ export function submittedOptions(fields: StudioField[], text: string) {
 }
 
 const marker = "```studio-ui";
-// One bounded JSON record per line. Never render unfinished model tokens as props.
-export function studioParts(text: string, live: boolean): StudioPart[] {
-  const parts: StudioPart[] = [];
-  let block: Exclude<StudioPart, string> | undefined;
-  let prose = "";
+// Buffer only a possible top-level opener. An example inside a longer
+// fence must stay byte-for-byte literal, even while it is arriving.
+export function visibleStudioText(text: string, live: boolean) {
+  if (!live || !text.includes("`")) return text;
+  const offset = text.lastIndexOf("\n") + 1;
+  const tail = text.slice(offset);
+  const token = tail.trim();
+  if (!token || !marker.startsWith(token)) return text;
+  const prefix = text.slice(0, offset + tail.indexOf(token));
+  const candidate = markdownBlocks(prefix + marker).at(-1);
+  return candidate?.type === "code" &&
+    candidate.lang === "studio-ui" &&
+    candidate.position?.start.offset === prefix.length
+    ? text.slice(0, offset)
+    : text;
+}
+
+// Validate only records inside the parser's original top-level fence.
+function parseForm(source: string, live: boolean, count: number) {
+  const block: Exclude<StudioPart, string> = {
+    fields: [],
+    status: count > 4 ? "invalid" : "loading",
+  };
+  const lines = source.split(/\r?\n/);
+  const closed = lines.length > 1 && /^ {0,3}```[ \t]*$/.test(lines.at(-1)!);
+  if (closed) lines.pop();
+  else if (!live) block.status = "invalid";
+  else lines.pop();
   let length = 0;
-  let count = 0;
-  const lines = text.split(/\r?\n/);
-  for (const [index, line] of lines.entries()) {
-    const tail = live && index === lines.length - 1;
-    const token = line.trim();
-    if (!block) {
-      if (tail && token && marker.startsWith(token)) break;
-      if (token !== marker) {
-        prose += line + (index < lines.length - 1 ? "\n" : "");
-        continue;
-      }
-      if (prose.trim()) parts.push(prose);
-      prose = "";
-      block = { fields: [], status: ++count > 4 ? "invalid" : "loading" };
-      parts.push(block);
-      length = 0;
-      continue;
-    }
-    if (token === "```") {
-      if (block.status !== "invalid")
-        block.status = block.fields.length ? "ready" : "invalid";
-      block = undefined;
-      continue;
-    }
-    if (tail || !token || block.status === "invalid") continue;
+  for (const line of lines.slice(1)) {
+    if (block.status === "invalid") break;
     length += line.length;
+    const token = line.trim();
+    if (!token) continue;
     if (length > 12000 || block.fields.length >= 12) {
       block.status = "invalid";
-      continue;
+      break;
     }
     try {
       const item = field.parse(JSON.parse(token));
@@ -145,25 +148,75 @@ export function studioParts(text: string, live: boolean): StudioPart[] {
       block.status = "invalid";
     }
   }
-  if (block && !live) block.status = "invalid";
-  if (prose.trim()) parts.push(prose);
+  if (closed && block.status !== "invalid")
+    block.status = block.fields.length ? "ready" : "invalid";
+  return block;
+}
+
+export function studioForms(
+  text: string,
+  live: boolean,
+  nodes = markdownBlocks(text),
+) {
+  let count = 0;
+  return nodes.flatMap((node) => {
+    const start = node.position?.start.offset;
+    const end = node.position?.end.offset;
+    if (
+      node.type !== "code" ||
+      node.lang !== "studio-ui" ||
+      start === undefined ||
+      end === undefined
+    )
+      return [];
+    const source = text.slice(start, end);
+    if (source.split("\n", 1)[0].trim() !== marker) return [];
+    return [
+      {
+        start,
+        end,
+        part: parseForm(source, live && end === text.length, ++count),
+      },
+    ];
+  });
+}
+
+export function studioParts(text: string, live: boolean): StudioPart[] {
+  const value = visibleStudioText(text, live);
+  const parts: StudioPart[] = [];
+  let offset = 0;
+  if (value.includes(marker)) {
+    for (const { start, end, part } of studioForms(value, live)) {
+      const prose = value.slice(offset, start);
+      if (prose.trim()) parts.push(prose);
+      parts.push(part);
+      offset =
+        end + (value.startsWith("\r\n", end) ? 2 : value[end] === "\n" ? 1 : 0);
+    }
+  }
+  const tail = value.slice(offset);
+  if (tail.trim()) parts.push(tail);
   return parts;
 }
 export function readableReply(text: string) {
   if (!text.includes(marker)) return text;
-  return studioParts(text, false)
+  const parts = studioParts(text, false);
+  if (parts.every((part) => typeof part === "string")) return text;
+  return parts
     .map((part) =>
       typeof part === "string"
         ? part
-        : part.fields
-            .map((f) =>
-              "options" in f
-                ? f.label + "：" + f.options.join("、")
-                : f.component === "Range"
-                  ? f.label + "：" + f.min + "–" + f.max
-                  : f.label,
-            )
-            .join("\n"),
+        : part.status !== "ready"
+          ? "（交互内容不完整）"
+          : part.fields
+              .map((f) =>
+                "options" in f
+                  ? f.label + "：" + f.options.join("、")
+                  : f.component === "Range"
+                    ? f.label + "：" + f.min + "–" + f.max
+                    : f.label,
+              )
+              .join("\n"),
     )
     .join("\n")
     .trim();

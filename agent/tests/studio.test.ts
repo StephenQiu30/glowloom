@@ -138,6 +138,9 @@ it('reads only current adopted passages in order and rejects stale or incomplete
   };
   const followup = '有哪些人物呢，人物之前的关系是什么呢';
   expect(needsStudioSnapshot(followup)).toBe(true);
+  expect(needsStudioSnapshot('那她呢？')).toBe(false);
+  expect(needsStudioSnapshot('那她呢？', true)).toBe(true);
+  expect(needsStudioSnapshot('帮她画一张头像', true)).toBe(false);
   expect(
     await episodeReading(
       followup,
@@ -155,7 +158,12 @@ it('reads only current adopted passages in order and rejects stale or incomplete
       },
       episode_id,
     ),
-  ).toEqual({episode: 16, body: '第十六集原文'});
+  ).toEqual({
+    episode: 16,
+    episodeId: episode_id,
+    version: version_id,
+    body: '第十六集原文',
+  });
   const calls: Record<string, unknown>[] = [];
   expect(
     await episodeReading(
@@ -175,7 +183,12 @@ it('reads only current adopted passages in order and rejects stale or incomplete
       },
       episode_id,
     ),
-  ).toEqual({episode: 16, body: '第十六集原文'});
+  ).toEqual({
+    episode: 16,
+    episodeId: episode_id,
+    version: version_id,
+    body: '第十六集原文',
+  });
   expect(calls).toEqual([
     {episode_offset: 12, revision},
     {read_episode: 16, revision},
@@ -196,7 +209,12 @@ it('reads only current adopted passages in order and rejects stale or incomplete
       };
     });
     if (v === version_id)
-      expect(result).toEqual({episode: 16, body: '第十六集原文'});
+      expect(result).toEqual({
+        episode: 16,
+        episodeId: episode_id,
+        version: version_id,
+        body: '第十六集原文',
+      });
     else expect(result).toContain('无法核实');
   }
   expect(
@@ -226,7 +244,12 @@ it('reads only current adopted passages in order and rejects stale or incomplete
   const data = await episodeReading(goal, snapshot, async (name, args) =>
     name === 'studio_status' ? snapshot : page(Number(args.after_part) + 1),
   );
-  expect(data).toEqual({episode: 16, body: '12'});
+  expect(data).toEqual({
+    episode: 16,
+    episodeId: episode_id,
+    version: version_id,
+    body: '12',
+  });
   for (const result of [page(2), page(1, randomUUID()), {status: 'failed'}]) {
     expect(
       await episodeReading(goal, snapshot, async name =>
@@ -253,6 +276,7 @@ it('isolates script and storyboard steps while preserving scene retry identity',
     id: 'studio-script',
     role: 'scriptwriter',
     stepId: 'episode:2',
+    historyPolicy: 'conversation',
   });
   expect(board).toMatchObject({
     id: 'studio-board',
@@ -261,6 +285,7 @@ it('isolates script and storyboard steps while preserving scene retry identity',
     delegationId: runIdentifier(run, 'storyboard:scene:2'),
   });
   expect(script.delegationId).not.toBe(board.delegationId);
+  expect(board.historyPolicy).toBeUndefined();
   expect(studioAssignment(run, 'script', 3).delegationId).not.toBe(
     script.delegationId,
   );

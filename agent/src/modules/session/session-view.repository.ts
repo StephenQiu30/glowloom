@@ -3,6 +3,7 @@ import {
   titleSource,
 } from '@/modules/session/session-title.helper.js';
 import {z} from 'zod';
+import {recoverAnswerUsage} from '@/modules/session/answer-usage.repository.js';
 import type {
   Prisma,
   PrismaClient,
@@ -223,7 +224,7 @@ export class SessionViewRepository {
 
     const view = toSessionView(row);
     if (latestRun) {
-      view.run = await this.buildRunView(latestRun);
+      view.run = await this.buildRunView(latestRun, identity);
     }
     return view;
   }
@@ -249,7 +250,7 @@ export class SessionViewRepository {
     if (!run) {
       throw new AgentError('run_not_found', 'Run not found');
     }
-    return this.buildRunView(run);
+    return this.buildRunView(run, identity);
   }
 
   // A single two-source keyset lets PostgreSQL keep sub-millisecond receipt
@@ -529,6 +530,7 @@ export class SessionViewRepository {
 
   private async buildRunView(
     row: Pick<ServiceRun, keyof typeof runViewFields>,
+    identity: Identity,
   ): Promise<RunView> {
     const [events, messages, pending] = await Promise.all([
       this.db.serviceRunEvent.findMany({
@@ -582,6 +584,12 @@ export class SessionViewRepository {
       );
     }
 
+    const projected = events.map(e => ({
+      event_type: e.eventType,
+      payload: asRecord(e.payload),
+    }));
+    if (row.status === 'completed' && events.length < 100)
+      await recoverAnswerUsage(this.db, identity, row, projected);
     return {
       root_run_id: row.id,
       session_id: row.sessionId,
@@ -607,10 +615,7 @@ export class SessionViewRepository {
       },
       snapshot_cursor: `${lastSeq}:0`,
       messages_page: messages,
-      events: events.map(e => ({
-        event_type: e.eventType,
-        payload: asRecord(e.payload),
-      })),
+      events: projected,
     };
   }
 }

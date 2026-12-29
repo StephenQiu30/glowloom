@@ -38,6 +38,8 @@ export function memorySourceRevision(source?: {
 }
 
 export type HistoryTurn = {
+  episodeId?: string;
+  episodeVersion?: string;
   messages?: readonly Message[];
   role: 'user' | 'assistant';
   content: string;

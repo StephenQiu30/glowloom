@@ -126,6 +126,7 @@ export class ContextCompactorService {
     messages: readonly Message[],
     maxInputTokens: number,
     activePrompt?: Message,
+    turnBoundaries?: ReadonlySet<number>,
   ): {
     messages: Message[];
     foldedToolResults: number;
@@ -201,6 +202,7 @@ export class ContextCompactorService {
       let remaining = totalTokens;
       for (let i = start + 1; i <= boundary; i++) {
         remaining -= costs[i - 1]!;
+        if (turnBoundaries && !turnBoundaries.has(i)) continue;
         if (result[i]!.role !== 'user' || result[i - 1]?.role === 'user')
           continue;
         cut = i;

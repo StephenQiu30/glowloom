@@ -23,6 +23,8 @@ const inputs = z
   .max(16);
 
 export interface PiHistoryRow {
+  episodeId?: string | null;
+  episodeVersion?: string | null;
   goal: string;
   content: string;
   revision: bigint;
@@ -42,6 +44,47 @@ export function historyAssistant(
   message.timestamp = timestamp;
   if (text) message.content.push({type: 'text', text});
   return message;
+}
+
+/** Project complete, authorized turns to public dialogue. Tool steps, partial
+ * answers, signature metadata and internal drafts never enter a reader's task. */
+export function readerDialogue(
+  history: readonly Message[],
+  sizes: readonly number[],
+  limit: number,
+) {
+  const pairs: Message[][] = [];
+  let end = history.length;
+  if (sizes.reduce((sum, size) => sum + size, 0) !== end) return [];
+  for (const size of sizes.slice(-limit).reverse()) {
+    if (!Number.isSafeInteger(size) || size < 2) return [];
+    const turn = history.slice(end - size, end);
+    end -= size;
+    const question = turn[0];
+    const answer = turn.at(-1);
+    if (
+      question?.role !== 'user' ||
+      answer?.role !== 'assistant' ||
+      answer.stopReason !== 'stop'
+    )
+      continue;
+    const prompt = turn
+      .flatMap(message =>
+        message.role === 'user' && typeof message.content === 'string'
+          ? [message.content]
+          : [],
+      )
+      .join('\n');
+    const text = answer.content
+      .flatMap(block => (block.type === 'text' ? [block.text] : []))
+      .join('\n');
+    if (!prompt.trim() || !text.trim()) continue;
+    pairs.push([
+      {role: 'user', content: prompt, timestamp: question.timestamp},
+      historyAssistant(text, answer.timestamp, answer.model),
+    ]);
+  }
+  return pairs.reverse().flat();
 }
 
 /** Only a completed, version-matched branch can supply these rows. Old text
@@ -118,8 +161,13 @@ export function restorePiHistory(row: PiHistoryRow): HistoryTurn[] {
     last.stopReason = 'length';
   messages.push(last);
   assistantText.push(row.content);
+  const scope = {
+    ...(row.episodeId ? {episodeId: row.episodeId} : {}),
+    ...(row.episodeVersion ? {episodeVersion: row.episodeVersion} : {}),
+  };
   return [
     {
+      ...scope,
       role: 'user',
       sequence: Number(row.revision) * 2 - 1,
       content: userText.join('\n'),
@@ -128,6 +176,7 @@ export function restorePiHistory(row: PiHistoryRow): HistoryTurn[] {
       ],
     },
     {
+      ...scope,
       role: 'assistant',
       sequence: Number(row.revision) * 2,
       content: assistantText.join('\n'),

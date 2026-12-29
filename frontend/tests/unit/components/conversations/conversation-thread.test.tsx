@@ -426,7 +426,7 @@ it.each([false, true])(
     fireEvent.click(quote);
     expect(c.quoteMessage).toHaveBeenCalledWith("old", "message");
     expect(onFocusComposer).not.toHaveBeenCalled();
-    if (moved) screen.getByRole("button", { name: "复制回复" }).focus();
+    if (moved) screen.getByRole("button", { name: "复制未完回复" }).focus();
     c.quote = {
       identity: "session",
       ref: { run_id: "old", message_id: "message" },
@@ -438,6 +438,23 @@ it.each([false, true])(
   },
 );
 
+it.each(["failed", "cancelled", "stopped"])(
+  "marks %s text as partial and keeps code and form actions unavailable",
+  (status) => {
+    const c = controller();
+    const run = c.runMap.old!;
+    run.snapshot.state.status = status;
+    run.messages[0].content =
+      '示例\n\n```js\nlet a = 1;\n```\n\n```studio-ui\n{"component":"Choice","label":"线索","options":["信封","车票"]}\n```';
+    render(
+      <ConversationThread conversation={c} projectID="project" writable />,
+    );
+    expect(screen.queryByRole("button", { name: "复制代码" })).toBeNull();
+    expect(screen.getByRole("button", { name: "复制未完回复" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "放入草稿" })).toBeNull();
+    expect(screen.queryByText(/已达到本次输出上限/)).toBeNull();
+  },
+);
 it("places the expandable public activity before the completed reply", () => {
   const c = controller();
   c.runMap.old!.snapshot.state = {

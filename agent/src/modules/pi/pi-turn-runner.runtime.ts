@@ -16,7 +16,6 @@ import {
   type SimpleStreamOptions,
   type ToolResultMessage,
   type TranscriptContext,
-  type UserMessage,
 } from '@earendil-works/pi-ai';
 import {createModels, type Provider} from '@earendil-works/pi-ai/models';
 import {BACKGROUND_CONTEXT} from '@earendil-works/chord/context';
@@ -68,6 +67,7 @@ interface PiExecution {
   task: string;
   instructions: string;
   previous: Message[];
+  historyTurnSizes?: readonly number[] | undefined;
   available: AgentTool[];
   guard: PiGuardHooksInput;
   compactor: ContextCompactorService;
@@ -423,11 +423,7 @@ export async function runPiAgent(input: PiExecution) {
     ? [{type: 'text', text: prepared.task}, ...input.frames]
     : prepared.task;
 
-  const promptMessageForCompactor: UserMessage = {
-    role: 'user',
-    content: promptContent,
-    timestamp: Date.now(),
-  };
+  let coverage: {historyTurns?: number; historyTrimmed?: boolean} = {};
 
   const guardExtension = defineExtension({
     name: `glowloom-run-${attempt}`,
@@ -472,15 +468,54 @@ export async function runPiAgent(input: PiExecution) {
           counters.totalTurns += 1;
           localTurns += 1;
 
-          const compacted = input.maxInputTokens
-            ? input.compactor.compactInLoopMessages(
-                request.messages as Message[],
-                input.maxInputTokens,
-                promptMessageForCompactor,
-              ).messages
-            : (request.messages as Message[]);
-
-          const projected = projectReferenceFrames(compacted);
+          // Durable entries are deserialized. Neither object identity nor a
+          // repeated prompt string identifies the boundary of this submission.
+          const messages = request.messages as Message[];
+          const start = messages.findIndex(m => m.role === 'user');
+          const sizes = input.historyTurnSizes;
+          const seeded =
+            !reusedExisting &&
+            start >= 0 &&
+            sizes &&
+            sizes.reduce((n, size) => n + size, 0) === previous.length &&
+            previous.every(
+              (m, i) =>
+                messages[start + i]?.role === m.role &&
+                messages[start + i]?.timestamp === m.timestamp,
+            ) &&
+            messages[start + previous.length]?.role === 'user';
+          let boundary = start;
+          const boundaries = new Set<number>();
+          if (seeded) {
+            for (const size of sizes) boundaries.add((boundary += size));
+          }
+          let projected: Message[];
+          try {
+            const compacted = input.maxInputTokens
+              ? input.compactor.compactInLoopMessages(
+                  messages,
+                  input.maxInputTokens,
+                  messages[boundary],
+                  boundaries,
+                )
+              : {messages, trimmedMessages: 0};
+            projected = projectReferenceFrames(compacted.messages);
+            coverage = seeded
+              ? {
+                  historyTurns: [...boundaries].filter(
+                    i => i > start + compacted.trimmedMessages,
+                  ).length,
+                  historyTrimmed: compacted.trimmedMessages > 0,
+                }
+              : {};
+          } catch (error) {
+            // A failed extension hook alone need not stop the harness dispatch.
+            throw triggerFatal(
+              error instanceof Error
+                ? error
+                : new Error('context_projection_failed'),
+            );
+          }
           // A previous turn can have identical text. Acknowledge only the
           // input placed for this request, and only if it survived projection.
           const latestUser = projected.findLast(msg => msg.role === 'user');
@@ -838,10 +873,33 @@ export async function runPiAgent(input: PiExecution) {
           : 'Pi agent produced no text',
       );
     }
+    // Only this runner's final model response describes its answer. Nested
+    // experts and earlier tool steps never compete via the public text stream.
+    const usage = lastAssistant.usage;
+    const inputTokens = usage.input + usage.cacheRead + usage.cacheWrite;
+    const measured =
+      inputTokens > 0 &&
+      [
+        usage.input,
+        usage.cacheRead,
+        usage.cacheWrite,
+        usage.output,
+        inputTokens,
+      ].every(n => Number.isSafeInteger(n) && n >= 0);
     return {
       text,
       truncated: lastAssistant.stopReason === 'length',
       turns,
+      contextUsage: {
+        ...coverage,
+        ...(measured
+          ? {
+              inputTokens,
+              cacheReadTokens: usage.cacheRead,
+              outputTokens: usage.output,
+            }
+          : {}),
+      },
     };
   } catch (error) {
     throw fatalError ?? error;

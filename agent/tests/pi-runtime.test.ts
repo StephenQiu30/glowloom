@@ -1256,3 +1256,89 @@ describe('assigned Pi sub-agents', () => {
     expect(requests).toHaveLength(2);
   });
 });
+
+it('sends only bounded public pairs to a direct local script reader and meters its private final step', async () => {
+  const requests = gateway(() => '已按要求回答');
+  const runner = createScopedPiProducer({
+    streamFactory: makeStreamFactory(),
+    prompts,
+    stageOnly: false,
+    workspace: undefined,
+    sharedInstructions: '授权的本集资料',
+    producerInstructions: '仅主助手可见',
+  });
+  const history = Array.from({length: 5}, (_, n) => [
+    {role: 'user' as const, content: '上一问' + n, timestamp: n * 3 + 1},
+    historyAssistant('中间过程' + n, n * 3 + 2, 'fixture'),
+    historyAssistant('上一答' + n, n * 3 + 3, 'fixture'),
+  ]).flat();
+  const options = {
+    ...defaultOptions,
+    history,
+    historyTurnSizes: [3, 3, 3, 3, 3],
+    delegation: {
+      id: 'studio-script',
+      role: 'scriptwriter' as const,
+      delegationId: 'direct',
+      stepId: 'episode:60',
+    },
+  };
+  const visibility: boolean[] = [];
+  const answer = await runner.generate('他们的关系呢', {
+    ...options,
+    delegation: {...options.delegation, historyPolicy: 'conversation'},
+    onEvent: (event, source) => {
+      if (event.type === 'message_end') visibility.push(source.visible);
+    },
+  });
+  const encoded = JSON.stringify(requests[0]?.messages);
+  expect(encoded).toContain('上一问1');
+  expect(encoded).toContain('上一答4');
+  expect(encoded).not.toMatch(/上一问0|上一答0|中间过程|仅主助手可见/);
+  expect(requests[0]?.messages.map(m => m.role)).toEqual([
+    'system',
+    ...Array(4).fill(['user', 'assistant']).flat(),
+    'user',
+  ]);
+  expect(visibility).toEqual([false]);
+  expect(answer.contextUsage).toMatchObject({
+    historyTurns: 4,
+    historyTrimmed: true,
+    inputTokens: 10,
+    outputTokens: 5,
+  });
+  const review = await runner.generate('独立复核', options);
+  expect(JSON.stringify(requests[1]?.messages)).not.toMatch(/上一问|上一答/);
+  expect(review.contextUsage?.historyTurns).toBe(0);
+});
+
+it('trims complete seeded turns at the durable request boundary and keeps a repeated current prompt', async () => {
+  const requests = gateway(() => '已答');
+  const runtime = createScopedPiProducer({
+    streamFactory: makeStreamFactory(),
+    prompts,
+    stageOnly: false,
+    workspace: undefined,
+  });
+  const answer = await runtime.generate('同一问题', {
+    ...defaultOptions,
+    history: [
+      {role: 'user', content: '同一问题', timestamp: 1},
+      historyAssistant('长段落'.repeat(1000), 2, 'fixture'),
+      {role: 'user', content: '最近问题', timestamp: 3},
+      historyAssistant('最近答复', 4, 'fixture'),
+    ],
+    historyTurnSizes: [2, 2],
+    maxInputTokens: 350,
+  });
+  expect(requests[0]?.messages.slice(-3).map(m => m.content)).toEqual([
+    '最近问题',
+    '最近答复',
+    '同一问题',
+  ]);
+  expect(JSON.stringify(requests[0]?.messages)).not.toContain('长段落');
+  expect(answer.contextUsage).toMatchObject({
+    historyTurns: 1,
+    historyTrimmed: true,
+  });
+});

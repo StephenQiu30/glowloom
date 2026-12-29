@@ -19,6 +19,7 @@ export function conversationJourney(run: Run) {
   const attempt = randomUUID(),
     toolMessage = randomUUID(),
     answer = randomUUID();
+  const budget = { context_id: attempt, available_input_tokens: 1038336 };
   const viewers = new Set<ServerResponse>();
   const inputs = new Set<string>();
   let question: API.RunInteraction | undefined;
@@ -85,6 +86,16 @@ export function conversationJourney(run: Run) {
     }
     if (phase === "think" && !tools && !writing) {
       thinking = true;
+      push(
+        "context.usage",
+        {
+          ...budget,
+          phase: "assembled",
+          source: "estimate",
+          estimated_input_tokens: 4211,
+        },
+        true,
+      );
       push("assistant.reasoning.start", { attempt, message_id: toolMessage });
     } else if (phase === "tools" && !tools && !writing) {
       tools = true;
@@ -157,6 +168,19 @@ export function conversationJourney(run: Run) {
             { messageId: answer, stop: "stop" },
           ]
         : [{ messageId: answer, stop: "stop" }];
+      push(
+        "context.usage",
+        {
+          ...budget,
+          phase: "answer",
+          source: "provider_usage",
+          input_tokens: 3939,
+          output_tokens: 1010,
+          cache_read_tokens: 800,
+          history_turns: run.state.execution_revision > 1 ? 1 : 0,
+        },
+        true,
+      );
       run.state.status = "completed";
       run.messages_page.items = [
         {

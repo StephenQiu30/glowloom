@@ -65,6 +65,8 @@ export interface ContextAssemblyInput {
 }
 
 export interface ContextManifest {
+  /** Internal, revalidated before reuse. Null records an unsuccessful read. */
+  verifiedEpisode?: {id: string; version: string} | null;
   runId: string;
   modelKey: string;
   budget: TokenBudgetPlan;
@@ -84,6 +86,8 @@ export interface ContextManifest {
 export interface AssembledContext {
   systemPrompt: string;
   history: Message[];
+  /** Boundaries of the authorized pairs, including any intervening tools and steering. */
+  historyTurnSizes: number[];
   userPrompt: string;
   manifest: ContextManifest;
 }
@@ -347,6 +351,7 @@ export class ContextAssemblerService {
     return {
       systemPrompt: extraSystemParts.filter(Boolean).join('\n\n'),
       history,
+      historyTurnSizes: keptReversed.map(pair => pair.length),
       userPrompt,
       manifest,
     };
