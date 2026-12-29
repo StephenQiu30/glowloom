@@ -4,39 +4,7 @@ import SpotlightCard from "@/components/ui/react-bits/SpotlightCard";
 import { BrandMark } from "@/components/brand/brand";
 import styles from "./product-footer.module.css";
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
-
-function LegalLinks({ compact = false }: { compact?: boolean }) {
-  return [
-    ["/terms", "服务条款"],
-    ["/privacy", "隐私政策"],
-  ].map(([href, label]) => {
-    const link = (
-      <Link key={href} href={href} target="_blank" rel="noopener noreferrer">
-        {label}
-      </Link>
-    );
-    return compact ? (
-      <Button key={href} asChild variant="link" size="sm">
-        {link}
-      </Button>
-    ) : (
-      link
-    );
-  });
-}
-
-/** Quiet legal footer; never competes with page actions. */
-export function ProductFooter() {
-  return (
-    <footer className="product-footer compact-footer">
-      <span className="mr-auto text-xs text-muted-foreground">
-        © {new Date().getFullYear()} 织光 Glowloom
-      </span>
-      <LegalLinks compact />
-    </footer>
-  );
-}
+import { Copyright, LegalLinks } from "./legal-links";
 
 const profile = "https://github.com/StephenQiu30";
 
@@ -49,9 +17,9 @@ const projects = [
 const column =
   "flex flex-col items-start text-sm [&_a]:inline-flex [&_a]:min-h-11 [&_a]:items-center [&_a]:gap-1 [&_a]:text-muted-foreground [&_a]:transition-colors [&_a:hover]:text-foreground md:[&_a]:min-h-9 [&_h2]:mb-2 [&_h2]:font-medium";
 
-export function HomeFooter() {
+export function ProductFooter() {
   return (
-    <footer className="product-footer -mx-(--layout-content-x) mt-auto shrink-0 border-t bg-muted/30 px-(--layout-content-x)">
+    <footer className="product-footer shrink-0 border-t bg-muted/30 px-(--layout-content-x)">
       <div className="mx-auto max-w-7xl pt-10 sm:pt-14">
         <div className="grid grid-cols-2 gap-x-4 gap-y-8 md:grid-cols-[2fr_1fr_1fr_1fr]">
           <div className="col-span-full md:col-span-1">
@@ -99,7 +67,9 @@ export function HomeFooter() {
           </nav>
         </div>
         <div className="mt-6 flex flex-wrap items-center justify-between gap-x-3 border-t py-4 text-xs text-muted-foreground">
-          <span>© {new Date().getFullYear()} 织光 Glowloom</span>
+          <span>
+            <Copyright />
+          </span>
           <a
             className="inline-flex min-h-11 flex-wrap items-center gap-x-2 hover:text-foreground"
             href={profile}

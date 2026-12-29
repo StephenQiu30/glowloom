@@ -21,6 +21,7 @@ import { authenticationReturn } from "@/components/auth/auth-return";
 import { pendingInvitation } from "@/components/auth/invitation-continuity";
 import { useSidebar } from "@/components/ui/sidebar";
 import { ProductSidebarProvider as SidebarProvider } from "@/components/layout/product-sidebar";
+import { ProductFooter } from "./product-footer";
 import { ProductNavigation } from "./product-navigation";
 import { PageOptionsContext, type PageOptions } from "./page-layout";
 import {
@@ -87,6 +88,11 @@ function Shell({
   }, [contentKey, screen]);
   const session = useOptionalSession();
   const adminSection = resolveAdminSection(screen);
+  const showFooter =
+    !adminSection &&
+    !["assets", "conversations", "motion-studio", "marketing-studio"].includes(
+      screen,
+    );
   const page = (
     <SpaceGate
       loading={<ScreenLoading screen={screen} message="正在确认创作归属…" />}
@@ -172,6 +178,7 @@ function Shell({
                 </HeaderActionsContext.Provider>
               </PageOptionsContext.Provider>
             </PageToolsProvider>
+            {showFooter && <ProductFooter />}
           </main>
         </ProductNavigation>
       )}

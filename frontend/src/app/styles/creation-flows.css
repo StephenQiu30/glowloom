@@ -405,9 +405,6 @@
   padding-inline: clamp(1rem, 4vw, 3rem);
   padding-top: max(1.5rem, env(safe-area-inset-top));
 }
-.auth-security > .product-footer {
-  width: min(100%, 27.5rem);
-}
 .auth-security-content {
   display: flex;
   flex-direction: column;

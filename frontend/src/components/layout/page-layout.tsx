@@ -16,7 +16,6 @@ const useIsomorphicLayoutEffect =
 import { cn } from "cn";
 import type { PageSearch } from "./product-search";
 import type { Screen } from "./routes";
-import { HomeFooter, ProductFooter } from "./product-footer";
 
 export type PageOptions = {
   owner: symbol;
@@ -62,14 +61,6 @@ export function PageLayout({
       )}
     >
       {children}
-      {screen === "home" ? (
-        <HomeFooter />
-      ) : (
-        screen !== "assets" &&
-        screen !== "conversations" &&
-        screen !== "motion-studio" &&
-        screen !== "marketing-studio" && <ProductFooter />
-      )}
     </div>
   );
 }

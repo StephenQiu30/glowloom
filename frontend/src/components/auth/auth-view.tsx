@@ -1,6 +1,6 @@
 "use client";
 import { RevealTitle } from "@/components/motion";
-import { ProductFooter } from "@/components/layout/product-footer";
+import { LegalNotice } from "@/components/layout/legal-links";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import {
   pendingInvitation,
@@ -1120,7 +1120,7 @@ export function AuthView({
             ) : null}
           </Card>
         </div>
-        <ProductFooter />
+        <LegalNotice />
       </main>
     );
   const Root = embedded ? "div" : "main";
