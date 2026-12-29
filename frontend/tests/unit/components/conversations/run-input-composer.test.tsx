@@ -90,6 +90,30 @@ const change = (value: string) =>
 const send = () =>
   fireEvent.click(screen.getByRole("button", { name: "发送调整" }));
 
+it("在运行中输入框按 Esc 停止且保留未发送的编辑，选词和长按不触发", () => {
+  const { controller, refresh, run } = sample();
+  change("稍后继续编辑");
+  for (const options of [
+    { keyCode: 229 },
+    { isComposing: true },
+    { repeat: true },
+    { metaKey: true },
+  ])
+    fireEvent.keyDown(editor(), { key: "Escape", ...options });
+  expect(controller.stop).not.toHaveBeenCalled();
+  fireEvent.keyDown(editor(), { key: "Escape" });
+  controller.stopping = true;
+  refresh();
+  fireEvent.keyDown(editor(), { key: "Escape" });
+  expect(controller.stop).toHaveBeenCalledTimes(1);
+  expect(submit).not.toHaveBeenCalled();
+  run.state.status = "cancelled";
+  controller.active = false;
+  refresh();
+  expect(screen.getByText("稍后继续编辑")).toBeTruthy();
+  expect(screen.getByText("放入草稿")).toBeTruthy();
+});
+
 it("切换执行批次后，空的追问框默认回到调整本轮", () => {
   const { run, refresh } = sample();
   fireEvent.click(screen.getByText("追问"));
@@ -190,7 +214,8 @@ it("空输入只提供停止，排队回执不抢回已移到其他操作的焦�
   const stop = screen.getByRole("button", { name: "停止" });
   stop.focus();
   complete();
-  await waitFor(() => expect(editor().value).toBe(""));
+  await waitFor(() => expect((field as HTMLTextAreaElement).value).toBe(""));
+  expect(screen.getByRole("textbox", { name: "追问内容" })).toBe(field);
   expect(document.activeElement).toBe(stop);
   expect(screen.queryByRole("button", { name: "发送调整" })).toBeNull();
 });
@@ -218,6 +243,30 @@ it("请求回执丢失后原样重试沿用请求身份，编辑后不会被旧�
   expect(editor().value).toBe("保留现在的修改");
 });
 
+it("已收到排队事件就能继续输入，迟到的 HTTP 回执不能擦掉下一条", async () => {
+  const held = Promise.withResolvers<unknown>();
+  submit.mockReturnValueOnce(held.promise).mockImplementationOnce(receipt);
+  const { run, refresh } = sample();
+  change("先用夜景");
+  send();
+  const [path, first] = submit.mock.calls[0]!;
+  run.events.push(edge("queued", { ...first, request_id: "other" }));
+  refresh();
+  expect(editor().value).toBe("先用夜景");
+  run.events.push(edge("queued", first));
+  refresh();
+  await waitFor(() => expect(editor().readOnly).toBe(false));
+  expect(editor().value).toBe("");
+  change("保留灯塔");
+  send();
+  await waitFor(() => expect(editor().value).toBe(""));
+  change("继续写第三条");
+  held.resolve(await receipt(path, first));
+  await waitFor(() => expect(editor().value).toBe("继续写第三条"));
+  expect(submit).toHaveBeenCalledTimes(2);
+  expect(submit.mock.calls[1]![1].content).toBe("保留灯塔");
+});
+
 it("同一请求的事件可以补回丢失的响应，其他实例的同文请求不能", async () => {
   submit.mockResolvedValue({ sequence: 0 });
   const { run, refresh } = sample();
@@ -232,6 +281,23 @@ it("同一请求的事件可以补回丢失的响应，其他实例的同文请�
   refresh();
   expect(editor().value).toBe("");
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("响应丢失并从事件补回回执后，切到下一轮不再提示已排队的内容未发送", async () => {
+  submit.mockRejectedValueOnce(new Error("lost"));
+  const { controller, run, refresh } = sample();
+  change("先补一镜夜景");
+  send();
+  await screen.findByRole("alert");
+  run.events.push(edge("queued", submit.mock.calls[0]![1]));
+  refresh();
+  expect(editor().value).toBe("");
+  controller.activeRunID = null;
+  controller.active = false;
+  refresh();
+  expect(screen.queryByText("放入草稿")).toBeNull();
+  expect(screen.queryByText("先补一镜夜景")).toBeNull();
+  expect(submit).toHaveBeenCalledTimes(1);
 });
 
 it("按模型采纳顺序回放相同内容的请求，保留成对工具进度，最终正文只由正式消息显示", () => {

@@ -206,6 +206,7 @@ export class RunRuntimeFactory {
     let approvalHandedOff = false;
     const {
       publish: publishEphemeralEvent,
+      replay: replayPreview,
       onEvent: observeAgent,
       onStoryboardEvent,
       reasoning: reasoningProgress,
@@ -740,10 +741,19 @@ export class RunRuntimeFactory {
           ? {
               liveInputs: {
                 open: attempt => emit('run.input.opened', {attempt}),
-                read: (attempt, after) =>
-                  approvalHandedOff || signal.aborted
-                    ? Promise.resolve([])
-                    : store.inputs.read(runId, ownerId, attempt, after),
+                read: async (attempt, after, closeIfEmpty) => {
+                  if (approvalHandedOff || signal.aborted) return [];
+                  if (!closeIfEmpty)
+                    return store.inputs.read(runId, ownerId, attempt, after);
+                  const result = await store.inputs.readOrClose(
+                    runId,
+                    ownerId,
+                    attempt,
+                    after,
+                  );
+                  if (result.closed) await publishEvents([result.closed]);
+                  return result.items;
+                },
                 included: (attempt, messageId, ids) =>
                   emit('run.input.included', {
                     attempt,
@@ -763,6 +773,7 @@ export class RunRuntimeFactory {
       });
       return {
         root,
+        replayPreview,
         pauseSpecialist,
         tools,
         context,

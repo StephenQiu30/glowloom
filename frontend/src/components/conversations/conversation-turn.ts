@@ -3,6 +3,7 @@ import { terminalStatuses, type ConversationRun } from "./conversation-state";
 
 export type ActivityPart = Extract<LiveItem, { kind: "tools" | "commentary" }>;
 type Reply = { id: string; text: string };
+type UserInput = Extract<LiveItem, { kind: "user" }>;
 type ActivityRow = {
   kind: "activity";
   id: string;
@@ -13,6 +14,7 @@ type ActivityRow = {
 type TurnRow =
   | Exclude<LiveItem, ActivityPart>
   | ActivityRow
+  | { kind: "queue"; items: UserInput[] }
   | { kind: "committed"; message: Reply; index: number };
 
 // Only public assistant parts can be concatenated, copied, quoted or applied.
@@ -74,9 +76,14 @@ export function conversationTurn(run: ConversationRun) {
     !terminalStatuses.has(run.snapshot.state.status) && !messages.length
       ? run.streaming
       : undefined;
-  const transcript = piTranscript(run.snapshot, streaming);
+  const interrupted =
+    !messages.length && run.interruptedMessages?.length
+      ? { messages: run.interruptedMessages }
+      : undefined;
+  const transcript = piTranscript(run.snapshot, streaming ?? interrupted);
   const rows: TurnRow[] = [];
   const pending: TurnRow[] = [];
+  const queued: UserInput[] = [];
   let parts: ActivityPart[] = [];
   let segment = "root";
   let liveReply: Extract<LiveItem, { kind: "assistant" }> | undefined;
@@ -95,6 +102,10 @@ export function conversationTurn(run: ConversationRun) {
   }
   for (const item of transcript) {
     if (item.kind === "user") {
+      if (item.state === "queued") {
+        queued.push(item);
+        continue;
+      }
       if (item.state !== "included") {
         // An unconfirmed follow-up cannot precede the answer to the prior ask.
         pending.push(item);
@@ -104,7 +115,7 @@ export function conversationTurn(run: ConversationRun) {
       rows.push(item);
       segment = "input/" + item.id;
     } else if (item.kind === "assistant") {
-      if (streaming) {
+      if (streaming || interrupted) {
         if (liveReply) {
           const prior = liveReply;
           finishSegment(false);
@@ -127,5 +138,15 @@ export function conversationTurn(run: ConversationRun) {
     rows.push({ kind: "committed", message, index }),
   );
   rows.push(...pending);
+  // Mirror the harness scheduler. A correction takes the next step, while
+  // follow-ups run after the answer. Each priority preserves submission order.
+  if (queued.length)
+    rows.push({
+      kind: "queue",
+      items: queued.sort(
+        (a, b) =>
+          Number(a.mode === "follow_up") - Number(b.mode === "follow_up"),
+      ),
+    });
   return { rows, messages, hasReply, streaming };
 }

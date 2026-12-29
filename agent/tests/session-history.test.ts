@@ -3,7 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {once} from 'node:events';
 import {createServer} from 'node:http';
 import {retryAssertion} from '@tests/test-mocks.js';
-import {afterAll, beforeAll, describe, expect, it} from '@jest/globals';
+import {afterAll, beforeAll, describe, expect, it, jest} from '@jest/globals';
 import {NestFactory} from '@nestjs/core';
 import {createModels} from '@earendil-works/pi-ai/models';
 import {
@@ -23,7 +23,11 @@ import {PromptRegistry} from '@/infrastructure/observability/prompt-registry.ser
 import {PipelineRegistry} from '@/modules/orchestration/pipelines/pipeline-engine.service.js';
 import {createAgentTeam} from '@/modules/pi/pi-team.service.js';
 import {PiHarnessPoolService} from '@/modules/harness/pi-harness-pool.service.js';
-import {InMemoryEventBus} from '@/modules/session/session-event-bus.service.js';
+import {
+  createEventBus,
+  InMemoryEventBus,
+  type RunEventBus,
+} from '@/modules/session/session-event-bus.service.js';
 import {SessionStore} from '@/modules/session/session.repository.js';
 import {SessionService} from '@/modules/session/session.service.js';
 import {SkillRegistry} from '@/modules/skill/skill-definition.loader.js';
@@ -33,10 +37,19 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
 (dsn ? describe : describe.skip)('Owner-scoped conversation history', () => {
   let db: ReturnType<typeof createPrismaDatabaseBundle>;
   let service: SessionService;
-  let createService: () => SessionService;
+  const events = new InMemoryEventBus();
+  let createService: (bus?: RunEventBus) => SessionService;
   let app: NestFastifyApplication;
   let base: string;
   const modelInputs: string[] = [];
+  let streamGate:
+    | {
+        start: Promise<void>;
+        finish: Promise<void>;
+        prefix?: string;
+        onClose?: () => void;
+      }
+    | undefined;
   let canReadStudio = true;
   const episode = {
     version_id: randomUUID(),
@@ -146,8 +159,29 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
     const text = transcript.includes('第二镜')
       ? '纸风车转过半圈。'
       : '逆光下，纸风车缓慢转动。';
+    const id = randomUUID();
+    const gate = streamGate;
+    response.writeHead(200, {'Content-Type': 'text/event-stream'});
+    if (gate) {
+      streamGate = undefined;
+      if (gate.onClose) response.once('close', gate.onClose);
+      await gate.start;
+      const first = JSON.stringify({
+        id,
+        model: input.model,
+        choices: [
+          {
+            index: 0,
+            delta: {role: 'assistant', content: gate.prefix ?? '风吹过山顶，'},
+            finish_reason: null,
+          },
+        ],
+      });
+      response.write('data: ' + first + '\n\n');
+      await gate.finish;
+    }
     const event = JSON.stringify({
-      id: randomUUID(),
+      id,
       model: input.model,
       choices: [
         {
@@ -158,9 +192,7 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
       ],
       usage: {prompt_tokens: 30, completion_tokens: 20, total_tokens: 50},
     });
-    response
-      .writeHead(200, {'Content-Type': 'text/event-stream'})
-      .end('data: ' + event + '\n\ndata: [DONE]\n\n');
+    response.end('data: ' + event + '\n\ndata: [DONE]\n\n');
   });
   const token = randomUUID();
   const headers = {
@@ -246,18 +278,18 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
       prompts: new PromptRegistry(undefined, logger),
       pipelines: new PipelineRegistry(),
     });
-    createService = () =>
+    createService = (eventBus = new InMemoryEventBus()) =>
       new SessionService({
         store: new SessionStore(db.db),
         agentTeam,
-        eventBus: new InMemoryEventBus(),
+        eventBus,
         skills,
         logger,
         mcpConfig: config,
         leaseMs: 30000,
         recoveryPollMs: 5000,
       });
-    service = createService();
+    service = createService(events);
     service.attachContextMemory(new ContextMemoryRepository(db.db));
     app = await NestFactory.create<NestFastifyApplication>(
       AppModule.register({
@@ -279,7 +311,7 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
       await new Promise<void>(resolve => mock.close(() => resolve()));
   });
 
-  const sendTo =
+  const submitTo =
     (owner: ReturnType<typeof identity>, session: {id: string}) =>
     async (
       goal: string,
@@ -311,6 +343,12 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
       };
       const receipt = await post();
       expect((await post()).root_run_id).toBe(receipt.root_run_id);
+      return receipt;
+    };
+  const sendTo =
+    (owner: ReturnType<typeof identity>, session: {id: string}) =>
+    async (...args: Parameters<ReturnType<typeof submitTo>>) => {
+      const receipt = await submitTo(owner, session)(...args);
       await retryAssertion(
         async () => {
           const view = await service.getRun(owner, receipt.root_run_id);
@@ -320,6 +358,324 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
       );
       return service.getRun(owner, receipt.root_run_id);
     };
+  it.each(['producer', 'episode'])(
+    'streams a public %s answer and opens its inbox before the final chunk',
+    async route => {
+      const owner = identity();
+      const session = await draft(owner);
+      const first = Promise.withResolvers<void>();
+      const tail = Promise.withResolvers<void>();
+      streamGate = {start: first.promise, finish: tail.promise};
+      const parts: unknown[] = [];
+      const published = jest.spyOn(events, 'publish');
+      let unsubscribe: (() => void) | undefined;
+      try {
+        const {root_run_id: id} = await submitTo(owner, session)(
+          route === 'episode'
+            ? '解析剧本第 60 集，梳理人物。'
+            : '写一句山顶的风景。',
+          0,
+          route === 'episode'
+            ? {studio_context: {episode_id: episode.episode_id}}
+            : {},
+        );
+        unsubscribe = service.subscribeRunEvents(id, event => {
+          if (event.event === 'assistant.text.delta') parts.push(event.data);
+        });
+        first.resolve();
+        await retryAssertion(
+          async () => {
+            expect(parts).toEqual([
+              expect.objectContaining({delta: '风吹过山顶，', offset: 0}),
+            ]);
+          },
+          {timeout: 2500},
+        );
+        const live = await service.getRun(owner, id);
+        expect(parts[0]).not.toHaveProperty('delegation_id');
+        if (route === 'episode') {
+          const tools = published.mock.calls
+            .map(([event]) => event)
+            .filter(
+              event => event.runId === id && event.event.startsWith('tool.'),
+            );
+          expect(tools.map(event => event.event)).toEqual([
+            'tool.started',
+            'tool.completed',
+            'tool.started',
+            'tool.completed',
+          ]);
+          expect(tools[1]!.data).toMatchObject({
+            tool_name: 'studio_status',
+            is_error: false,
+          });
+          expect(JSON.stringify(tools)).not.toMatch(
+            /read_episode|纸风车|episode_id/,
+          );
+        }
+        expect(live.state.status).toBe('running');
+        expect(live.events.map(e => e.event_type)).toContain(
+          'run.input.opened',
+        );
+        expect(live.messages_page.items.some(m => m.kind === 'assistant')).toBe(
+          false,
+        );
+        tail.resolve();
+        await retryAssertion(
+          async () => {
+            const result = await service.getRun(owner, id);
+            expect(result.state.status).toBe('completed');
+            expect(
+              result.events.find(e => e.event_type === 'run.completed')
+                ?.payload,
+            ).toMatchObject({
+              pi_turns: {items: [expect.objectContaining({stop: 'stop'})]},
+            });
+            expect(
+              result.messages_page.items
+                .filter(m => m.kind === 'assistant')
+                .map(m => m.content),
+            ).toEqual(['风吹过山顶，逆光下，纸风车缓慢转动。']);
+          },
+          {timeout: 5000},
+        );
+      } finally {
+        published.mockRestore();
+        first.resolve();
+        tail.resolve();
+        streamGate = undefined;
+        unsubscribe?.();
+      }
+    },
+    15000,
+  );
+  it('recovers a long filtered prefix over authenticated SSE before the provider resumes', async () => {
+    const owner = identity();
+    const session = await draft(owner);
+    const first = Promise.withResolvers<void>();
+    const tail = Promise.withResolvers<void>();
+    const prefix = '云层🌤️'.repeat(800);
+    streamGate = {
+      start: first.promise,
+      finish: tail.promise,
+      prefix: '<think>不可公开</think>' + prefix,
+    };
+    const controller = new AbortController();
+    let unsubscribe: (() => void) | undefined;
+    try {
+      const {root_run_id: id} = await submitTo(owner, session)('写山岚。', 0);
+      let seen = 0;
+      unsubscribe = service.subscribeRunEvents(id, event => {
+        if (event.event === 'assistant.text.delta') seen++;
+      });
+      first.resolve();
+      await retryAssertion(async () => expect(seen).toBe(1), {timeout: 2500});
+      const live = await service.getRun(owner, id);
+      const events = base.replace(/sessions$/, 'runs/') + id + '/events?';
+      const connect = (actor: typeof owner) =>
+        fetch(events + new URLSearchParams(wire(actor)), {
+          headers: {...headers, 'Last-Event-ID': live.snapshot_cursor},
+          signal: AbortSignal.any([
+            controller.signal,
+            AbortSignal.timeout(3000),
+          ]),
+        });
+      const denied = await connect({...owner, actorId: randomUUID()});
+      expect(denied.ok).toBe(false);
+      expect(seen).toBe(1);
+      const connected = await connect(owner);
+      expect(connected.ok).toBe(true);
+      const reader = connected
+        .body!.pipeThrough(new TextDecoderStream())
+        .getReader();
+      let received = '';
+      while (!received.includes(prefix)) {
+        const part = await reader.read();
+        if (part.done) break;
+        received += part.value;
+      }
+      expect(received).toContain('id: ephemeral:');
+      expect(received).toContain('event: assistant.text.delta');
+      expect(received).toContain(prefix);
+      expect(received).not.toContain('不可公开');
+      expect((await service.getRun(owner, id)).snapshot_cursor).toBe(
+        live.snapshot_cursor,
+      );
+      tail.resolve();
+      await retryAssertion(
+        async () => {
+          expect((await service.getRun(owner, id)).state.status).toBe(
+            'completed',
+          );
+        },
+        {timeout: 5000},
+      );
+    } finally {
+      unsubscribe?.();
+      controller.abort();
+      first.resolve();
+      tail.resolve();
+      streamGate = undefined;
+    }
+  }, 15000);
+  it('replays a paused answer and interrupts its provider across separate workers', async () => {
+    const url = process.env.GLOWLOOM_TEST_GATEWAY_REDIS_URL;
+    const logger = createAgentLogger('error');
+    const primary = createEventBus(url, logger);
+    const secondary = url ? createEventBus(url, logger) : primary;
+    const executor = createService(primary);
+    const viewer = createService(secondary);
+    const owner = identity();
+    const session = await draft(owner);
+    const gate = Promise.withResolvers<void>();
+    let closed = false;
+    streamGate = {
+      start: Promise.resolve(),
+      finish: gate.promise,
+      onClose: () => {
+        closed = true;
+      },
+    };
+    let unsubscribe: (() => void) | undefined;
+    try {
+      const run = await executor.startRun({
+        identity: owner,
+        sessionId: session.id,
+        requestId: randomUUID(),
+        goal: '写山岚。',
+        manifest: {},
+        expectedExecutionRevision: 0,
+      });
+      const id = String(run.root_run_id);
+      const frames: unknown[] = [];
+      unsubscribe = viewer.subscribeRunEvents(id, event => {
+        if (event.event === 'assistant.text.delta') frames.push(event.data);
+      });
+      await retryAssertion(
+        async () => {
+          await viewer.listRunEventsAfter(owner, id);
+          expect(frames).toContainEqual(
+            expect.objectContaining({replay: true, delta: '风吹过山顶，'}),
+          );
+        },
+        {timeout: 4000},
+      );
+      expect(closed).toBe(false);
+      await viewer.applyDecision({
+        identity: owner,
+        runId: id,
+        action: 'stop',
+        authorizationRevision: 2,
+        decisionId: randomUUID(),
+        payload: {},
+      });
+      // Do not wait for the next 10s lease renewal or another provider token.
+      await retryAssertion(async () => expect(closed).toBe(true), {
+        timeout: 2500,
+      });
+      const stopped = await viewer.getRun(owner, id);
+      expect(stopped.state.status).toBe('cancelled');
+      expect(
+        stopped.messages_page.items.some(
+          message => message.kind === 'assistant',
+        ),
+      ).toBe(false);
+    } finally {
+      unsubscribe?.();
+      gate.resolve();
+      streamGate = undefined;
+      await Promise.all([viewer.stopRecovery(), executor.stopRecovery()]);
+      await Promise.all(
+        [...new Set([primary, secondary])].map(bus => bus.close()),
+      );
+    }
+  }, 15000);
+  it('receipts a queued question before its first live words and replays both reader answers in order', async () => {
+    const owner = identity();
+    const session = await draft(owner);
+    const first = Promise.withResolvers<void>();
+    const tail = Promise.withResolvers<void>();
+    streamGate = {start: Promise.resolve(), finish: first.promise};
+    const request = randomUUID();
+    let unsubscribe: (() => void) | undefined;
+    try {
+      const {root_run_id: id} = await submitTo(owner, session)(
+        '解析剧本第 60 集，梳理人物。',
+        0,
+        {studio_context: {episode_id: episode.episode_id}},
+      );
+      await retryAssertion(
+        async () => {
+          expect(streamGate).toBeUndefined();
+        },
+        {timeout: 3000},
+      );
+      const live = await service.getRun(owner, id);
+      const attempt = live.events.find(e => e.event_type === 'run.input.opened')
+        ?.payload.attempt;
+      expect(typeof attempt).toBe('string');
+      const scope = {...owner, sessionId: session.id, runId: id};
+      const follow = {
+        attempt: String(attempt),
+        request_id: request,
+        mode: 'follow_up' as const,
+        content: '第二镜呢？',
+      };
+      await service.submitRunInput(scope, follow, false);
+      const facts: string[] = [];
+      unsubscribe = service.subscribeRunEvents(id, ({event, data}) => {
+        if (event === 'run.input.included' && data.attempt === attempt)
+          facts.push('included/' + String(data.message_id));
+        if (event === 'assistant.text.delta' && data.delta === '风吹过山顶，')
+          facts.push('text/' + String(data.message_id));
+      });
+      streamGate = {start: Promise.resolve(), finish: tail.promise};
+      first.resolve();
+      await retryAssertion(
+        async () => {
+          expect(facts.at(-1)).toMatch(/^text\//);
+          expect(facts.at(-2)).toBe(
+            facts.at(-1)?.replace('text/', 'included/'),
+          );
+        },
+        {timeout: 3000},
+      );
+      tail.resolve();
+      await retryAssertion(
+        async () => {
+          const result = await service.getRun(owner, id);
+          expect(result.state.status).toBe('completed');
+          expect(
+            result.events.filter(e => e.event_type === 'run.input.included'),
+          ).toHaveLength(1);
+          expect(
+            result.events.filter(e => e.event_type === 'run.input.closed'),
+          ).toHaveLength(1);
+          expect(
+            result.events.find(e => e.event_type === 'run.completed')?.payload,
+          ).toMatchObject({
+            pi_turns: {
+              items: [
+                {inputIds: [], text: '风吹过山顶，逆光下，纸风车缓慢转动。'},
+                {inputIds: [request]},
+              ],
+            },
+          });
+          expect(
+            result.messages_page.items
+              .filter(m => m.kind === 'assistant')
+              .map(m => m.content),
+          ).toEqual(['风吹过山顶，纸风车转过半圈。']);
+        },
+        {timeout: 5000},
+      );
+    } finally {
+      first.resolve();
+      tail.resolve();
+      streamGate = undefined;
+      unsubscribe?.();
+    }
+  }, 15000);
   it('sends the previous public question and answer once to the same local episode reader', async () => {
     const owner = identity();
     const session = await draft(owner);
@@ -1157,6 +1513,40 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
       expect(pending.map(item => item.mode)).toEqual(['follow_up', 'steer']);
       expect(received).toEqual(pending.map(item => item.seq));
       expect(partitions).toEqual([]);
+      // A last-second arrival takes precedence over sealing the inbox.
+      const after = pending.at(-1)!.seq;
+      const late = {
+        attempt,
+        request_id: randomUUID(),
+        mode: 'follow_up' as const,
+        content: '压成一句话',
+      };
+      const seq = await receiver.submitRunInput(scope, late, false);
+      const arrived = await inbox.readOrClose(
+        runId,
+        leaseOwner,
+        attempt,
+        after,
+      );
+      expect(arrived.items?.map(item => item.requestId)).toEqual([
+        late.request_id,
+      ]);
+      await expect(
+        inbox.readOrClose(runId, randomUUID(), attempt, seq),
+      ).rejects.toMatchObject({code: 'revision_conflict'});
+      await expect(
+        inbox.readOrClose(runId, leaseOwner, randomUUID(), seq),
+      ).rejects.toMatchObject({code: 'revision_conflict'});
+      const closed = await inbox.readOrClose(runId, leaseOwner, attempt, seq);
+      expect(closed.closed?.event).toBe('run.input.closed');
+      expect(await receiver.submitRunInput(scope, late, false)).toBe(seq);
+      await expect(
+        receiver.submitRunInput(
+          scope,
+          {...late, request_id: randomUUID()},
+          false,
+        ),
+      ).rejects.toMatchObject({code: 'revision_conflict'});
     } finally {
       unsubscribe();
       await pool.onModuleDestroy();

@@ -59,6 +59,42 @@ export function createRunProgress(
   // A role label only needs publishing once. The actual reasoning phase can
   // recur after every tool call, independently for each parallel attempt.
   const thinking = new Set<string>();
+  // Keep only public, already filtered deltas for the lifetime of this owner.
+  // A viewer may join after a large first chunk, even while Pi is waiting.
+  const preview = new Map<
+    string,
+    {event: string; data: Record<string, unknown>}
+  >();
+  const messageOrder = new Map<string, number>();
+  let previewAttempt: string | undefined;
+  let previewSize = 0;
+  function remember(key: string, event: string, data: Record<string, unknown>) {
+    if (preview.size >= 128 && !preview.has(key)) return;
+    preview.set(key, {event, data});
+  }
+  const replay = () => {
+    for (const {event, data} of preview.values())
+      publishEphemeralEvent(event, {...data, replay: true});
+  };
+  // Source reads can be in flight before Pi has even opened its inbox.
+  // They have no message slot. Replay the pending label, never the result.
+  const publish = (event: string, data: Record<string, unknown>) => {
+    const {tool_call_id, tool_name} = data;
+    if (
+      !data.message_id &&
+      !data.delegation_id &&
+      typeof tool_call_id === 'string'
+    ) {
+      const key = 'source:' + tool_call_id;
+      if (event === 'tool.started' && typeof tool_name === 'string') {
+        const label = {tool_call_id, tool_name};
+        remember(key, event, label);
+        return publishEphemeralEvent(event, label);
+      }
+      if (event === 'tool.completed') preview.delete(key);
+    }
+    publishEphemeralEvent(event, data);
+  };
   // The native event stays in memory. An explicit projection prevents
   // partial arguments, raw thinking, private expert text and images leaving Pi.
   const blocks = new Map<string, PublicTextBlock>();
@@ -68,9 +104,21 @@ export function createRunProgress(
     storyboard = false,
   ) => {
     const {role, attempt, messageId, delegationId, visible} = source;
+    const publicSource = visible && !delegationId;
+    if (publicSource && previewAttempt !== attempt) {
+      preview.clear();
+      messageOrder.clear();
+      previewSize = 0;
+      previewAttempt = attempt;
+    }
+    // A newly attached tab can see live output before the owner receives
+    // its replay request. Give both paths the same order within the attempt.
+    if (publicSource && !messageOrder.has(messageId))
+      messageOrder.set(messageId, messageOrder.size);
     const identity = {
       attempt,
       message_id: messageId,
+      ...(publicSource ? {message_order: messageOrder.get(messageId)} : {}),
       role,
       ...(delegationId ? {delegation_id: delegationId} : {}),
     };
@@ -81,6 +129,8 @@ export function createRunProgress(
     ) {
       if (!event.assistantMessageEvent.delta || thinking.has(phaseKey)) return;
       thinking.add(phaseKey);
+      if (publicSource)
+        remember('reasoning', 'assistant.reasoning.start', identity);
       publishEphemeralEvent('assistant.reasoning.start', identity);
       const delta = reasoningProgress.next(role);
       if (delta)
@@ -92,8 +142,10 @@ export function createRunProgress(
     }
     // Text, tool work and message_end also close a phase on streams
     // that omit thinking_end.
-    if (thinking.delete(phaseKey))
+    if (thinking.delete(phaseKey)) {
+      if (publicSource) preview.delete('reasoning');
       publishEphemeralEvent('assistant.reasoning.end', identity);
+    }
     if (
       event.type === 'tool_execution_start' ||
       event.type === 'tool_execution_update' ||
@@ -104,10 +156,18 @@ export function createRunProgress(
         tool_call_id: event.toolCallId,
         tool_name: event.toolName,
       };
-      if (event.type === 'tool_execution_start')
-        publishEphemeralEvent('tool.started', tool);
+      const sendTool = (name: string, data: Record<string, unknown>) => {
+        if (publicSource)
+          remember(
+            JSON.stringify(['tool', messageId, event.toolCallId]),
+            name,
+            data,
+          );
+        publishEphemeralEvent(name, data);
+      };
+      if (event.type === 'tool_execution_start') sendTool('tool.started', tool);
       else if (event.type === 'tool_execution_end')
-        publishEphemeralEvent('tool.completed', {
+        sendTool('tool.completed', {
           ...tool,
           is_error: event.isError,
           ...(event.durationMs !== undefined
@@ -124,7 +184,7 @@ export function createRunProgress(
           stage === 'checking' ||
           stage === 'delegating'
         )
-          publishEphemeralEvent('tool.progress', {...tool, stage});
+          sendTool('tool.progress', {...tool, stage});
       }
       return;
     }
@@ -148,6 +208,23 @@ export function createRunProgress(
         ...(prefix ? {prefix} : {}),
         delta,
       });
+      if (
+        publicSource &&
+        previewSize + delta.length <= 65536 &&
+        block.index <= 1024
+      ) {
+        const key = JSON.stringify(['text', messageId, block.index]);
+        const previous = preview.get(key)?.data.delta ?? '';
+        if (typeof previous === 'string' && previous.length === block.offset) {
+          remember(key, 'assistant.text.delta', {
+            ...identity,
+            content_index: block.index,
+            offset: 0,
+            delta: previous + delta,
+          });
+          previewSize += delta.length;
+        }
+      }
       block.offset += delta.length;
       block.prefix =
         !delegationId && block.offset <= 1024 ? block.prefix + delta : '';
@@ -199,7 +276,8 @@ export function createRunProgress(
   const onStoryboardEvent: ObserveAgent = (event, source) =>
     onEvent(event, source, true);
   return {
-    publish: publishEphemeralEvent,
+    publish,
+    replay,
     onEvent,
     onStoryboardEvent,
     reasoning: reasoningProgress,

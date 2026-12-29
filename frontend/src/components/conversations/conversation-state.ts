@@ -659,6 +659,7 @@ export interface ConversationStreamingState {
   reasoningMessageId?: string;
   messages: {
     id: string;
+    order?: number;
     blocks: string[];
     tools?: ToolOperation[];
   }[];
@@ -666,6 +667,31 @@ export interface ConversationStreamingState {
   completedActivities?: string[];
   activeDelegations: ConversationStreamingDelegation[];
 }
+type StreamingMessage = ConversationStreamingState["messages"][number];
+
+// New live words may arrive before replay of an earlier tool or message.
+// Insert new slots in model order, leaving existing slots and older streams
+// without order metadata in place.
+function placeMessage(
+  messages: StreamingMessage[],
+  index: number,
+  message: StreamingMessage,
+  order: unknown,
+) {
+  if (index >= 0) {
+    messages[index] = message;
+    return;
+  }
+  if (!nonNegativeInteger(order)) {
+    messages.push(message);
+    return;
+  }
+  const next = messages.findIndex(
+    (m) => m.order !== undefined && m.order > order,
+  );
+  messages.splice(next < 0 ? messages.length : next, 0, { ...message, order });
+}
+
 function rememberCompletion(base: ConversationStreamingState, id: string) {
   if (base.completedActivities?.includes(id)) return base;
   return {
@@ -728,7 +754,16 @@ export function applyStreamingEvent(
       let prefix = blocks[index] ?? "";
       // A new tab or route can subscribe after offset zero. Recover only
       // a complete public UTF-16 prefix extending the exact same block.
-      if (prefix.length !== offset) {
+      if (data.replay === true) {
+        if (
+          offset !== 0 ||
+          delta.length > 65536 ||
+          delta.length <= prefix.length ||
+          !delta.startsWith(prefix)
+        )
+          return base;
+        prefix = "";
+      } else if (prefix.length !== offset) {
         if (
           offset < prefix.length ||
           offset > 1024 ||
@@ -740,7 +775,12 @@ export function applyStreamingEvent(
         prefix = data.prefix;
       }
       blocks[index] = prefix + delta;
-      messages[i < 0 ? messages.length : i] = { ...messages[i], id, blocks };
+      placeMessage(
+        messages,
+        i,
+        { ...messages[i], id, blocks },
+        data.message_order,
+      );
       return { ...endReasoning(base, id), messages };
     }
     case "tool.started":
@@ -780,10 +820,12 @@ export function applyStreamingEvent(
               "工具调用",
             failed: data.is_error,
           });
-        messages[index < 0 ? messages.length : index] = {
-          ...message,
-          tools,
-        };
+        placeMessage(
+          messages,
+          index,
+          { ...message, tools },
+          data.message_order,
+        );
       }
       if (eventName === "tool.completed") {
         if (i >= 0) activeTools.splice(i, 1);
@@ -1113,6 +1155,8 @@ export interface ConversationRun {
   messages: API.PublicMessage[];
   older?: { before: string; through: string };
   streaming?: ConversationStreamingState;
+  // Local, uncommitted prose. Never use for quoting or future model context.
+  interruptedMessages?: ConversationStreamingState["messages"];
   lastCanvasScene?: ConversationCanvasSceneSync;
   memoryUpdates?: ConversationMemoryUpdate[];
   taskPlan?: ConversationTaskPlan;
@@ -1121,6 +1165,13 @@ export function evidenceHidden(snapshot: API.RunSnapshot) {
   return (
     snapshot.history_incomplete === true &&
     snapshot.state.failure?.code === "project_evidence_changed"
+  );
+}
+export function explicitlyStopped(snapshot: API.RunSnapshot) {
+  return (
+    snapshot.state.status === "cancelled" &&
+    snapshot.events?.findLast((event) => event.event_type === "run.cancelled")
+      ?.payload.action === "stop"
   );
 }
 export function mergeRun(
@@ -1199,11 +1250,27 @@ export function mergeRun(
     (!fresh || !page.items.some((item) => item.kind === "assistant"))
       ? current?.streaming
       : undefined;
+  const snapshot = { ...(fresh ? incoming : current.snapshot), state };
+  const messages = mergeMessages(current?.messages ?? [], page.items);
+  const interruptedMessages =
+    current &&
+    explicitlyStopped(snapshot) &&
+    snapshot.execution_available &&
+    !snapshot.history_incomplete &&
+    snapshot.root_run_id === current.snapshot.root_run_id &&
+    latestAttempt(snapshot) === latestAttempt(current.snapshot) &&
+    !messages.some((part) => part.kind === "assistant")
+      ? (current.interruptedMessages ??
+        current.streaming?.messages.filter(
+          (message) => !message.tools?.length && message.blocks.some(Boolean),
+        ))
+      : undefined;
   return {
-    snapshot: { ...(fresh ? incoming : current.snapshot), state },
-    messages: mergeMessages(current?.messages ?? [], page.items),
+    snapshot,
+    messages,
     ...(older ? { older } : {}),
     ...(keepStreaming ? { streaming: keepStreaming } : {}),
+    ...(interruptedMessages?.length ? { interruptedMessages } : {}),
     ...(lastCanvasScene ? { lastCanvasScene } : {}),
     ...(current?.memoryUpdates?.length
       ? { memoryUpdates: current.memoryUpdates }

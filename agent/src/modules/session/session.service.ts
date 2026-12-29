@@ -681,16 +681,22 @@ export class SessionService implements AgentApplication {
     return result.sequence;
   }
 
-  listRunEventsAfter(
+  async listRunEventsAfter(
     identity: Identity,
     runId: string,
     lastEventId?: string,
   ): Promise<{events: RunEvent[]; terminal: boolean}> {
-    return this.options.store.views.listRunEventsAfter(
+    const result = await this.options.store.views.listRunEventsAfter(
       identity,
       runId,
       lastEventId,
     );
+    // Scope and cursor must be authorized before asking the current owner.
+    if (!result.terminal)
+      void this.options.eventBus
+        .signalOwner(runId, 'preview')
+        .catch(() => undefined);
+    return result;
   }
 
   subscribeRunEvents(
@@ -714,6 +720,10 @@ export class SessionService implements AgentApplication {
 
   private async publishEvents(events: RunEvent[]): Promise<void> {
     for (const event of events) {
+      if (event.event === 'run.cancelled')
+        void this.options.eventBus
+          .signalOwner(event.runId, 'cancelled')
+          .catch(() => undefined);
       try {
         this.options.prompts?.recordOutcome?.(event.runId, event.event);
       } catch {
@@ -812,6 +822,10 @@ export class SessionService implements AgentApplication {
     let unconfirmedDraft: string | undefined;
     const controller = new AbortController();
     this.activeControllers.set(runId, controller);
+    const unwatch = this.options.eventBus.watchOwner(runId, signal => {
+      if (signal === 'cancelled') controller.abort();
+      else if (!controller.signal.aborted) runtime?.replayPreview();
+    });
     const leaseTimer = setInterval(
       () => {
         void this.options.store.runtime
@@ -1071,6 +1085,7 @@ export class SessionService implements AgentApplication {
       );
     } finally {
       clearInterval(leaseTimer);
+      unwatch();
       this.activeControllers.delete(runId);
       await runtime?.tools.close();
     }

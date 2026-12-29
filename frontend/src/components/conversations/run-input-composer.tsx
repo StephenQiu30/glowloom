@@ -58,28 +58,39 @@ export function RunInputComposer({
     selection && selection.attempt === attempt ? selection.mode : "steer";
   const [draft, setDraft] = useState({ attempt: "", text: "" });
   const [error, setError] = useState("");
-  const [uncertain, setUncertain] = useState<API.RunInput>();
-  // A lost HTTP response may be followed by the authenticated event or a
-  // reloaded snapshot. Reconcile the exact request without clearing later edits.
+  const [submission, setSubmission] = useState<{
+    runID: string;
+    input: API.RunInput;
+  }>();
+  const submitted = submission?.input;
+  // The authenticated event can precede the POST response, or replace a
+  // lost response on reconnect. Never acknowledge by content alone.
   const acknowledged =
-    uncertain &&
-    run?.events?.some(
+    submission &&
+    c.runMap[submission.runID]?.snapshot?.events?.some(
       ({ event_type, payload }) =>
         event_type === "run.input.queued" &&
-        payload.attempt === uncertain.attempt &&
-        payload.request_id === uncertain.request_id &&
-        payload.content === uncertain.content &&
-        payload.mode === uncertain.mode,
+        payload.attempt === submission.input.attempt &&
+        payload.request_id === submission.input.request_id &&
+        payload.content === submission.input.content &&
+        payload.mode === submission.input.mode,
     );
 
   const [sending, setSending] = useState(false);
-  const last = useRef<API.RunInput | null>(null);
-  const flight = useRef<AbortController | null>(null);
+  const flight = useRef<{
+    controller: AbortController;
+    input: API.RunInput;
+    confirm: () => void;
+  } | null>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
   const resumeEditing = useRef(false);
+  useEffect(() => {
+    const active = flight.current;
+    if (active && acknowledged && active.input === submitted) active.confirm();
+  }, [acknowledged, submitted]);
   useEffect(
     () => () => {
-      flight.current?.abort();
+      flight.current?.controller.abort();
     },
     [],
   );
@@ -98,7 +109,7 @@ export function RunInputComposer({
     const field = editor.current;
     const { isCurrent } = captureRequestContext();
     const rid = run.root_run_id;
-    const prior = last.current;
+    const prior = submission?.runID === rid ? submission.input : undefined;
     const input: API.RunInput =
       prior &&
       prior.attempt === attempt &&
@@ -106,36 +117,38 @@ export function RunInputComposer({
       prior.mode === mode
         ? prior
         : { request_id: crypto.randomUUID(), attempt, content: text, mode };
-    last.current = input;
     const controller = new AbortController();
-    flight.current = controller;
+    const queued = new Promise<void>((confirm) => {
+      flight.current = { controller, input, confirm };
+    });
     setSending(true);
-    setUncertain(undefined);
+    setSubmission({ runID: rid, input });
     setError("");
     try {
-      const receipt: API.RunInputReceipt = await submitRunInput(
+      const response = submitRunInput(
         { pid: projectID, sid: run.session_id, rid },
         input,
         { signal: controller.signal },
-      );
+      ).then((receipt: API.RunInputReceipt) => {
+        if (
+          receipt?.run_id !== rid ||
+          receipt?.request_id !== input.request_id ||
+          receipt?.attempt !== attempt ||
+          !Number.isSafeInteger(receipt.sequence) ||
+          receipt.sequence < 1
+        )
+          throw new Error("invalid_receipt");
+      });
+      // Settle once. Neither a delayed response nor a delayed transport
+      // failure may reset the next draft or take focus from another action.
+      await Promise.race([response, queued]);
       if (controller.signal.aborted || !isCurrent()) return;
-      if (
-        receipt?.run_id !== rid ||
-        receipt?.request_id !== input.request_id ||
-        receipt?.attempt !== attempt ||
-        !Number.isSafeInteger(receipt.sequence) ||
-        receipt.sequence < 1
-      )
-        throw new Error("invalid_receipt");
-      setDraft({ text: "", attempt: "" });
-      setSelection(undefined);
-      last.current = null;
+      edit("", "");
       // The receipt confirms queueing only. Refresh authoritative events if
       // the live connection went away while this request was in flight.
       if (c.connection !== "connected") void c.loadRun(rid);
     } catch (error) {
       if (controller.signal.aborted || !isCurrent()) return;
-      setUncertain(input);
       const conflict = error instanceof RequestError && error.status === 409;
       setError(
         conflict
@@ -159,13 +172,15 @@ export function RunInputComposer({
       }
     }
   }
-  if (!enabled) return children;
   function edit(attempt: string, text: string) {
-    last.current = null;
     setError("");
-    setUncertain(undefined);
+    setSubmission(undefined);
     setDraft({ attempt, text });
   }
+  // A recovered event may arrive after the request has already failed.
+  // Retire the draft once, before switching runs can hide its receipt.
+  if (!sending && acknowledged) edit("", "");
+  if (!enabled) return children;
   if (!attempt || !run || stale)
     return (
       <>
@@ -241,11 +256,21 @@ export function RunInputComposer({
         onKeyDown={(event) => {
           event.stopPropagation();
           if (
-            event.key === "Enter" &&
-            !event.shiftKey &&
-            !event.nativeEvent.isComposing &&
-            event.nativeEvent.keyCode !== 229
+            event.nativeEvent.isComposing ||
+            event.nativeEvent.keyCode === 229
+          )
+            return;
+          if (
+            event.key === "Escape" &&
+            !event.repeat &&
+            !event.altKey &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            !event.shiftKey
           ) {
+            event.preventDefault();
+            if (!c.stopping) void c.stop();
+          } else if (event.key === "Enter" && !event.shiftKey) {
             event.preventDefault();
             void send(event.currentTarget);
           }
@@ -305,7 +330,8 @@ export function RunInputComposer({
             streaming
             idle={false}
             disabled={c.stopping}
-            title="停止"
+            title="停止 (Esc)"
+            aria-keyshortcuts="Escape"
             aria-label={c.stopping ? "正在停止" : "停止"}
             onClick={() => void c.stop()}
           />

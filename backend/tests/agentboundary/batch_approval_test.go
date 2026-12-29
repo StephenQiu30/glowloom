@@ -53,7 +53,7 @@ func serveAgentAPI(t *testing.T, env nodeEnvironment, scope domain.Scope, bounda
 	runtimeToken, businessToken := uuid.NewString(), uuid.NewString()
 	router := gin.New()
 	boundary.BusinessHandler(businessToken).WithCanvasGrantIssuer(boundary.IssueCanvasGrant).Register(router)
-	registerChatFixture(router, businessToken, boundary.Store, boundary.Capabilities.Model)
+	registerChatFixture(router, businessToken, boundary.Store, boundary.Capabilities.Model, env.chatGates...)
 	business := httptest.NewServer(router)
 	t.Cleanup(business.Close)
 	httpOrigin := env.start(t, business.URL, runtimeToken, businessToken)

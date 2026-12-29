@@ -1,4 +1,5 @@
 import { emptyPromptDraft } from "@/components/generation/prompt-document";
+import { conversationTurn } from "@/components/conversations/conversation-turn";
 import {
   applyStreamingEvent,
   automaticPlanningModel,
@@ -35,6 +36,133 @@ it("切入画布或短暂断线后仅用同一公开文本块的完整前缀恢�
     delta: "。",
   });
   expect(next?.messages[0]?.blocks[0]).toBe("🌠雾起。");
+});
+
+it("重连只补齐同一正文块，重复、倒退、越界或错位的回放无效", () => {
+  const event = "assistant.text.delta";
+  const first = { message_id: "a", content_index: 0, offset: 0, delta: "🌠" };
+  const replay = { ...first, replay: true, delta: "🌠" + "云".repeat(4096) };
+  const partial = applyStreamingEvent(undefined, event, first);
+  const state = applyStreamingEvent(partial, event, replay);
+  expect(state?.messages[0]?.blocks).toEqual([replay.delta]);
+  expect(applyStreamingEvent(undefined, event, replay)).toEqual(state);
+  for (const invalid of [
+    replay,
+    { ...first, replay: true },
+    { ...replay, offset: replay.delta.length },
+    { ...replay, delta: "替换" + replay.delta },
+    { ...replay, delta: replay.delta + "云".repeat(65536) },
+  ])
+    expect(applyStreamingEvent(state, event, invalid)).toBe(state);
+  expect(
+    applyStreamingEvent(undefined, event, {
+      ...replay,
+      delta: "云".repeat(65537),
+    })?.messages,
+  ).toHaveLength(0);
+  expect(
+    applyStreamingEvent(state, event, {
+      ...first,
+      offset: replay.delta.length,
+      delta: "。",
+    })?.messages[0]?.blocks,
+  ).toEqual([replay.delta + "。"]);
+});
+
+it("新文字早于重连回放到达时，仍将上一步文字和工具放在最新回答之前", () => {
+  const event = "assistant.text.delta";
+  const delta = { content_index: 0, offset: 0, attempt: "a" };
+  const current = applyStreamingEvent(undefined, event, {
+    ...delta,
+    message_id: "new",
+    message_order: 2,
+    delta: "结论",
+  });
+  const withTool = applyStreamingEvent(current, "tool.completed", {
+    ...delta,
+    message_id: "tool",
+    message_order: 1,
+    replay: true,
+    tool_name: "studio_status",
+    tool_call_id: "check",
+    is_error: false,
+  });
+  const recovered = applyStreamingEvent(withTool, event, {
+    ...delta,
+    message_id: "old",
+    message_order: 0,
+    replay: true,
+    delta: "开始核查",
+  });
+  expect(recovered?.messages.map((m) => m.id)).toEqual(["old", "tool", "new"]);
+  const next = applyStreamingEvent(recovered, event, {
+    ...delta,
+    message_id: "new",
+    message_order: 2,
+    offset: 2,
+    delta: "如下。",
+  });
+  expect(next?.messages.at(-1)?.blocks).toEqual(["结论如下。"]);
+});
+
+it("仅主动停止时保留本页可见的未完成正文，回收权限、换批次或收到已交付正文后清除", () => {
+  const opened = { event_type: "run.input.opened", payload: { attempt: "a" } };
+  const running = {
+    root_run_id: "r",
+    execution_available: true,
+    state: { status: "running", execution_revision: 1 },
+    snapshot_cursor: "1:0",
+    messages_page: { items: [], through: "1:0" },
+    events: [opened],
+  } as unknown as API.RunSnapshot;
+  const streaming = applyStreamingEvent(undefined, "assistant.text.delta", {
+    message_id: "m",
+    content_index: 0,
+    offset: 0,
+    delta: "风吹过山顶，",
+  });
+  const stop = { event_type: "run.cancelled", payload: { action: "stop" } };
+  const cancelled = {
+    ...running,
+    state: { status: "cancelled", execution_revision: 2 },
+    snapshot_cursor: "2:0",
+    events: [opened, stop],
+  } as API.RunSnapshot;
+  const current = { snapshot: running, messages: [], streaming };
+  const result = mergeRun(current, cancelled);
+  expect(result.streaming).toBeUndefined();
+  expect(result.messages).toEqual([]);
+  expect(conversationTurn(mergeRun(result, cancelled)).rows).toContainEqual({
+    kind: "assistant",
+    id: "m",
+    text: "风吹过山顶，",
+  });
+  for (const change of [
+    { execution_available: false },
+    { history_incomplete: true },
+    { events: [opened, { ...stop, payload: { action: "reject" } }] },
+    { events: [{ ...opened, payload: { attempt: "other" } }, stop] },
+    {
+      messages_page: {
+        items: [
+          {
+            kind: "assistant",
+            message_id: "s",
+            content: "已交付",
+            part_index: 0,
+            sequence: "2:0",
+          },
+        ],
+        through: "2:0",
+      },
+    },
+  ]) {
+    const next = mergeRun(result, {
+      ...cancelled,
+      ...change,
+    } as API.RunSnapshot);
+    expect(JSON.stringify(next)).not.toContain("风吹过山顶");
+  }
 });
 
 it("选择领域专家时固定目录摘要，切换回普通技能时保留其组合能力", () => {

@@ -157,15 +157,33 @@ function createStubStreamFactory(
 
 function publicEvents() {
   const frames: Array<{event: string; data: Record<string, unknown>}> = [];
-  const {onEvent, onStoryboardEvent} = createRunProgress('run', {
+  const progress = createRunProgress('run', {
     publish: async frame => {
       frames.push(frame);
     },
   });
-  return {frames, onEvent, onStoryboardEvent};
+  return {frames, ...progress};
 }
 
 describe('Pi runtime completeness, gateway adapter, and context compaction', () => {
+  it('replays an ongoing source check without arguments and stops replaying it after completion', () => {
+    const {publish, replay, frames} = publicEvents();
+    const tool = {tool_name: 'studio_status', tool_call_id: 'lookup'};
+    publish('tool.started', {...tool, args: 'never replay'});
+    frames.length = 0;
+    replay();
+    expect(frames).toHaveLength(1);
+    expect(frames[0]).toMatchObject({
+      event: 'tool.started',
+      data: {...tool, replay: true},
+    });
+    expect(JSON.stringify(frames)).not.toContain('never replay');
+    publish('tool.completed', {...tool, is_error: false});
+    frames.length = 0;
+    replay();
+    expect(frames).toEqual([]);
+  });
+
   it('streams only the public reply for a storyboard, including a split preface and escaped text', () => {
     const {onStoryboardEvent, frames} = publicEvents();
     const message = assistantMessage(piModelFromKey('test-model'));
@@ -207,7 +225,7 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
   });
 
   it('repairs delayed subscriptions with bounded, filtered prefixes scoped to a single public message block', () => {
-    const {onEvent, frames} = publicEvents();
+    const {onEvent, frames, replay} = publicEvents();
     const message = assistantMessage(piModelFromKey('test-model'));
     const push = (
       delta: string,
@@ -256,10 +274,23 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
     push('新消息', 0, 'b');
     expect(frames.at(-1)?.data).toMatchObject({
       message_id: 'b',
+      message_order: 1,
       content_index: 0,
       offset: 0,
       delta: '新消息',
     });
+    frames.length = 0;
+    replay();
+    expect(
+      frames.map(({data}) => [data.message_id, data.message_order]),
+    ).toEqual([
+      ['a', 0],
+      ['a', 0],
+      ['b', 1],
+    ]);
+    expect(JSON.stringify(frames)).not.toMatch(
+      /private draft|do not|show|think>/u,
+    );
   });
   it('keeps the public thinking interval open until the next real boundary and isolates parallel attempts', () => {
     const {onEvent, frames} = publicEvents();

@@ -6,6 +6,58 @@ import { isTransientReadError } from "@/lib/read-error";
 import { RequestError, sseAdapter, type ServerEvent } from "@/lib/request";
 import { compareCursor, terminalStatuses } from "./conversation-state";
 
+function isTextPart(
+  part: unknown,
+): part is Record<string, unknown> & { offset: number; delta: string } {
+  if (!part || typeof part !== "object") return false;
+  const data = part as Record<string, unknown>;
+  return (
+    !data.replay &&
+    !data.delegation_id &&
+    typeof data.delta === "string" &&
+    !!data.delta &&
+    typeof data.offset === "number" &&
+    Number.isSafeInteger(data.offset) &&
+    data.offset >= 0 &&
+    typeof data.message_id === "string" &&
+    !!data.message_id
+  );
+}
+function textPart(event: ServerEvent) {
+  if (
+    event.event !== "assistant.text.delta" ||
+    !event.id.startsWith("ephemeral:") ||
+    !isTextPart(event.data)
+  )
+    return;
+  return event.data;
+}
+
+// Never bridge a gap, a different attempt or another message. In particular
+// a later recovery prefix might repair a missing earlier segment on its own.
+function joinText(
+  first: ServerEvent,
+  next: ServerEvent,
+): ServerEvent | undefined {
+  const a = textPart(first),
+    b = textPart(next);
+  if (
+    !a ||
+    !b ||
+    a.root_run_id !== b.root_run_id ||
+    a.attempt !== b.attempt ||
+    a.role !== b.role ||
+    a.message_id !== b.message_id ||
+    a.message_order !== b.message_order ||
+    a.content_index !== b.content_index ||
+    a.offset + a.delta.length !== b.offset ||
+    (b.prefix !== undefined && a.offset > 0 && a.prefix === undefined) ||
+    a.delta.length + b.delta.length > 16384
+  )
+    return;
+  return { ...first, data: { ...a, delta: a.delta + b.delta } };
+}
+
 export function useConversationEvents({
   identity,
   projectID,
@@ -50,13 +102,24 @@ export function useConversationEvents({
     let timer: ReturnType<typeof setTimeout> | undefined;
     const seen = new Set<string>();
     let finishing: Promise<boolean> | undefined;
+    let terminalSeen = false;
     let refreshed = false;
+    let pending: ServerEvent | undefined;
+    let frame: number | undefined;
+    function flush() {
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      frame = undefined;
+      const event = pending;
+      pending = undefined;
+      if (event && !controller.signal.aborted) receiveEvent(event);
+    }
     async function reload() {
       const next = await getAgentRun(
         { pid: projectID, sid: sessionID!, rid: rid! },
         { signal: controller.signal },
       );
       if (controller.signal.aborted) return false;
+      flush();
       receiveSnapshot(next);
       if (compareCursor(next.snapshot_cursor, cursor) > 0)
         cursor = next.snapshot_cursor;
@@ -72,6 +135,7 @@ export function useConversationEvents({
       const isEphemeral = event.id.startsWith("ephemeral:");
       if (
         controller.signal.aborted ||
+        (terminalSeen && isEphemeral) ||
         seen.has(event.id) ||
         (!isEphemeral && !/^\d+:\d+$/.test(event.id))
       )
@@ -81,6 +145,21 @@ export function useConversationEvents({
       if (!isEphemeral) {
         if (compareCursor(event.id, cursor) <= 0) return;
         cursor = event.id;
+      }
+      // Paint the opening immediately. Collapse only consecutive suffixes
+      // within a frame and flush before any tool, receipt or status change.
+      if (pending) {
+        const combined = joinText(pending, event);
+        if (combined) {
+          pending = combined;
+          return;
+        }
+        flush();
+      }
+      if (textPart(event)?.offset && !document.hidden) {
+        pending = event;
+        frame = requestAnimationFrame(flush);
+        return;
       }
       receiveEvent(event);
       if (
@@ -109,8 +188,9 @@ export function useConversationEvents({
             typeof event.data.status === "string" &&
             terminalStatuses.has(event.data.status)))
       ) {
-        // A terminal frame can precede text in the same committed batch. Read the
-        // complete atomic snapshot before closing this subscription.
+        // Freeze the preview, even if the read fails. Only durable events
+        // (including later text in this committed batch) can supersede it.
+        terminalSeen = true;
         finishing = reload();
         void finishing
           .then((done) => {
@@ -136,7 +216,10 @@ export function useConversationEvents({
       if (!awaitingSnapshot) return dispatch(event);
       // Bound memory even if a snapshot stalls. A gap is recovered from
       // the authoritative snapshot, never by presenting a partial suffix.
-      if (early.length < 512) early.push(event);
+      const tail = early.at(-1);
+      const joined = tail && joinText(tail, event);
+      if (joined) early[early.length - 1] = joined;
+      else if (early.length < 512) early.push(event);
       else if (!event.id.startsWith("ephemeral:")) {
         const i = early.findLastIndex((item) =>
           item.id.startsWith("ephemeral:"),
@@ -162,6 +245,7 @@ export function useConversationEvents({
     };
     async function reconcile() {
       if (controller.signal.aborted) return;
+      flush();
       // EOF often arrives while the terminal snapshot is in flight. Share
       // that read within this subscription only, then retry on failure.
       if (!finishing && failures < 5) connection("recovering");
@@ -217,6 +301,7 @@ export function useConversationEvents({
       ready.current = null;
       early.length = 0;
       controller.abort();
+      flush();
       if (timer) clearTimeout(timer);
     };
   }, [identity, projectID, sessionID, rid, refreshKey]);

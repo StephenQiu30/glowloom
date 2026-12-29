@@ -140,13 +140,72 @@ try {
     await page.keyboard.press("Escape");
     await popup.waitFor({ state: "hidden" });
   }
-  await field("调整内容").fill("先听到海浪声，瓶身留到第二镜再出现。");
-  await button("发送调整").click();
+  // A committed queue event must release the editor even when the
+  // HTTP response is stalled. Deliver it only after the next edit.
+  const adjustment = field("调整内容");
+  const heldInput = Promise.withResolvers();
+  await page.route(
+    "**/inputs",
+    async (route) => {
+      const response = await route.fetch();
+      await heldInput.promise;
+      await route.fulfill({ response });
+    },
+    { times: 1 },
+  );
+  await adjustment.fill("先听到海浪声，瓶身留到第二镜再出现。");
+  const posted = page.waitForResponse("**/inputs");
+  try {
+    await button("发送调整").click();
+    await label("调整本轮 · 已排队").waitFor();
+    await page.waitForFunction(
+      () => {
+        const field = document.querySelector('textarea[aria-label="调整内容"]');
+        return field?.value === "" && !field.readOnly;
+      },
+      undefined,
+      { timeout: 3500 },
+    );
+    await adjustment.fill("保留下一条草稿");
+  } finally {
+    heldInput.resolve();
+  }
+  await (await posted).finished();
+  assert.equal(await adjustment.inputValue(), "保留下一条草稿");
+  await adjustment.fill("");
+  const pending = button("等待处理 · 1");
+  await pending.focus();
+  await page.keyboard.press("Enter");
+  await label("调整本轮 · 已排队").waitFor({ state: "hidden" });
+  await expectFocus(pending);
+  await page.keyboard.press("Space");
   await label("调整本轮 · 已排队").waitFor();
   await button("输出").click();
   await label("调整本轮 · 已纳入").waitFor();
   await label("让观众先听见潮声，再看见香水。").waitFor();
+  const writing = page.locator('article[aria-busy="true"]');
+  await writing.waitFor();
+  assert.doesNotMatch(await writing.innerText(), /琥珀色|夕阳/);
+  await button("输出").click();
+  await writing
+    .getByText(/一缕琥珀色的光/)
+    .first()
+    .waitFor();
+  assert.doesNotMatch(await writing.innerText(), /逆光的瓶身/);
+  await button("输出").click();
+  await writing
+    .getByText(/逆光的瓶身/)
+    .first()
+    .waitFor();
+  assert.doesNotMatch(await writing.innerText(), /夕阳刚好落在瓶盖边缘/);
+  assert.equal(await button("引用").count(), 0);
+  assert.equal(await button("等待处理 · 1").count(), 0);
+  await assertFits();
+  console.log(
+    "Verified three distinct in-flight sections before releasing the committed reply.",
+  );
   await button("完成").click();
+  await writing.waitFor({ state: "detached" });
   await page.getByText(/夕阳刚好落在瓶盖边缘/).waitFor();
   const measured = button("上次回答输入 0.38%");
   await measured.click();
@@ -252,6 +311,35 @@ try {
     "Verified that a fresh history load retains final input and context coverage.",
   );
 
+  await send("开始写这一镜，我会中途打断。");
+  await button("输出").click();
+  await writing.waitFor();
+  const opening = "让观众先听见潮声，再看见香水。";
+  await writing.getByText(opening).waitFor();
+  const copiesBeforeStop = await label(opening).count();
+  await page.getByRole("radio", { name: "追问", exact: true }).click();
+  const follow = field("追问内容");
+  await follow.fill("这一条已入队但还没执行");
+  await follow.press("Enter");
+  await label("追问 · 已排队").waitFor();
+  await follow.fill("这一条还没发送");
+  await follow.press("Escape");
+  await label("已停止").last().waitFor({ timeout: 10000 });
+  await label("追问 · 未确认纳入").waitFor();
+  await label("这一条还没发送").waitFor();
+  assert.equal(await label(opening).count(), copiesBeforeStop);
+  assert.equal(await writing.count(), 0);
+  assert.equal(await page.getByText(/停止后迟到的文字/).count(), 0);
+  const restore = button("放入草稿");
+  assert.equal(await restore.count(), 2);
+  await restore.last().click();
+  await expectFocus(field("对话创作输入"));
+  assert.match(await field("对话创作输入").innerText(), /这一条还没发送/);
+  assert.doesNotMatch(await field("对话创作输入").innerText(), /这一条已入队/);
+  console.log(
+    "Verified Escape while writing, frozen partial reply and independent draft recovery.",
+  );
+
   await page.setViewportSize({ width: 1068, height: 820 });
   await page.goto(fixture + "?mixed");
   await label("已委派专家").waitFor();
@@ -271,6 +359,11 @@ try {
   assert.match(await page.locator("pre code").innerText(), /studio-ui/);
   const info = page.getByRole("link", { name: "拍摄说明" });
   assert.equal(await info.getAttribute("href"), "https://example.org/shoot");
+  const citation = comparison.getByRole("link", {
+    name: "查看网页来源 · 日落潮位",
+  });
+  assert.equal(await citation.getAttribute("href"), "https://example.org/tide");
+  assert.equal(await citation.getAttribute("rel"), "noopener noreferrer");
   await board.first().getByRole("button", { name: "查看分镜 01" }).click();
   await page
     .getByRole("dialog")

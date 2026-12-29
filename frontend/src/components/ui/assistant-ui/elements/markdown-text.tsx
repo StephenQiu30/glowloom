@@ -10,7 +10,7 @@ import {
 } from "@assistant-ui/react-markdown";
 import { cn } from "cn";
 import { Copy } from "lucide-react";
-import type { Root } from "mdast";
+import type { Nodes, PhrasingContent, Root } from "mdast";
 import {
   createContext,
   useContext,
@@ -36,6 +36,77 @@ import styles from "./markdown-text.module.css";
 type Blocks = ReadonlyMap<number, ReactNode>;
 const BlockContent = createContext<Blocks | undefined>(undefined);
 const Incomplete = createContext(false);
+export const ReplyCitations = createContext<
+  ReadonlyMap<string, ReactNode> | undefined
+>(undefined);
+
+// Parse the tokens in prose, never inside an anchor, code sample or HTML.
+// A marker is text until this specific turn has an authorized source for it.
+function citationMarkers() {
+  const pattern =
+    /\[((?:E[1-9]\d*|W[0-9a-f]{8})(?:\s*[,，、]\s*(?:E[1-9]\d*|W[0-9a-f]{8}))*)\]/g;
+  return (tree: Root) => {
+    const pending: Nodes[] = [tree];
+    while (pending.length) {
+      const node = pending.pop()!;
+      if (
+        !("children" in node) ||
+        node.type === "link" ||
+        node.type === "linkReference"
+      )
+        continue;
+      pending.push(...node.children);
+      if (
+        node.type !== "paragraph" &&
+        node.type !== "tableCell" &&
+        node.type !== "heading" &&
+        node.type !== "emphasis" &&
+        node.type !== "strong" &&
+        node.type !== "delete"
+      )
+        continue;
+      node.children = node.children.flatMap((part): PhrasingContent[] => {
+        if (part.type !== "text" || !part.value.includes("[")) return [part];
+        const result: PhrasingContent[] = [];
+        let start = 0;
+        for (const match of part.value.matchAll(pattern)) {
+          if (start < match.index)
+            result.push({
+              type: "text",
+              value: part.value.slice(start, match.index),
+            });
+          result.push({
+            type: "emphasis",
+            children: [{ type: "text", value: match[0] }],
+            data: {
+              hName: "span",
+              hProperties: { "data-reply-citations": match[1] },
+            },
+          });
+          start = match.index + match[0].length;
+        }
+        if (!start) return [part];
+        if (start < part.value.length)
+          result.push({ type: "text", value: part.value.slice(start) });
+        return result;
+      });
+    }
+  };
+}
+const replyPlugins = [...markdownPlugins, citationMarkers];
+
+function CitationMarker(
+  props: ComponentProps<"span"> & { "data-reply-citations"?: string },
+) {
+  const citations = useContext(ReplyCitations);
+  const marker = props["data-reply-citations"];
+  if (!marker) return <span {...props} />;
+  const ids = marker.split(/\s*[,，、]\s*/);
+  if (!citations || !ids.some((id) => citations.has(id))) return props.children;
+  return ids.map((id, i) => (
+    <span key={i}>{citations.get(id) ?? `[${id}]`}</span>
+  ));
+}
 
 // Replace only host-validated top-level nodes, retaining a single Markdown
 // document for reference links and footnotes across interactive sections.
@@ -99,6 +170,7 @@ function CodeHeader({ code, language }: CodeHeaderProps) {
 
 const components = memoizeMarkdownComponents({
   div: ReplyBlock,
+  span: CitationMarker,
   h1: (props) => (
     <h1 className="mt-6 mb-3 text-xl leading-snug font-semibold" {...props} />
   ),
@@ -255,8 +327,8 @@ export function MarkdownText({
           {...options}
           remarkPlugins={
             blocks?.size
-              ? [...markdownPlugins, [customBlocks, Array.from(blocks.keys())]]
-              : markdownPlugins
+              ? [...replyPlugins, [customBlocks, Array.from(blocks.keys())]]
+              : replyPlugins
           }
           defer={false}
           smooth={false}

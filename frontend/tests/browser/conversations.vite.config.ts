@@ -193,6 +193,19 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       },
       events: [
         {
+          event_type: "web.sources",
+          sequence: `${revision}:1`,
+          payload: {
+            sources: [
+              {
+                citation: "Wab123456",
+                title: "日落潮位",
+                url: "https://example.org/tide",
+              },
+            ],
+          },
+        },
+        {
           event_type: "run.completed",
           sequence: `${revision}:3`,
           payload: {
@@ -224,7 +237,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
               "",
               "| 方案 | 声音 | 画面 | 英文旁白 |",
               "|---|---|---|---|",
-              "| **潮汐** | 海浪 | 一小片海水漫过琥珀色的倒影。 | The last wave leaves a little sunlight behind. |",
+              "| **潮汐** | 海浪 | 一小片海水漫过琥珀色的倒影。[Wab123456] | The last wave leaves a little sunlight behind. |",
               "| **晚风** | 风声 | 她说**“晚风”**时轻纱飘起，露出瓶身上的一线光。 | A warm breeze lifts the veil. |",
               "",
               "[拍摄说明][ref]",
@@ -860,8 +873,9 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
         delivery_status: "applied",
         application_receipt: {},
       };
-      run.state.status = "stopped";
       run.state.execution_revision = ++revision;
+      if (journeys.get(run)?.stopWriting()) return reply(control);
+      run.state.status = "stopped";
       run.messages_page.items = [
         {
           message_id: randomUUID(),

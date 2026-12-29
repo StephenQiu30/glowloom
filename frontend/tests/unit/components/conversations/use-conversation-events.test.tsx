@@ -37,6 +37,7 @@ function watch() {
     snapshot_cursor: "1:0",
   } as API.RunSnapshot;
   const onSnapshot = jest.fn(),
+    onEvent = jest.fn(),
     onConnection = jest.fn(),
     stream = Promise.withResolvers<void>();
   subscribe.mockReturnValue(stream.promise);
@@ -49,14 +50,88 @@ function watch() {
       refreshKey: 0,
       onSnapshot,
       onConnection,
-      onEvent: jest.fn(),
+      onEvent,
     }),
   );
   const receive = subscribe.mock.calls[0]![1].adapter as (
     event: ServerEvent,
   ) => void;
-  return { onSnapshot, onConnection, receive, stream, unmount };
+  return { onSnapshot, onConnection, onEvent, receive, stream, unmount };
 }
+
+it("首段立即显示，同一帧合并连续片段，工具和回执前刷新，卸载取消余帧", () => {
+  jest.useFakeTimers();
+  const { onEvent, receive, unmount } = watch();
+  const delta = (offset: number, text: string, extra = {}) => ({
+    id: "ephemeral:" + offset,
+    event: "assistant.text.delta",
+    data: {
+      root_run_id: "run",
+      attempt: "turn",
+      message_id: "message",
+      content_index: 0,
+      offset,
+      delta: text,
+      ...extra,
+    },
+  });
+  const first = delta(0, "🌠");
+  act(() => {
+    receive(first);
+    receive(delta(2, "夜"));
+    receive(delta(3, "色"));
+    receive(delta(3, "色"));
+  });
+  expect(onEvent.mock.calls).toEqual([[first]]);
+  act(() => jest.advanceTimersByTime(20));
+  expect(onEvent).toHaveBeenCalledTimes(2);
+  expect(onEvent.mock.calls[1]![0]).toMatchObject({
+    data: { offset: 2, delta: "夜色" },
+  });
+  const signals = [
+    delta(4, "，"),
+    { id: "ephemeral:tool", event: "tool.started", data: {} },
+    delta(5, "海风"),
+    { id: "1:2", event: "run.input.queued", data: {} },
+  ];
+  act(() => signals.forEach(receive));
+  expect(onEvent.mock.calls.slice(2)).toEqual(signals.map((item) => [item]));
+  act(() => receive(delta(7, "丢弃")));
+  unmount();
+  act(() => jest.advanceTimersByTime(200));
+  expect(onEvent).toHaveBeenCalledTimes(6);
+});
+
+it("消息、批次、委派和非连续偏移严格隔离，丢包后保留后续补齐前缀", () => {
+  jest.useFakeTimers();
+  const { onEvent, receive, unmount } = watch();
+  const events = [
+    {},
+    { message_id: "other" },
+    { attempt: "attempt2" },
+    { delegation_id: "nested" },
+    {},
+    { offset: 10 },
+    { prefix: "前缀", offset: 2 },
+    { replay: true, offset: 0 },
+  ].map((extra, i) => ({
+    id: "ephemeral:" + i,
+    event: "assistant.text.delta",
+    data: {
+      root_run_id: "run",
+      attempt: "attempt",
+      message_id: "msg",
+      content_index: 0,
+      offset: i + 1,
+      delta: "夜",
+      ...extra,
+    },
+  }));
+  act(() => events.forEach(receive));
+  act(() => jest.advanceTimersByTime(30));
+  expect(onEvent.mock.calls).toEqual(events.map((item) => [item]));
+  unmount();
+});
 
 it("完成事件和流关闭共用一次终态读取，保留末尾的回复", async () => {
   const final = Promise.withResolvers<unknown>();
@@ -75,6 +150,40 @@ it("完成事件和流关闭共用一次终态读取，保留末尾的回复", a
   expect(onSnapshot).toHaveBeenCalledTimes(1);
   expect(onSnapshot).toHaveBeenCalledWith(complete);
   expect(refreshWallet).toHaveBeenCalledTimes(1);
+});
+
+it("用户停止后冻结已显示的正文，忽略迟到的临时进度但继续接收正式消息", async () => {
+  jest.useFakeTimers();
+  const final = Promise.withResolvers<unknown>();
+  getRun.mockReturnValue(final.promise);
+  const { receive, onEvent } = watch();
+  const delta = (offset: number, text: string) => ({
+    id: "ephemeral:" + offset,
+    event: "assistant.text.delta",
+    data: { root_run_id: "run", message_id: "m", offset, delta: text },
+  });
+  const first = delta(0, "夜");
+  const second = delta(1, "景");
+  const terminal = { id: "2:0", event: "run.cancelled", data: {} };
+  const committed = { id: "2:1", event: "message.completed", data: {} };
+  act(() => {
+    receive(first);
+    receive(second);
+    receive(terminal);
+    receive(delta(2, "不应再追加"));
+    receive({ id: "ephemeral:tool", event: "tool.started", data: {} });
+    receive(committed);
+    jest.advanceTimersByTime(30);
+  });
+  expect(onEvent.mock.calls).toEqual([
+    [first],
+    [second],
+    [terminal],
+    [committed],
+  ]);
+  await act(async () =>
+    final.resolve({ state: { status: "cancelled" }, snapshot_cursor: "2:1" }),
+  );
 });
 
 it("终态读取失败后按原退避策略重连，只读取原任务", async () => {

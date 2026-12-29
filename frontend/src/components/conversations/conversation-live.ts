@@ -184,7 +184,7 @@ export function toolSummary(item: Extract<LiveItem, { kind: "tools" }>) {
 // tying this request to this attempt and message proves inclusion.
 export function piTranscript(
   run: API.RunSnapshot,
-  streaming?: ConversationStreamingState,
+  streaming?: Pick<ConversationStreamingState, "messages">,
 ) {
   const rows: LiveItem[] = [];
   function appendTools(id: string, operations: ToolOperation[]) {

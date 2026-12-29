@@ -1373,6 +1373,9 @@ export function useConversation({
           "status" in data &&
           typeof data.status === "string"
         ) {
+          // The terminal frame can precede both the final text and the stop
+          // receipt. Swap the preview atomically when the snapshot arrives.
+          if (run.streaming && terminalStatuses.has(data.status)) return old;
           const nextRun: ConversationRun = {
             ...run,
             snapshot: {
@@ -1380,9 +1383,6 @@ export function useConversation({
               state: data as API.RunSnapshot["state"],
             },
           };
-          if (terminalStatuses.has(data.status)) {
-            delete nextRun.streaming;
-          }
           return {
             ...old,
             runs: {

@@ -173,7 +173,9 @@ export async function verifyStoryboard({
   await page.getByText("已加载技能 · 镜头拆分", { exact: true }).waitFor();
   await board.getByRole("button", { name: /定位第 2 镜/ }).click();
   await second.getByText("推近").waitFor();
-  await button("调整第 2 镜").click();
+  await board
+    .getByRole("button", { name: "调整第 2 镜 守塔人", exact: true })
+    .click();
   assert.equal(await button("改视频提示词").count(), 0);
   await capture("storyboard-actions");
   const production = board.getByRole("button", { name: "制作", exact: true });

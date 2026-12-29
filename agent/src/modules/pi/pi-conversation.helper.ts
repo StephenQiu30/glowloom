@@ -12,7 +12,12 @@ export interface PiLiveInput {
 /** The run owner reads durable submissions only at native Pi Harness boundaries. */
 export interface PiLiveInputs {
   open(attempt: string): Promise<void>;
-  read(attempt: string, after: number): Promise<PiLiveInput[]>;
+  /** At a final boundary null means the owner atomically sealed an empty inbox. */
+  read(
+    attempt: string,
+    after: number,
+    closeIfEmpty?: boolean,
+  ): Promise<PiLiveInput[] | null>;
   included(attempt: string, messageId: string, ids: string[]): Promise<void>;
   close(attempt: string): Promise<void>;
 }

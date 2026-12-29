@@ -26,7 +26,8 @@ export function conversationJourney(run: Run) {
   let serial = 0,
     thinking = false,
     tools = false,
-    writing = false;
+    writing = false,
+    written = 0;
   function push(
     event: string,
     payload: Record<string, unknown>,
@@ -52,13 +53,13 @@ export function conversationJourney(run: Run) {
           "\n\n",
       );
   }
-  function text(message_id: string, delta: string) {
+  function text(message_id: string, delta: string, offset = 0) {
     push("assistant.text.delta", {
       attempt,
       message_id,
       delta,
       content_index: 0,
-      offset: 0,
+      offset,
     });
   }
   function tool(event: string, failed = false) {
@@ -147,10 +148,24 @@ export function conversationJourney(run: Run) {
             { attempt, message_id: answer, request_ids: [...inputs] },
             true,
           );
-        push("run.input.closed", { attempt }, true);
-        text(answer, replyText.slice(0, 48));
       }
-      if (phase === "stream") return true;
+      if (phase === "stream") {
+        // Each click releases just one section. Hold the final sentence and
+        // durable message until the browser has inspected the real DOM.
+        const until = [
+          replyText.indexOf("\n"),
+          replyText.indexOf("**第二镜"),
+          replyText.indexOf("夕阳"),
+        ].find((end) => end > written);
+        if (until) {
+          for (const delta of replyText.slice(written, until)) {
+            text(answer, delta, written);
+            written += delta.length;
+          }
+        }
+        return true;
+      }
+      push("run.input.closed", { attempt }, true);
       const items = tools
         ? [
             {
@@ -204,10 +219,17 @@ export function conversationJourney(run: Run) {
       target.on("close", () => viewers.delete(target));
     },
     step,
+    stopWriting() {
+      if (!written || run.state.status !== "running") return false;
+      run.state.status = "cancelled";
+      push("run.cancelled", { action: "stop" }, true);
+      text(answer, "停止后迟到的文字", written);
+      return true;
+    },
     input(body: Record<string, unknown>) {
       if (
         body.attempt !== attempt ||
-        writing ||
+        run.state.status !== "running" ||
         typeof body.request_id !== "string"
       )
         return;

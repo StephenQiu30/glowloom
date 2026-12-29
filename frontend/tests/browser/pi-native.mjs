@@ -233,11 +233,11 @@ try {
     await follow.fill("最后补一句旁白。");
     // Drop one real 202 response AFTER the command has been committed. The
     // authenticated queued event must resolve the uncertainty without resending.
-    let receipt;
+    const receipt = Promise.withResolvers();
     await page.route(
       "**/inputs",
       async (route) => {
-        receipt = await route.fetch();
+        receipt.resolve(await route.fetch());
         await route.abort("connectionfailed");
       },
       { times: 1 },
@@ -249,7 +249,7 @@ try {
         document.querySelector('[aria-label="追问内容"]')?.value === "" &&
         !document.body.innerText.includes("未收到回执"),
     );
-    assert.equal(receipt.status(), 202);
+    assert.equal((await receipt.promise).status(), 202);
     const observer = await page.context().newPage();
     observer.setDefaultTimeout(10000);
     observer.on("pageerror", (e) => errors.push(e.message));
@@ -270,6 +270,31 @@ try {
     const extra = observer.getByRole("textbox", { name: "调整内容" });
     await extra.fill("保留这两张卡，先说明完成了哪两镜。");
     await Promise.all([waitForReceipt(observer), extra.press("Enter")]);
+    // The provider has not sent the rest of this same answer, its finish
+    // marker or usage. Waiting until the next model call would be too late.
+    const partial = page
+      .locator('article[aria-busy="true"]')
+      .filter({ hasText: "已完成远景" });
+    await partial.waitFor();
+    assert.doesNotMatch(await partial.innerText(), /和近景/);
+    await capture("pi-partial");
+    await barrier("first");
+    // No final snapshot or more provider text is available until the browser
+    // confirms both the live view and replay through a new SSE subscription.
+    const preview = (tab) =>
+      tab
+        .locator('article[aria-busy="true"]')
+        .filter({ hasText: "已完成远景和近景。" });
+    await preview(page).waitFor();
+    await observer.reload({ waitUntil: "domcontentloaded" });
+    await preview(observer).waitFor();
+    for (const tab of [page, observer]) {
+      assert.equal(await preview(tab).count(), 1);
+      assert.equal(await tab.getByText("追问 · 已排队").count(), 1);
+      assert.equal(await tab.getByText(/最后一束光/).count(), 0);
+    }
+    await capture("pi-live");
+    await barrier("preview");
     await visible("最后一束光");
     await observer.getByText("最后一束光", { exact: false }).first().waitFor();
     await observer
@@ -364,16 +389,24 @@ try {
     await capture("pi-canvas");
     await enter("停止验收，请先等一下。");
     await page.getByRole("textbox", { name: "调整内容" }).waitFor();
-    await barrier("stop");
+    const fragment = page.getByText("海面刚泛起一线光", { exact: true });
+    await fragment.waitFor();
     await page.getByRole("radio", { name: "追问", exact: true }).click();
     await follow.fill("这条不能自动执行");
     await Promise.all([waitForReceipt(), button("排队追问").click()]);
     await visible("追问 · 已排队");
     await button("停止").click();
     await visible("已停止");
+    // This acknowledgement is sent by the upstream HTTP cancellation, not
+    // by the browser's own stop command or the end of the public SSE stream.
+    await barrier("stop");
+    await fragment.waitFor();
+    assert.equal(await page.locator('article[aria-busy="true"]').count(), 0);
+    await capture("pi-interrupted");
     await page.reload();
     await visible("已停止");
-    assert.equal(await page.getByText("迟到的回复不应出现").count(), 0);
+    assert.equal(await fragment.count(), 0);
+    assert.equal(await page.getByText(/迟到的回复不应出现/).count(), 0);
     await visible("未确认纳入");
     await button("放入草稿").click();
     await page.waitForFunction(() =>

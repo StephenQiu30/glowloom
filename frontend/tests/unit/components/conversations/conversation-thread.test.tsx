@@ -225,6 +225,132 @@ it.each([1, 2])(
   },
 );
 
+it("等待处理的补充按实际优先级排列，同类按提交顺序，已纳入后移出队列", () => {
+  const c = controller();
+  const run = c.runMap.old;
+  const s = run.snapshot;
+  s.state.status = "running";
+  c.active = true;
+  run.messages = [];
+  s.events = [
+    { event_type: "run.input.opened", payload: { attempt: "a" } },
+    ...["后续甲", "调整甲", "后续乙", "调整乙"].map((content) => ({
+      event_type: "run.input.queued",
+      payload: {
+        attempt: "a",
+        request_id: content,
+        mode: content.startsWith("调整") ? "steer" : "follow_up",
+        content,
+      },
+    })),
+  ];
+  const ui = () => (
+    <ConversationThread conversation={c} projectID="project" writable />
+  );
+  const view = render(ui());
+  const queue = () =>
+    within(screen.getByRole("list", { name: "等待处理的补充" }));
+  expect(
+    queue()
+      .getAllByRole("listitem")
+      .map((item) => item.querySelector("p")?.textContent),
+  ).toEqual(["调整甲", "调整乙", "后续甲", "后续乙"]);
+  s.events.push({
+    event_type: "run.input.included",
+    payload: { attempt: "a", request_ids: ["调整甲"], message_id: "m" },
+  });
+  view.rerender(ui());
+  expect(queue().queryByText("调整甲")).toBeNull();
+  expect(screen.getByText("调整本轮 · 已纳入")).toBeTruthy();
+  fireEvent.click(screen.getByText("等待处理 · 3"));
+  expect(screen.queryByText("后续甲")).toBeNull();
+  expect(screen.getByText("调整甲")).toBeTruthy();
+});
+
+it("回答和表格里的引用只关联本轮有效来源，链接、代码及未知编号保持原样", () => {
+  const c = controller();
+  const run = c.runMap.old;
+  const s = run.snapshot;
+  const open = mockFn();
+  s.state.status = "completed";
+  const pin = {
+    key: "E1",
+    title: "第一场灯塔",
+    kind: "scene",
+    part: 1,
+    version: "a".repeat(64),
+    id: "12345678-1234-1234-1234-123456789abc",
+  };
+  s.events = [
+    {
+      event_type: "web.sources",
+      payload: {
+        sources: [
+          {
+            citation: "W12345678",
+            url: "https://example.org/storm",
+            title: "海上气象",
+          },
+          { citation: "Wabcdef12", url: "javascript:alert(1)" },
+        ],
+      },
+    },
+    {
+      event_type: "run.completed",
+      payload: {
+        project_evidence: [pin, { ...pin, key: "E2", title: "第二场" }],
+      },
+    },
+  ];
+  run.messages[0].content = [
+    "风向变了 **[E1、E2]**。未核 [E99] [Wabcdef12]",
+    "",
+    "| 事实 | 来源 |",
+    "|---|---|",
+    "| 风暴 | [W12345678] |",
+    "",
+    "示例 `[E1]` 与 [文字 [E1]](https://example.org) ",
+    "",
+    "```text",
+    "[W12345678]",
+    "```",
+  ].join("\n");
+  const ui = () => (
+    <ConversationThread
+      conversation={c}
+      projectID="project"
+      onOpenSource={open}
+    />
+  );
+  const view = render(ui());
+  const article = within(view.container.querySelector("article")!);
+  const first = article.getByRole("button", {
+    name: "查看原文 E1 · 第一场灯塔",
+  });
+  fireEvent.click(first);
+  expect(open).toHaveBeenCalledWith(pin);
+  expect(
+    article.getByRole("button", { name: "查看原文 E2 · 第二场" }),
+  ).toBeTruthy();
+  const web = within(article.getByRole("table")).getByRole("link", {
+    name: "查看网页来源 · 海上气象",
+  });
+  expect(web.getAttribute("href")).toBe("https://example.org/storm");
+  expect(web.getAttribute("rel")).toBe("noopener noreferrer");
+  expect(article.getAllByRole("link")).toHaveLength(2);
+  expect(
+    article.getByRole("link", { name: "文字 [E1]" }).querySelector("button"),
+  ).toBeNull();
+  expect(
+    view.container.querySelector("pre button, code button, code a"),
+  ).toBeNull();
+  expect(view.container.textContent).toContain("[E99] [Wabcdef12]");
+  s.history_incomplete = true;
+  view.rerender(ui());
+  expect(screen.queryByRole("button", { name: /查看原文 E/ })).toBeNull();
+  expect(screen.queryByRole("link", { name: /查看网页来源/ })).toBeNull();
+});
+
 it("镜头定位紧随创作摘要，失去分镜标记的节点仅能定位", () => {
   const c = controller();
   c.canStartSubmission = false;

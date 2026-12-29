@@ -55,7 +55,9 @@ function visibleText(run: ConversationController["runMap"][string]) {
   // tool data or a preview superseded by a committed answer.
   const text = [snapshot.input?.plain_text];
   for (const row of conversationTurn(run).rows) {
-    if (row.kind === "activity") {
+    if (row.kind === "queue") {
+      for (const item of row.items) text.push(item.text);
+    } else if (row.kind === "activity") {
       for (const part of row.parts)
         if (part.kind === "commentary") text.push(part.text);
     } else text.push(row.kind === "committed" ? row.message.text : row.text);

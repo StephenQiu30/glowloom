@@ -8,7 +8,6 @@ import {
   createContext,
   memo,
   useContext,
-  useDeferredValue,
   useMemo,
   useState,
   type ReactNode,
@@ -269,18 +268,9 @@ type StudioReplyProps = {
   nextInput?: string;
 };
 
-export function StudioReply(props: StudioReplyProps) {
-  // Defer the text and its interactive offsets together. Switching assistant-ui
-  // renderers mid-stream remounts earlier tables and loses their scroll state.
-  const pending = useDeferredValue(props.live ? props.text : null);
-  const text =
-    props.live && pending && props.text.startsWith(pending)
-      ? pending
-      : props.text;
-  return <ReplyContent {...props} text={text} />;
-}
-
-const ReplyContent = memo(function ReplyContent({
+// The transport batches suffixes by frame. Do not defer the answer again
+// under sustained input or remount the user's interactive tables.
+export const StudioReply = memo(function StudioReply({
   text,
   live = false,
   incomplete = false,

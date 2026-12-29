@@ -9,7 +9,8 @@ import {
   type ConversationFilter,
 } from "./conversation-filter";
 import type { DirectReuse } from "./conversation-direct-composer";
-import { WebSources } from "./web-sources";
+import { replyCitations, WebSources, webSources } from "./web-sources";
+import { RunInputQueue } from "./run-input-queue";
 import { ConversationReply, ReplyQuote } from "./conversation-reply";
 import { readCanvasAdmission, useCanvasQuoteReview } from "./canvas-approval";
 import { conversationTurn } from "./conversation-turn";
@@ -75,6 +76,7 @@ import type { ConversationController } from "./use-conversation";
 import {
   draftText,
   evidenceHidden,
+  explicitlyStopped,
   terminalStatuses,
   isApprovalOutcomeUnknown,
   canRegenerateConversationRun,
@@ -456,6 +458,11 @@ export function ConversationThread({
                 typeof failedEvent.reason === "string"
                   ? failedEvent.reason
                   : undefined;
+              const web =
+                evidenceFailure || s.history_incomplete
+                  ? []
+                  : webSources(s.events);
+              const citations = replyCitations(web, sources, onOpenSource);
               const episodeFailure =
                 failedEvent && isProjectID(episode)
                   ? (failedEvent.code === "domain_contract_mismatch" ||
@@ -487,11 +494,7 @@ export function ConversationThread({
                 state.status === "needs_reconciliation" ||
                 (state.status === "failed" &&
                   c.unresolved.includes(s.root_run_id));
-              const stopped =
-                state.status === "cancelled" &&
-                s.events?.findLast(
-                  (event) => event.event_type === "run.cancelled",
-                )?.payload.action === "stop";
+              const stopped = explicitlyStopped(s);
               const runLabel =
                 unknownApproval || needsReconciliation
                   ? "原任务提交结果待核对"
@@ -791,7 +794,7 @@ export function ConversationThread({
                           加载本轮较早消息
                         </Button>
                       ) : null}
-                      {!evidenceFailure && <WebSources events={s.events} />}
+                      <WebSources sources={web} />
                       {isProjectID(episode) && (
                         <div className="flex flex-wrap items-center gap-2">
                           <StudioSceneProgress
@@ -851,6 +854,10 @@ export function ConversationThread({
                         </div>
                       )}
                       {turnRows.map((item) => {
+                        if (item.kind === "queue")
+                          return (
+                            <RunInputQueue key="queue" items={item.items} />
+                          );
                         if (item.kind === "activity")
                           return (
                             <ConversationActivity
@@ -897,9 +904,7 @@ export function ConversationThread({
                                 {item.mode === "steer" ? "调整本轮" : "追问"} ·{" "}
                                 {item.state === "included"
                                   ? "已纳入"
-                                  : item.state === "queued"
-                                    ? "已排队"
-                                    : "未确认纳入"}
+                                  : "未确认纳入"}
                               </span>
                               <p className="whitespace-pre-wrap">{item.text}</p>
                               {item.state === "unconfirmed" &&
@@ -919,6 +924,7 @@ export function ConversationThread({
                           return (
                             <ConversationReply
                               key={"reply-" + item.id}
+                              citations={citations}
                               text={item.text}
                               live={!!streaming}
                               incomplete={
@@ -965,6 +971,7 @@ export function ConversationThread({
                         return (
                           <ConversationReply
                             key={"reply-" + message.id}
+                            citations={citations}
                             text={message.text}
                             live={false}
                             incomplete={interrupted}

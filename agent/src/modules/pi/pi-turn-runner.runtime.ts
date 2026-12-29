@@ -42,6 +42,7 @@ import {
 } from '@earendil-works/pi-durable';
 import {SessionIndexDoc} from '@/common/pi-contract.types.js';
 import {z} from 'zod';
+import {assistantMessage} from '@/modules/pi/pi-gateway.adapter.js';
 import {AGENT_RUNTIME_DEFAULTS} from '@/config/agent-defaults.config.js';
 import {AgentError, PauseRequested} from '@/common/errors/agent.errors.js';
 import type {ContextCompactorService} from '@/modules/context/context-compactor.service.js';
@@ -149,6 +150,7 @@ export async function runPiAgent(input: PiExecution) {
   const queuedInputs: PiLiveInput[] = [];
   let pendingInput: PiLiveInput | undefined;
   let projectedInputId: string | undefined;
+  let turnInputIds: string[] = [];
   const turns: PiTurn[] = [];
 
   let receiptReply: string | undefined;
@@ -196,6 +198,17 @@ export async function runPiAgent(input: PiExecution) {
     return err;
   };
 
+  // Only a response to the projected request proves inclusion. Publish the
+  // receipt before that answer's first delta so clients can place it in order.
+  const acknowledgeInput = async () => {
+    if (!projectedInputId || !input.liveInputs || signal.aborted) return;
+    const ids = [projectedInputId];
+    await input.liveInputs.included(attempt, messageId, ids);
+    turnInputIds = ids;
+    pendingInput = undefined;
+    projectedInputId = undefined;
+  };
+
   const dispatchStream = (
     model: Model<Api>,
     transcript: TranscriptContext,
@@ -204,40 +217,7 @@ export async function runPiAgent(input: PiExecution) {
     const out = createAssistantMessageEventStream();
     void (async () => {
       try {
-        if (fatalError) {
-          out.push({
-            type: 'error',
-            reason: 'aborted',
-            error: {
-              role: 'assistant',
-              api: model.api,
-              provider: model.provider,
-              model: model.id,
-              content: [],
-              stopReason: 'aborted',
-              errorMessage:
-                fatalError instanceof Error
-                  ? fatalError.message
-                  : String(fatalError),
-              timestamp: Date.now(),
-              usage: {
-                input: 0,
-                output: 0,
-                cacheRead: 0,
-                cacheWrite: 0,
-                totalTokens: 0,
-                cost: {
-                  input: 0,
-                  output: 0,
-                  cacheRead: 0,
-                  cacheWrite: 0,
-                  total: 0,
-                },
-              },
-            },
-          });
-          return;
-        }
+        if (fatalError) throw fatalError;
         const filteredTranscript: TranscriptContext = activeTools
           ? (() => {
               const allowed = new Set(activeTools.map(t => t.name));
@@ -258,6 +238,9 @@ export async function runPiAgent(input: PiExecution) {
           : transcript;
         const inner = await input.streamFn(model, filteredTranscript, options);
         for await (const event of inner) {
+          if (signal.aborted || options?.signal?.aborted) {
+            throw new Error('pi_stream_aborted');
+          }
           if (event.type === 'start') {
             emitObserve({type: 'message_start', message: event.partial});
           } else if (
@@ -266,6 +249,12 @@ export async function runPiAgent(input: PiExecution) {
             event.type === 'thinking_end' ||
             event.type === 'toolcall_delta'
           ) {
+            if (
+              projectedInputId &&
+              event.type !== 'thinking_end' &&
+              event.delta
+            )
+              await acknowledgeInput();
             emitObserve({
               type: 'message_update',
               message: event.partial,
@@ -278,6 +267,19 @@ export async function runPiAgent(input: PiExecution) {
           }
           out.push(event);
         }
+      } catch (error) {
+        const failure = triggerFatal(
+          error instanceof Error ? error : new Error('pi_stream_failed'),
+        );
+        out.push({
+          type: 'error',
+          reason: 'aborted',
+          error: {
+            ...assistantMessage(model),
+            stopReason: 'aborted',
+            errorMessage: failure.message,
+          },
+        });
       } finally {
         out.end();
       }
@@ -316,9 +318,24 @@ export async function runPiAgent(input: PiExecution) {
   // ahead of a correction submitted while tools are committing.
   const placeLiveInput = async (final: boolean) => {
     const conversation = activeConversation.current;
-    if (!input.liveInputs || !conversation || signal.aborted || pendingInput)
+    if (
+      !liveOpened ||
+      !input.liveInputs ||
+      !conversation ||
+      signal.aborted ||
+      pendingInput
+    )
       return;
-    for (const item of await input.liveInputs.read(attempt, liveCursor)) {
+    const arrivals = await input.liveInputs.read(
+      attempt,
+      liveCursor,
+      final && queuedInputs.length === 0,
+    );
+    if (arrivals === null) {
+      liveOpened = false;
+      return;
+    }
+    for (const item of arrivals) {
       if (item.seq <= liveCursor) continue;
       liveCursor = item.seq;
       queuedInputs.push(item);
@@ -433,6 +450,7 @@ export async function runPiAgent(input: PiExecution) {
         beforeRequest: async request => {
           signal.throwIfAborted();
           messageId = randomUUID();
+          turnInputIds = [];
           terminateRound = false;
           emitObserve({type: 'turn_start'});
 
@@ -541,12 +559,8 @@ export async function runPiAgent(input: PiExecution) {
             message.stopReason === 'toolUse' ||
             message.stopReason === 'length'
           ) {
-            const turnInputIds = projectedInputId ? [projectedInputId] : [];
-            if (turnInputIds.length && input.liveInputs) {
-              await input.liveInputs.included(attempt, messageId, turnInputIds);
-              pendingInput = undefined;
-              projectedInputId = undefined;
-            }
+            // Providers may return a complete message without any deltas.
+            await acknowledgeInput();
             const text = collectAssistantText([message]).trim();
             turns.push({
               messageId,

@@ -86,6 +86,7 @@ func (a *fixtureAccess) AuthorizeProject(ctx context.Context, p identity.Princip
 
 type nodeEnvironment struct {
 	started                      func(*os.Process)
+	chatGates                    []chatStreamGate
 	db                           *gorm.DB
 	adminURL                     *url.URL
 	binary, dir, entrypoint, dsn string

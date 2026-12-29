@@ -6,11 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	canvaswire "github.com/StephenQiu30/glowloom-server/backend/internal/app/canvas"
-	pgcanvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
-	canvaslive "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/websocket"
-	"github.com/StephenQiu30/glowloom-server/backend/tests/canvasfixture"
-	"gorm.io/gorm"
 	"net"
 	"net/http"
 	"os"
@@ -23,14 +18,18 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	agentwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/agent"
 	gatewaywire "github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
+	canvaswire "github.com/StephenQiu30/glowloom-server/backend/internal/app/canvas"
 	promptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/prompt"
 	scopewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/scope"
 	subjectwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/subject"
 	workspacewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/workspace"
+	pgcanvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
+	canvaslive "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/websocket"
 	prompthttp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/adapter/http"
 	promptapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
 	workspacehttp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/http"
@@ -38,6 +37,7 @@ import (
 	pgidentity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/postgres"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/agentfixture"
+	"github.com/StephenQiu30/glowloom-server/backend/tests/canvasfixture"
 )
 
 // The only model is a loopback provider. The UI creates its own private canvas,
@@ -71,8 +71,18 @@ func runPiBrowser(t *testing.T, storyboard, modelKey string) {
 	_, model := agentfixture.FundTextModel(t, env.db, scope, uuid.New())
 	var calls atomic.Int32
 	var editedRevision atomic.Int64
-	committed, stopping := make(chan struct{}), make(chan struct{})
-	panning := make(chan struct{}, 1)
+	committed, interrupted := make(chan struct{}), make(chan struct{}, 1)
+	acknowledgements := map[string]chan struct{}{
+		"pan":     make(chan struct{}, 1),
+		"first":   make(chan struct{}, 1),
+		"preview": make(chan struct{}, 1),
+	}
+	if storyboard == "" {
+		env.chatGates = []chatStreamGate{
+			{prefix: "已完成远景", resume: acknowledgements["first"]},
+			{prefix: "海面刚泛起一线光", aborted: interrupted},
+		}
+	}
 	waitQueued := func(parent context.Context, count int) error {
 		ctx, cancel := context.WithTimeout(parent, 20*time.Second)
 		defer cancel()
@@ -120,7 +130,7 @@ func runPiBrowser(t *testing.T, storyboard, modelKey string) {
 			// Release the first scene while the browser owns a real Space drag.
 			if storyboard == "slash" && modelKey == "boundary-chat-only" && step == 1 {
 				select {
-				case <-panning:
+				case <-acknowledgements["pan"]:
 				case <-ctx.Done():
 					return domain.CallResult{}, ctx.Err()
 				case <-time.After(20 * time.Second):
@@ -157,7 +167,16 @@ func runPiBrowser(t *testing.T, storyboard, modelKey string) {
 			if !contains("补一句旁白") {
 				return domain.CallResult{}, fmt.Errorf("missing queued follow-up")
 			}
-			return piReply("旁白「最后一束光，留给归航的人。」"), nil
+			// Hold this reply until both the original tab and a cold subscriber
+			// have read the prior answer, while the run is still uncommitted.
+			select {
+			case <-acknowledgements["preview"]:
+				return piReply("旁白「最后一束光，留给归航的人。」"), nil
+			case <-ctx.Done():
+				return domain.CallResult{}, ctx.Err()
+			case <-time.After(25 * time.Second):
+				return domain.CallResult{}, fmt.Errorf("browser did not receive preview")
+			}
 		case 5:
 			for _, part := range []string{"只写两镜夜景", "补一句旁白", "最后一束光", "已完成远景和近景", "先说明完成了哪两镜", "续写第二镜", `"role":"tool"`} {
 				if !contains(part) {
@@ -195,16 +214,10 @@ func runPiBrowser(t *testing.T, storyboard, modelKey string) {
 			editedRevision.Store(int64(inspection.Content.Revision))
 			return in.call(step, "canvas_patch_nodes", gin.H{"canvas_id": s.CanvasID, "expected_revision": inspection.Content.Revision, "updates": []gin.H{{"node_id": node, "text": "守塔人听到汽笛。\n\n他点亮了回家的灯。"}}})
 		case 7:
-			close(stopping)
 			if !contains("停止验收") {
 				return domain.CallResult{}, fmt.Errorf("unexpected extra request")
 			}
-			select {
-			case <-ctx.Done():
-				return domain.CallResult{}, ctx.Err()
-			case <-time.After(3 * time.Second):
-			}
-			return piReply("迟到的回复不应出现"), nil
+			return piReply("海面刚泛起一线光。迟到的回复不应出现"), nil
 		}
 		return domain.CallResult{}, fmt.Errorf("unexpected dispatch %d", step)
 	})
@@ -246,20 +259,22 @@ func runPiBrowser(t *testing.T, storyboard, modelKey string) {
 			return promptwire.ActorFromPrincipal(identityhttp.Principal(c)), nil
 		}).Register(group)
 		group.GET("/test/barrier/:step", func(c *gin.Context) {
-			var ch <-chan struct{}
-			switch c.Param("step") {
-			case "pan":
+			step := c.Param("step")
+			if ack := acknowledgements[step]; ack != nil {
 				select {
-				case panning <- struct{}{}:
+				case ack <- struct{}{}:
 					c.Status(http.StatusNoContent)
 				default:
 					c.AbortWithStatus(http.StatusConflict)
 				}
 				return
+			}
+			var ch <-chan struct{}
+			switch step {
 			case "commit":
 				ch = committed
 			case "stop":
-				ch = stopping
+				ch = interrupted
 			default:
 				c.AbortWithStatus(404)
 				return

@@ -4,6 +4,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -14,10 +15,18 @@ import (
 	gateway "github.com/StephenQiu30/glowloom-server/backend/internal/gateway/model"
 )
 
+// The browser can release the rest of the text or interrupt a paused response.
+// Gates belong to one private server, never to a shared process.
+type chatStreamGate struct {
+	prefix  string
+	resume  <-chan struct{}
+	aborted chan<- struct{}
+}
+
 // registerChatFixture adapts the Agent SDK's current chat endpoint to these
 // tests' scripted model callbacks. No provider, catalog route or paid settlement
 // is tested here. Admission, grants and call receipts use the real business store.
-func registerChatFixture(router *gin.Engine, token string, store app.BusinessStore, model app.ModelCapability) {
+func registerChatFixture(router *gin.Engine, token string, store app.BusinessStore, model app.ModelCapability, gates ...chatStreamGate) {
 	router.POST("/api/ai/chat/completions", func(c *gin.Context) {
 		if len(token) < 32 || subtle.ConstantTimeCompare([]byte(c.GetHeader("Authorization")), []byte("Bearer "+token)) != 1 || c.GetHeader("X-Agent-Audience") != "agent-business" {
 			c.Status(http.StatusUnauthorized)
@@ -61,7 +70,7 @@ func registerChatFixture(router *gin.Engine, token string, store app.BusinessSto
 			c.Status(http.StatusBadGateway)
 			return
 		}
-		writeChatFixtureResponse(c, id, chat.Model, receipt.Result, chat.Stream)
+		writeChatFixtureResponse(c, id, chat.Model, receipt.Result, chat.Stream, gates)
 	})
 }
 
@@ -99,7 +108,7 @@ func chatFixtureInput(chat gateway.CanonicalChatRequest, raw json.RawMessage) (j
 		"release_id": selection.ReleaseID, "params": selection.Params, "max_tokens": selection.MaxTokens})
 }
 
-func writeChatFixtureResponse(c *gin.Context, id, model string, raw json.RawMessage, stream bool) {
+func writeChatFixtureResponse(c *gin.Context, id, model string, raw json.RawMessage, stream bool, gates []chatStreamGate) {
 	var resp struct {
 		Output string        `json:"output"`
 		Usage  gateway.Usage `json:"usage"`
@@ -137,6 +146,27 @@ func writeChatFixtureResponse(c *gin.Context, id, model string, raw json.RawMess
 				withIndex[i] = gin.H{"index": i, "id": call.ID, "type": call.Type, "function": call.Function}
 			}
 			msg["tool_calls"] = withIndex
+		} else {
+			for _, gate := range gates {
+				rest, ok := strings.CutPrefix(resp.Output, gate.prefix)
+				if !ok {
+					continue
+				}
+				chunk(gin.H{"role": "assistant", "content": gate.prefix}, nil, nil)
+				select {
+				case <-gate.resume:
+					msg = gin.H{"content": rest}
+				case <-c.Request.Context().Done():
+					select {
+					case gate.aborted <- struct{}{}:
+					default:
+					}
+					return
+				case <-time.After(20 * time.Second):
+					return
+				}
+				break
+			}
 		}
 		chunk(msg, nil, nil)
 		chunk(gin.H{}, reason, gin.H{"prompt_tokens": resp.Usage.InputTokens, "completion_tokens": resp.Usage.OutputTokens, "total_tokens": resp.Usage.InputTokens + resp.Usage.OutputTokens})

@@ -3,9 +3,14 @@ import {createRedisClient} from '@/infrastructure/redis/redis-client.factory.js'
 import type {Logger} from 'pino';
 import type {RunEvent} from '@/modules/session/session.types.js';
 
+type OwnerSignal = 'preview' | 'cancelled';
+type OwnerListener = (signal: OwnerSignal) => void;
+
 export interface RunEventBus {
   publish(event: RunEvent): Promise<void>;
   subscribe(runId: string, handler: (event: RunEvent) => void): () => void;
+  watchOwner(runId: string, handler: OwnerListener): () => void;
+  signalOwner(runId: string, signal: OwnerSignal): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -27,17 +32,31 @@ export class InMemoryEventBus implements RunEventBus {
     };
   }
 
+  watchOwner(runId: string, handler: OwnerListener) {
+    this.emitter.on(ownerPrefix + runId, handler);
+    return () => {
+      this.emitter.off(ownerPrefix + runId, handler);
+    };
+  }
+
+  async signalOwner(runId: string, signal: OwnerSignal) {
+    this.emitter.emit(ownerPrefix + runId, signal);
+  }
+
   async close(): Promise<void> {
     this.emitter.removeAllListeners();
   }
 }
 
 const channelPrefix = 'glowloom:agent:run:';
+const ownerPrefix = 'glowloom:agent:owner:';
 
 export class RedisEventBus implements RunEventBus {
   private readonly pub: ReturnType<typeof createRedisClient>;
   private readonly sub: ReturnType<typeof createRedisClient>;
   private readonly handlers = new Map<string, Set<(event: RunEvent) => void>>();
+  private readonly subscriptions = new Map<string, Promise<unknown>>();
+  private readonly owners = new Map<string, OwnerListener>();
 
   constructor(
     redisUrl: string,
@@ -54,6 +73,11 @@ export class RedisEventBus implements RunEventBus {
       });
     }
     this.sub.on('message', (channel: string, message: string) => {
+      if (channel.startsWith(ownerPrefix)) {
+        if (message === 'preview' || message === 'cancelled')
+          this.owners.get(channel.slice(ownerPrefix.length))?.(message);
+        return;
+      }
       if (!channel.startsWith(channelPrefix)) return;
       const runId = channel.slice(channelPrefix.length);
       const listeners = this.handlers.get(runId);
@@ -91,20 +115,44 @@ export class RedisEventBus implements RunEventBus {
     );
   }
 
+  // The execution lease and the browser connection can live on different
+  // workers. Only a signal crosses this channel, never a prompt or answer.
+  watchOwner(runId: string, handler: OwnerListener) {
+    this.owners.set(runId, handler);
+    void this.sub.subscribe(ownerPrefix + runId).catch(() => {
+      this.logger.warn({runId}, 'Run signal subscription unavailable');
+    });
+    return () => {
+      if (this.owners.get(runId) !== handler) return;
+      this.owners.delete(runId);
+      void this.sub.unsubscribe(ownerPrefix + runId).catch(() => {
+        this.logger.warn({runId}, 'Run signal unsubscribe failed');
+      });
+    };
+  }
+
+  async signalOwner(runId: string, signal: OwnerSignal) {
+    // Have Redis acknowledge the viewer subscription before asking for data.
+    if (signal === 'preview') await this.subscriptions.get(runId);
+    await this.pub.publish(ownerPrefix + runId, signal);
+  }
+
   subscribe(runId: string, handler: (event: RunEvent) => void): () => void {
     let listeners = this.handlers.get(runId);
     if (!listeners) {
       listeners = new Set();
       this.handlers.set(runId, listeners);
-      void this.sub.subscribe(`${channelPrefix}${runId}`).catch(() => {
+      const ready = this.sub.subscribe(`${channelPrefix}${runId}`).catch(() => {
         if (this.handlers.get(runId) === listeners) {
           this.handlers.delete(runId);
+          this.subscriptions.delete(runId);
         }
         this.logger.warn(
           {runId},
           'Live event subscription failed; events remain available for replay',
         );
       });
+      this.subscriptions.set(runId, ready);
     }
     listeners.add(handler);
     return () => {
@@ -113,6 +161,7 @@ export class RedisEventBus implements RunEventBus {
       set.delete(handler);
       if (set.size === 0) {
         this.handlers.delete(runId);
+        this.subscriptions.delete(runId);
         void this.sub.unsubscribe(`${channelPrefix}${runId}`).catch(() => {
           this.logger.warn({runId}, 'Live event unsubscribe failed');
         });
@@ -122,6 +171,8 @@ export class RedisEventBus implements RunEventBus {
 
   async close(): Promise<void> {
     this.handlers.clear();
+    this.subscriptions.clear();
+    this.owners.clear();
     await Promise.allSettled([this.sub.quit(), this.pub.quit()]);
   }
 }

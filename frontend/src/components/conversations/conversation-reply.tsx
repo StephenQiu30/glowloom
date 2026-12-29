@@ -12,6 +12,7 @@ import {
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu";
 import { StudioReply } from "./studio-reply";
+import { ReplyCitations } from "@/components/ui/assistant-ui/elements/markdown-text";
 import { markdownQuote } from "@/lib/markdown";
 import { readableReply } from "./studio-ui";
 import { readScreenplay } from "./screenplay-reply";
@@ -179,6 +180,7 @@ function ReplyActions({
 // transition. Only committed public messages get copy, quote and write actions.
 export function ConversationReply({
   text,
+  citations,
   live,
   incomplete = false,
   apply,
@@ -188,6 +190,7 @@ export function ConversationReply({
   children,
 }: {
   text: string;
+  citations?: ReadonlyMap<string, ReactNode>;
   live: boolean;
   incomplete?: boolean;
   apply?: (value: string) => void;
@@ -204,16 +207,18 @@ export function ConversationReply({
   );
   return (
     <article className="min-w-0" aria-busy={live || undefined}>
-      {body ?? (
-        <StudioReply
-          text={text}
-          live={live}
-          incomplete={partial}
-          apply={apply}
-          onAsk={actions?.onAskShot}
-          nextInput={nextInput}
-        />
-      )}
+      <ReplyCitations.Provider value={citations}>
+        {body ?? (
+          <StudioReply
+            text={text}
+            live={live}
+            incomplete={partial}
+            apply={apply}
+            onAsk={actions?.onAskShot}
+            nextInput={nextInput}
+          />
+        )}
+      </ReplyCitations.Provider>
       {children}
       {actions && (
         <ReplyActions

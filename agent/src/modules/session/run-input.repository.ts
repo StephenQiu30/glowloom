@@ -33,6 +33,26 @@ export class RunInputRepository {
     ) => Promise<RunEvent>,
   ) {}
 
+  private async assertOpen(
+    tx: Prisma.TransactionClient,
+    runId: string,
+    attempt: string,
+  ) {
+    const boundary = await tx.serviceRunEvent.findFirst({
+      where: {
+        runId,
+        eventType: {in: ['run.input.opened', 'run.input.closed']},
+      },
+      select: {eventType: true, payload: true},
+      orderBy: {seq: 'desc'},
+    });
+    if (
+      boundary?.eventType !== 'run.input.opened' ||
+      z.object({attempt: z.uuid()}).parse(boundary.payload).attempt !== attempt
+    )
+      throw unavailable();
+  }
+
   submit(scope: InteractionScope, value: RunInput, replayOnly: boolean) {
     const {runId, sessionId, actorId, orgId, scopeId, projectId} = scope;
     const input = runInputSchema.parse(value);
@@ -71,20 +91,7 @@ export class RunInputRepository {
       }
       if (replayOnly || !run.accepting || rows.length >= 16)
         throw unavailable();
-      const boundary = await tx.serviceRunEvent.findFirst({
-        where: {
-          runId,
-          eventType: {in: ['run.input.opened', 'run.input.closed']},
-        },
-        select: {eventType: true, payload: true},
-        orderBy: {seq: 'desc'},
-      });
-      if (
-        boundary?.eventType !== 'run.input.opened' ||
-        z.object({attempt: z.uuid()}).parse(boundary.payload).attempt !==
-          input.attempt
-      )
-        throw unavailable();
+      await this.assertOpen(tx, runId, input.attempt);
       const event = await this.insert(tx, runId, 'run.input.queued', {
         root_run_id: runId,
         ...input,
@@ -93,13 +100,34 @@ export class RunInputRepository {
     });
   }
 
+  // Serialize the final empty read with submit. A concurrent caller either
+  // joins this attempt or gets a conflict and keeps its draft, never a lost 202.
+  readOrClose(runId: string, ownerId: string, attempt: string, after: number) {
+    return this.db.$transaction(async tx => {
+      const [run] = await tx.$queryRaw<Array<{id: string}>>`
+        SELECT id FROM agent.service_runs
+        WHERE id=${runId}::uuid AND ${activeLease(ownerId)}
+        FOR UPDATE`;
+      if (!run) throw unavailable();
+      await this.assertOpen(tx, runId, attempt);
+      const items = await this.read(runId, ownerId, attempt, after, tx);
+      if (items.length) return {items};
+      const closed = await this.insert(tx, runId, 'run.input.closed', {
+        root_run_id: runId,
+        attempt,
+      });
+      return {items: null, closed};
+    });
+  }
+
   async read(
     runId: string,
     ownerId: string,
     attempt: string,
     after: number,
+    client: Prisma.TransactionClient = this.db,
   ): Promise<PiLiveInput[]> {
-    const rows = await this.db.$queryRaw<
+    const rows = await client.$queryRaw<
       Array<{seq: bigint; payload: unknown; created_at: Date}>
     >`
       SELECT e.seq,e.payload,e.created_at
