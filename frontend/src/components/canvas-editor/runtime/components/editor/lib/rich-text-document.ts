@@ -1,4 +1,5 @@
 import type { JSONContent } from "@tiptap/core";
+import { safeContentLink } from "@/lib/content-link";
 import type {
   RichTextDocument,
   RichTextReference,
@@ -235,16 +236,4 @@ export function parseRichTextDocument(value: unknown): RichTextDocument {
     return content ? { ...node, content } : node;
   }
   return { ...document, content: persist(document.content) };
-}
-
-export function safeContentLink(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" || url.protocol === "http:"
-      ? url.href
-      : undefined;
-  } catch {
-    return undefined;
-  }
 }

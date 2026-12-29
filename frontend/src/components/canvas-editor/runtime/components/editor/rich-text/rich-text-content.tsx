@@ -3,7 +3,8 @@
 import type { JSONContent } from "@tiptap/core";
 import { Fragment, type ReactNode } from "react";
 import { MediaPreview } from "@/components/canvas/runtime/components/generation/workspace/media-preview";
-import { documentForText, safeContentLink } from "../lib/rich-text-document.ts";
+import { safeContentLink } from "@/lib/content-link";
+import { documentForText } from "../lib/rich-text-document.ts";
 import type {
   RichTextDocument,
   RichTextReference,

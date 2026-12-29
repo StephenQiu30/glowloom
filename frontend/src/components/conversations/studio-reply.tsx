@@ -1,13 +1,16 @@
 "use client";
 
-import { GenerativeUIRender } from "@assistant-ui/react";
+import {
+  GenerativeUIRender,
+  TextMessagePartProvider,
+} from "@assistant-ui/react";
 import { createContext, memo, useContext, useState } from "react";
 import { ElicitationForm } from "@/components/ui/assistant-ui/elements/elicitation-form";
+import { MarkdownText } from "@/components/ui/assistant-ui/elements/markdown-text";
 import { OptionList } from "@/components/ui/assistant-ui/elements/option-list";
 import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
 import { Textarea } from "@/components/ui/textarea";
-import { MarkdownContent } from "@/components/canvas-editor/runtime/components/editor/markdown-content.tsx";
 import { readStoryboardTable } from "./storyboard-table";
 import { StoryboardTable, type AskAboutShot } from "./storyboard-view";
 import {
@@ -211,25 +214,24 @@ function Surface({
 const ReplyText = memo(function ReplyText({
   value,
   live,
-  className,
   onAsk,
 }: {
   value: string;
   live: boolean;
-  className: string;
   onAsk?: AskAboutShot;
 }) {
+  const renderText = (text: string) => (
+    <TextMessagePartProvider text={text} isRunning={live}>
+      <MarkdownText />
+    </TextMessagePartProvider>
+  );
   const table = readStoryboardTable(value, live);
-  if (!table) return <MarkdownContent value={value} className={className} />;
+  if (!table) return renderText(value);
   return (
     <>
-      {table.before && (
-        <MarkdownContent value={table.before} className={className} />
-      )}
+      {table.before && renderText(table.before)}
       <StoryboardTable shots={table.shots} live={live} onAsk={onAsk} />
-      {table.after && (
-        <MarkdownContent value={table.after} className={className} />
-      )}
+      {table.after && renderText(table.after)}
     </>
   );
 });
@@ -240,14 +242,12 @@ export function StudioReply({
   apply,
   onAsk,
   nextInput,
-  className,
 }: {
   text: string;
   live?: boolean;
   apply?: Apply;
   onAsk?: AskAboutShot;
   nextInput?: string;
-  className: string;
 }) {
   const parts = studioParts(text, live);
   const singleForm =
@@ -261,7 +261,6 @@ export function StudioReply({
         onAsk={onAsk}
         // The separator before a form would otherwise become a blank paragraph.
         value={i + 1 < parts.length ? part.trimEnd() : part}
-        className={className}
       />
     ) : (
       <Surface

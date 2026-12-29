@@ -12,11 +12,11 @@ import {
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu";
 import { StudioReply } from "./studio-reply";
+import { markdownQuote } from "@/lib/markdown";
 import { readableReply } from "./studio-ui";
 import { readScreenplay } from "./screenplay-reply";
 import { readStoryboardTable } from "./storyboard-table";
 import type { AskAboutShot } from "./storyboard-view";
-import { MarkdownContent } from "@/components/canvas-editor/runtime/components/editor/markdown-content.tsx";
 
 const iconClass = "max-md:size-11 pointer-coarse:size-11";
 
@@ -40,7 +40,7 @@ export const ReplyQuote = memo(function ReplyQuote({
   const value = drama ? readableReply(text) : text;
   const board = readStoryboardTable(value);
   if (board) return <span>分镜 · {board.shots.length} 镜</span>;
-  return <MarkdownContent value={value} plainText />;
+  return markdownQuote(value);
 });
 
 type Actions = {
@@ -179,15 +179,12 @@ export function ConversationReply({
   body?: ReactNode;
   children?: ReactNode;
 }) {
-  const className =
-    "min-w-0 text-[15px] leading-[1.7] wrap-anywhere [&_a]:underline [&_a]:underline-offset-2 [&_li]:my-1 [&_p]:my-2 [&_pre]:max-w-full [&_pre]:overflow-x-auto [&>:first-child]:mt-0 [&>:last-child]:mb-0";
   return (
     <article className="min-w-0" aria-busy={live || undefined}>
       {body ?? (
         <StudioReply
           text={text}
           live={live}
-          className={className}
           apply={apply}
           onAsk={actions?.onAskShot}
           nextInput={nextInput}

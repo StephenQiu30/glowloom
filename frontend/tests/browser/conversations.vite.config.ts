@@ -219,8 +219,14 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
             sequence: `${revision}:2`,
             kind: "assistant",
             part_index: 0,
-            content:
+            content: [
               "先听见潮声，再让夕阳透过瓶身，把一束琥珀色的光投在湿沙上。镜头缓慢后移，露出整片海。",
+              "",
+              "| 方案 | 声音 | 画面 | 英文旁白 |",
+              "|---|---|---|---|",
+              "| **潮汐** | 海浪 | 一小片海水漫过琥珀色的倒影。 | The last wave leaves a little sunlight behind. |",
+              "| **晚风** | 风声 | 轻纱飘起，露出落在瓶身上的一线光。 | A warm breeze lifts the veil. |",
+            ].join("\n"),
           },
         ],
       },

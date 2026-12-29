@@ -9,6 +9,7 @@
 | Empty state、Connection state、Error state、Loading state | 标题、建议、断线恢复、明确失败重试、等待。对话消息不确定是否受理时沿用业务查询和重试。                                                                               |
 | Composer、Attachments                                     | 共用同一份 Composer 注册表源文件。外框、附件、工具栏、操作和发送按钮按需导入。Tiptap 负责草稿、中文输入法与引用。暂存的附件支持 pending，未上报进度时不展示百分比。  |
 | Chat panel                                                | 仅使用 ChatPanelUserMessage。历史分页、滚动锚点、多段回复、引文和交付卡仍由工作台负责。                                                                              |
+| Markdown text                                             | 2026-12-29 接入 MarkdownTextPrimitive 和 GFM。对话与画布共用 shadcn Table，分镜表保留原有交互。剧本预览复用同一套排版和链接规则。                                    |
 | Elicitation form、Option list                             | 2026-12-27 引入可编辑表单和受控选项列表。模型生成字段，GenerativeUIRender 渲染已校验的组件，条件分支与选项上限由对话模块管理。确认仅放入草稿，不自动发送或批准生图。 |
 | Artifact card                                             | 2026-12-27 引入作品卡。使用画布返回的标题与类型，定位和续写受实时版本、权限与可用动作限制。                                                                          |
 | Run activity、Task card                                   | 步骤按服务端顺序和状态展示，折叠复用 shadcn Collapsible。对话中已派发、受限且待核对的图片任务使用 waiting，提供原单查询和费用明细。                                  |
@@ -30,6 +31,7 @@
 | [elements-loading-state](https://r.assistant-ui.com/elements-loading-state.json)       | `d31bb94d265bc3c2684671aff14c2b5b72d713258bc46a4c7b4f78e5c567091d` |
 | [elements-composer](https://r.assistant-ui.com/elements-composer.json)                 | `9db237c18f919699e5f633233b89a8baadb5c7bb56abaa9ea2ccde7d97f0e989` |
 | [elements-chat-panel](https://r.assistant-ui.com/elements-chat-panel.json)             | `dccc5905e3b13b93628e7d7d47f686bcdc68a015a3fa7b40529f3a06cf3de287` |
+| [markdown-text](https://r.assistant-ui.com/markdown-text.json)                         | `48123fb32ebcc72c308eb3d66d50592f389745ddee95084839ee569fa308bd77` |
 | [elements-elicitation-form](https://r.assistant-ui.com/elements-elicitation-form.json) | `490f6004d68d56bdd3cb5deec5b1dcaa8a6d0e8a55090a59dc8f31b22ea4b3d5` |
 | [elements-option-list](https://r.assistant-ui.com/elements-option-list.json)           | `a25bb85d435b5d1ce4bbb23fe804d4b793eb58d3c2e0f420ca4f3538f88f37bd` |
 | [elements-artifact-card](https://r.assistant-ui.com/elements-artifact-card.json)       | `9c8b67d1006f831fe35c8b0732c6336d2db0ddd91d95998c52ce36275ef4283b` |

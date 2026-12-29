@@ -215,6 +215,52 @@ try {
   await page.goto(fixture + "?mixed");
   await label("已委派专家").waitFor();
   assert.equal(await button("已委派专家").count(), 0);
+  const comparison = page.getByRole("table").filter({ hasText: "英文旁白" });
+  await comparison.getByRole("columnheader", { name: "英文旁白" }).waitFor();
+  assert.equal(await comparison.getByRole("cell").count(), 8);
+  const tableLayout = () =>
+    comparison.evaluate((table) => {
+      const viewport = table.parentElement;
+      return {
+        overflow: viewport.scrollWidth > viewport.clientWidth,
+        pageOverflow: document.documentElement.scrollWidth > innerWidth,
+        clipped: [...table.querySelectorAll("td")].some(
+          (cell) => cell.scrollWidth > cell.clientWidth + 1,
+        ),
+        scrolled: viewport.scrollLeft > 0,
+        labelVisible:
+          table.querySelector("td").getBoundingClientRect().left >=
+          viewport.getBoundingClientRect().left - 1,
+        lastColumnAligned:
+          Math.abs(
+            table.querySelector("td").getBoundingClientRect().right -
+              table.querySelector("td:last-child").getBoundingClientRect().left,
+          ) <= 1,
+      };
+    });
+  const desktop = await tableLayout();
+  assert.equal(desktop.overflow, false);
+  assert.equal(desktop.clipped, false);
+  for (const width of [320, 390, 430, 540]) {
+    await page.setViewportSize({ width, height: 844 });
+    await comparison
+      .getByText("A warm breeze lifts the veil.")
+      .scrollIntoViewIfNeeded();
+    assert.deepEqual(
+      await tableLayout(),
+      {
+        overflow: true,
+        pageOverflow: false,
+        clipped: false,
+        scrolled: true,
+        labelVisible: true,
+        lastColumnAligned: true,
+      },
+      `Markdown table at ${width}px`,
+    );
+  }
+  await page.setViewportSize({ width: 1068, height: 820 });
+  console.log("Verified responsive Markdown tables with visible row labels.");
   await button("重新编辑").waitFor();
   await page.getByText("隔离图片模型", { exact: false }).first().waitFor();
   await page

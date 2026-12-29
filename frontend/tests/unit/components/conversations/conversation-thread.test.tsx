@@ -14,11 +14,6 @@ import { afterEach, expect, it, jest } from "@jest/globals";
 
 import { mockFn, stubGlobal } from "../../../test-mocks";
 
-jest.doMock(
-  "@/components/canvas-editor/runtime/components/editor/markdown-content.tsx",
-  () => ({ MarkdownContent: ({ value }: { value: string }) => <p>{value}</p> }),
-);
-
 jest.doMock("@/components/conversations/conversation-result", () => ({
   ConversationResults: () => null,
 }));

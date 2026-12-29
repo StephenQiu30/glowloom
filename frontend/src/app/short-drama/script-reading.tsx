@@ -1,7 +1,7 @@
 "use client";
 
 import { memo, useEffect, useState } from "react";
-import { MarkdownContent } from "@/components/canvas-editor/runtime/components/editor/markdown-content.tsx";
+import { MarkdownDocument } from "@/components/ui/assistant-ui/elements/markdown-text";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -21,7 +21,7 @@ export const ScriptReading = memo(function ScriptReading({
   return (
     <article className={styles.paper} aria-label="剧本阅读">
       {markdown ? (
-        <MarkdownContent value={text} />
+        <MarkdownDocument text={text} />
       ) : (
         <p className="whitespace-pre-wrap">{text}</p>
       )}

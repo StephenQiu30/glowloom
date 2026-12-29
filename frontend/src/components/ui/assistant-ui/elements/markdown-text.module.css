@@ -1,0 +1,33 @@
+.viewport > [data-slot="table-container"] {
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+
+.table tr > :first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  max-width: 40cqw;
+}
+
+/* Size against the reply, including when it is inside the canvas panel.
+   Align the last column with the pinned label at the end of the scroll. */
+@container (width < 36rem) {
+  .table:has(th:nth-child(4)) {
+    --label-width: clamp(6rem, 36cqw, 8rem);
+    --detail-width: calc(100cqw - var(--label-width));
+    min-width: 36rem;
+  }
+
+  .table:has(th:nth-child(4)) tr > :first-child {
+    min-width: var(--label-width);
+    max-width: var(--label-width);
+    border-inline-end: 1px solid var(--border);
+  }
+
+  .table:has(th:nth-child(4)) tr > :last-child {
+    width: var(--detail-width);
+    min-width: var(--detail-width);
+    max-width: var(--detail-width);
+  }
+}
