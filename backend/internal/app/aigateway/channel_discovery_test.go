@@ -33,7 +33,7 @@ func TestDirectOpenAIReadOnlyDirectory(t *testing.T) {
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"data":[{"id":"gpt-6-luna"}]}`)), Header: make(http.Header)}, nil
 	})
-	discover := DiscoverDirectChannel(directoryKeys{}, &catalog.Discoverer{Client: client})
+	discover := DiscoverDirectChannel(directoryKeys{}, catalog.NewDiscoverer(client))
 	r := domain.Route{Protocol: "chat", BaseURL: "https://api.openai.com/v1", UpstreamModel: "gpt-6-luna"}
 	ids, err := discover(context.Background(), r)
 	if err != nil || len(ids) != 1 || ids[0] != r.UpstreamModel {

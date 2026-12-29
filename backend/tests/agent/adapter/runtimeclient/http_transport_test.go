@@ -69,13 +69,18 @@ func TestDirectCreationExclusionsAreAlwaysAnArray(t *testing.T) {
 
 func TestHTTPAndSSERuntimeAndGatewayClient(t *testing.T) {
 	token := strings.Repeat("k", 40)
+	gatewayKey := strings.Repeat("g", 40)
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer "+token {
+		key, audience := token, "agent"
+		if strings.HasPrefix(r.URL.Path, "/internal/gateway/") {
+			key, audience = gatewayKey, "ai-gateway"
+		}
+		if r.Header.Get("Authorization") != "Bearer "+key {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		if r.Header.Get("X-Agent-Audience") != "agent" {
+		if r.Header.Get("X-Agent-Audience") != audience {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
@@ -170,7 +175,7 @@ func TestHTTPAndSSERuntimeAndGatewayClient(t *testing.T) {
 	}
 
 	// 2. GatewayClient over HTTP + SSE
-	gw, err := runtimeclient.NewGatewayClient(srv.URL, token)
+	gw, err := runtimeclient.NewGatewayClient(srv.URL, gatewayKey)
 	if err != nil {
 		t.Fatalf("NewGatewayClient: %v", err)
 	}
@@ -199,7 +204,7 @@ func TestHTTPAndSSERuntimeAndGatewayClient(t *testing.T) {
 	}
 
 	// 3. Video token meter over HTTP
-	meter, err := runtimeclient.NewVideoTokenMeter(srv.URL, token)
+	meter, err := runtimeclient.NewVideoTokenMeter(srv.URL, gatewayKey)
 	if err != nil {
 		t.Fatalf("NewVideoTokenMeter: %v", err)
 	}

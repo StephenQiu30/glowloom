@@ -246,35 +246,6 @@ CREATE VIEW ai.gateway_request_history AS
         greatest(0,extract(epoch FROM r.updated_at-r.created_at)*1000)::bigint
  FROM ai.request r JOIN ai.hold h ON h.request_id=r.id WHERE r.release_id IS NOT NULL;
 
-CREATE VIEW ai.gateway_attempt_history AS
- SELECT id,request_id,attempt_no,channel_id,channel_name,route_id,credential_id,
-        resolved_upstream_model,protocol,upstream_request_id,upstream_task_id,
-        state,failure_code,failure_message,latency_ms,ttft_ms,usage_json,purchase_micros,started_at,finished_at
- FROM ai.gateway_attempt
- UNION ALL
- SELECT a.id,a.request_id,a.number,v.channel_id,ch.name,a.route_id,a.credential_id,
-        coalesce(a.receipt->>'supplier_model',v.upstream_id),route.protocol,coalesce(a.receipt->>'upstream_id',''),coalesce(p.task_id,''),
-        CASE WHEN a.receipt->>'delivery_failed'='true' THEN 'failed'
-             WHEN a.state='received' AND a.receipt->>'purchase_pending'='true' AND e.request_id IS NULL THEN 'unknown'
-             WHEN a.state='received' THEN 'succeeded' WHEN a.state='not_sent' THEN 'failed_pre_send' ELSE a.state END,
-        CASE a.state WHEN 'unknown' THEN 'ai_result_unknown' WHEN 'not_sent' THEN 'not_sent' ELSE '' END,'',
-        greatest(0,extract(epoch FROM a.received_at-a.started_at)*1000)::bigint,0,
-        CASE WHEN e.evidence->>'not_charged'='true' THEN '{"source":"not_charged"}'::jsonb
-        WHEN a.receipt IS NULL THEN '{}'::jsonb
-        WHEN route.protocol IN ('ark_image','ark_video') THEN jsonb_build_object('source',CASE WHEN e.request_id IS NOT NULL THEN 'reconciliation' WHEN a.receipt->>'purchase_pending'='true' THEN 'missing' ELSE 'provider_usage' END,
-          'metrics',coalesce((SELECT jsonb_object_agg(metric,quantity) FROM ai.usage_fact WHERE attempt_id=a.id),'{}'::jsonb))
-        ELSE jsonb_build_object(
-         'input_tokens',a.receipt#>'{usage,input}','cached_input_tokens',a.receipt#>'{usage,cache_read}',
-         'output_tokens',a.receipt#>'{usage,output}',
-         'total_tokens',(a.receipt#>>'{usage,input}')::bigint+(a.receipt#>>'{usage,output}')::bigint,
-         'source',CASE WHEN a.receipt->>'agent_attempt_id' IS NULL THEN 'reconciliation' ELSE 'provider_usage' END
-        ) END,
-        coalesce((e.evidence->>'purchase_micros')::bigint,(a.receipt->>'purchase_micros')::bigint,0),a.started_at,a.received_at
- FROM ai.attempt a JOIN ai.model_release l ON l.id=a.release_id
- JOIN ai.route_verification v ON v.id=l.verification_id JOIN ai.channel ch ON ch.id=v.channel_id
- JOIN ai.logical_model_route route ON route.id=l.route_id LEFT JOIN ai.pending p ON p.attempt_id=a.id
- LEFT JOIN ai.reconciliation e ON e.attempt_id=a.id AND e.request_id=a.request_id;
-GRANT SELECT ON ai.gateway_request_history,ai.gateway_attempt_history TO glowloom_app,glowloom_execution;
 -- The management projection exposes candidates even when their model is
 -- paused. This narrower view only matches a reviewed official text profile.
 -- A single credential is pinned at review time (weight, then stable order).

@@ -36,19 +36,51 @@ function normalizeProtocol(raw: string): GatewayProviderProtocol {
  */
 export function fromWireCandidates(
   items: WireCandidateChannel[] | undefined,
+  deferred = false,
 ): GatewayCandidateChannel[] {
   const seen = new Set<string>();
+  const members = new Set<string>();
   return (items ?? []).map((item): GatewayCandidateChannel => {
     const driver = item.text_driver;
     const attempt = driver
       ? z.uuid().safeParse(item.authorized_attempt_id)
       : undefined;
     const validDriver = parseTextDriver(driver);
-    const dedupKey = `${item.channel_id}:${item.credential_version}`;
+    const dedupKey = deferred
+      ? (item.credential_id ?? '')
+      : `${item.channel_id}:${item.credential_version}`;
+    if (
+      deferred &&
+      (!driver ||
+        item.api_key !== undefined ||
+        item.authorized_attempt_id !== undefined ||
+        !item.member_release_id ||
+        members.has(item.member_release_id) ||
+        ![
+          item.channel_id,
+          item.route_id,
+          item.credential_id,
+          item.member_release_id,
+          item.purchase_version_id,
+        ].every(id => z.uuid().safeParse(id).success) ||
+        item.credential_version !==
+          `${item.credential_id}:${item.member_release_id}` ||
+        !/^\d+$/.test(item.purchase_revision) ||
+        !['openai-chat', 'openai-compatible'].includes(item.protocol) ||
+        ![item.max_concurrency, item.rpm_limit, item.weight].every(
+          n => Number.isSafeInteger(n) && Number(n) > 0,
+        ))
+    )
+      throw new AgentError(
+        'provider_pre_send_failed',
+        'Invalid routing member',
+        503,
+      );
+    if (deferred && item.member_release_id) members.add(item.member_release_id);
     if (
       driver &&
       (!validDriver ||
-        !attempt?.success ||
+        (!deferred && !attempt?.success) ||
         seen.has(dedupKey) ||
         !item.quota_group_id ||
         item.max_concurrency <= 0 ||
@@ -79,7 +111,13 @@ export function fromWireCandidates(
       protocol: normalizeProtocol(item.protocol),
       baseUrl: item.base_url,
       upstreamModelId: item.upstream_model_id,
-      apiKey: item.api_key,
+      apiKey: item.api_key ?? '',
+      ...(deferred && item.member_release_id && item.purchase_version_id
+        ? {
+            memberReleaseId: item.member_release_id,
+            purchaseVersionId: item.purchase_version_id,
+          }
+        : {}),
       credentialVersion: item.credential_version,
       purchaseRevision: item.purchase_revision,
       priority: item.priority ?? 0,

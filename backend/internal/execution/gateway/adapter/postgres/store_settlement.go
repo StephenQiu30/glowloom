@@ -57,13 +57,14 @@ func (s *Store) SaveReceipt(ctx context.Context, request, attempt uuid.UUID, rec
 			return domain.ErrInvalid
 		}
 		var row struct {
-			Receipt  platformdb.JSONB
-			Digest   string
-			State    string
-			Contract platformdb.JSONB
+			ExecutionReleaseID uuid.UUID
+			Receipt            platformdb.JSONB
+			Digest             string
+			State              string
+			Contract           platformdb.JSONB
 		}
 		r := tx.Table("ai.attempt").
-			Select("receipt, digest, state, contract").
+			Select("receipt, digest, state, contract, execution_release_id").
 			Where("id = ? AND request_id = ?", attempt, request).
 			Clauses(clause.Locking{Strength: "UPDATE"}).
 			Scan(&row)
@@ -87,6 +88,21 @@ func (s *Store) SaveReceipt(ctx context.Context, request, attempt uuid.UUID, rec
 			return domain.ErrInvalid
 		}
 		if model.Release != nil {
+			// The sale belongs to the request. The purchase belongs to the actual,
+			// pre-approved member, including when settlement is replayed later.
+			if row.ExecutionReleaseID != model.Release.ID {
+				var purchase struct{ PurchaseVersionID uuid.UUID }
+				q := tx.Table("ai.model_release").Select("purchase_version_id").
+					Where("id=? AND mode_spec_id=? AND sale_version_id=?", row.ExecutionReleaseID, model.Release.ModeSpecID, model.Release.SaleVersionID).
+					Scan(&purchase)
+				if q.Error != nil {
+					return q.Error
+				}
+				if q.RowsAffected != 1 {
+					return domain.ErrConflict
+				}
+				model.Release.PurchaseVersionID = purchase.PurchaseVersionID
+			}
 			if err := usageEvidence(tx, request, attempt, model, receipt, hash); err != nil {
 				return err
 			}

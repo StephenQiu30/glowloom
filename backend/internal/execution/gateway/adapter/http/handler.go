@@ -26,6 +26,9 @@ type Sealer interface {
 
 // Handler exposes native protocol ingress and administrative configuration.
 type Handler struct {
+	capacity        *ConsumerCapacity
+	approvedSDK     bool
+	console         GatewayConsole
 	db              *gorm.DB
 	auth            pg.Authority
 	provider        application.Provider
@@ -61,12 +64,17 @@ func (h *Handler) WithHeatmapCache(cache *gwredis.HeatmapCache) *Handler {
 }
 
 func (h *Handler) store(a identity.Principal) *pg.Store {
-	return pg.New(h.db, a, h.auth).WithPlanner(h.provider).WithHeatmapInvalidator(h.heatmapCache)
+	store := pg.New(h.db, a, h.auth).WithPlanner(h.provider).WithHeatmapInvalidator(h.heatmapCache)
+	if h.approvedSDK {
+		return store.WithApprovedSDK()
+	}
+	return store
 }
 
 // RegisterWalletAndBilling mounts session-authorized grants, billing,
 // reconciliation and publication. Native SDK calls use RegisterText.
 func (h *Handler) RegisterWalletAndBilling(session *gin.RouterGroup) {
+	h.registerGatewayConsole(session.Group("/ai/admin/gateway"))
 	session.POST("/ai/grants", h.grant)
 	session.DELETE("/ai/grants/:id", h.revokeGrant)
 	session.GET("/ai/wallet", h.wallet)

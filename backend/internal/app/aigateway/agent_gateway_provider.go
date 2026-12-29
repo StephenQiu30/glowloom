@@ -105,6 +105,24 @@ func (p *AgentGatewayProvider) Send(ctx context.Context, d application.Dispatch,
 	if release := d.Call.Model.Release; release != nil && (!d.Call.Deadline.After(startedAt) || !d.Call.Deadline.Before(release.ValidUntil)) {
 		return domain.Receipt{}, application.ErrNotSent
 	}
+	if plan := d.Pool; plan != nil {
+		if d.Call.Origin != "sdk" || d.Call.Run == uuid.Nil || d.Call.Model.Release == nil || plan.Authority == nil || len(plan.Candidates) == 0 {
+			return domain.Receipt{}, application.ErrNotSent
+		}
+		req, err := buildGatewayTextRequest(d, "", startedAt)
+		if err != nil {
+			return domain.Receipt{}, application.ErrNotSent
+		}
+		req.Approval = &contract.GatewaySDKApproval{IntegrationID: d.Call.Run.String(), SnapshotHash: plan.SnapshotHash, Strategy: plan.Strategy, MaxAttempts: plan.MaxAttempts}
+		req.Candidates = make([]*contract.GatewayCandidateChannel, 0, len(plan.Candidates))
+		for _, candidate := range plan.Candidates {
+			req.Candidates = append(req.Candidates, wireGatewayMember(d.Call.Model, candidate))
+		}
+		if d.Call.Stream {
+			return p.sendStreaming(ctx, d, req, emit, startedAt)
+		}
+		return p.sendUnary(ctx, d, req, startedAt)
+	}
 	if !d.Route.Purchase.AvailableAt(startedAt) || !d.Route.Purchase.AvailableAt(d.Call.Deadline) {
 		return domain.Receipt{}, application.ErrNotSent
 	}
@@ -136,7 +154,7 @@ func (p *AgentGatewayProvider) sendUnary(ctx context.Context, d application.Disp
 	if d.Call.Model.Release != nil && len(resp.GetToolCalls()) > 0 {
 		return domain.Receipt{}, domain.ErrUnknown
 	}
-	receipt, err := billedTextReceipt(d, resp, startedAt)
+	receipt, err := billedTextReceipt(ctx, d, resp, startedAt)
 	if err != nil {
 		return domain.Receipt{}, err
 	}
@@ -211,7 +229,7 @@ func (p *AgentGatewayProvider) sendStreaming(ctx context.Context, d application.
 	if finishFrame == nil {
 		return domain.Receipt{}, domain.ErrUnknown
 	}
-	receipt, err := billedTextReceipt(d, finishFrame, startedAt)
+	receipt, err := billedTextReceipt(ctx, d, finishFrame, startedAt)
 	if err != nil {
 		return domain.Receipt{}, err
 	}

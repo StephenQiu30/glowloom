@@ -183,7 +183,7 @@ func (stubGatewayPlane) SettleDispatch(context.Context, *contract.SettleDispatch
 func TestBusinessHandlerIsolatesGatewayControlPlaneFromToolSlots(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	token := strings.Repeat("t", 32)
-	h := NewBusinessHandler(nil, app.Capabilities{}, token).WithDispatchControlPlane(stubGatewayPlane{})
+	h := NewBusinessHandler(nil, app.Capabilities{}, strings.Repeat("b", 32)).WithGatewayCredential(token).WithDispatchControlPlane(stubGatewayPlane{})
 	h.concurrent = make(chan struct{}, 1)
 	h.gatewayConcurrent = make(chan struct{}, 2)
 
@@ -197,7 +197,7 @@ func TestBusinessHandlerIsolatesGatewayControlPlaneFromToolSlots(t *testing.T) {
 	// Gateway dispatch-plan must still succeed via its isolated concurrency pool.
 	req := httptest.NewRequestWithContext(t.Context(), stdhttp.MethodPost, "/internal/agent-business/gateway/dispatch-plans", strings.NewReader(`{"model_key":"gpt-4o"}`))
 	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("X-Agent-Audience", "agent-business")
+	req.Header.Set("X-Agent-Audience", "gateway-business")
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)

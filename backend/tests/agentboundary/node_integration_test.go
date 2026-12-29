@@ -90,6 +90,7 @@ type nodeEnvironment struct {
 	db                           *gorm.DB
 	adminURL                     *url.URL
 	binary, dir, entrypoint, dsn string
+	gatewayEntrypoint            string
 }
 
 func boundaryEnvironment(t *testing.T) nodeEnvironment {
@@ -149,7 +150,12 @@ func boundaryEnvironment(t *testing.T) nodeEnvironment {
 		t.Fatalf("production Agent entrypoint must be an absolute, built file: %q (%v)", entrypoint, err)
 	}
 
-	return nodeEnvironment{db: db, adminURL: adminURL, binary: node, dir: agentDir, entrypoint: entrypoint, dsn: nodeDSN}
+	return nodeEnvironment{
+		db: db, adminURL: adminURL, binary: node, dir: agentDir, entrypoint: entrypoint, dsn: nodeDSN,
+		// Hot-registration tests replace the Agent working directory. The
+		// independent gateway still resolves its own compiled resources.
+		gatewayEntrypoint: filepath.Join(agentDir, "tests", "fixtures", "boundary-gateway.mjs"),
+	}
 }
 
 type modelInput struct {
@@ -454,6 +460,21 @@ func TestNodeProductionGRPCBoundary(t *testing.T) {
 		t.Fatalf("real PG persistence/accounting: ledger=%+v runtime_records=%d events=%d reserved=%d error=%v original_receipts=%s read_error=%v", ledger, recordCount, eventCount, authority.ReservedMicros, err, data, readErr)
 	}
 
+	// The model receipts alone would not catch a regression to in-process
+	// dispatch. Both model calls must originate from the authenticated Agent
+	// and cross the independent Gateway's admission boundary exactly once.
+	var arrivals struct {
+		Total, Dispatches, Streams int64
+	}
+	if err := db.WithContext(t.Context()).Table("agent.gateway_dispatches AS d").
+		Select(`count(i.id) AS total, count(DISTINCT d.id) AS dispatches,
+			count(i.id) FILTER (WHERE i.instance IS NOT NULL AND i.caller_service='agent' AND
+			i.operation='/internal/gateway/text/stream' AND i.outcome='admitted' AND i.http_status=200) AS streams`).
+		Joins("LEFT JOIN agent.gateway_ingress AS i ON i.client_request_id=d.request_id").
+		Where("d.run_id=?", rid).Scan(&arrivals).Error; err != nil || arrivals.Total != ledger.Models || arrivals.Dispatches != ledger.Models || arrivals.Streams != ledger.Models {
+		t.Fatalf("gateway admission does not match model calls: arrivals=%+v models=%d error=%v", arrivals, ledger.Models, err)
+	}
+
 	var paidRequests int64
 	if err := db.Raw(`SELECT count(*) FROM ai.call_cost WHERE run_id=?`, rid).Scan(&paidRequests).Error; err != nil || paidRequests != 0 {
 		t.Fatalf("free transport fixture created AI funding: count=%d error=%v", paidRequests, err)
@@ -632,6 +653,28 @@ func (l *lockedLog) text() string {
 }
 func (env nodeEnvironment) start(t *testing.T, businessOrigin, runtimeToken, businessToken string) string {
 	t.Helper()
+	gatewayDSN := requiredDSN(t, "GLOWLOOM_TEST_GATEWAY_BOUNDARY_DB_DSN")
+	authority, _ := url.Parse(env.dsn)
+	gatewayDB, _ := url.Parse(gatewayDSN)
+	if gatewayDB.User.Username() != "glowloom_gateway" || gatewayDB.Host != authority.Host || gatewayDB.Path != authority.Path {
+		t.Fatal("gateway requires the scoped glowloom_gateway role on this test database")
+	}
+	gatewayToken, agentToken, control := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	business := env.serveSplitDispatch(t, businessOrigin, businessToken, gatewayToken)
+	redis := os.Getenv("GLOWLOOM_TEST_GATEWAY_REDIS_URL")
+	gateway := env.startNode(t, env.gatewayEntrypoint, "TEST_ADDRESS",
+		[]string{"TEST_DB=" + gatewayDSN, "TEST_TOKEN=" + gatewayToken, "TEST_REDIS=" + redis, "TEST_AGENT=" + agentToken, "TEST_CONTROL=" + control, "TEST_BUSINESS=" + business},
+		[]string{gatewayDSN, gatewayToken, agentToken, control, redis}, false)
+	return env.startNode(t, env.entrypoint, "GLOWLOOM_AGENT_HTTP_ADDR", []string{
+		"GLOWLOOM_AGENT_ROLE=agent", "GLOWLOOM_AI_GATEWAY_ORIGIN=" + gateway, "GLOWLOOM_AI_GATEWAY_AGENT_TOKEN=" + agentToken,
+		"GLOWLOOM_AGENT_DB_DSN=" + env.dsn, "GLOWLOOM_AGENT_BUSINESS_ORIGIN=" + business,
+		"GLOWLOOM_AGENT_SERVICE_TOKEN=" + runtimeToken, "GLOWLOOM_AGENT_BUSINESS_TOKEN=" + businessToken,
+		"GLOWLOOM_AGENT_POOL_MAX=4", "GLOWLOOM_AGENT_LEASE_MS=10000", "GLOWLOOM_LOG_LEVEL=error",
+	}, []string{env.dsn, runtimeToken, businessToken, agentToken}, true)
+}
+
+func (env nodeEnvironment) startNode(t *testing.T, entrypoint, addressKey string, settings, secrets []string, agent bool) string {
+	t.Helper()
 	var listen net.ListenConfig
 	listener, err := listen.Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
@@ -641,16 +684,32 @@ func (env nodeEnvironment) start(t *testing.T, businessOrigin, runtimeToken, bus
 	_ = listener.Close()
 	// Cleanup owns graceful termination and joining even after the test context ends.
 	processContext, cancelProcess := context.WithCancel(context.WithoutCancel(t.Context()))
-	cmd := exec.CommandContext(processContext, env.binary, "--enable-source-maps", env.entrypoint)
+	cmd := exec.CommandContext(processContext, env.binary, "--enable-source-maps", entrypoint)
 	cmd.Dir = env.dir
-	cmd.Env = append(os.Environ(), "GLOWLOOM_AGENT_HTTP_ADDR="+addr, "GLOWLOOM_AGENT_DB_DSN="+env.dsn, "GLOWLOOM_AGENT_BUSINESS_ORIGIN="+env.servePiDispatch(t, businessOrigin, businessToken), "GLOWLOOM_AGENT_SERVICE_TOKEN="+runtimeToken, "GLOWLOOM_AGENT_BUSINESS_TOKEN="+businessToken, "GLOWLOOM_AGENT_POOL_MAX=4", "GLOWLOOM_AGENT_LEASE_MS=10000", "GLOWLOOM_LOG_LEVEL=error")
+	// Avoid leaking the test runner's database credentials and sibling
+	// process tokens across roles. Retain explicit fixture registry paths.
+	for _, v := range os.Environ() {
+		key, _, _ := strings.Cut(v, "=")
+		switch key {
+		case "PATH", "HOME", "TMPDIR", "LANG":
+			cmd.Env = append(cmd.Env, v)
+		case "GLOWLOOM_AGENT_REVIEW_REGISTRY_FILE", "GLOWLOOM_AGENT_MCP_REGISTRY_FILE", "GLOWLOOM_AGENT_SKILLS_DIRS", "GLOWLOOM_AGENT_PIPELINES_DIRS", "GLOWLOOM_SKILL_LOCAL_OVERRIDE",
+			"GLOWLOOM_AGENT_RECOVERY_POLL_MS", "GLOWLOOM_AGENT_CANVAS_MCP_ORIGIN", "GLOWLOOM_AGENT_ORCHESTRATOR_MODE",
+			"GLOWLOOM_A2A_BOUNDARY_REVIEW", "GLOWLOOM_A2A_SPECIALIST":
+			if agent {
+				cmd.Env = append(cmd.Env, v)
+			}
+		}
+	}
+	cmd.Env = append(cmd.Env, settings...)
+	cmd.Env = append(cmd.Env, addressKey+"="+addr)
 	logs := &lockedLog{}
 	cmd.Stdout, cmd.Stderr = logs, logs
 	if err := cmd.Start(); err != nil {
 		cancelProcess()
 		t.Fatal("start compiled production Node:", err)
 	}
-	if env.started != nil {
+	if agent && env.started != nil {
 		env.started(cmd.Process)
 	}
 	done := make(chan error, 1)
@@ -659,10 +718,13 @@ func (env nodeEnvironment) start(t *testing.T, businessOrigin, runtimeToken, bus
 		defer cancelProcess()
 		if t.Failed() {
 			safe := logs.text()
-			for _, secret := range []string{env.dsn, runtimeToken, businessToken} {
+			for _, secret := range secrets {
+				if secret == "" {
+					continue
+				}
 				safe = strings.ReplaceAll(safe, secret, "[redacted]")
 			}
-			t.Logf("Agent child logs:\n%s", safe)
+			t.Logf("%s child logs:\n%s", addressKey, safe)
 		}
 		checkExit := func(err error) {
 			if err == nil {
@@ -703,7 +765,10 @@ func (env nodeEnvironment) start(t *testing.T, businessOrigin, runtimeToken, bus
 		case err := <-done:
 			done <- err
 			safe := logs.text()
-			for _, secret := range []string{env.dsn, runtimeToken, businessToken} {
+			for _, secret := range secrets {
+				if secret == "" {
+					continue
+				}
 				safe = strings.ReplaceAll(safe, secret, "[redacted]")
 			}
 			t.Fatalf("production Node exited before readiness: %v\n%s", err, safe)
@@ -722,7 +787,7 @@ func (env nodeEnvironment) start(t *testing.T, businessOrigin, runtimeToken, bus
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	t.Fatal("compiled production Node did not become ready")
+	t.Fatal("compiled Node did not become ready", addressKey)
 	return ""
 }
 func cleanupSession(t *testing.T, db *gorm.DB, sid uuid.UUID) {

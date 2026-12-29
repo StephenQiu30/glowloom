@@ -35,7 +35,7 @@ func (s *Store) CallModel(ctx context.Context, scope, run uuid.UUID, key, origin
 			}
 			return nil
 		}
-		published, claimed, err := publishedModel(tx, name)
+		published, claimed, err := publishedWithApproval(tx, name, s.approvedSDK && protocol == "chat")
 		if claimed || err != nil {
 			if err == nil && protocol != published.Protocol {
 				return domain.ErrUnavailable
@@ -89,7 +89,7 @@ func (s *Store) GrantModels(ctx context.Context, scope uuid.UUID) ([]domain.Mode
 			return err
 		}
 		for _, r := range releases {
-			m, _, err := loadPlan(tx, r.ID, planPreview)
+			m, err := loadChatPreview(tx, r.ID, s.approvedSDK)
 			if errors.Is(err, domain.ErrUnavailable) {
 				continue
 			}
@@ -124,6 +124,10 @@ func (s *Store) GrantModels(ctx context.Context, scope uuid.UUID) ([]domain.Mode
 
 // Reserve the logical name even when a publication is paused or expires.
 func publishedModel(tx *gorm.DB, name string) (domain.Model, bool, error) {
+	return publishedWithApproval(tx, name, false)
+}
+
+func publishedWithApproval(tx *gorm.DB, name string, approved bool) (domain.Model, bool, error) {
 	var current struct{ ID uuid.UUID }
 	q := tx.Table("ai.logical_model").
 		Select("current_release_id AS id").
@@ -135,6 +139,6 @@ func publishedModel(tx *gorm.DB, name string) (domain.Model, bool, error) {
 	if current.ID == uuid.Nil {
 		return domain.Model{}, true, domain.ErrUnavailable
 	}
-	model, _, err := loadPlan(tx, current.ID, planPreview)
+	model, err := loadChatPreview(tx, current.ID, approved)
 	return model, true, err
 }

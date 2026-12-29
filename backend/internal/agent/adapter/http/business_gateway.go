@@ -49,14 +49,52 @@ func (h *BusinessHandler) WithDirectCreation(exec DirectCreationExecutor) *Busin
 	return h
 }
 
+// WithGatewayCredential limits the standalone Gateway token to dispatch
+// operations. The Agent token remains scoped to conversational callbacks.
+func (h *BusinessHandler) WithGatewayCredential(token string) *BusinessHandler {
+	h.gatewayToken = token
+	return h
+}
+
 func (h *BusinessHandler) registerGatewayBusiness(g *gin.RouterGroup) {
+	g.GET("/gateway/v2/readiness", func(c *gin.Context) {
+		_, ok := h.dispatch.(attemptAuthorizer)
+		if !ok {
+			httpapi.WriteProblem(c, http.StatusServiceUnavailable, "gateway_control_plane_unavailable", nil)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"ready": true, "protocol_version": 2})
+	})
+	g.POST("/gateway/v2/attempts", h.authorizeAttempt)
 	g.POST("/gateway/dispatch-plans", h.resolveDispatchPlan)
 	g.POST("/gateway/settlements", h.settleDispatch)
-	g.GET("/catalog/skills", h.listCatalogSkills)
-	g.POST("/direct-creations", h.executeDirectCreation)
+}
+
+type attemptAuthorizer interface {
+	AuthorizeAttempt(context.Context, *contract.AuthorizeAttemptRequest) (*contract.AuthorizeAttemptResponse, error)
+}
+
+func (h *BusinessHandler) authorizeAttempt(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	control, ok := h.dispatch.(attemptAuthorizer)
+	if !ok {
+		httpapi.WriteProblem(c, http.StatusServiceUnavailable, "gateway_control_plane_unavailable", nil)
+		return
+	}
+	var req contract.AuthorizeAttemptRequest
+	if !httpapi.Decode(c, &req) {
+		return
+	}
+	resp, err := control.AuthorizeAttempt(c.Request.Context(), &req)
+	if err != nil {
+		writeGatewayControlError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, resp)
 }
 
 func (h *BusinessHandler) resolveDispatchPlan(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
 	if h.dispatch == nil {
 		httpapi.WriteProblem(c, http.StatusServiceUnavailable, "gateway_control_plane_unavailable", nil)
 		return

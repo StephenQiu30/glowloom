@@ -4,13 +4,14 @@ import {
   HttpCode,
   Optional,
   Post,
-  Req,
   Res,
   UseFilters,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
-import type {FastifyReply, FastifyRequest} from 'fastify';
+import type {FastifyReply} from 'fastify';
+import {once} from 'node:events';
+import {responseAbortSignal} from '@/modules/transport/http/gateway-response.helper.js';
 import {z} from 'zod';
 import {AgentError} from '@/common/errors/agent.errors.js';
 import {AgentHttpExceptionFilter} from '@/common/errors/http-exception.filter.js';
@@ -44,6 +45,7 @@ import {
   mediaIdentity,
 } from '@/modules/gateway/media-dispatch.service.js';
 import {RouteSelectorService} from '@/modules/gateway/route-selector.service.js';
+import {GatewayCircuitService} from '@/modules/gateway/gateway-circuit.service.js';
 import {estimateVideoTokens} from '@/modules/gateway/video-metering.service.js';
 import type {ReasoningEffort} from '@/modules/reasoning/reasoning.types.js';
 
@@ -55,6 +57,14 @@ const gatewayIdentitySchema = z.object({
 });
 
 const gatewayTextBodySchema = z.object({
+  approval: z
+    .strictObject({
+      integration_id: z.uuid(),
+      snapshot_hash: z.string().regex(/^[0-9a-f]{64}$/),
+      strategy: z.enum(['priority', 'capacity']),
+      max_attempts: z.int().min(1).max(2),
+    })
+    .optional(),
   identity: gatewayIdentitySchema.optional(),
   session_id: z.string().optional(),
   run_id: z.string().optional(),
@@ -161,14 +171,43 @@ function buildTextInput(
     inputSchema: t.input_schema ?? {type: 'object', properties: {}},
   }));
 
+  const approval = parsed.approval;
+  if (
+    approval &&
+    (parsed.run_id ||
+      parsed.session_id ||
+      !z.uuid().safeParse(parsed.request_id).success ||
+      parsed.freeze_id !== parsed.request_id ||
+      parsed.idempotency_key !== parsed.request_id ||
+      !z.uuid().safeParse(parsed.model_release_id).success ||
+      parsed.candidates.length < approval.max_attempts ||
+      parsed.candidates.length > 32)
+  ) {
+    throw new AgentError(
+      'invalid_request',
+      'Invalid integration approval',
+      400,
+    );
+  }
   const candidates: GatewayCandidateChannel[] = fromWireCandidates(
     parsed.candidates as WireCandidateChannel[],
+    Boolean(approval),
   );
   const preResolvedPlan: GatewayDispatchPlan | undefined =
     candidates.length > 0
       ? {
           modelReleaseId: parsed.model_release_id,
           freezeId: parsed.freeze_id,
+          ...(approval
+            ? {
+                grant: {
+                  integrationId: approval.integration_id,
+                  snapshotHash: approval.snapshot_hash,
+                  strategy: approval.strategy,
+                  maxAttempts: approval.max_attempts,
+                },
+              }
+            : {}),
           candidates,
           ...(parsed.timeout_ms > 0
             ? {deadlineMs: gatewayTimeout(parsed.timeout_ms)}
@@ -233,11 +272,15 @@ export class AiGatewayHttpController {
     @Optional() private readonly http?: HttpClientService,
     @Optional() private readonly selector?: RouteSelectorService,
     @Optional() private readonly dispatches?: GatewayDispatchRepository,
+    @Optional() private readonly circuits?: GatewayCircuitService,
   ) {}
 
   @Post('/text')
   @HttpCode(200)
-  async generateText(@Body() body: unknown) {
+  async generateText(
+    @Body() body: unknown,
+    @Res({passthrough: true}) reply: FastifyReply,
+  ) {
     if (!this.orchestrator) {
       throw new AgentError(
         'unavailable',
@@ -246,7 +289,9 @@ export class AiGatewayHttpController {
       );
     }
     const parsed = gatewayTextBodySchema.parse(body);
-    const result = await this.orchestrator.generateText(buildTextInput(parsed));
+    const result = await this.orchestrator.generateText(
+      buildTextInput(parsed, responseAbortSignal(reply)),
+    );
     return {
       dispatch_id: result.dispatchId,
       attempt_id: result.attemptId,
@@ -276,7 +321,6 @@ export class AiGatewayHttpController {
   @Post('/text/stream')
   async streamText(
     @Body() body: unknown,
-    @Req() request: FastifyRequest,
     @Res() reply: FastifyReply,
   ): Promise<void> {
     if (!this.orchestrator) {
@@ -287,22 +331,25 @@ export class AiGatewayHttpController {
       );
     }
     const parsed = gatewayTextBodySchema.parse(body);
-    const controller = new AbortController();
-    request.raw.once('close', () => controller.abort());
+    const signal = responseAbortSignal(reply);
+    if (signal.aborted) return;
 
     reply.hijack();
+    const ingress = reply.getHeader('x-gateway-ingress-id');
+    if (typeof ingress === 'string')
+      reply.raw.setHeader('x-gateway-ingress-id', ingress);
     reply.raw.writeHead(200, {
       'Content-Type': 'text/event-stream; charset=utf-8',
-      'Cache-Control': 'no-cache, no-transform',
+      'Cache-Control': 'no-store, no-transform',
       Connection: 'keep-alive',
       'X-Accel-Buffering': 'no',
     });
 
     try {
       for await (const frame of this.orchestrator.streamText(
-        buildTextInput(parsed, controller.signal),
+        buildTextInput(parsed, signal),
       )) {
-        if (reply.raw.writableEnded) break;
+        if (reply.raw.writableEnded || signal.aborted) break;
         const payload = {
           dispatch_id: frame.dispatchId,
           attempt_id: frame.attemptId,
@@ -338,12 +385,13 @@ export class AiGatewayHttpController {
           error_message: frame.errorMessage ?? '',
           settlement_status: frame.settlementStatus ?? '',
         };
-        reply.raw.write(
+        const ready = reply.raw.write(
           `event: ${frame.frameType}\ndata: ${JSON.stringify(payload)}\n\n`,
         );
+        if (!ready) await once(reply.raw, 'drain', {signal});
       }
     } catch (error: unknown) {
-      if (!reply.raw.writableEnded) {
+      if (!reply.raw.writableEnded && !signal.aborted) {
         const errCode =
           error instanceof AgentError ? error.code : 'internal_error';
         const errMsg =
@@ -357,7 +405,7 @@ export class AiGatewayHttpController {
         );
       }
     } finally {
-      if (!reply.raw.writableEnded) {
+      if (!reply.raw.writableEnded && !signal.aborted) {
         reply.raw.end();
       }
     }
@@ -365,7 +413,10 @@ export class AiGatewayHttpController {
 
   @Post('/embeddings')
   @HttpCode(200)
-  async generateEmbedding(@Body() body: unknown) {
+  async generateEmbedding(
+    @Body() body: unknown,
+    @Res({passthrough: true}) reply: FastifyReply,
+  ) {
     if (!this.orchestrator) {
       throw new AgentError(
         'unavailable',
@@ -399,6 +450,7 @@ export class AiGatewayHttpController {
         : undefined;
 
     const result = await this.orchestrator.generateEmbedding({
+      signal: responseAbortSignal(reply),
       identity: {
         actorId: parsed.identity?.actor_id ?? '',
         orgId: parsed.identity?.org_id ?? '',
@@ -455,11 +507,7 @@ export class AiGatewayHttpController {
   }
 
   @Post('/media')
-  async generateMedia(
-    @Body() body: unknown,
-    @Req() request: FastifyRequest,
-    @Res() reply: FastifyReply,
-  ) {
+  async generateMedia(@Body() body: unknown, @Res() reply: FastifyReply) {
     if (!this.http || !this.selector) {
       throw new AgentError('unavailable', 'MEDIA_GATEWAY_UNAVAILABLE', 503);
     }
@@ -475,11 +523,17 @@ export class AiGatewayHttpController {
           ? req.payload
           : Buffer.alloc(0),
     };
-    const abort = new AbortController();
-    request.raw.once('close', () => abort.abort());
-    const controlled = this.http.createControlledFetch({
+    const signal = responseAbortSignal(reply);
+    const send = this.http.createControlledFetch({
       timeoutMs: gatewayTimeout(mediaReq.timeout_ms, 180_000),
     });
+    const operation = mediaReq.task_id ? 'lookup' : mediaReq.operation;
+    const controlled =
+      this.circuits?.protect(
+        mediaReq.base_url,
+        'media:' + mediaReq.adapter + ':' + operation,
+        send,
+      ) ?? send;
     try {
       const {receipt, requestId, status, contentType} = await dispatchMedia(
         mediaReq,
@@ -487,7 +541,7 @@ export class AiGatewayHttpController {
         this.selector,
         this.dispatches,
         controlled,
-        abort.signal,
+        signal,
         gatewayTimeout(mediaReq.timeout_ms, 180_000),
       );
       reply

@@ -19,8 +19,6 @@ import (
 	pg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
-	gwcatalog "github.com/StephenQiu30/glowloom-server/backend/internal/gateway/catalog"
-	gwmodel "github.com/StephenQiu30/glowloom-server/backend/internal/gateway/model"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	contract "github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
 )
@@ -59,8 +57,49 @@ func dispatchIdentity(identityWire *contract.Identity, run, dispatch string) (id
 	return actor, projectID, runID, dispatchID, nil
 }
 
-// ResolveDispatchPlan opens approved keys before committing the hold.
-// Opening a local sealed credential cannot send a supplier request.
+type dispatchAuthorization struct {
+	store     *pg.Store
+	selection []byte
+}
+
+func authorizeRun(ctx context.Context, tx *gorm.DB, actor identity.Principal, project, runID uuid.UUID) (dispatchAuthorization, error) {
+	var run struct {
+		Scope          []byte
+		ModelSelection []byte
+	}
+	q := tx.Table("agent_business.run_authorization").
+		Select("scope, model_selection").
+		Where("root_run_id = ? AND NOT barrier AND NOT terminal", runID).
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Scan(&run)
+	if q.Error != nil {
+		return dispatchAuthorization{}, q.Error
+	}
+	var scope agentdomain.Scope
+	if q.RowsAffected != 1 || json.Unmarshal(run.Scope, &scope) != nil ||
+		scope.ActorID != actor.ID || scope.OrgID != actor.OrgID || scope.ScopeID != actor.ScopeID || scope.ProjectID != project {
+		return dispatchAuthorization{}, domain.ErrForbidden
+	}
+	access, err := scopewire.ProvideWorkerProjectContentAccess(tx).Authorize(ctx, actor, project, true)
+	if err != nil || access.OwnerScopeID != actor.ScopeID || access.OrgID != actor.OrgID {
+		return dispatchAuthorization{}, domain.ErrForbidden
+	}
+	if err := agentpg.ValidatePinnedSkills(tx, runID, scope); err != nil {
+		return dispatchAuthorization{}, domain.ErrForbidden
+	}
+
+	authorized := func(_ context.Context, _ *gorm.DB, caller identity.Principal, scopeID, projectID uuid.UUID, admin bool) error {
+		if admin || caller.ID != scope.ActorID || scopeID != scope.ScopeID || projectID != scope.ProjectID {
+			return domain.ErrForbidden
+		}
+		return nil
+	}
+
+	return dispatchAuthorization{pg.New(tx, actor, authorized).WithRunLimit(ApprovedRunLimit), run.ModelSelection}, nil
+}
+
+// ResolveDispatchPlan v2 returns only the approved routing options. A key
+// can be opened only by the attempt authorization transaction.
 func (d *DispatchControlPlane) ResolveDispatchPlan(ctx context.Context, req *contract.ResolveDispatchPlanRequest) (*contract.ResolveDispatchPlanResponse, error) {
 	if d == nil || d.runtime == nil || d.runtime.DB == nil {
 		return nil, domain.ErrUnavailable
@@ -73,6 +112,7 @@ func (d *DispatchControlPlane) ResolveDispatchPlan(ctx context.Context, req *con
 		return nil, fmt.Errorf("%w: missing dispatch input bounds", domain.ErrInvalid)
 	}
 	input := pg.AgentDispatchPlanInput{
+		ProtocolVersion: req.ProtocolVersion,
 		Actor:           actor.ID,
 		Scope:           actor.ScopeID,
 		Project:         projectID,
@@ -91,67 +131,45 @@ func (d *DispatchControlPlane) ResolveDispatchPlan(ctx context.Context, req *con
 			return domain.ErrForbidden
 		}
 
-		var run struct {
-			Scope          []byte
-			ModelSelection []byte
-		}
-		q := tx.Table("agent_business.run_authorization").
-			Select("scope, model_selection").
-			Where("root_run_id = ? AND NOT barrier AND NOT terminal", input.Run).
-			Clauses(clause.Locking{Strength: "UPDATE"}).
-			Scan(&run)
-		if q.Error != nil {
-			return q.Error
-		}
-		var scope agentdomain.Scope
-		if q.RowsAffected != 1 || json.Unmarshal(run.Scope, &scope) != nil ||
-			scope.ActorID != actor.ID || scope.OrgID != actor.OrgID || scope.ScopeID != input.Scope || scope.ProjectID != input.Project {
-			return domain.ErrForbidden
-		}
-		access, err := scopewire.ProvideWorkerProjectContentAccess(tx).Authorize(ctx, actor, input.Project, true)
-		if err != nil || access.OwnerScopeID != input.Scope || access.OrgID != actor.OrgID {
-			return domain.ErrForbidden
-		}
-		if err := agentpg.ValidatePinnedSkills(tx, input.Run, scope); err != nil {
-			return domain.ErrForbidden
+		authorization, err := authorizeRun(ctx, tx, actor, projectID, runID)
+		if err != nil {
+			return err
 		}
 		var selection struct {
 			ModelKey  string    `json:"model_key"`
 			ReleaseID uuid.UUID `json:"release_id"`
 			MaxTokens int64     `json:"max_tokens"`
 		}
-		if json.Unmarshal(run.ModelSelection, &selection) != nil || selection.ModelKey != input.ModelKey || selection.MaxTokens <= 0 {
+		if json.Unmarshal(authorization.selection, &selection) != nil || selection.ModelKey != input.ModelKey || selection.MaxTokens <= 0 {
 			return domain.ErrForbidden
 		}
 		input.ModelRelease = selection.ReleaseID
 		if input.MaxOutputTokens <= 0 || input.MaxOutputTokens > selection.MaxTokens {
 			input.MaxOutputTokens = selection.MaxTokens
 		}
-		authorized := func(_ context.Context, _ *gorm.DB, caller identity.Principal, scopeID, projectID uuid.UUID, admin bool) error {
-			if admin || caller.ID != scope.ActorID || scopeID != scope.ScopeID || projectID != scope.ProjectID {
-				return domain.ErrForbidden
-			}
-			return nil
-		}
-		store := pg.New(tx, actor, authorized).WithRunLimit(ApprovedRunLimit)
+		store := authorization.store
 		plan, err := store.ResolveAgentDispatchPlan(ctx, input)
 		if err != nil {
 			return err
 		}
 		provider, ok := d.runtime.Provider.(*AgentGatewayProvider)
-		if !ok || provider == nil || len(plan.Candidates) != 1 {
+		if !ok || provider == nil || len(plan.Candidates) == 0 {
 			return domain.ErrUnavailable
 		}
-		candidate := plan.Candidates[0]
-		route := candidate.Route
-		key, err := provider.apiKey(application.Dispatch{Call: domain.Call{Model: plan.Model}, Route: route})
-		if err != nil {
-			return domain.ErrUnavailable
-		}
-		wire := textCandidate(plan.Model, route, candidate.Attempt, key)
-		candidates := []*contract.GatewayCandidateChannel{wire}
-		if d.runtime.Channels != nil {
-			candidates = appendUnifiedPoolCandidates(ctx, d.runtime.Channels, input.ModelKey, plan.Model, route, candidate.Attempt, candidates)
+		candidates := make([]*contract.GatewayCandidateChannel, 0, len(plan.Candidates))
+		for _, candidate := range plan.Candidates {
+			if plan.SnapshotHash != "" {
+				candidates = append(candidates, wireGatewayMember(plan.Model, candidate))
+				continue
+			}
+			if len(plan.Candidates) != 1 || req.ProtocolVersion == 2 {
+				return domain.ErrUnavailable
+			}
+			key, err := provider.apiKey(application.Dispatch{Call: domain.Call{Model: plan.Model}, Route: candidate.Route})
+			if err != nil {
+				return domain.ErrUnavailable
+			}
+			candidates = append(candidates, textCandidate(plan.Model, candidate.Route, candidate.Attempt, key))
 		}
 		out = &contract.ResolveDispatchPlanResponse{
 			ModelReleaseID:  plan.Model.VersionID().String(),
@@ -159,7 +177,7 @@ func (d *DispatchControlPlane) ResolveDispatchPlan(ctx context.Context, req *con
 			DeadlineMs:      plan.DeadlineMS,
 			MaxInputTokens:  plan.Model.MaxInput,
 			MaxOutputTokens: plan.MaxOutputTokens,
-			Candidates:      candidates,
+			Candidates:      candidates, SnapshotHash: plan.SnapshotHash, Strategy: plan.Strategy, MaxAttempts: plan.MaxAttempts,
 		}
 		return nil
 	})
@@ -195,7 +213,7 @@ func (d *DispatchControlPlane) SettleDispatch(ctx context.Context, req *contract
 		if err != nil || channelID == uuid.Nil || req.GetCredentialVersion() == "" || req.GetPurchaseRevision() == "" {
 			return nil, fmt.Errorf("%w: missing route identity", domain.ErrInvalid)
 		}
-	} else if req.GetAttemptID() != "" || req.GetChannelID() != "" || req.GetCredentialVersion() != "" {
+	} else if req.GetAttemptID() != "" || req.GetChannelID() != "" || req.RouteID != "" || req.GetCredentialVersion() != "" || req.PurchaseVersionID != "" || req.GetPurchaseRevision() != "" && req.GetPurchaseRevision() != "0" {
 		return nil, fmt.Errorf("%w: invalid unrouted evidence", domain.ErrInvalid)
 	}
 	var usage domain.Usage
@@ -215,9 +233,10 @@ func (d *DispatchControlPlane) SettleDispatch(ctx context.Context, req *contract
 
 	store := pg.New(d.runtime.DB, actor, nil).WithHeatmapInvalidator(d.runtime.HeatmapCache)
 	res, err := store.SettleAgentDispatch(ctx, pg.AgentDispatchSettleInput{
-		Actor: actor.ID, Scope: actor.ScopeID, Project: project, Run: run, DispatchID: dispatch,
+		PurchaseVersionID: req.PurchaseVersionID,
+		Actor:             actor.ID, Scope: actor.ScopeID, Project: project, Run: run, DispatchID: dispatch,
 		CredentialVersion: req.GetCredentialVersion(), PurchaseRevision: req.GetPurchaseRevision(), TotalTokens: req.GetUsage().GetTotalTokens(),
-		AttemptID:         attemptID,
+		RouteID: req.RouteID, AttemptID: attemptID,
 		FreezeID:          freezeID,
 		ChannelID:         channelID,
 		ProviderRequestID: strings.TrimSpace(req.GetProviderRequestID()),
@@ -307,98 +326,84 @@ func mapRouteProtocolToGateway(routeProtocol, baseURL string) string {
 	}
 }
 
-// appendUnifiedPoolCandidates appends sibling active credentials on the same approved route
-// (and backup routes whose purchase revision matches) so multi-key pools failover cleanly
-// without violating Go's approved settlement contract.
-func appendUnifiedPoolCandidates(
-	ctx context.Context,
-	store *gwcatalog.Store,
-	modelCode string,
-	model domain.Model,
-	primaryRoute domain.Route,
-	attempt uuid.UUID,
-	existing []*contract.GatewayCandidateChannel,
-) []*contract.GatewayCandidateChannel {
-	_, pool, err := store.LoadModelCandidates(ctx, modelCode)
-	if err != nil || len(pool) == 0 {
-		return existing
+// AuthorizeAttempt checks live permission and the immutable plan under the
+// same lock. No supplier call is performed inside the transaction.
+func (d *DispatchControlPlane) AuthorizeAttempt(ctx context.Context, req *contract.AuthorizeAttemptRequest) (*contract.AuthorizeAttemptResponse, error) {
+	if d == nil || d.runtime == nil || d.runtime.DB == nil || req == nil {
+		return nil, domain.ErrUnavailable
 	}
-	seen := make(map[string]struct{}, len(existing))
-	for _, c := range existing {
-		seen[c.GetChannelID()+":"+c.GetCredentialVersion()] = struct{}{}
+	var actor identity.Principal
+	var project, run, dispatch uuid.UUID
+	var err error
+	if req.IntegrationID != "" {
+		if req.RunID != "" || req.Identity == nil {
+			return nil, domain.ErrInvalid
+		}
+		if run, err = uuid.Parse(req.IntegrationID); err != nil || run == uuid.Nil {
+			return nil, domain.ErrInvalid
+		}
+		if dispatch, err = uuid.Parse(req.DispatchID); err != nil || dispatch == uuid.Nil {
+			return nil, domain.ErrInvalid
+		}
+	} else {
+		actor, project, run, dispatch, err = dispatchIdentity(req.Identity, req.RunID, req.DispatchID)
+		if err != nil {
+			return nil, err
+		}
 	}
-	out := existing
-	for _, cand := range pool {
-		if !cand.Route.Enabled || !cand.Route.ChannelEnabled || cand.Credential.State != gwmodel.CredentialActive {
-			continue
-		}
-		// Only expand sibling credentials on the approved primary route so pricing & release terms remain identical.
-		if cand.Route.ID != primaryRoute.ID {
-			continue
-		}
-		credVer := fmt.Sprintf("%s:%s", cand.Credential.ID.String(), cand.Credential.KeyID)
-		dedupKey := cand.Route.ID.String() + ":" + credVer
-		if _, ok := seen[dedupKey]; ok {
-			continue
-		}
-		secret, err := store.UnsealCredential(cand.Credential)
-		if err != nil || strings.TrimSpace(secret.APIKey) == "" {
-			continue
-		}
-		seen[dedupKey] = struct{}{}
-		proto := mapUnifiedProtocolToGateway(cand.Route.Protocol, cand.Route.ChannelBaseURL)
-		quotaGroup := strings.TrimSpace(cand.Credential.QuotaGroup)
-		if quotaGroup == "" {
-			quotaGroup = cand.Credential.ID.String()
-		}
-		weight := int32(cand.Route.Weight * cand.Credential.Weight)
-		if weight <= 0 {
-			weight = 100
-		}
-		entry := &contract.GatewayCandidateChannel{
-			ChannelID:           cand.Route.ID.String(),
-			RouteID:             cand.Route.ID.String(),
-			CredentialID:        cand.Credential.ID.String(),
-			ProviderID:          primaryRoute.Supplier.String(),
-			Protocol:            proto,
-			BaseURL:             cand.Route.ChannelBaseURL,
-			UpstreamModelID:     cand.Route.UpstreamModelID,
-			APIKey:              secret.APIKey,
-			CredentialVersion:   credVer,
-			PurchaseRevision:    strconv.FormatInt(primaryRoute.PurchaseVersion, 10),
-			Priority:            int32(cand.Route.Priority),
-			Weight:              weight,
-			QuotaGroupID:        quotaGroup,
-			MaxConcurrency:      int32(cand.Credential.MaxConcurrency),
-			RpmLimit:            int32(cand.Credential.RPMLimit),
-			AllowPrivateNetwork: false,
-			SupportsStreaming:   model.Stream,
-		}
-		if model.Release != nil {
-			driver := model.Release.Driver
-			attemptStr := attempt.String()
-			entry.TextDriver = &driver
-			entry.AuthorizedAttemptID = &attemptStr
-		}
-		out = append(out, entry)
+	provider, ok := d.runtime.Provider.(*AgentGatewayProvider)
+	if !ok || provider == nil {
+		return nil, domain.ErrUnavailable
 	}
-	return out
-}
-
-func mapUnifiedProtocolToGateway(p gwmodel.Protocol, baseURL string) string {
-	switch p {
-	case gwmodel.ProtocolOpenAIResponses:
-		return "openai-responses"
-	case gwmodel.ProtocolAnthropic:
-		return "anthropic"
-	case gwmodel.ProtocolGemini:
-		return "google"
-	case gwmodel.ProtocolArkEmbedding, gwmodel.ProtocolOpenAIEmbedding:
-		return "ark-embedding"
-	default:
-		if u, err := url.Parse(baseURL); err == nil && strings.EqualFold(u.Hostname(), "api.openai.com") {
-			return "openai-chat"
-		}
-		return "openai-compatible"
+	in := pg.AttemptApproval{RequestID: dispatch, Scope: actor.ScopeID, Project: project, Run: run, Number: req.AttemptNo, SnapshotHash: req.SnapshotHash, PreviousReason: req.PreviousReason}
+	if in.MemberReleaseID, err = uuid.Parse(req.MemberReleaseID); err != nil {
+		return nil, domain.ErrInvalid
 	}
+	if in.LeaseID, err = uuid.Parse(req.LeaseID); err != nil {
+		return nil, domain.ErrInvalid
+	}
+	if req.PreviousAttemptID != "" {
+		if in.PreviousAttemptID, err = uuid.Parse(req.PreviousAttemptID); err != nil || in.PreviousAttemptID == uuid.Nil {
+			return nil, domain.ErrInvalid
+		}
+	}
+	var out *contract.AuthorizeAttemptResponse
+	err = d.runtime.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var store *pg.Store
+		if req.IntegrationID != "" {
+			grant, projectID, err := pg.SDKApproval(ctx, tx, dispatch, run)
+			if err != nil {
+				return err
+			}
+			expectedProject := ""
+			if projectID != uuid.Nil {
+				expectedProject = projectID.String()
+			}
+			if req.Identity.GetScopeID() != grant.Scope.String() || req.Identity.GetOrgID() != grant.Actor.OrgID.String() || req.Identity.GetActorID() != grant.Actor.ID.String() || req.Identity.GetProjectID() != expectedProject {
+				return domain.ErrForbidden
+			}
+			in.Scope, in.Project = grant.Scope, projectID
+			store = pg.New(tx, grant.Actor, Authority).WithGrant(run).WithApprovedSDK()
+		} else {
+			authorization, err := authorizeRun(ctx, tx, actor, project, run)
+			if err != nil {
+				return err
+			}
+			store = authorization.store
+		}
+		candidate, err := store.ApproveGatewayAttempt(ctx, in)
+		if err != nil {
+			return err
+		}
+		key, err := ChannelAPIKey(provider.channelKeys, candidate.Route)
+		if err != nil {
+			return domain.ErrUnavailable
+		}
+		out = &contract.AuthorizeAttemptResponse{AttemptID: candidate.Attempt.String(), MemberReleaseID: candidate.MemberReleaseID.String(), CredentialVersion: candidate.Route.Credential.String() + ":" + candidate.MemberReleaseID.String(), APIKey: key, ValidForMS: candidate.ValidForMS}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }

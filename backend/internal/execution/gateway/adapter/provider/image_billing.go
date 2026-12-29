@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
+	contract "github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
 )
 
 var openRouterGenerationID = regexp.MustCompile(`^gen-[A-Za-z0-9-]{8,100}$`)
@@ -47,6 +49,16 @@ func (c *Client) ReadImageCost(ctx context.Context, route domain.Route, id strin
 func readImageCost(ctx context.Context, fence fenced, id, model string) json.Number {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
+	if fence.client.reader != nil {
+		result, err := fence.client.reader.ReadGateway(ctx, contract.GatewayReadRequest{Kind: "router_cost", BaseURL: strings.TrimRight(fence.route.BaseURL, "/"), APIKey: fence.key, ResourceID: id})
+		if err != nil || result.Status != http.StatusOK {
+			return ""
+		}
+		return parseImageCost(bytes.NewReader(result.Payload), id, model)
+	}
+	if fence.client.injectedTransport == nil {
+		return ""
+	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(fence.route.BaseURL, "/")+"/generation?id="+url.QueryEscape(id), nil)
 	if err != nil {
 		return ""
@@ -59,13 +71,17 @@ func readImageCost(ctx context.Context, fence fenced, id, model string) json.Num
 	if response.StatusCode != http.StatusOK {
 		return ""
 	}
+	return parseImageCost(response.Body, id, model)
+}
+
+func parseImageCost(payload io.Reader, id, model string) json.Number {
 	var info struct {
 		Data struct {
 			ID, Model string
 			TotalCost json.Number `json:"total_cost"`
 		} `json:"data"`
 	}
-	if json.NewDecoder(io.LimitReader(response.Body, 64<<10)).Decode(&info) != nil ||
+	if json.NewDecoder(io.LimitReader(payload, 64<<10)).Decode(&info) != nil ||
 		info.Data.ID != id || info.Data.Model != model {
 		return ""
 	}

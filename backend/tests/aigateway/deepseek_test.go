@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -82,7 +81,7 @@ func checkDirect(t *testing.T, upstream string, example, peak int64) {
 	require.Equal(t, f.release, again)
 	_, err = f.store.ConfirmDirect(ctx, preview.Confirmation, key, verify)
 	require.ErrorIs(t, err, domain.ErrConflict)
-	dsn := os.Getenv("GLOWLOOM_TEST_TEXT_AGENT_DATABASE_URL")
+	dsn := isolatedGatewayDSN()
 	if dsn == "" {
 		t.Skip("requires isolated Agent")
 	}

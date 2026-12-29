@@ -23,7 +23,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/config"
 )
 
-func registerAIGateway(api, session *gin.RouterGroup, database *gorm.DB, cfg config.Config, resolveLogoURLs func(context.Context, []uuid.UUID) map[uuid.UUID]string, redisClients ...*redisclient.Client) (*aigateway.Runtime, error) {
+func registerAIGateway(router *gin.Engine, api, session *gin.RouterGroup, database *gorm.DB, cfg config.Config, resolveLogoURLs func(context.Context, []uuid.UUID) map[uuid.UUID]string, redisClients ...*redisclient.Client) (*aigateway.Runtime, error) {
 	runtime, err := aigateway.New(database, cfg)
 	if err != nil {
 		return nil, err
@@ -44,16 +44,12 @@ func registerAIGateway(api, session *gin.RouterGroup, database *gorm.DB, cfg con
 	gwStore := runtime.Channels
 	allowPrivate := cfg.GatewayAllowPrivateNetwork || cfg.Env == "local"
 	// Control-plane service only; Agent/AI Gateway RouteSelectorService is the single scheduling authority.
-	gwService := gwingress.NewService(gwStore, allowPrivate)
+	gwService := gwingress.NewService(gwStore, allowPrivate, runtime.AgentGateway)
 
-	agentHTTPURL := strings.TrimSpace(cfg.EffectiveAIGatewayOrigin())
-	if agentHTTPURL == "" && cfg.Env == "local" {
-		agentHTTPURL = "http://127.0.0.1:4401"
-	}
 	gwHTTP := &gwingress.HTTPHandler{
 		Service:         gwService,
-		InternalToken:   cfg.EffectiveAIGatewayServiceToken(),
-		AgentGatewayURL: agentHTTPURL,
+		InternalToken:   cfg.AIGatewayServiceToken,
+		AgentGatewayURL: cfg.AIGatewayOrigin,
 		ResolveLogoURLs: resolveLogoURLs,
 		AuthorizeAdmin: func(c *gin.Context) error {
 			actor := identityhttp.Principal(c)
@@ -83,12 +79,15 @@ func registerAIGateway(api, session *gin.RouterGroup, database *gorm.DB, cfg con
 	gwHTTP.RegisterAdmin(session)
 
 	// Retain wallet, billing, credit-grant, and reconciliation admin endpoints without conflicting with unified gateway routes.
-	checker := provider.New(runtime.Keys, nil)
+	checker := provider.New(runtime.Keys, nil).WithReadGateway(runtime.AgentGateway)
 	execution := gatewayhttp.New(database, aigateway.Authority, runtime.Provider, runtime.Sealer, gatewayhttp.KeyVerification{
 		Discover: checker.DiscoverAccountModels,
 		Channel:  aigateway.DiscoverDirectChannel(gwStore, gwService.Discoverer),
 		Stored:   checker.DiscoverStoredModels, MACKey: macKey,
-	}).WithHeatmapCache(runtime.HeatmapCache).WithCorrectionProof(aigateway.CorrectionProof)
+	}).WithHeatmapCache(runtime.HeatmapCache).WithCorrectionProof(aigateway.CorrectionProof).WithGatewayConsole(runtime)
+	if cfg.AIGatewayBusinessToken != "" {
+		execution.WithApprovedSDK().WithConsumerCapacity(cfg.AIGatewayConsumerSlots, cfg.AIGatewayInteractiveReserved).RegisterConsumerAccess(router, cfg.AIGatewayBusinessToken)
+	}
 	execution.RegisterText(api)
 	execution.RegisterWalletAndBilling(session)
 

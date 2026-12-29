@@ -8,6 +8,11 @@ import {
 } from '@nestjs/platform-fastify';
 import {AppModule, type RemoteGatewayConfig} from '@/app.module.js';
 import {GatewayAppModule} from '@/gateway-app.module.js';
+import type {FastifyInstance} from 'fastify';
+import {
+  gatewayAdmission,
+  type GatewayAdmissionOptions,
+} from '@/modules/gateway/gateway-admission.service.js';
 import {BusinessApproval} from '@/infrastructure/go-business/approval.client.js';
 import {loadConfig, loadGatewayConfig} from '@/config/agent.config.js';
 import {createPrismaDatabaseBundle} from '@/infrastructure/prisma/prisma.service.js';
@@ -18,6 +23,7 @@ import {
 import type {PrismaModuleOptions} from '@/infrastructure/prisma/prisma.module.js';
 import type {GatewayModuleOptions} from '@/modules/gateway/gateway.module.js';
 import {createGatewayBusinessBridge} from '@/modules/gateway/gateway-business-bridge.factory.js';
+import {GatewayIngressRepository} from '@/modules/gateway/gateway-ingress.repository.js';
 import {PipelineRegistry} from '@/modules/orchestration/pipelines/pipeline-engine.service.js';
 import {SessionSummarizerService} from '@/modules/context/session-summarizer.service.js';
 import {DbSkillProvider} from '@/modules/skill/providers/db-skill.provider.js';
@@ -65,6 +71,7 @@ export type GatewayHttpServer = AgentHttpServer;
  * SessionService, Skills, Governance, MCP, or Pi Harness.
  */
 export async function startGatewayHttpServer(options: {
+  admission?: GatewayAdmissionOptions;
   serviceToken: string;
   httpHost: string;
   httpPort: number;
@@ -74,26 +81,45 @@ export async function startGatewayHttpServer(options: {
   startupSignal?: AbortSignal;
 }): Promise<GatewayHttpServer> {
   const healthState: HealthDrainState = {draining: false};
+  const admission = options.admission
+    ? gatewayAdmission(
+        options.serviceToken,
+        options.admission,
+        () => healthState.draining,
+      )
+    : undefined;
+  const adapter = new FastifyAdapter({
+    logger: false,
+    bodyLimit: 64 * 1024 * 1024,
+    trustProxy: true,
+  });
   const app = await NestFactory.create<NestFastifyApplication>(
     GatewayAppModule.register({
+      ...(admission?.consumer ? {consumer: admission.consumer} : {}),
       serviceToken: options.serviceToken,
       healthState,
       ...(options.prisma ? {prisma: options.prisma} : {}),
-      ...(options.gateway ? {gateway: options.gateway} : {}),
+      gateway: {
+        ...options.gateway,
+        ...(admission && options.admission
+          ? {
+              admission: admission.authorize,
+              callerLimit: options.admission.maxPerMinute,
+            }
+          : {}),
+      },
       ...(options.readinessCheck
         ? {readinessCheck: options.readinessCheck}
         : {}),
     }),
-    new FastifyAdapter({
-      logger: false,
-      bodyLimit: 64 * 1024 * 1024,
-      trustProxy: true,
-    }),
+    adapter,
     {logger: false},
   );
   app.enableShutdownHooks?.();
   try {
     options.startupSignal?.throwIfAborted();
+    if (admission)
+      await admission.install(adapter.getInstance<FastifyInstance>());
     await app.listen(options.httpPort, options.httpHost);
   } catch (error) {
     await app.close();
@@ -134,41 +160,45 @@ export async function bootstrapGatewayProcess(
   let closing: Promise<void> | undefined;
 
   const start = async (): Promise<void> => {
-    if (config.dbDsn) {
-      dbBundle = createPrismaDatabaseBundle(config.dbDsn, config.poolMax);
-    }
-    if (config.redisUrl) {
-      quotaRedis = createRedisClient(config.redisUrl);
-      quotaRedis.on('error', err => {
-        logger.warn({err: err.message}, 'gateway quota redis error');
-      });
-    }
-    const businessBridge =
-      config.businessOrigin && config.businessToken
-        ? createGatewayBusinessBridge(
-            new BusinessHttpClient(config.businessOrigin, config.businessToken),
-          )
-        : undefined;
+    const bundle = createPrismaDatabaseBundle(config.dbDsn, config.poolMax);
+    dbBundle = bundle;
+    const redis = createRedisClient(config.redisUrl);
+    quotaRedis = redis;
+    redis.on('error', () => logger.warn('Gateway quota Redis unavailable'));
+    const client = new BusinessHttpClient(
+      config.businessOrigin,
+      config.businessToken,
+      10_000,
+      undefined,
+      'gateway-business',
+    );
+    const businessBridge = createGatewayBusinessBridge(client);
+    const journal = new GatewayIngressRepository(bundle.db);
+    await journal.assertRestrictedRole();
     if (closing) return;
-
     httpServer = await startGatewayHttpServer({
       serviceToken: config.serviceToken,
       httpHost: config.httpHost,
       httpPort: config.httpPort,
-      ...(dbBundle ? {prisma: {bundle: dbBundle, ownsBundle: false}} : {}),
-      gateway: {
-        ...(quotaRedis ? {redis: quotaRedis} : {}),
-        ...(dbBundle ? {prisma: dbBundle.db} : {}),
-        ...(businessBridge ? {businessBridge} : {}),
+      admission: {
+        agentToken: config.agentToken,
+        consumer: client,
+        redis,
+        maxPerMinute: config.ratePerMinute,
+        journal,
       },
-      readinessCheck: async () => {
-        if (!dbBundle) return true;
-        try {
-          await dbBundle.db.$queryRaw`SELECT 1`;
-          return true;
-        } catch {
-          return false;
-        }
+      prisma: {bundle, ownsBundle: false},
+      gateway: {
+        redis,
+        prisma: bundle.db,
+        businessBridge,
+        circuitOptions: config.circuitOptions,
+      },
+      readinessCheck: {
+        database: () => journal.ready(),
+        redis: async () =>
+          redis.status === 'ready' && (await redis.ping()) === 'PONG',
+        authorization: () => client.gatewayReady(),
       },
       startupSignal,
     });
@@ -321,7 +351,7 @@ export async function startAgentHttpServer(options: {
 export async function bootstrapAgentProcess(
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<void> {
-  if ((env.GLOWLOOM_AGENT_ROLE ?? 'all').trim() === 'gateway') {
+  if ((env.GLOWLOOM_AGENT_ROLE ?? 'agent').trim() === 'gateway') {
     await bootstrapGatewayProcess(env);
     return;
   }
@@ -331,7 +361,6 @@ export async function bootstrapAgentProcess(
   const logger = createAgentLogger(config.logLevel);
   const prompts = new PromptRegistry(config.langfuse, logger);
   let dbBundle: ReturnType<typeof createPrismaDatabaseBundle> | undefined;
-  let quotaRedis: ReturnType<typeof createRedisClient> | undefined;
   let eventBus: ReturnType<typeof createEventBus> | undefined;
   let service: SessionService | undefined;
   let httpServer: AgentHttpServer | undefined;
@@ -375,21 +404,10 @@ export async function bootstrapAgentProcess(
     if (closing) return;
 
     dbBundle = createPrismaDatabaseBundle(config.dbDsn, config.poolMax);
-    const includeLocalGateway = config.role !== 'agent';
-    const remoteGateway: RemoteGatewayConfig | undefined =
-      config.aiGatewayOrigin
-        ? {
-            origin: config.aiGatewayOrigin,
-            serviceToken: config.aiGatewayServiceToken ?? config.serviceToken,
-          }
-        : undefined;
-    const needsLocalGateway = includeLocalGateway || !remoteGateway;
-    if (config.redisUrl && needsLocalGateway) {
-      quotaRedis = createRedisClient(config.redisUrl);
-      quotaRedis.on('error', err => {
-        logger.warn({err: err.message}, 'gateway quota redis error');
-      });
-    }
+    const remoteGateway: RemoteGatewayConfig = {
+      origin: config.aiGatewayOrigin,
+      serviceToken: config.aiGatewayServiceToken,
+    };
     eventBus = createEventBus(config.redisUrl, logger);
     const agentTeam = createAgentTeam({
       ...(config.defaultModel ? {defaultModel: config.defaultModel} : {}),
@@ -433,9 +451,6 @@ export async function bootstrapAgentProcess(
     });
 
     service = session;
-    const gatewayBusinessBridge = needsLocalGateway
-      ? createGatewayBusinessBridge(businessHttp)
-      : undefined;
     httpServer = await startAgentHttpServer({
       prompts,
       service,
@@ -443,20 +458,9 @@ export async function bootstrapAgentProcess(
       directCreation: businessHttp.executeDirectCreation.bind(businessHttp),
       httpHost: config.httpHost,
       httpPort: config.httpPort,
-      includeGateway: includeLocalGateway,
-      ...(remoteGateway ? {remoteGateway} : {}),
+      includeGateway: false,
+      remoteGateway,
       prisma: {bundle: dbBundle, ownsBundle: false},
-      ...(needsLocalGateway
-        ? {
-            gateway: {
-              ...(quotaRedis ? {redis: quotaRedis} : {}),
-              prisma: dbBundle.db,
-              ...(gatewayBusinessBridge
-                ? {businessBridge: gatewayBusinessBridge}
-                : {}),
-            },
-          }
-        : {}),
       startupSignal,
       configureApplication: async nestApp => {
         const gatewayOrchestrator = nestApp.get<GatewayOrchestratorLike>(
@@ -533,8 +537,8 @@ export async function bootstrapAgentProcess(
         role: config.role,
         http: httpServer.httpAddress,
         businessOrigin: config.businessOrigin,
-        aiGatewayMode: remoteGateway ? 'remote' : 'embedded',
-        ...(remoteGateway ? {aiGatewayOrigin: remoteGateway.origin} : {}),
+        aiGatewayMode: 'remote',
+        aiGatewayOrigin: remoteGateway.origin,
         skillLocalOverride: config.skillLocalOverride,
         pipelines: pipelines.list().map(p => p.id),
         langfuseEnabled: Boolean(config.langfuse),
@@ -562,7 +566,6 @@ export async function bootstrapAgentProcess(
           httpServer?.close(),
           service?.stopRecovery(),
         ]);
-        quotaRedis?.disconnect();
         const cleanup = await Promise.allSettled([
           eventBus?.close(),
           prompts.shutdown(),
@@ -608,9 +611,13 @@ export async function bootstrapAgentProcess(
 }
 
 const entrypoint = process.argv[1];
+// Node resolves symlinks before loading the main module. argv[1] can retain
+// the caller's symlink, including macOS /tmp. Keep the URL fallback for
+// earlier Node 24 builds without import.meta.main.
 const isDirectExecution =
-  entrypoint !== undefined &&
-  import.meta.url === pathToFileURL(path.resolve(entrypoint)).href;
+  import.meta.main ??
+  (entrypoint !== undefined &&
+    import.meta.url === pathToFileURL(path.resolve(entrypoint)).href);
 
 if (isDirectExecution) {
   await bootstrapAgentProcess();

@@ -1,26 +1,12 @@
-import {Controller, Get, HttpCode, Inject, Optional, Res} from '@nestjs/common';
+import {Controller, Get, HttpCode, Res} from '@nestjs/common';
 import type {FastifyReply} from 'fastify';
-import {
-  AGENT_HEALTH_STATE_TOKEN,
-  GATEWAY_READINESS_CHECK_TOKEN,
-} from '@/common/injection.tokens.js';
-import type {HealthDrainState} from '@/modules/transport/http/health.controller.js';
+import {GatewayReadinessService} from '@/modules/gateway/gateway-readiness.service.js';
+export type {GatewayReadinessCheck} from '@/modules/gateway/gateway-readiness.service.js';
 
-export type GatewayReadinessCheck = () => Promise<boolean> | boolean;
-
-/**
- * Single-responsibility health controller for the standalone AI Gateway role.
- * Has zero dependency on conversational Agent SessionService or Harness state.
- */
+// Public probes disclose neither deployment details nor internal exceptions.
 @Controller()
 export class GatewayHealthController {
-  constructor(
-    @Inject(AGENT_HEALTH_STATE_TOKEN)
-    private readonly state: HealthDrainState,
-    @Optional()
-    @Inject(GATEWAY_READINESS_CHECK_TOKEN)
-    private readonly readinessCheck?: GatewayReadinessCheck,
-  ) {}
+  constructor(private readonly readiness: GatewayReadinessService) {}
 
   @Get('/healthz')
   @HttpCode(200)
@@ -30,10 +16,7 @@ export class GatewayHealthController {
 
   @Get('/readyz')
   async readyz(@Res() reply: FastifyReply) {
-    if (this.state.draining) {
-      return reply.code(503).send({ready: false, service: 'ai-gateway'});
-    }
-    const ready = this.readinessCheck ? await this.readinessCheck() : true;
+    const {ready} = await this.readiness.sample();
     return reply.code(ready ? 200 : 503).send({ready, service: 'ai-gateway'});
   }
 }

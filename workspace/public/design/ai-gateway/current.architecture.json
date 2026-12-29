@@ -2,10 +2,10 @@
   "schema_version": 1,
   "diagram_type": "architecture",
   "meta": {
-    "title": "当前实现 · Agent 文本请求与两条 Go 直连路径",
+    "title": "迁移前 · Agent 文本请求与两条 Go 直连路径",
     "locale": "zh-CN",
     "quality_profile": "showcase",
-    "output": ".archify/architecture-gateway-current-20261229-133102/current.html",
+    "output": "current.html",
     "parentHref": "architecture.html",
     "repository": {
       "url": "https://github.com/StephenQiu30/glowloom.git",
@@ -402,7 +402,7 @@
       "title": "再看授权",
       "items": [
         "无有效方案或无租约就不发送",
-        "同一线路的凭据仍受发布合同限制"
+        "同一线路的凭据受原有合同限制"
       ]
     },
     {

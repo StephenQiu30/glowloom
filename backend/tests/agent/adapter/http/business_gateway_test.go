@@ -45,7 +45,8 @@ func TestBusinessGatewayHTTPRoutes(t *testing.T) {
 	token := strings.Repeat("b", 32)
 	r := gin.New()
 
-	h := agenthttp.NewBusinessHandler(nil, application.Capabilities{}, token).
+	gatewayToken := strings.Repeat("g", 32)
+	h := agenthttp.NewBusinessHandler(nil, application.Capabilities{}, token).WithGatewayCredential(gatewayToken).
 		WithDispatchControlPlane(stubControlPlane{
 			resolveFn: func(_ context.Context, req *contract.ResolveDispatchPlanRequest) (*contract.ResolveDispatchPlanResponse, error) {
 				if req.ModelKey == "forbidden-model" {
@@ -123,8 +124,8 @@ func TestBusinessGatewayHTTPRoutes(t *testing.T) {
 			})
 			rec := httptest.NewRecorder()
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/internal/agent-business/gateway/dispatch-plans", bytes.NewReader(body))
-			req.Header.Set("Authorization", "Bearer "+token)
-			req.Header.Set("X-Agent-Audience", "agent-business")
+			req.Header.Set("Authorization", "Bearer "+gatewayToken)
+			req.Header.Set("X-Agent-Audience", "gateway-business")
 			req.Header.Set("Content-Type", "application/json")
 			r.ServeHTTP(rec, req)
 			if rec.Code != tc.wantCode {
@@ -140,8 +141,8 @@ func TestBusinessGatewayHTTPRoutes(t *testing.T) {
 		})
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/internal/agent-business/gateway/settlements", bytes.NewReader(settleBody))
-		req.Header.Set("Authorization", "Bearer "+token)
-		req.Header.Set("X-Agent-Audience", "agent-business")
+		req.Header.Set("Authorization", "Bearer "+gatewayToken)
+		req.Header.Set("X-Agent-Audience", "gateway-business")
 		req.Header.Set("Content-Type", "application/json")
 		r.ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK {
@@ -175,4 +176,30 @@ func TestBusinessGatewayHTTPRoutes(t *testing.T) {
 			t.Fatalf("direct creation expected 200, got %d (%s)", dcRec.Code, dcRec.Body.String())
 		}
 	})
+}
+
+func TestGatewayBusinessCredentialsAreNotInterchangeable(t *testing.T) {
+	agentToken, gatewayToken := strings.Repeat("a", 32), strings.Repeat("g", 32)
+	engine := gin.New()
+	agenthttp.NewBusinessHandler(nil, application.Capabilities{}, agentToken).WithGatewayCredential(gatewayToken).Register(engine)
+	for _, tc := range []struct {
+		path, token, audience string
+		want                  int
+	}{
+		{"/gateway/v2/readiness", agentToken, "agent-business", 401},
+		{"/gateway/v2/readiness", gatewayToken, "agent-business", 401},
+		{"/gateway/v2/readiness", gatewayToken, "gateway-business", 503}, // deliberately absent control plane
+		{"/catalog/skills", gatewayToken, "gateway-business", 401},
+		{"/catalog/skills", gatewayToken, "agent-business", 401},
+		{"/catalog/skills", agentToken, "agent-business", 503},
+	} {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/internal/agent-business"+tc.path, nil)
+		req.Header.Set("Authorization", "Bearer "+tc.token)
+		req.Header.Set("X-Agent-Audience", tc.audience)
+		res := httptest.NewRecorder()
+		engine.ServeHTTP(res, req)
+		if res.Code != tc.want {
+			t.Fatalf("unexpected scope for %s and %s: got %d, want %d", tc.path, tc.audience, res.Code, tc.want)
+		}
+	}
 }

@@ -5,7 +5,7 @@
     "title": "运行诊断 · 为何这笔请求没有回答",
     "locale": "zh-CN",
     "quality_profile": "showcase",
-    "output": ".archify/workflow-gateway-diagnostics-20261229-154658/diagnostics.html",
+    "output": "diagnostics.html",
     "parentHref": "architecture.html",
     "legend": {
       "mode": "hidden"
@@ -67,7 +67,7 @@
       "col": 0,
       "type": "frontend",
       "label": "定位入口号",
-      "sublabel": "服务 · 主体 · 版本",
+      "sublabel": "服务 · 主体 · 时段",
       "explanation": "从告警时间或调用方提供的入口号开始。核对受影响的请求、操作阶段及变更时间。没有记录先核对入口与采集延迟。"
     },
     {
@@ -113,7 +113,7 @@
       "type": "backend",
       "label": "区分故障范围",
       "sublabel": "账号 · 配额 · 端点",
-      "explanation": "凭据失效仅影响对应版本，配额不足影响真实共享组，端点故障影响相同故障域。只有明确拒绝才进入有条件的原单重选。"
+      "explanation": "凭据失效仅影响该账号，配额不足影响真实共享组，端点故障影响相同故障域。只有明确拒绝才进入有条件的原单重选。"
     },
     {
       "id": "evidence",
@@ -149,7 +149,7 @@
       "type": "messagebus",
       "label": "拒绝新单",
       "sublabel": "无合格线路",
-      "explanation": "S-17 p1 只有 A，故障时返回可追踪的不可用说明。不能改用未授权后端。原任务仍保留恢复通道。"
+      "explanation": "S-17 只有 A，故障时返回可追踪的不可用说明。不能改用未授权后端。原任务仍保留恢复通道。"
     },
     {
       "id": "verify",
@@ -158,7 +158,7 @@
       "type": "cloud",
       "label": "核实备用接管",
       "sublabel": "故障线路分开观察",
-      "explanation": "S-17 p2 可用自建 H 服务获批请求。A 的恢复由其组件状态和后续有效样本判断，H 应答不证明 A 已恢复。"
+      "explanation": "设有备用时，S-17 可由自建 H 处理获批请求。A 的恢复由其组件状态和后续有效样本判断，H 应答不证明 A 已恢复。"
     },
     {
       "id": "local",
@@ -261,8 +261,8 @@
       "dot": "amber",
       "title": "接下来谁能服务",
       "items": [
-        "A 故障，p1 无备用就拒绝新单",
-        "p2 可由同规格 H 承接新单"
+        "A 故障且无备用，拒绝新单",
+        "已获准的同规格 H 可承接新单"
       ]
     },
     {

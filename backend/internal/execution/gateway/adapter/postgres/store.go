@@ -28,6 +28,7 @@ type HeatmapInvalidator interface {
 
 // Store never delegates model consumption to legacy operation or billing tables.
 type Store struct {
+	approvedSDK        bool
 	planner            channelPlanner
 	onboarding         uuid.UUID
 	prepareOnboarding  onboardingAdmission

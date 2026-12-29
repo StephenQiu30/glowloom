@@ -5,20 +5,20 @@ import { useOptionalSession } from "@/components/auth/session";
 import { ContentState } from "@/components/layout/content-state";
 import { HeaderLinks } from "@/components/layout/header-navigation";
 import { CreditManagement } from "./credit-management";
-import { UnifiedGatewayConsole } from "./unified-gateway-console";
-
-type Entry = "models" | "providers" | "suppliers" | "requests" | "billing";
-
-const serviceLinks = [
-  ["providers", "/admin/providers", "供应商"],
-  ["models", "/admin/models", "模型与路由"],
-  ["requests", "/admin/models/requests", "请求记录"],
-] as const;
+import { GatewayWorkspace } from "./gateway/workspace";
+import {
+  gatewayLinks,
+  type GatewaySearch,
+  type GatewayView,
+} from "./gateway/navigation";
+type Entry = GatewayView | "suppliers" | "providers" | "billing";
 
 export function AiServiceAdmin({
   entry = "models",
+  query,
 }: {
   entry?: Entry;
+  query?: GatewaySearch;
   entityID?: string;
   initialProvider?: string;
   channelView?: string;
@@ -38,21 +38,16 @@ export function AiServiceAdmin({
       <CreditManagement key={session.session_id} actorID={session.actor.id} />
     );
   }
+  const view =
+    entry === "suppliers" || entry === "providers" ? "channels" : entry;
   return (
     <>
-      <HeaderLinks
-        label="AI 网关"
-        active={entry === "suppliers" ? "providers" : entry}
-        links={serviceLinks.map(([id, href, label]) => ({
-          id,
-          href,
-          label,
-        }))}
-      />
-      <UnifiedGatewayConsole
-        key={`${session.actor.id}:${entry}`}
+      <HeaderLinks label="AI 网关" active={view} links={gatewayLinks} />
+      <GatewayWorkspace
+        key={session.session_id + ":" + view}
         actorID={session.actor.id}
-        entry={entry}
+        view={view}
+        query={query ?? { filters: {}, ignored: false }}
       />
     </>
   );

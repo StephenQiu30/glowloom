@@ -11,7 +11,6 @@ import {
   getBuiltinProviders,
   type BuiltinProvider,
 } from '@earendil-works/pi-ai/providers/all';
-import {HttpClientService} from '@/infrastructure/http/http-client.service.js';
 import {resolveBuiltinProviders} from '@/modules/gateway/pi-ai-model.adapter.js';
 
 export interface PiCatalogPriceReference {
@@ -34,26 +33,6 @@ export interface PiCatalogModelEntry {
   supports_streaming?: boolean;
   source: 'pi_native';
   price_reference?: PiCatalogPriceReference;
-}
-
-export interface PiSmokeTestInput {
-  provider: string;
-  api_format: string;
-  protocol: string;
-  base_url: string;
-  upstream_model_id: string;
-  api_key: string;
-  headers?: Record<string, string> | undefined;
-  allow_private_network?: boolean | undefined;
-}
-
-export interface PiSmokeTestResult {
-  ok: boolean;
-  status_code?: number;
-  latency_ms: number;
-  ttft_ms?: number;
-  preview?: string;
-  error_message?: string;
 }
 
 function isImageModel(m: AnyModel): m is ImageModel<ImageApi> {
@@ -81,8 +60,6 @@ function inferProtocol(
 
 @Injectable()
 export class PiCatalogService {
-  constructor(private readonly outboundHttp: HttpClientService) {}
-
   listProviders(): string[] {
     return [...getBuiltinProviders()];
   }
@@ -137,106 +114,6 @@ export class PiCatalogService {
       }
     }
     return out;
-  }
-
-  async smokeTest(input: PiSmokeTestInput): Promise<PiSmokeTestResult> {
-    const started = Date.now();
-    const baseUrl = input.base_url.replace(/\/+$/, '');
-    const customFetch = this.outboundHttp.createControlledFetch({
-      timeoutMs: 12_000,
-      allowPrivateNetwork: Boolean(input.allow_private_network),
-    });
-
-    try {
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-        ...(input.headers ?? {}),
-      };
-      let url = `${baseUrl}/chat/completions`;
-      let payload: Record<string, unknown> = {
-        model: input.upstream_model_id,
-        messages: [{role: 'user', content: 'ping'}],
-        max_tokens: 1,
-      };
-
-      if (input.protocol === 'anthropic' || input.api_format === 'anthropic') {
-        url = `${baseUrl}/messages`;
-        headers['x-api-key'] = input.api_key;
-        headers['anthropic-version'] = '2023-06-01';
-        payload = {
-          model: input.upstream_model_id,
-          messages: [{role: 'user', content: 'ping'}],
-          max_tokens: 1,
-        };
-      } else if (input.protocol === 'gemini' || input.api_format === 'gemini') {
-        url = `${baseUrl}/models/${encodeURIComponent(input.upstream_model_id)}:generateContent`;
-        headers['x-goog-api-key'] = input.api_key;
-        payload = {
-          contents: [{parts: [{text: 'ping'}]}],
-          generationConfig: {maxOutputTokens: 1},
-        };
-      } else if (input.protocol === 'openai_responses') {
-        url = `${baseUrl}/responses`;
-        headers['Authorization'] = `Bearer ${input.api_key}`;
-        payload = {
-          model: input.upstream_model_id,
-          input: 'ping',
-          max_output_tokens: 16,
-        };
-      } else if (
-        input.protocol === 'ark_embedding' ||
-        input.protocol === 'ark-embedding'
-      ) {
-        url = `${baseUrl}/embeddings/multimodal`;
-        headers['Authorization'] = `Bearer ${input.api_key}`;
-        payload = {
-          model: input.upstream_model_id,
-          input: [{type: 'text', text: 'ping'}],
-        };
-      } else if (
-        input.protocol === 'openai_embedding' ||
-        input.protocol === 'embedding'
-      ) {
-        url = `${baseUrl}/embeddings`;
-        headers['Authorization'] = `Bearer ${input.api_key}`;
-        payload = {
-          model: input.upstream_model_id,
-          input: 'ping',
-        };
-      } else {
-        headers['Authorization'] = `Bearer ${input.api_key}`;
-      }
-
-      const resp = await customFetch(url, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(payload),
-      });
-      // This non-streaming probe observes response headers only. A model
-      // token (and for embeddings, any text at all) is not measured here.
-      const latencyMs = Date.now() - started;
-      const text = await resp.text();
-      if (!resp.ok) {
-        return {
-          ok: false,
-          status_code: resp.status,
-          latency_ms: latencyMs,
-          error_message: text.slice(0, 300) || `HTTP ${resp.status}`,
-        };
-      }
-      return {
-        ok: true,
-        status_code: resp.status,
-        latency_ms: latencyMs,
-        preview: `连通正常 · HTTP ${resp.status} (${latencyMs}ms)`,
-      };
-    } catch (err) {
-      return {
-        ok: false,
-        latency_ms: Date.now() - started,
-        error_message: err instanceof Error ? err.message : String(err),
-      };
-    }
   }
 
   private resolveProviders(raw: string): BuiltinProvider[] {

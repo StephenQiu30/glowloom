@@ -62,7 +62,7 @@ func (h *httpGatewayTransport) doJSON(ctx context.Context, method, path string, 
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+h.token)
-	req.Header.Set("X-Agent-Audience", "agent")
+	req.Header.Set("X-Agent-Audience", "ai-gateway")
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -297,6 +297,15 @@ func gatewayTextRequestToJSON(req *contract.GatewayTextRequest) (map[string]any,
 		"reasoning_budget_tokens": req.ReasoningBudgetTokens,
 		"timeout_ms":              req.TimeoutMs,
 		"candidates":              gatewayCandidatesToJSON(req.Candidates),
+	}
+	if req.Approval != nil {
+		for _, m := range req.Candidates {
+			if m == nil || m.APIKey != "" || m.AuthorizedAttemptID != nil || m.AllowPrivateNetwork || len(m.ExtraHeaders) != 0 || m.MemberReleaseID == "" {
+				return nil, application.ErrNotSent
+			}
+		}
+		payload["approval"] = req.Approval
+		payload["candidates"] = req.Candidates
 	}
 	if id := req.Identity; id != nil {
 		payload["identity"] = map[string]any{

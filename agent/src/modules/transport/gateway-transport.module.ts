@@ -1,4 +1,7 @@
 import {Module, type DynamicModule, type Provider} from '@nestjs/common';
+import {TerminusModule} from '@nestjs/terminus';
+import {GatewayInspectionController} from '@/modules/gateway/gateway-inspection.controller.js';
+import {GatewayReadinessService} from '@/modules/gateway/gateway-readiness.service.js';
 import {
   AGENT_HEALTH_STATE_TOKEN,
   AGENT_SERVICE_TOKEN,
@@ -8,6 +11,11 @@ import {
   GatewayModule,
   type GatewayModuleOptions,
 } from '@/modules/gateway/gateway.module.js';
+import type {GatewayConsumerRequest} from '@/modules/gateway/gateway-admission.service.js';
+import {
+  GatewayConsumerController,
+  GATEWAY_CONSUMER,
+} from '@/modules/transport/http/gateway-consumer.controller.js';
 import {AiGatewayHttpController} from '@/modules/transport/http/ai-gateway.controller.js';
 import {
   GatewayHealthController,
@@ -16,6 +24,7 @@ import {
 import type {HealthDrainState} from '@/modules/transport/http/health.controller.js';
 
 export interface GatewayTransportModuleOptions {
+  consumer?: GatewayConsumerRequest;
   serviceToken: string;
   healthState: HealthDrainState;
   gateway?: GatewayModuleOptions;
@@ -25,13 +34,17 @@ export interface GatewayTransportModuleOptions {
 
 /**
  * Single-responsibility HTTP transport for the standalone AI Gateway role.
- * Exposes only /healthz, /readyz, and /internal/gateway/* without wiring
+ * Exposes health, internal execution and registered model clients without wiring
  * SessionService, AgentRuntimeHttpController, Skills, or Pi Harness.
  */
 @Module({})
 export class GatewayTransportModule {
   static register(options: GatewayTransportModuleOptions): DynamicModule {
     const providers: Provider[] = [
+      GatewayReadinessService,
+      ...(options.consumer
+        ? [{provide: GATEWAY_CONSUMER, useValue: options.consumer}]
+        : []),
       {provide: AGENT_SERVICE_TOKEN, useValue: options.serviceToken},
       {provide: AGENT_HEALTH_STATE_TOKEN, useValue: options.healthState},
       ...(options.readinessCheck
@@ -46,9 +59,15 @@ export class GatewayTransportModule {
     return {
       module: GatewayTransportModule,
       imports: [
+        TerminusModule.forRoot({logger: false}),
         options.gatewayModule ?? GatewayModule.register(options.gateway ?? {}),
       ],
-      controllers: [GatewayHealthController, AiGatewayHttpController],
+      controllers: [
+        GatewayHealthController,
+        GatewayInspectionController,
+        AiGatewayHttpController,
+        ...(options.consumer ? [GatewayConsumerController] : []),
+      ],
       providers,
     };
   }

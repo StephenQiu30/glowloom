@@ -8,11 +8,16 @@ import {
   Optional,
 } from '@nestjs/common';
 import {Reflector} from '@nestjs/core';
-import type {FastifyRequest} from 'fastify';
+import type {FastifyRequest, FastifyReply} from 'fastify';
 import {AgentError} from '@/common/errors/agent.errors.js';
 import {AGENT_SERVICE_TOKEN} from '@/common/injection.tokens.js';
 
 export const ALLOW_BEARER_ONLY_KEY = 'glowloom:allow_bearer_only';
+export const GATEWAY_ADMISSION = Symbol('GATEWAY_ADMISSION');
+export type GatewayAdmission = (
+  request: FastifyRequest,
+  reply: FastifyReply,
+) => Promise<boolean>;
 export const AllowBearerOnly = () => SetMetadata(ALLOW_BEARER_ONLY_KEY, true);
 
 export type IdentityFailure = 'unauthorized' | 'invalid_audience' | null;
@@ -47,12 +52,15 @@ export class ServiceAuthGuard implements CanActivate {
   constructor(
     @Optional() @Inject(AGENT_SERVICE_TOKEN) serviceToken = '',
     @Optional() private readonly reflector?: Reflector,
+    @Optional()
+    @Inject(GATEWAY_ADMISSION)
+    private readonly gatewayAdmission?: GatewayAdmission,
   ) {
     this.configured = serviceToken.trim().length > 0;
     this.expectedAuth = Buffer.from(`Bearer ${serviceToken}`);
   }
 
-  canActivate(context: ExecutionContext): boolean {
+  canActivate(context: ExecutionContext): boolean | Promise<boolean> {
     if (context.getType() !== 'http') {
       return true;
     }
@@ -69,6 +77,11 @@ export class ServiceAuthGuard implements CanActivate {
       );
     }
     const req = context.switchToHttp().getRequest<FastifyRequest>();
+    if (this.gatewayAdmission)
+      return this.gatewayAdmission(
+        req,
+        context.switchToHttp().getResponse<FastifyReply>(),
+      );
     const rawAuth =
       typeof req.headers.authorization === 'string'
         ? req.headers.authorization
@@ -79,7 +92,9 @@ export class ServiceAuthGuard implements CanActivate {
         : undefined;
     const failure = verifyServiceIdentity(
       rawAuth,
-      rawAud,
+      rawAud === 'ai-gateway' && req.url.startsWith('/internal/gateway/')
+        ? 'agent'
+        : rawAud,
       this.expectedAuth,
       !bearerOnly,
     );

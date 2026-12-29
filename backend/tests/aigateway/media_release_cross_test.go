@@ -9,7 +9,6 @@ import (
 	"image/png"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"os/exec"
 	"strconv"
 	"sync/atomic"
@@ -50,7 +49,7 @@ func (l lostVideoReply) GenerateMedia(ctx context.Context, req *agentpb.GatewayM
 }
 
 func TestMediaReleaseCrossProcess(t *testing.T) {
-	dsn := os.Getenv("GLOWLOOM_TEST_TEXT_AGENT_DATABASE_URL")
+	dsn := isolatedGatewayDSN()
 	if dsn == "" {
 		t.Skip("requires an isolated local Agent role, compiled Agent and Redis")
 	}
@@ -460,7 +459,7 @@ func TestMediaReleaseCrossProcess(t *testing.T) {
 // A broken response after POST cannot release a hold. A second order refused
 // by the same shared quota has proof of no send and must release exactly once.
 func TestMediaReleaseCrossProcessSendEvidence(t *testing.T) {
-	dsn := os.Getenv("GLOWLOOM_TEST_TEXT_AGENT_DATABASE_URL")
+	dsn := isolatedGatewayDSN()
 	if dsn == "" {
 		t.Skip("requires an isolated local Agent role, compiled Agent and Redis")
 	}
@@ -539,7 +538,7 @@ func TestMediaReleaseCrossProcessSendEvidence(t *testing.T) {
 // Exercise the released non-Ark path, including the authenticated Go -> Agent
 // envelope, one HTTP submission, storage, and acknowledgement of the original hold.
 func TestReleasedOpenAIImageCrossProcess(t *testing.T) {
-	dsn := os.Getenv("GLOWLOOM_TEST_TEXT_AGENT_DATABASE_URL")
+	dsn := isolatedGatewayDSN()
 	if dsn == "" {
 		t.Skip("requires isolated Agent, Redis and PostgreSQL")
 	}

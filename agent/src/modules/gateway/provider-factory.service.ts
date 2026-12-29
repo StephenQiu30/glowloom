@@ -1,4 +1,5 @@
-import {Injectable} from '@nestjs/common';
+import {Injectable, Optional} from '@nestjs/common';
+import {GatewayCircuitService} from '@/modules/gateway/gateway-circuit.service.js';
 import type {
   AssistantMessageEventStream,
   SimpleStreamOptions,
@@ -150,7 +151,10 @@ export interface StreamPiTextOptions {
  */
 @Injectable()
 export class ProviderFactoryService {
-  constructor(private readonly httpClient: HttpClientService) {}
+  constructor(
+    private readonly httpClient: HttpClientService,
+    @Optional() private readonly circuits?: GatewayCircuitService,
+  ) {}
 
   async streamText(
     options: StreamPiTextOptions,
@@ -165,10 +169,16 @@ export class ProviderFactoryService {
       }
     }
 
-    const baseControlledFetch = this.httpClient.createControlledFetch({
+    const send = this.httpClient.createControlledFetch({
       allowPrivateNetwork: candidate.allowPrivateNetwork ?? false,
       ...(timeoutMs !== undefined ? {timeoutMs} : {}),
     });
+    const baseControlledFetch =
+      this.circuits?.protect(
+        candidate.baseUrl,
+        'text:' + candidate.protocol,
+        send,
+      ) ?? send;
     const controlledFetch: typeof baseControlledFetch = async (url, init) => {
       try {
         const resp = await baseControlledFetch(url, init);
@@ -316,10 +326,16 @@ export class ProviderFactoryService {
       embeddingInstruction,
       abortSignal,
     } = options;
-    const controlledFetch = this.httpClient.createControlledFetch({
+    const send = this.httpClient.createControlledFetch({
       allowPrivateNetwork: candidate.allowPrivateNetwork ?? false,
       ...(timeoutMs !== undefined ? {timeoutMs} : {}),
     });
+    const controlledFetch =
+      this.circuits?.protect(
+        candidate.baseUrl,
+        'embedding:' + candidate.protocol,
+        send,
+      ) ?? send;
 
     const headers: Record<string, string> = {
       ...candidate.extraHeaders,

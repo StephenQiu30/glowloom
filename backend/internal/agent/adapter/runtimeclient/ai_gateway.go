@@ -3,6 +3,8 @@ package runtimeclient
 import (
 	"context"
 
+	"golang.org/x/sync/semaphore"
+
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	contract "github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
 )
@@ -10,6 +12,7 @@ import (
 // GatewayClient calls the standalone Agent AI Runtime Gateway over Fastify HTTP+SSE.
 type GatewayClient struct {
 	httpTransport *httpGatewayTransport
+	inspections   *semaphore.Weighted
 }
 
 // NewGatewayClient constructs an authenticated HTTP+SSE AI Runtime Gateway client.
@@ -18,7 +21,7 @@ func NewGatewayClient(origin, token string) (*GatewayClient, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &GatewayClient{httpTransport: httpTr}, nil
+	return &GatewayClient{httpTransport: httpTr, inspections: semaphore.NewWeighted(8)}, nil
 }
 
 // Close is a no-op for the pooled HTTP transport.

@@ -1,6 +1,10 @@
 import {findPackageJSON} from 'node:module';
 import path from 'node:path';
 import {z} from 'zod';
+import {
+  type CircuitOptions,
+  defaultCircuitOptions,
+} from '@/config/gateway-protection.config.js';
 import {AGENT_RUNTIME_DEFAULTS} from '@/config/agent-defaults.config.js';
 
 export const BUILTIN_SKILL_DIRECTORY = 'resources/skills';
@@ -32,25 +36,71 @@ function directoryList(name?: string) {
     ]);
 }
 
-export type AgentProcessRole = 'all' | 'agent' | 'gateway';
+export type AgentProcessRole = 'agent' | 'gateway';
 
-const roleSchema = z.enum(['all', 'agent', 'gateway']).default('all');
+const roleSchema = z.literal('agent').default('agent');
+
+function internalOrigin(raw: string): boolean {
+  try {
+    const url = new URL(raw);
+    return (
+      (url.protocol === 'https:' || url.protocol === 'http:') &&
+      url.pathname === '/' &&
+      !url.username &&
+      !url.password &&
+      !url.search &&
+      !url.hash
+    );
+  } catch {
+    return false;
+  }
+}
 
 const gatewayEnvSchema = z.object({
-  GLOWLOOM_AGENT_ROLE: roleSchema,
-  GLOWLOOM_AI_GATEWAY_HTTP_ADDR: z.string().optional(),
-  GLOWLOOM_AGENT_HTTP_ADDR: z.string().default('0.0.0.0:4401'),
-  GLOWLOOM_AI_GATEWAY_SERVICE_TOKEN: z.string().optional(),
-  GLOWLOOM_AGENT_SERVICE_TOKEN: z.string().optional(),
-  GLOWLOOM_AGENT_DB_DSN: z.string().optional(),
-  GLOWLOOM_AGENT_POOL_MAX: z.coerce.number().int().min(1).max(64).default(12),
-  GLOWLOOM_AGENT_BUSINESS_ORIGIN: z.preprocess(
-    value =>
-      typeof value === 'string' && value.trim() === '' ? undefined : value,
-    z.string().url().optional(),
-  ),
-  GLOWLOOM_AGENT_BUSINESS_TOKEN: z.string().optional(),
-  GLOWLOOM_REDIS_URL: z.string().optional(),
+  GLOWLOOM_AGENT_ROLE: z.literal('gateway'),
+  GLOWLOOM_AI_GATEWAY_HTTP_ADDR: z.string().default('0.0.0.0:4420'),
+  GLOWLOOM_AI_GATEWAY_SERVICE_TOKEN: z.string().trim().min(32),
+  GLOWLOOM_AI_GATEWAY_AGENT_TOKEN: z.string().trim().min(32),
+  GLOWLOOM_AI_GATEWAY_DB_DSN: z.string().trim().min(1),
+  GLOWLOOM_AI_GATEWAY_POOL_MAX: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(64)
+    .default(12),
+  GLOWLOOM_AI_GATEWAY_BUSINESS_ORIGIN: z.string().refine(internalOrigin),
+  GLOWLOOM_AI_GATEWAY_BUSINESS_TOKEN: z.string().trim().min(32),
+  GLOWLOOM_AI_GATEWAY_BREAKER_MIN_SAMPLES: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(1000000)
+    .default(defaultCircuitOptions.minimumSamples),
+  GLOWLOOM_AI_GATEWAY_BREAKER_ERROR_PERCENT: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(99)
+    .default(defaultCircuitOptions.errorPercent),
+  GLOWLOOM_AI_GATEWAY_BREAKER_WINDOW_MS: z.coerce
+    .number()
+    .int()
+    .min(1000)
+    .max(3600000)
+    .default(defaultCircuitOptions.windowMs),
+  GLOWLOOM_AI_GATEWAY_BREAKER_RESET_MS: z.coerce
+    .number()
+    .int()
+    .min(100)
+    .max(3600000)
+    .default(defaultCircuitOptions.resetMs),
+  GLOWLOOM_AI_GATEWAY_RATE_PER_MINUTE: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(1_000_000)
+    .default(600),
+  GLOWLOOM_REDIS_URL: z.string().trim().min(1),
   GLOWLOOM_LOG_LEVEL: z
     .enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal'])
     .default('info'),
@@ -83,7 +133,7 @@ const envSchema = z.object({
       typeof value === 'string' && value.trim() === '' ? undefined : value,
     z.string().url().optional(),
   ),
-  GLOWLOOM_AI_GATEWAY_SERVICE_TOKEN: z.preprocess(
+  GLOWLOOM_AI_GATEWAY_AGENT_TOKEN: z.preprocess(
     value =>
       typeof value === 'string' && value.trim() === '' ? undefined : value,
     z.string().min(32).optional(),
@@ -180,11 +230,14 @@ export interface GatewayProcessConfig {
   httpHost: string;
   httpPort: number;
   serviceToken: string;
-  dbDsn?: string;
+  agentToken: string;
+  ratePerMinute: number;
+  circuitOptions: CircuitOptions;
+  dbDsn: string;
   poolMax: number;
-  businessOrigin?: string;
-  businessToken?: string;
-  redisUrl?: string;
+  businessOrigin: string;
+  businessToken: string;
+  redisUrl: string;
   logLevel: 'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal';
 }
 
@@ -200,8 +253,8 @@ export interface AgentConfig {
   dbDsn: string;
   serviceToken: string;
   businessOrigin: string;
-  aiGatewayOrigin?: string;
-  aiGatewayServiceToken?: string;
+  aiGatewayOrigin: string;
+  aiGatewayServiceToken: string;
   canvasMcpOrigin?: string;
   businessToken: string;
   poolMax: number;
@@ -242,50 +295,62 @@ function parseHostPort(addr: string): {host: string; port: number} {
 export function loadGatewayConfig(
   env: NodeJS.ProcessEnv,
 ): GatewayProcessConfig {
-  const parsed = gatewayEnvSchema.parse(env);
-  const serviceToken = (
-    parsed.GLOWLOOM_AI_GATEWAY_SERVICE_TOKEN ||
-    parsed.GLOWLOOM_AGENT_SERVICE_TOKEN ||
-    ''
-  ).trim();
-  if (serviceToken.length < 32) {
+  const parsed = gatewayEnvSchema.safeParse(env);
+  if (!parsed.success)
     throw new Error(
-      'GLOWLOOM_AI_GATEWAY_SERVICE_TOKEN or GLOWLOOM_AGENT_SERVICE_TOKEN must be at least 32 chars',
+      'Invalid standalone Gateway settings: ' +
+        parsed.error.issues.map(i => i.path.join('.')).join(', '),
     );
-  }
-  const listenAddr =
-    parsed.GLOWLOOM_AI_GATEWAY_HTTP_ADDR?.trim() ||
-    parsed.GLOWLOOM_AGENT_HTTP_ADDR;
-  const {host: httpHost, port: httpPort} = parseHostPort(listenAddr);
+  const config = parsed.data;
+  const serviceToken = config.GLOWLOOM_AI_GATEWAY_SERVICE_TOKEN;
+  const agentToken = config.GLOWLOOM_AI_GATEWAY_AGENT_TOKEN;
+  const businessToken = config.GLOWLOOM_AI_GATEWAY_BUSINESS_TOKEN;
+  if (new Set([serviceToken, agentToken, businessToken]).size !== 3)
+    throw new Error('Separate gateway service credentials are required');
+  const {host: httpHost, port: httpPort} = parseHostPort(
+    config.GLOWLOOM_AI_GATEWAY_HTTP_ADDR,
+  );
   return {
     role: 'gateway',
+    serviceToken,
+    agentToken,
+    businessToken,
     httpHost,
     httpPort,
-    serviceToken,
-    ...(parsed.GLOWLOOM_AGENT_DB_DSN?.trim()
-      ? {dbDsn: parsed.GLOWLOOM_AGENT_DB_DSN.trim()}
-      : {}),
-    poolMax: parsed.GLOWLOOM_AGENT_POOL_MAX,
-    ...(parsed.GLOWLOOM_AGENT_BUSINESS_ORIGIN
-      ? {
-          businessOrigin: parsed.GLOWLOOM_AGENT_BUSINESS_ORIGIN.replace(
-            /\/+$/,
-            '',
-          ),
-        }
-      : {}),
-    ...(parsed.GLOWLOOM_AGENT_BUSINESS_TOKEN?.trim()
-      ? {businessToken: parsed.GLOWLOOM_AGENT_BUSINESS_TOKEN.trim()}
-      : {}),
-    ...(parsed.GLOWLOOM_REDIS_URL?.trim()
-      ? {redisUrl: parsed.GLOWLOOM_REDIS_URL.trim()}
-      : {}),
-    logLevel: parsed.GLOWLOOM_LOG_LEVEL,
+    businessOrigin: config.GLOWLOOM_AI_GATEWAY_BUSINESS_ORIGIN.replace(
+      /\/+$/,
+      '',
+    ),
+    poolMax: config.GLOWLOOM_AI_GATEWAY_POOL_MAX,
+    dbDsn: config.GLOWLOOM_AI_GATEWAY_DB_DSN,
+    circuitOptions: {
+      minimumSamples: config.GLOWLOOM_AI_GATEWAY_BREAKER_MIN_SAMPLES,
+      errorPercent: config.GLOWLOOM_AI_GATEWAY_BREAKER_ERROR_PERCENT,
+      windowMs: config.GLOWLOOM_AI_GATEWAY_BREAKER_WINDOW_MS,
+      resetMs: config.GLOWLOOM_AI_GATEWAY_BREAKER_RESET_MS,
+    },
+    ratePerMinute: config.GLOWLOOM_AI_GATEWAY_RATE_PER_MINUTE,
+    redisUrl: config.GLOWLOOM_REDIS_URL,
+    logLevel: config.GLOWLOOM_LOG_LEVEL,
   };
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv): AgentConfig {
   const parsed = envSchema.parse(env);
+  if (
+    !parsed.GLOWLOOM_AI_GATEWAY_ORIGIN ||
+    !internalOrigin(parsed.GLOWLOOM_AI_GATEWAY_ORIGIN) ||
+    !parsed.GLOWLOOM_AI_GATEWAY_AGENT_TOKEN ||
+    parsed.GLOWLOOM_AI_GATEWAY_AGENT_TOKEN.trim().length < 32 ||
+    [
+      parsed.GLOWLOOM_AGENT_SERVICE_TOKEN,
+      parsed.GLOWLOOM_AGENT_BUSINESS_TOKEN,
+    ].includes(parsed.GLOWLOOM_AI_GATEWAY_AGENT_TOKEN.trim())
+  ) {
+    throw new Error(
+      'Agent requires a standalone gateway origin and a separate caller credential',
+    );
+  }
 
   const {host: httpHost, port: httpPort} = parseHostPort(
     parsed.GLOWLOOM_AGENT_HTTP_ADDR,
@@ -311,17 +376,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): AgentConfig {
     dbDsn: parsed.GLOWLOOM_AGENT_DB_DSN,
     serviceToken: parsed.GLOWLOOM_AGENT_SERVICE_TOKEN,
     businessOrigin: parsed.GLOWLOOM_AGENT_BUSINESS_ORIGIN.replace(/\/+$/, ''),
-    ...(parsed.GLOWLOOM_AI_GATEWAY_ORIGIN
-      ? {
-          aiGatewayOrigin: parsed.GLOWLOOM_AI_GATEWAY_ORIGIN.replace(
-            /\/+$/,
-            '',
-          ),
-        }
-      : {}),
-    ...(parsed.GLOWLOOM_AI_GATEWAY_SERVICE_TOKEN
-      ? {aiGatewayServiceToken: parsed.GLOWLOOM_AI_GATEWAY_SERVICE_TOKEN}
-      : {}),
+    aiGatewayOrigin: parsed.GLOWLOOM_AI_GATEWAY_ORIGIN.replace(/\/+$/, ''),
+    aiGatewayServiceToken: parsed.GLOWLOOM_AI_GATEWAY_AGENT_TOKEN.trim(),
     ...(parsed.GLOWLOOM_AGENT_CANVAS_MCP_ORIGIN
       ? {
           canvasMcpOrigin: parsed.GLOWLOOM_AGENT_CANVAS_MCP_ORIGIN.replace(

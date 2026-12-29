@@ -1,6 +1,7 @@
 package aigateway
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -267,7 +268,21 @@ type textResult interface {
 	GetFinishReason() string
 }
 
-func billedTextReceipt(d application.Dispatch, result textResult, started time.Time) (domain.Receipt, error) {
+func billedTextReceipt(ctx context.Context, d application.Dispatch, result textResult, started time.Time) (domain.Receipt, error) {
+	if d.Pool != nil {
+		id, err := uuid.Parse(result.GetAttemptID())
+		if err != nil || id == uuid.Nil || result.GetDispatchID() != d.Call.ID.String() {
+			return domain.Receipt{}, domain.ErrUnknown
+		}
+		// A terminal frame can race cancellation. Preserve bounded evidence lookup.
+		saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		defer cancel()
+		d.Attempt = id
+		d.Route, started, err = d.Pool.Authority.ApprovedRoute(saveCtx, d.Call.ID, id)
+		if err != nil {
+			return domain.Receipt{}, domain.ErrUnknown
+		}
+	}
 	u := result.GetUsage()
 	usage, err := convertGatewayUsage(u)
 	if err != nil {

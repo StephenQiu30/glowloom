@@ -31,11 +31,13 @@ import {
 import {SessionStore} from '@/modules/session/session.repository.js';
 import {SessionService} from '@/modules/session/session.service.js';
 import {SkillRegistry} from '@/modules/skill/skill-definition.loader.js';
+import {GatewayIngressRepository} from '@/modules/gateway/gateway-ingress.repository.js';
 import {fixtureProvider} from '@tests/pi-provider-fixture.js';
 
 const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
 (dsn ? describe : describe.skip)('Owner-scoped conversation history', () => {
   let db: ReturnType<typeof createPrismaDatabaseBundle>;
+  let writer: ReturnType<typeof createPrismaDatabaseBundle>;
   let service: SessionService;
   const events = new InMemoryEventBus();
   let createService: (bus?: RunEventBus) => SessionService;
@@ -258,7 +260,23 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
       !url.pathname.endsWith('_test')
     )
       throw new Error('Use a restricted, isolated Agent test database');
+    const gateway = new URL(
+      process.env.GLOWLOOM_TEST_GATEWAY_RUNTIME_DB_DSN ?? '',
+    );
+    if (
+      gateway.host !== url.host ||
+      gateway.pathname !== url.pathname ||
+      gateway.username !== 'glowloom_gateway'
+    )
+      throw new Error(
+        'Use the restricted gateway role on the same test database',
+      );
     db = createPrismaDatabaseBundle(url.toString(), 4);
+    writer = createPrismaDatabaseBundle(gateway.toString(), 2);
+    await new GatewayIngressRepository(writer.db).assertRestrictedRole();
+    await expect(
+      new GatewayIngressRepository(db.db).assertRestrictedRole(),
+    ).rejects.toThrow('Gateway requires isolated database permissions');
     const logger = createAgentLogger('error');
     const skills = new SkillRegistry();
     mock.listen(0, '127.0.0.1');
@@ -306,6 +324,7 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
   afterAll(async () => {
     await app?.close();
     await service?.stopRecovery();
+    await writer?.close();
     await db?.close();
     if (mock.listening)
       await new Promise<void>(resolve => mock.close(() => resolve()));
@@ -1008,7 +1027,7 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
       cachedInputTokens: 400,
       cacheWriteTokens: 0,
     };
-    const created = await db.db.gatewayDispatch.create({
+    const created = await writer.db.gatewayDispatch.create({
       data: {
         ...dispatch,
         id: randomUUID(),
@@ -1043,14 +1062,17 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         .payload,
     ).toEqual(estimate);
     const where = {id: created.id};
-    await db.db.gatewayDispatch.update({where, data: {actorId: randomUUID()}});
+    await writer.db.gatewayDispatch.update({
+      where,
+      data: {actorId: randomUUID()},
+    });
     expect(await usage()).toEqual(estimate);
-    await db.db.gatewayDispatch.update({
+    await writer.db.gatewayDispatch.update({
       where,
       data: {actorId: owner.actorId, finalAttemptId: randomUUID()},
     });
     expect(await usage()).toEqual(estimate);
-    await db.db.gatewayDispatch.update({
+    await writer.db.gatewayDispatch.update({
       where,
       data: {finalAttemptId: attemptId},
     });
@@ -1059,17 +1081,17 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
       {...counts, source: 'missing'},
       {...counts, cachedInputTokens: 4000},
     ]) {
-      await db.db.gatewayAttempt.update({
+      await writer.db.gatewayAttempt.update({
         where: {id: attemptId},
         data: {normalizedUsage: invalid},
       });
       expect(await usage()).toEqual(estimate);
     }
-    await db.db.gatewayAttempt.update({
+    await writer.db.gatewayAttempt.update({
       where: {id: attemptId},
       data: {normalizedUsage: counts},
     });
-    await db.db.gatewayDispatch.create({
+    await writer.db.gatewayDispatch.create({
       data: {
         ...dispatch,
         id: randomUUID(),

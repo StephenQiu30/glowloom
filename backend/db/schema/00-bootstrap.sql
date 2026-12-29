@@ -1,5 +1,5 @@
 -- 当前 PostgreSQL 完整结构与基础数据。开发、CI 和部署使用同一空库定义。
--- PostgreSQL 18。由结构所有者执行；管理员离线预建 glowloom_app、四域 NOLOGIN 角色与受限 glowloom_agent LOGIN。
+-- PostgreSQL 18。由结构所有者执行；管理员离线预建 glowloom_app、四域 NOLOGIN 角色与受限的 glowloom_agent、glowloom_gateway LOGIN。
 -- 四域角色不得拥有对象/继承 glowloom_app；普通 LOGIN 只能加入单一 owner，凭据离线设置。
 -- psql "$GLOWLOOM_SCHEMA_DB_DSN" -X --single-transaction -v ON_ERROR_STOP=1 -f backend/db/schema.sql -f backend/db/data.sql
 -- 禁止对已有业务库重放本文件。

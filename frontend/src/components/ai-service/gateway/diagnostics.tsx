@@ -1,0 +1,200 @@
+"use client";
+import { Arrivals } from "./arrivals";
+import { Activity } from "lucide-react";
+import { PageToolPanel } from "@/components/layout/page-tool-panel";
+import { type ReactNode } from "react";
+import {
+  ValueList,
+  Status,
+  stamp,
+  count,
+  duration,
+  Facts,
+} from "./presentation";
+
+const dependency: Record<string, string> = {
+  redis: "共享额度 Redis",
+  database: "执行库",
+  authorization: "授权回调",
+  control: "控制面",
+  draining: "正在排空",
+};
+export function readyState(data: API.GatewayInspection) {
+  const r = data.readiness;
+  if (r?.ready) return "就绪";
+  if (r?.failed?.includes("draining")) return "排空中";
+  return r?.failed?.length
+    ? r.failed.map((v) => dependency[v] ?? v).join("、") + " 异常"
+    : r
+      ? "未就绪"
+      : "未确认";
+}
+function errors(data: API.GatewayInspection) {
+  return data.counts?.reduce(
+    (n, row) => n + ((row.httpStatus ?? 0) >= 400 ? (row.count ?? 0) : 0),
+    0,
+  );
+}
+export function RuntimeSummary({
+  data,
+  stale,
+}: {
+  data: API.GatewayInspection;
+  stale: boolean;
+}) {
+  const arrivals = data.counts?.reduce((n, row) => n + (row.count ?? 0), 0);
+  const limited = data.counts?.reduce(
+    (n, row) => n + (row.outcome === "limited" ? (row.count ?? 0) : 0),
+    0,
+  );
+  const evidence = (n?: number | null) =>
+    data.journalAvailable === false ? "未采集" : count(n);
+  const isolated = data.circuits?.filter((c) => c.state === "open").length;
+  return (
+    <div>
+      <Facts
+        items={[
+          ["当前实例", stale ? "采样已中断" : readyState(data)],
+          ["5 分钟入口事件", evidence(arrivals)],
+          ["HTTP 错误", evidence(errors(data))],
+          ["入口限流", evidence(limited)],
+          ["待确认结算", evidence(data.pending)],
+          ["本机熔断中", count(isolated)],
+        ]}
+      />
+      {data.journalAvailable === false ? (
+        <p role="alert" className="py-2 text-sm text-destructive">
+          入口与派发记录暂不可用，无法统计请求和待回报数量。
+        </p>
+      ) : null}
+      {stale ? (
+        <p role="alert" className="py-2 text-sm text-destructive">
+          最近一次采样失败，下方数据可能已过期。
+        </p>
+      ) : null}
+    </div>
+  );
+}
+function Group({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="space-y-3 border-t pt-4">
+      <h3 className="font-medium">{title}</h3>
+      {children}
+    </section>
+  );
+}
+export function DiagnosticsPanel({
+  data,
+  actorID,
+}: {
+  data: API.GatewayInspection;
+  actorID: string;
+}) {
+  const p = data.protection;
+  return (
+    <PageToolPanel label="查看实例与入口证据" icon={Activity}>
+      <div className="space-y-5">
+        <ValueList
+          items={[
+            ["实例", data.instance],
+            ["依赖", readyState(data)],
+            ["采样", stamp(data.observedAt, true)],
+            ["窗口开始", stamp(data.since, true)],
+            [
+              "待回报",
+              data.journalAvailable === false ? "未采集" : count(data.pending),
+            ],
+          ]}
+        />
+        <Group title="依赖探活">
+          <ValueList
+            items={[
+              ["检查", stamp(data.readiness?.checkedAt, true)],
+              ["采样有效至", stamp(data.readiness?.validUntil, true)],
+              [
+                "探针",
+                p?.probeVersion
+                  ? "NestJS Terminus " + p.probeVersion
+                  : "未确认",
+              ],
+              ...(data.readiness?.checks ?? []).map(
+                (c) =>
+                  [
+                    dependency[c.dependency ?? ""] ?? "依赖",
+                    (c.ok ? "可用" : "失败") + " · " + duration(c.durationMs),
+                  ] as [string, string],
+              ),
+            ]}
+          />
+          <p className="text-xs text-muted-foreground">
+            这是采样时的实例状态。探针检查关键依赖，不触发生成。实例就绪不代表每个上游都可用。
+          </p>
+        </Group>
+        <Group title="最近入口事件">
+          <Arrivals actorID={actorID} data={data} />
+        </Group>
+        <Group title="流量保护">
+          <p className="text-xs text-muted-foreground">
+            已认证的调用方按操作分组，在各实例间共享 Redis 额度。首个请求起计 60
+            秒，窗口内可突发至上限。超限返回 429，计数服务失联返回
+            503。熔断与半开试探只作用于当前进程。
+          </p>
+          <ValueList
+            items={[
+              [
+                "入口限流",
+                p?.limiterVersion
+                  ? "@fastify/rate-limit " + p.limiterVersion
+                  : "未确认",
+              ],
+              [
+                "上游熔断",
+                p?.breakerVersion ? "Opossum " + p.breakerVersion : "未确认",
+              ],
+              [
+                "入口上限",
+                p?.callerLimit != null
+                  ? count(p.callerLimit) + " 次/分"
+                  : "未确认",
+              ],
+              ["熔断采样窗", duration(p?.windowMs)],
+              ["最低样本", count(p?.minimumSamples)],
+              [
+                "错误阈值",
+                p?.errorPercent != null ? p.errorPercent + "%" : "—",
+              ],
+              ["试探等待", duration(p?.resetMs)],
+            ]}
+          />
+        </Group>
+        <Group title="本机上游连接">
+          {data.circuits?.length ? (
+            <ul className="divide-y">
+              {data.circuits.map((c) => (
+                <li key={c.target} className="space-y-1 py-2">
+                  <div className="flex items-center justify-between gap-1">
+                    <code className="text-xs wrap-anywhere">{c.target}</code>
+                    <Status value={c.state} />
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    成功 {count(c.successes)} · 失败 {count(c.failures)} ·
+                    熔断拒绝 {count(c.rejects)}
+                  </p>
+                  {c.lastChange ? (
+                    <p className="text-xs">
+                      状态变更于 {stamp(c.lastChange, true)}
+                    </p>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              尚无可展示的连接样本。
+            </p>
+          )}
+        </Group>
+      </div>
+    </PageToolPanel>
+  );
+}

@@ -19,8 +19,11 @@ import (
 
 // Integration identifies a session-backed, scoped SDK grant with a total budget.
 type Integration struct {
-	ID, Scope uuid.UUID
-	Actor     identity.Principal
+	ApplicationID               uuid.UUID
+	RPMLimit                    int `gorm:"column:rpm_limit"`
+	TrafficClass                string
+	ID, Scope, Project, ModelID uuid.UUID
+	Actor                       identity.Principal
 }
 
 // WithGrant restricts admission to the exact scoped integration grant.
@@ -81,6 +84,7 @@ func ResolveGrant(ctx context.Context, db *gorm.DB, token string) (Integration, 
 	}
 	r := db.WithContext(ctx).Table("ai.integration_grant").
 		Select("id, scope_id, actor").
+		Where("NOT EXISTS (SELECT 1 FROM ai.gateway_consumer c WHERE c.grant_id=integration_grant.id)").
 		Where("token_hash = ? AND NOT revoked AND expires_at > clock_timestamp()", domain.Digest([]byte(token))).
 		Scan(&row)
 	if r.Error != nil {

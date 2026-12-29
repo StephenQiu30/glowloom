@@ -21,6 +21,7 @@ const agentGatewayOrigin = "agent_gateway"
 
 // AgentDispatchPlanInput describes an Agent Runtime Gateway admission request.
 type AgentDispatchPlanInput struct {
+	ProtocolVersion         int
 	Actor                   uuid.UUID
 	Scope                   uuid.UUID
 	Project                 uuid.UUID
@@ -36,25 +37,16 @@ type AgentDispatchPlanInput struct {
 	Stream, Tools, HasMedia bool
 }
 
-// AgentDispatchCandidate carries one active candidate route with its sealed credential.
-type AgentDispatchCandidate struct {
-	Attempt        uuid.UUID
-	Route          domain.Route
-	Concurrency    int32
-	RequestsPerMin int32
-}
+// AgentDispatchCandidate retains the shared Agent and SDK member contract.
+type AgentDispatchCandidate = application.GatewayCandidate
 
-// AgentDispatchPlan is the authorized freeze and candidate channel list returned to Agent.
-type AgentDispatchPlan struct {
-	Model           domain.Model
-	FreezeID        uuid.UUID
-	Candidates      []AgentDispatchCandidate
-	DeadlineMS      int64
-	MaxOutputTokens int64
-}
+// AgentDispatchPlan retains the shared Agent and SDK dispatch contract.
+type AgentDispatchPlan = application.GatewayPlan
 
 // AgentDispatchSettleInput reports an Agent Runtime Gateway terminal execution outcome.
 type AgentDispatchSettleInput struct {
+	PurchaseVersionID                   string
+	RouteID                             string
 	Actor, Project, Run, DispatchID     uuid.UUID
 	CredentialVersion, PurchaseRevision string
 	TotalTokens                         int64
@@ -90,7 +82,7 @@ func (s *Store) ResolveAgentDispatchPlan(ctx context.Context, in AgentDispatchPl
 		(in.Capability != "" && in.Capability != "text") || in.InputBytes < 0 || in.InputBytes > 1<<20 || in.MaxOutputTokens < 0 {
 		return out, domain.ErrInvalid
 	}
-	m, err := AgentTextModel(s.db.WithContext(ctx), in.ModelKey, in.ModelRelease)
+	m, err := agentTextModel(s.db.WithContext(ctx), in.ModelKey, in.ModelRelease, in.ProtocolVersion == 2)
 	if err != nil {
 		return out, err
 	}
@@ -112,6 +104,15 @@ func (s *Store) ResolveAgentDispatchPlan(ctx context.Context, in AgentDispatchPl
 		return out, err
 	}
 	c.TextQuote.UsesTools = in.Tools
+	if in.ProtocolVersion == 2 {
+		if m.Release == nil {
+			return out, domain.ErrUnavailable
+		}
+		return s.reserveGatewayPlan(ctx, c, output)
+	}
+	if in.ProtocolVersion != 0 && in.ProtocolVersion != 1 {
+		return out, domain.ErrInvalid
+	}
 	d, err := s.admitPrepared(ctx, c)
 	if err != nil {
 		return out, err
@@ -127,7 +128,22 @@ func (s *Store) ResolveAgentDispatchPlan(ctx context.Context, in AgentDispatchPl
 // AgentTextModel resolves a pinned release without falling through to a
 // same-name legacy model when the publication has stopped serving.
 func AgentTextModel(tx *gorm.DB, name string, release uuid.UUID) (domain.Model, error) {
+	return agentTextModel(tx, name, release, false)
+}
+
+func agentTextModel(tx *gorm.DB, name string, release uuid.UUID, deferred bool) (domain.Model, error) {
 	m, claimed, err := publishedModel(tx, name)
+	if deferred && claimed && errors.Is(err, domain.ErrUnavailable) {
+		var live struct{ ID uuid.UUID }
+		q := tx.Table("ai.logical_model AS m").Select("m.current_release_id AS id").
+			Where("m.code=? AND m.capability='chat' AND EXISTS (SELECT FROM ai.gateway_policy p WHERE p.release_id=m.current_release_id)", name).Scan(&live)
+		if q.Error != nil {
+			return m, q.Error
+		}
+		if q.RowsAffected == 1 && live.ID != uuid.Nil {
+			m, _, err = loadPlan(tx, live.ID, planPoolPreview)
+		}
+	}
 	if err != nil {
 		return domain.Model{}, err
 	}
@@ -156,6 +172,7 @@ func AgentTextModel(tx *gorm.DB, name string, release uuid.UUID) (domain.Model, 
 // Agent may report late after an RPC timeout. The immutable Go attempt owns
 // the credential, approved counters and purchase rates even after rotation.
 type agentAttempt struct {
+	Lease, Member, Purchase             uuid.UUID
 	Org                                 uuid.UUID
 	Scope, Actor, Project, Run, Attempt uuid.UUID
 	State, AttemptState, InputHash      string
@@ -172,13 +189,16 @@ func (s *Store) originalAgentDispatch(ctx context.Context, in AgentDispatchSettl
 	var row agentAttempt
 	q := s.db.WithContext(ctx).Table("ai.request AS r").
 		Select(`q.org_id AS org, r.scope_id AS scope, r.actor_id AS actor, r.project_id AS project, r.run_id AS run,
+			a.lease_id AS lease, a.execution_release_id AS member, l.purchase_version_id AS purchase,
 			r.input_hash, r.state, r.contract AS model, a.id AS attempt, a.state AS attempt_state, a.contract AS route,
 			a.started_at, COALESCE(a.received_at, clock_timestamp()) AS received_at,
 			a.receipt #>> '{usage,billing_received_at}' AS billing_end,
 			q.input_bound, q.output_limit, q.uses_tools`).
-		Joins("JOIN ai.attempt a ON a.request_id = r.id AND a.number = 1").
+		Joins("JOIN ai.attempt a ON a.request_id = r.id").
+		Joins("LEFT JOIN ai.model_release l ON l.id=a.execution_release_id").
 		Joins("JOIN ai.quote_snapshot q ON q.request_id = r.id").
 		Where("r.id = ? AND r.origin = ?", in.FreezeID, agentGatewayOrigin).
+		Order("a.number DESC").Limit(1).
 		Scan(&row)
 	if q.Error != nil {
 		return d, row, q.Error
@@ -198,26 +218,19 @@ func (s *Store) originalAgentDispatch(ctx context.Context, in AgentDispatchSettl
 		return d, row, domain.ErrForbidden
 	}
 	d.Call.TextQuote.UsesTools = row.UsesTools
-	if in.ChannelID != uuid.Nil && in.ChannelID != d.Route.ID ||
-		in.PurchaseRevision != "" && in.ChannelID != uuid.Nil && in.PurchaseRevision != strconv.FormatInt(d.Route.PurchaseVersion, 10) {
+	if row.Lease != uuid.Nil {
+		if in.ChannelID != d.Route.Supplier || in.RouteID != d.Route.ID.String() ||
+			in.PurchaseVersionID != row.Purchase.String() || in.PurchaseRevision != strconv.FormatInt(d.Route.PurchaseVersion, 10) || in.AttemptID != d.Attempt ||
+			in.CredentialVersion != d.Route.Credential.String()+":"+row.Member.String() {
+			return d, row, domain.ErrConflict
+		}
+	} else if in.ChannelID != uuid.Nil && in.ChannelID != d.Route.ID ||
+		in.PurchaseRevision != "" && in.ChannelID != uuid.Nil && in.PurchaseRevision != strconv.FormatInt(d.Route.PurchaseVersion, 10) ||
+		in.CredentialVersion != "" && in.CredentialVersion != d.Route.Credential.String()+":"+d.Route.KeyID {
 		return d, row, domain.ErrConflict
 	}
-	if in.CredentialVersion != "" && in.CredentialVersion != d.Route.Credential.String()+":"+d.Route.KeyID {
-		// Allow sibling credentials belonging to the same approved channel/route when failover
-		// switches keys within the same pool and pricing terms remain unchanged.
-		credIDStr, keyID, hasColon := strings.Cut(in.CredentialVersion, ":")
-		credID, parseErr := uuid.Parse(credIDStr)
-		if !hasColon || parseErr != nil || credID == uuid.Nil || keyID == "" {
-			return d, row, domain.ErrConflict
-		}
-		var count int64
-		if err := s.db.WithContext(ctx).
-			Table("ai.channel_credential AS c").
-			Joins("JOIN ai.logical_model_route AS r ON r.channel_id = c.channel_id").
-			Where("r.id = ? AND c.id = ? AND c.key_id = ?", d.Route.ID, credID, keyID).
-			Count(&count).Error; err != nil || count != 1 {
-			return d, row, domain.ErrConflict
-		}
+	if d.Call.Model.Release != nil && in.AttemptID != uuid.Nil && in.AttemptID != d.Attempt {
+		return d, row, domain.ErrConflict
 	}
 	return d, row, nil
 }
@@ -237,7 +250,7 @@ func (in AgentDispatchSettleInput) provesNoSend() bool {
 	switch in.ErrorCode {
 	case "no_healthy_channel":
 		return in.ChannelID == uuid.Nil && in.AttemptID == uuid.Nil
-	case "provider_connect_failed", "provider_auth_failed", "provider_quota_exhausted", "provider_rate_limited":
+	case "provider_connect_failed", "provider_auth_failed", "provider_quota_exhausted", "provider_rate_limited", "gateway_deadline_before_send", "gateway_circuit_open":
 		return in.ChannelID != uuid.Nil && in.AttemptID != uuid.Nil
 	case "":
 		return in.DispatchID == uuid.Nil
@@ -255,6 +268,15 @@ func (s *Store) SettleAgentDispatch(ctx context.Context, in AgentDispatchSettleI
 	}
 	if in.Scope == uuid.Nil || in.FreezeID == uuid.Nil {
 		return out, domain.ErrInvalid
+	}
+	if in.Status == "failed_pre_send" && in.ErrorCode == "no_healthy_channel" && in.provesNoSend() {
+		closed, err := s.releaseUnclaimedGrant(ctx, in.FreezeID, &in)
+		if err != nil {
+			return out, err
+		}
+		if closed {
+			return AgentDispatchSettleResult{SettlementStatus: "released", ReceiptID: in.FreezeID}, nil
+		}
 	}
 	d, row, err := s.originalAgentDispatch(ctx, in)
 	if err != nil {

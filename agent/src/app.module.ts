@@ -43,11 +43,12 @@ export interface AppModuleOptions extends TransportModuleOptions {
 @Module({})
 export class AppModule {
   static register(options: AppModuleOptions): DynamicModule {
-    const includeGateway = options.includeGateway ?? true;
-    const useRemoteGateway = Boolean(options.remoteGateway);
-    const mountLocalGatewayModule = includeGateway || !useRemoteGateway;
+    const includeGateway =
+      !options.remoteGateway && (options.includeGateway ?? true);
+    if (!includeGateway && !options.remoteGateway)
+      throw new Error('Remote gateway required for Agent-only role');
 
-    const gatewayModule = mountLocalGatewayModule
+    const gatewayModule = includeGateway
       ? (options.gatewayModule ??
         GatewayModule.register({
           ...(options.gateway ?? {}),

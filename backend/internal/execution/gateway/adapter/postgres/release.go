@@ -26,16 +26,16 @@ type ModelPublication struct {
 
 // PublishTextRelease preserves the text-only administration endpoint.
 func (s *Store) PublishTextRelease(ctx context.Context, in ModelPublication) (uuid.UUID, error) {
-	return s.publishModelRelease(ctx, in, []string{"chat"})
+	return s.publishModelRelease(ctx, in, []string{"chat"}, false)
 }
 
 // PublishModelRelease verifies a complete executable contract before replacing
 // the current pointer. Reviews, routes and prices are never supplied inline.
 func (s *Store) PublishModelRelease(ctx context.Context, in ModelPublication) (uuid.UUID, error) {
-	return s.publishModelRelease(ctx, in, []string{"chat", "image", "video", "audio"})
+	return s.publishModelRelease(ctx, in, []string{"chat", "image", "video", "audio"}, false)
 }
 
-func (s *Store) publishModelRelease(ctx context.Context, in ModelPublication, capabilities []string) (uuid.UUID, error) {
+func (s *Store) publishModelRelease(ctx context.Context, in ModelPublication, capabilities []string, standby bool) (uuid.UUID, error) {
 	if in.ModelID == uuid.Nil || in.VerificationID == uuid.Nil || in.SaleVersionID == uuid.Nil || in.PurchaseVersionID == uuid.Nil {
 		return uuid.Nil, domain.ErrInvalid
 	}
@@ -87,6 +87,10 @@ func (s *Store) publishModelRelease(ctx context.Context, in ModelPublication, ca
 		if q.RowsAffected != 1 {
 			return domain.ErrUnavailable
 		}
+		previous := in.PreviousID
+		if standby {
+			previous = uuid.Nil
+		}
 		if err := tx.Table("ai.model_release").Create(map[string]any{
 			"id":                  id,
 			"model_id":            rel.ModelID,
@@ -98,10 +102,27 @@ func (s *Store) publishModelRelease(ctx context.Context, in ModelPublication, ca
 			"route_id":            rel.RouteID,
 			"credential_id":       rel.CredentialID,
 			"quota_group":         rel.QuotaGroup,
-			"supersedes_id":       nullable(in.PreviousID),
+			"supersedes_id":       nullable(previous),
 			"published_by":        s.actor.ID,
 		}).Error; err != nil {
 			return err
+		}
+		if standby {
+			if in.PreviousID == uuid.Nil {
+				return domain.ErrConflict
+			}
+			member, _, err := loadMemberPlan(tx, in.PreviousID, id, planPublish)
+			if err != nil {
+				return err
+			}
+			var live struct{ ModeSpecID, SaleVersionID uuid.UUID }
+			if err := tx.Table("ai.model_release").Select("mode_spec_id,sale_version_id").Where("id=?", in.PreviousID).Take(&live).Error; err != nil {
+				return err
+			}
+			if member.Release.ModeSpecID != live.ModeSpecID || member.Release.SaleVersionID != live.SaleVersionID {
+				return domain.ErrConflict
+			}
+			return nil
 		}
 		if err := tx.Table("ai.logical_model").Where("id=?", in.ModelID).Updates(map[string]any{
 			"current_release_id": id,
@@ -124,6 +145,10 @@ const (
 	planPreview planUse = iota
 	planPublish
 	planAdmission
+	// Terms are only for deferred, separately authorized executions. The
+	// released credential need not still be eligible for its sale to stand.
+	planPoolPreview
+	planPoolReserve
 )
 
 // PreviewRelease uses the same availability check as admission without
@@ -136,8 +161,18 @@ func PreviewRelease(ctx context.Context, db *gorm.DB, id uuid.UUID) (domain.Mode
 // Publication and admission lock eligibility. Only admission needs ciphertext.
 // The first driver has one verified route per release. Agent owns its lease.
 func loadPlan(tx *gorm.DB, id uuid.UUID, use planUse) (domain.Model, domain.Route, error) {
+	return loadMemberPlan(tx, id, id, use)
+}
+
+// loadMemberPlan checks a reviewed purchase against the active model revision.
+// The caller separately verifies membership and the pinned sale/mode.
+func loadMemberPlan(tx *gorm.DB, active, id uuid.UUID, use planUse) (domain.Model, domain.Route, error) {
 	var m domain.Model
 	var route domain.Route
+	termsOnly := use == planPoolPreview || use == planPoolReserve
+	if termsOnly && active != id {
+		return m, route, domain.ErrInvalid
+	}
 	var row struct {
 		MaxSupplementCredits                                                                                        int64
 		Mode, DriverVersion                                                                                         string
@@ -162,15 +197,15 @@ func loadPlan(tx *gorm.DB, id uuid.UUID, use planUse) (domain.Model, domain.Rout
 	}
 	q := tx.Table("ai.model_release AS l").
 		Select(cols).
-		Joins("JOIN ai.logical_model m ON m.id=l.model_id AND m.current_release_id=l.id AND m.active_revision_id=l.revision_id AND m.enabled AND m.archived_at IS NULL").
+		Joins("JOIN ai.logical_model m ON m.id=l.model_id AND m.current_release_id=? AND m.active_revision_id=l.revision_id AND m.enabled AND m.archived_at IS NULL", active).
 		Joins("JOIN ai.mode_spec s ON s.id=l.mode_spec_id").
 		Joins("LEFT JOIN catalog.text_profile p ON p.upstream_revision_id=s.upstream_revision_id").
 		Joins("JOIN catalog.upstream_revision u ON u.id=s.upstream_revision_id").
 		Joins("JOIN catalog.upstream_model upstream ON upstream.id=u.upstream_model_id").
 		Joins("JOIN ai.route_verification v ON v.id=l.verification_id").
-		Joins("JOIN ai.logical_model_route r ON r.id=l.route_id AND r.revision_id=l.revision_id AND r.enabled AND NOT r.upstream_delisted").
-		Joins("JOIN ai.channel ch ON ch.id=r.channel_id AND ch.id=v.channel_id AND ch.enabled AND ch.deleted_at IS NULL").
-		Joins("JOIN ai.channel_credential c ON c.id=l.credential_id AND c.channel_id=ch.id AND c.state='active'").
+		Joins("JOIN ai.logical_model_route r ON r.id=l.route_id AND r.revision_id=l.revision_id AND (? OR (r.enabled AND NOT r.upstream_delisted))", termsOnly).
+		Joins("JOIN ai.channel ch ON ch.id=r.channel_id AND ch.id=v.channel_id AND (? OR (ch.enabled AND ch.deleted_at IS NULL))", termsOnly).
+		Joins("JOIN ai.channel_credential c ON c.id=l.credential_id AND c.channel_id=ch.id AND (? OR c.state='active')", termsOnly).
 		Where(`l.id=? AND m.capability=s.mode
  AND upstream.base_url=v.base_url AND ch.headers_json='{}' AND ch.base_url=v.base_url
  AND ((s.mode='chat' AND upstream.protocol='openai_chat' AND ch.api_format='openai'
@@ -191,11 +226,11 @@ func loadPlan(tx *gorm.DB, id uuid.UUID, use planUse) (domain.Model, domain.Rout
     AND upstream.protocol='ark_'||s.mode AND NOT upstream.is_alias
     AND u.response_model=v.upstream_id AND ch.api_format='volcengine_ark'))
  AND r.protocol=upstream.protocol AND r.upstream_model_id=upstream.upstream_id AND v.upstream_id=r.upstream_model_id
- AND NOT (ch.retired_models_json @> jsonb_build_array(v.upstream_id))
- AND c.key_fingerprint=v.key_fingerprint AND coalesce(nullif(c.quota_group,''),c.id::text)=v.quota_group
+ AND (? OR (NOT (ch.retired_models_json @> jsonb_build_array(v.upstream_id))
+ AND c.key_fingerprint=v.key_fingerprint AND coalesce(nullif(c.quota_group,''),c.id::text)=v.quota_group))
  AND v.verified_at<=clock_timestamp() AND v.expires_at>? AND (u.retire_at IS NULL OR u.retire_at>?)`,
-			id, domain.OpenAIChatTextV1, domain.DeepSeekChatTextV1, domain.ArkDeepSeekText, until, until)
-	if use != planPreview {
+			id, domain.OpenAIChatTextV1, domain.DeepSeekChatTextV1, domain.ArkDeepSeekText, termsOnly, until, until)
+	if use != planPreview && use != planPoolPreview {
 		q = q.Clauses(clause.Locking{Strength: "SHARE", Table: clause.Table{Name: "m,r,ch,c", Raw: true}})
 	}
 	q = q.Scan(&row)
@@ -233,6 +268,12 @@ func loadPlan(tx *gorm.DB, id uuid.UUID, use planUse) (domain.Model, domain.Rout
 	m.PurchaseCap, err = application.PurchaseBound(m, route.Purchase)
 	if err != nil || m.PurchaseCap <= 0 || m.Validate() != nil {
 		return domain.Model{}, domain.Route{}, domain.ErrUnavailable
+	}
+	if termsOnly {
+		if m.Protocol != "chat" {
+			return domain.Model{}, domain.Route{}, domain.ErrUnavailable
+		}
+		return m, domain.Route{}, nil
 	}
 	return m, route, nil
 }

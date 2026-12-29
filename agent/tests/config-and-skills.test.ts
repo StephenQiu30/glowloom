@@ -22,7 +22,30 @@ describe('config, declarative skills, and prompt fallback', () => {
       GLOWLOOM_AGENT_SKILLS_DIRS: '/opt/agent/skills, /opt/agent/shared',
       GLOWLOOM_AGENT_PIPELINES_DIRS: '/opt/agent/pipelines',
     };
-    const config = loadConfig(env);
+    expect(() => loadConfig(env)).toThrow('separate caller credential');
+    const split = {
+      ...env,
+      GLOWLOOM_AGENT_ROLE: 'agent',
+      GLOWLOOM_AI_GATEWAY_ORIGIN: 'http://ai-gateway:4420',
+    };
+    expect(() => loadConfig(split)).toThrow('separate caller credential');
+    expect(() =>
+      loadConfig({
+        ...split,
+        GLOWLOOM_AI_GATEWAY_AGENT_TOKEN: env.GLOWLOOM_AGENT_SERVICE_TOKEN,
+      }),
+    ).toThrow();
+    expect(
+      loadConfig({...split, GLOWLOOM_AI_GATEWAY_AGENT_TOKEN: 'g'.repeat(32)})
+        .aiGatewayServiceToken,
+    ).toBe('g'.repeat(32));
+    const config = loadConfig({
+      ...env,
+      GLOWLOOM_AI_GATEWAY_ORIGIN: 'http://ai-gateway:4420',
+      GLOWLOOM_AI_GATEWAY_AGENT_TOKEN: 'g'.repeat(32),
+    });
+    expect(config.role).toBe('agent');
+    expect(() => loadConfig({...env, GLOWLOOM_AGENT_ROLE: 'all'})).toThrow();
     expect(config.skillDirectories).toEqual([
       resourceDirectory(BUILTIN_SKILL_DIRECTORY),
       '/opt/agent/skills',
@@ -43,6 +66,8 @@ describe('config, declarative skills, and prompt fallback', () => {
         GLOWLOOM_AGENT_SERVICE_TOKEN: 's'.repeat(32),
         GLOWLOOM_AGENT_BUSINESS_ORIGIN: 'http://backend:18080/',
         GLOWLOOM_AGENT_BUSINESS_TOKEN: 'b'.repeat(32),
+        GLOWLOOM_AI_GATEWAY_ORIGIN: 'http://ai-gateway:4420',
+        GLOWLOOM_AI_GATEWAY_AGENT_TOKEN: 'g'.repeat(32),
         LANGFUSE_BASE_URL: langfuseBaseURL,
       });
 

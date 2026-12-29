@@ -19,6 +19,8 @@ export interface WireIdentity {
 }
 
 export interface WireCandidateChannel {
+  member_release_id?: string;
+  purchase_version_id?: string;
   channel_id: string;
   route_id?: string;
   credential_id?: string;
@@ -26,7 +28,7 @@ export interface WireCandidateChannel {
   protocol: string;
   base_url: string;
   upstream_model_id: string;
-  api_key: string;
+  api_key?: string;
   credential_version: string;
   priority?: number;
   weight?: number;
@@ -42,6 +44,7 @@ export interface WireCandidateChannel {
 }
 
 export interface WireResolveDispatchPlanRequest {
+  protocol_version?: 2;
   identity: WireIdentity;
   dispatch_id: string;
   request_id: string;
@@ -58,6 +61,9 @@ export interface WireResolveDispatchPlanRequest {
 }
 
 export interface WireResolveDispatchPlanResponse {
+  snapshot_hash?: string;
+  strategy?: 'priority' | 'capacity';
+  max_attempts?: number;
   model_release_id: string;
   freeze_id: string;
   candidates: WireCandidateChannel[];
@@ -66,6 +72,27 @@ export interface WireResolveDispatchPlanResponse {
   max_input_tokens?: number;
   embedding_instruction?: string;
   max_output_tokens?: number;
+}
+
+export interface WireAuthorizeAttemptRequest {
+  integration_id?: string;
+  identity: WireIdentity;
+  run_id: string;
+  dispatch_id: string;
+  snapshot_hash: string;
+  member_release_id: string;
+  lease_id: string;
+  attempt_no: number;
+  previous_attempt_id?: string;
+  previous_reason?: string;
+}
+
+export interface WireAuthorizeAttemptResponse {
+  attempt_id: string;
+  credential_version: string;
+  member_release_id: string;
+  api_key: string;
+  valid_for_ms: number;
 }
 
 export interface WireNormalizedUsage {
@@ -79,6 +106,8 @@ export interface WireNormalizedUsage {
 }
 
 export interface WireSettleDispatchRequest {
+  route_id?: string;
+  purchase_version_id?: string;
   identity: WireIdentity;
   dispatch_id: string;
   attempt_id: string;
@@ -193,20 +222,63 @@ interface RawProjectSkillEntry {
 export class BusinessHttpClient {
   private readonly baseUrl: string;
   private readonly controlledFetch: typeof globalThis.fetch;
+  private readonly streamFetch: typeof globalThis.fetch;
 
   constructor(
     businessOrigin: string,
     private readonly businessToken: string,
     private readonly timeoutMs = 10_000,
     fetchImpl?: typeof globalThis.fetch,
+    private readonly audience:
+      'gateway-business' | 'agent-business' = 'agent-business',
   ) {
     this.baseUrl = businessOrigin.replace(/\/+$/, '');
+    this.streamFetch =
+      fetchImpl ??
+      new HttpClientService().createControlledFetch({
+        allowPrivateNetwork: true,
+        timeoutMs: 185000,
+      });
     this.controlledFetch =
       fetchImpl ??
       new HttpClientService().createControlledFetch({
         allowPrivateNetwork: true,
         timeoutMs,
       });
+  }
+
+  // Only fixed control-plane paths are accepted. This call is never retried.
+  // No caller-supplied host, tracing identity or transport headers cross over.
+  async consumerRequest(
+    op: 'authorize' | 'models' | 'chat/completions',
+    token: string,
+    signal: AbortSignal,
+    input?: {body: string; key: string},
+  ): Promise<Response> {
+    if (
+      this.audience !== 'gateway-business' ||
+      (op === 'chat/completions') !== Boolean(input)
+    )
+      throw new Error('Invalid consumer boundary');
+    const headers = buildBusinessHttpHeaders(
+      this.businessToken,
+      input
+        ? {'Content-Type': 'application/json', 'Idempotency-Key': input.key}
+        : undefined,
+    );
+    headers['X-Agent-Audience'] = this.audience;
+    headers['X-Glowloom-Integration'] = token;
+    const fetcher = input ? this.streamFetch : this.controlledFetch;
+    return fetcher(
+      `${this.baseUrl}/internal/agent-business/gateway/v2/consumer/${op}`,
+      {
+        method: input ? 'POST' : 'GET',
+        headers,
+        signal,
+        redirect: 'error',
+        ...(input ? {body: input.body} : {}),
+      },
+    );
   }
 
   async listProjectSkills(
@@ -256,6 +328,16 @@ export class BusinessHttpClient {
     return records;
   }
 
+  async gatewayReady(): Promise<boolean> {
+    const state = await this.requestJson<{
+      ready: boolean;
+      protocol_version: number;
+    }>('GET', '/internal/agent-business/gateway/v2/readiness', undefined, {
+      timeoutMs: 1200,
+    });
+    return state?.ready === true && state.protocol_version === 2;
+  }
+
   async resolveDispatchPlan(
     request: WireResolveDispatchPlanRequest,
   ): Promise<WireResolveDispatchPlanResponse> {
@@ -271,6 +353,23 @@ export class BusinessHttpClient {
         candidates: [],
       }
     );
+  }
+
+  async authorizeAttempt(
+    request: WireAuthorizeAttemptRequest,
+  ): Promise<WireAuthorizeAttemptResponse> {
+    const data = await this.requestJson<WireAuthorizeAttemptResponse>(
+      'POST',
+      '/internal/agent-business/gateway/v2/attempts',
+      request,
+    );
+    if (!data)
+      throw new BusinessHttpError(
+        503,
+        'approval_unavailable',
+        'Missing gateway authorization',
+      );
+    return data;
   }
 
   async settleDispatch(
@@ -328,6 +427,7 @@ export class BusinessHttpClient {
       body !== undefined ? {'Content-Type': 'application/json'} : undefined,
     );
 
+    headers['X-Agent-Audience'] = this.audience;
     const response = await this.controlledFetch(`${this.baseUrl}${path}`, {
       method,
       headers,

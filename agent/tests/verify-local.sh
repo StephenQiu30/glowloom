@@ -95,6 +95,7 @@ CREATE ROLE glowloom_media NOLOGIN;
 CREATE ROLE glowloom_execution NOLOGIN;
 CREATE ROLE glowloom_canvas NOLOGIN;
 CREATE ROLE glowloom_agent LOGIN PASSWORD :'secret';
+CREATE ROLE glowloom_gateway LOGIN PASSWORD :'secret';
 CREATE ROLE canvas_service_runtime LOGIN IN ROLE glowloom_canvas PASSWORD :'secret';
 SQL
 createdb glowloom_ci_seed
@@ -115,13 +116,15 @@ export GLOWLOOM_TEST_SUBJECT_RECOVERY_DB_DSN="$admin/glowloom_subject_validation
 export GLOWLOOM_TEST_AGENT_BUSINESS_DB_DSN="$admin/glowloom_business_test?sslmode=disable"
 export GLOWLOOM_TEST_AGENT_BOUNDARY_DB_DSN="$admin/glowloom_boundary_test?sslmode=disable"
 export GLOWLOOM_AGENT_TEST_DB_DSN="$agent/glowloom_boundary_test?sslmode=disable"
+export GLOWLOOM_TEST_GATEWAY_BOUNDARY_DB_DSN="postgres://glowloom_gateway:$PGPASSWORD@$PGHOST:$PGPORT/glowloom_boundary_test?sslmode=disable"
+export GLOWLOOM_TEST_GATEWAY_DATABASE_URL="postgres://glowloom_gateway:$PGPASSWORD@$PGHOST:$PGPORT/glowloom_ai_rebuild_test?sslmode=disable"
 export GLOWLOOM_TEST_AGENT_SHOT_DB_DSN="$admin/glowloom_agent_shot_ci_test?sslmode=disable"
 export GLOWLOOM_TEST_AGENT_CANVAS_DB_DSN="$admin/glowloom_agent_canvas_test?sslmode=disable"
 export GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN="$agent/glowloom_agent_test?sslmode=disable"
 # Pi conformance and durable replay use per-test partitions in this isolated Agent database.
 export GLOWLOOM_TEST_PI_STORAGE_DB_DSN="$GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN"
 export GLOWLOOM_TEST_APPROVAL_DB_DSN="$agent/glowloom_approval_ci_test?sslmode=disable"
-export GLOWLOOM_TEST_TEXT_AGENT_DATABASE_URL="$agent/glowloom_ai_rebuild_test?sslmode=disable"
+export GLOWLOOM_TEST_GATEWAY_RUNTIME_DB_DSN="postgres://glowloom_gateway:$PGPASSWORD@$PGHOST:$PGPORT/glowloom_agent_test?sslmode=disable"
 export GLOWLOOM_TEST_AI_REBUILD_DSN="$admin/glowloom_ai_rebuild_test?sslmode=disable"
 export GLOWLOOM_TEST_CANVAS_DB_DSN="$admin/glowloom_reference?sslmode=disable"
 export GLOWLOOM_TEST_CANVAS_SERVICE_DB_DSN="postgres://canvas_service_runtime:$PGPASSWORD@$PGHOST:$PGPORT/canvas_service_test?sslmode=disable&options=-c%20role%3Dglowloom_canvas"

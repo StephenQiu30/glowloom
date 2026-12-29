@@ -25,7 +25,9 @@ it("日志与审计共用管理布局，个人分析不会获得管理外壳", (
 });
 
 it("旧 AI 服务入口和账务路径沿用各自的管理导航分组", () => {
-  expect(resolveAdminSection("providers")).toBe("models");
+  expect(resolveAdminSection("providers")).toBe("ai-gateway");
+  expect(resolveAdminSection("models")).toBe("ai-gateway");
+  expect(resolveScreen("/admin/ai-gateway/requests")?.id).toBe("ai-gateway");
   expect(resolveAdminSection("platform/billing")).toBe("platform-billing");
   expect(resolveScreen("/admin/billing/history")?.id).toBe("platform/billing");
   expect(resolveScreen("/admin/billing-other")).toBeUndefined();
@@ -41,6 +43,7 @@ it("管理入口统一要求平台管理员，个人分析和普通创作入口�
     "users",
     "providers",
     "models",
+    "ai-gateway",
     "platform/agent-governance",
   ]);
   expect(requiresPlatformAdmin("platform/logs")).toBe(false);

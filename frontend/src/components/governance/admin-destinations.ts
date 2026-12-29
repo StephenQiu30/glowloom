@@ -26,7 +26,7 @@ function adminDestination(screen: AdminNavigationScreen, icon: LucideIcon) {
 export const adminDestinations = [
   adminDestination("users", Users),
   adminDestination("platform/teams", Building2),
-  adminDestination("models", Cpu),
+  adminDestination("ai-gateway", Cpu),
   adminDestination("platform/billing", Coins),
   adminDestination("platform/notifications", Bell),
   adminDestination("platform/analytics", ChartNoAxesCombined),

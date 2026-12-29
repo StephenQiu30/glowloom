@@ -30,7 +30,7 @@ func composeConfig(t *testing.T, name string) *viper.Viper {
 func TestComposeUsesModularMonolithTopologyWithGRPC(t *testing.T) {
 	v := composeConfig(t, "docker-compose.yml")
 	services := v.GetStringMap("services")
-	for _, expected := range []string{"frontend", "backend", "canvas", "agent", "workspace"} {
+	for _, expected := range []string{"frontend", "backend", "canvas", "agent", "workspace", "ai-gateway"} {
 		if _, ok := services[expected]; !ok {
 			t.Errorf("expected service %q in docker-compose.yml", expected)
 		}
@@ -41,13 +41,25 @@ func TestComposeUsesModularMonolithTopologyWithGRPC(t *testing.T) {
 		}
 	}
 	for key, want := range map[string]string{
-		"services.backend.environment.GLOWLOOM_CANVAS_RUNTIME_URL":       "grpc://canvas:4402",
-		"services.backend.environment.GLOWLOOM_AGENT_ORIGIN":             "http://agent:4401",
-		"services.backend.environment.GLOWLOOM_AGENT_BUSINESS_GRPC_ADDR": "0.0.0.0:4403",
-		"services.agent.environment.GLOWLOOM_AGENT_BUSINESS_ORIGIN":      "http://backend:8080",
+		"services.backend.environment.GLOWLOOM_AI_GATEWAY_CONSUMER_SLOTS":       "${GLOWLOOM_AI_GATEWAY_CONSUMER_SLOTS:-128}",
+		"services.backend.environment.GLOWLOOM_AI_GATEWAY_INTERACTIVE_RESERVED": "${GLOWLOOM_AI_GATEWAY_INTERACTIVE_RESERVED:-16}",
+		"services.backend.environment.GLOWLOOM_AI_GATEWAY_ORIGIN":               "http://ai-gateway:4420",
+		"services.agent.environment.GLOWLOOM_AI_GATEWAY_ORIGIN":                 "http://ai-gateway:4420",
+		"services.agent.environment.GLOWLOOM_AGENT_ROLE":                        "agent",
+		"services.ai-gateway.environment.GLOWLOOM_AGENT_ROLE":                   "gateway",
+		"services.ai-gateway.environment.GLOWLOOM_AI_GATEWAY_BUSINESS_ORIGIN":   "http://backend:8080",
+		"services.backend.environment.GLOWLOOM_CANVAS_RUNTIME_URL":              "grpc://canvas:4402",
+		"services.backend.environment.GLOWLOOM_AGENT_ORIGIN":                    "http://agent:4401",
+		"services.backend.environment.GLOWLOOM_AGENT_BUSINESS_GRPC_ADDR":        "0.0.0.0:4403",
+		"services.agent.environment.GLOWLOOM_AGENT_BUSINESS_ORIGIN":             "http://backend:8080",
 	} {
 		if got := v.GetString(key); got != want {
 			t.Errorf("%s = %q, want %q", key, got, want)
+		}
+	}
+	for _, forbidden := range []string{"services.ai-gateway.ports", "services.ai-gateway.environment.GLOWLOOM_AI_GATEWAY_CONSUMER_SLOTS", "services.ai-gateway.environment.GLOWLOOM_AI_GATEWAY_INTERACTIVE_RESERVED", "services.ai-gateway.environment.GLOWLOOM_AGENT_SERVICE_TOKEN", "services.ai-gateway.environment.GLOWLOOM_AGENT_DB_DSN", "services.agent.environment.GLOWLOOM_AI_GATEWAY_BUSINESS_TOKEN", "services.agent.environment.GLOWLOOM_AI_GATEWAY_SERVICE_TOKEN", "services.backend.environment.GLOWLOOM_AI_GATEWAY_AGENT_TOKEN"} {
+		if v.IsSet(forbidden) {
+			t.Errorf("independent Gateway isolation failed at %s", forbidden)
 		}
 	}
 	if v.IsSet("services.agent.environment.GLOWLOOM_AGENT_BUSINESS_GRPC_ADDR") {

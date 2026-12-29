@@ -1,9 +1,11 @@
 import {Inject, Injectable, Optional} from '@nestjs/common';
 import {lookup} from 'node:dns/promises';
 import {isIP} from 'node:net';
+import {createHash, randomBytes, randomUUID} from 'node:crypto';
 import {
   Agent as UndiciAgent,
   fetch as undiciFetch,
+  upgrade as undiciUpgrade,
   type Dispatcher,
 } from 'undici';
 import type {z} from 'zod';
@@ -336,6 +338,46 @@ export class HttpClientService {
   ) {
     if (fetchImpl === undiciFetch) {
       this.pinnedPublicAgent = createPinnedPublicAgent();
+    }
+  }
+
+  // The only allowed Upgrade is the supplier's zero-frame credential check.
+  // Undici verifies the 101 status and uses the same pinned dispatcher as fetch.
+  async checkSpeechAccess(apiKey: string, signal: AbortSignal) {
+    if (!this.pinnedPublicAgent)
+      throw new OutboundTargetError('Upgrade transport unavailable');
+    const url = new URL(
+      'https://openspeech.bytedance.com/api/v3/tts/bidirection',
+    );
+    await resolvePublicHost(url.hostname);
+    const nonce = randomBytes(16).toString('base64');
+    const {headers, socket} = await undiciUpgrade(url, {
+      dispatcher: this.pinnedPublicAgent,
+      signal,
+      protocol: 'websocket',
+      headers: {
+        'sec-websocket-key': nonce,
+        'sec-websocket-version': '13',
+        'x-api-resource-id': 'seed-tts-2.0',
+        'x-api-connect-id': randomUUID(),
+        'x-api-key': apiKey,
+      },
+    });
+    socket.destroy();
+    // RFC 6455 server handshake echo. Never open a synthesis session.
+    const echo = createHash('sha1')
+      .update(nonce + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11')
+      .digest('base64');
+    if (
+      headers['sec-websocket-accept'] !== echo ||
+      String(headers.upgrade).toLowerCase() !== 'websocket' ||
+      !String(headers.connection)
+        .toLowerCase()
+        .split(',')
+        .map(v => v.trim())
+        .includes('upgrade')
+    ) {
+      throw new Error('Invalid speech handshake');
     }
   }
 

@@ -46,6 +46,8 @@ func (i *Identity) GetProjectID() string {
 
 // GatewayCandidateChannel carries one authorized upstream route + credential candidate.
 type GatewayCandidateChannel struct {
+	PurchaseVersionID   string            `json:"purchase_version_id,omitempty"`
+	MemberReleaseID     string            `json:"member_release_id,omitempty"`
 	ChannelID           string            `json:"channel_id,omitempty"`
 	RouteID             string            `json:"route_id,omitempty"`
 	CredentialID        string            `json:"credential_id,omitempty"`
@@ -150,6 +152,7 @@ func (c *GatewayCandidateChannel) GetQuotaGroupID() string {
 
 // ResolveDispatchPlanRequest asks Go to authorize a run, freeze credits, and return approved candidates.
 type ResolveDispatchPlanRequest struct {
+	ProtocolVersion int       `json:"protocol_version,omitempty"`
 	Identity        *Identity `json:"identity,omitempty"`
 	DispatchID      string    `json:"dispatch_id,omitempty"`
 	RequestID       string    `json:"request_id,omitempty"`
@@ -263,6 +266,9 @@ func (r *ResolveDispatchPlanRequest) GetHasMedia() bool {
 
 // ResolveDispatchPlanResponse returns the frozen hold and approved candidate channel pool.
 type ResolveDispatchPlanResponse struct {
+	SnapshotHash         string                     `json:"snapshot_hash,omitempty"`
+	Strategy             string                     `json:"strategy,omitempty"`
+	MaxAttempts          int                        `json:"max_attempts,omitempty"`
 	ModelReleaseID       string                     `json:"model_release_id"`
 	FreezeID             string                     `json:"freeze_id"`
 	Candidates           []*GatewayCandidateChannel `json:"candidates"`
@@ -271,6 +277,29 @@ type ResolveDispatchPlanResponse struct {
 	MaxInputTokens       int64                      `json:"max_input_tokens,omitempty"`
 	EmbeddingInstruction string                     `json:"embedding_instruction,omitempty"`
 	MaxOutputTokens      int64                      `json:"max_output_tokens,omitempty"`
+}
+
+// AuthorizeAttemptRequest binds one selected member to one live lease.
+type AuthorizeAttemptRequest struct {
+	IntegrationID     string    `json:"integration_id,omitempty"`
+	Identity          *Identity `json:"identity"`
+	RunID             string    `json:"run_id"`
+	DispatchID        string    `json:"dispatch_id"`
+	SnapshotHash      string    `json:"snapshot_hash"`
+	MemberReleaseID   string    `json:"member_release_id"`
+	LeaseID           string    `json:"lease_id"`
+	AttemptNo         int       `json:"attempt_no"`
+	PreviousAttemptID string    `json:"previous_attempt_id,omitempty"`
+	PreviousReason    string    `json:"previous_reason,omitempty"`
+}
+
+// AuthorizeAttemptResponse is ephemeral and must never be persisted or logged.
+type AuthorizeAttemptResponse struct {
+	AttemptID         string `json:"attempt_id"`
+	MemberReleaseID   string `json:"member_release_id"`
+	CredentialVersion string `json:"credential_version"`
+	APIKey            string `json:"api_key"`
+	ValidForMS        int64  `json:"valid_for_ms"`
 }
 
 // GatewayNormalizedUsage carries normalized provider token usage.
@@ -342,6 +371,8 @@ func (u *GatewayNormalizedUsage) GetSource() string {
 
 // SettleDispatchRequest reports a terminal dispatch outcome to Go for idempotent settlement.
 type SettleDispatchRequest struct {
+	PurchaseVersionID string                  `json:"purchase_version_id,omitempty"`
+	RouteID           string                  `json:"route_id,omitempty"`
 	Identity          *Identity               `json:"identity,omitempty"`
 	DispatchID        string                  `json:"dispatch_id,omitempty"`
 	AttemptID         string                  `json:"attempt_id,omitempty"`
@@ -516,6 +547,7 @@ func (c *GatewayToolCall) GetInputJSON() []byte {
 
 // GatewayTextRequest invokes synchronous or streaming text generation on Agent.
 type GatewayTextRequest struct {
+	Approval              *GatewaySDKApproval        `json:"approval,omitempty"`
 	Identity              *Identity                  `json:"identity,omitempty"`
 	RequestID             string                     `json:"request_id,omitempty"`
 	IdempotencyKey        string                     `json:"idempotency_key,omitempty"`
@@ -1097,4 +1129,12 @@ type BuiltinSkill struct {
 	DeliveryCount   uint32   `json:"delivery_count"`
 	DeliveryShape   string   `json:"delivery_shape"`
 	RequiredInput   string   `json:"required_input"`
+}
+
+// GatewaySDKApproval binds a registered non-Agent call to its Go reservation.
+type GatewaySDKApproval struct {
+	IntegrationID string `json:"integration_id"`
+	SnapshotHash  string `json:"snapshot_hash"`
+	Strategy      string `json:"strategy"`
+	MaxAttempts   int    `json:"max_attempts"`
 }

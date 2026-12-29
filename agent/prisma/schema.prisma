@@ -253,6 +253,9 @@ model ContextManifest {
 }
 
 model GatewayDispatch {
+  snapshotHash     String?          @map("snapshot_hash")
+  strategy         String?
+  routingDecision  Json?            @map("routing_decision")
   id               String           @id @db.Uuid
   requestId        String           @map("request_id") @db.Uuid
   scopeId          String           @map("scope_id") @db.Uuid
@@ -278,11 +281,19 @@ model GatewayDispatch {
   attempts         GatewayAttempt[]
 
   @@unique([scopeId, idempotencyKey])
+  @@index([requestId], map: "gateway_dispatch_lookup")
+  @@index([updatedAt(sort: Desc), id(sort: Desc)], map: "gateway_dispatch_recent")
   @@map("gateway_dispatches")
   @@schema("agent")
 }
 
 model GatewayAttempt {
+  firstContentMs    Int?            @map("first_content_ms")
+  routeId           String?         @map("route_id") @db.Uuid
+  credentialId      String?         @map("credential_id") @db.Uuid
+  memberReleaseId   String?         @map("member_release_id") @db.Uuid
+  purchaseVersionId String?         @map("purchase_version_id") @db.Uuid
+  leaseId           String?         @map("lease_id") @db.Uuid
   id                String          @id @db.Uuid
   dispatchId        String          @map("dispatch_id") @db.Uuid
   attemptNo         Int             @map("attempt_no")
@@ -579,5 +590,29 @@ model PiDocumentRevision {
   @@id([partitionKey, documentId, seq])
   @@index([partitionKey, documentId, kind, seq(sort: Desc)], map: "pi_doc_revisions_by_kind")
   @@map("pi_document_revisions")
+  @@schema("agent")
+}
+
+model GatewayIngress {
+  instance          String?   @db.Uuid
+  applicationId     String?   @map("application_id") @db.Uuid
+  effectiveRpm      Int?      @map("effective_rpm")
+  trafficClass      String?   @map("traffic_class")
+  retryAfterSeconds Int?      @map("retry_after_seconds")
+  integrationId     String?   @map("integration_id") @db.Uuid
+  id                String    @id @db.Uuid
+  callerService     String    @map("caller_service")
+  operation         String
+  clientRequestId   String?   @map("client_request_id") @db.Uuid
+  traceId           String?   @map("trace_id")
+  outcome           String
+  httpStatus        Int?      @map("http_status")
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  finishedAt        DateTime? @map("finished_at") @db.Timestamptz(6)
+
+  @@index([applicationId, createdAt(sort: Desc), id], map: "gateway_ingress_app_idx")
+  @@index([clientRequestId, createdAt(sort: Desc)], map: "gateway_ingress_request_idx")
+  @@index([createdAt(sort: Desc), id], map: "gateway_ingress_time_idx")
+  @@map("gateway_ingress")
   @@schema("agent")
 }

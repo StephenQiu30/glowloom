@@ -38,8 +38,8 @@ func TestComposedWorkerVerifiesTLSForSupplierHost(t *testing.T) {
 	server.StartTLS()
 	t.Cleanup(server.Close)
 
-	// Route the verified public IP to the fixture while retaining the production
-	// constructor, certificate validation and HTTP client configuration.
+	// Explicitly inject a test transport. Production constructors must not
+	// recover a local supplier connection when the gateway is absent.
 	original := http.DefaultTransport
 	transport := original.(*http.Transport).Clone()
 	transport.TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
@@ -50,11 +50,7 @@ func TestComposedWorkerVerifiesTLSForSupplierHost(t *testing.T) {
 		}
 		return (&net.Dialer{}).DialContext(ctx, network, server.Listener.Addr().String())
 	}
-	http.DefaultTransport = transport
-	t.Cleanup(func() {
-		http.DefaultTransport = original
-		transport.CloseIdleConnections()
-	})
+	t.Cleanup(transport.CloseIdleConnections)
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
 	keyDER, err := x509.MarshalPKCS8PrivateKey(key)
@@ -62,10 +58,12 @@ func TestComposedWorkerVerifiesTLSForSupplierHost(t *testing.T) {
 	worker, err := aigateway.New(nil, config.Config{CredentialKeyID: "fixture", CredentialPrivateKeyPEM: string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}))})
 	require.NoError(t, err)
 	require.Nil(t, worker.Provider, "a missing Agent endpoint must not install a direct generation provider")
-	client := provider.New(worker.Keys, nil).WithLookup(func(context.Context, string, string) ([]netip.Addr, error) {
+	route := domain.Route{Protocol: "chat", BaseURL: "https://" + host + "/api/v3"}
+	require.ErrorIs(t, provider.New(worker.Keys, nil).VerifyProviderKey(t.Context(), route, "fixture"), domain.ErrUnavailable)
+	client := provider.New(worker.Keys, &http.Client{Transport: transport}).WithLookup(func(context.Context, string, string) ([]netip.Addr, error) {
 		return []netip.Addr{netip.MustParseAddr("8.8.8.8")}, nil
 	})
-	require.NoError(t, client.VerifyProviderKey(t.Context(), domain.Route{Protocol: "chat", BaseURL: "https://" + host + "/api/v3"}, "fixture"))
+	require.NoError(t, client.VerifyProviderKey(t.Context(), route, "fixture"))
 }
 
 func TestNoImplicitGenerationTransport(t *testing.T) {

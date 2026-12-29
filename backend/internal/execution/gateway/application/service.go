@@ -12,8 +12,9 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 )
 
-// Dispatch is issued only after request, hold, route and attempt commit together.
+// Dispatch carries a committed hold. A pool requires a separate, one-time approval before sending.
 type Dispatch struct {
+	Pool     *GatewayPlan
 	OrgID    uuid.UUID
 	PollTask string
 	Call     domain.Call
@@ -74,6 +75,9 @@ func (s *Service) ExecuteDispatch(ctx context.Context, d Dispatch, emit func(jso
 	var receipt domain.Receipt
 	var err error
 	if s.provider == nil {
+		if d.Pool != nil {
+			return d.Pool.Authority.FailApprovedDispatch(ctx, d, ErrNotSent)
+		}
 		return s.store.ReleaseNotSent(ctx, d, nil)
 	}
 	deadline := call.Deadline
@@ -85,6 +89,20 @@ func (s *Service) ExecuteDispatch(ctx context.Context, d Dispatch, emit func(jso
 	receipt, err = s.provider.Send(sendCtx, d, emit)
 	saveCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 	defer stop()
+	if d.Pool != nil {
+		// The executor is the only component allowed to choose an alternate member.
+		// Verify the successful attempt before the receipt transaction, and never
+		// apply a second outer retry to an ambiguous transport failure.
+		if err == nil {
+			d.Attempt, err = uuid.Parse(receipt.AgentAttemptID)
+			if err == nil && (d.Attempt == uuid.Nil || receipt.AgentDispatchID != d.Call.ID.String()) {
+				err = domain.ErrUnknown
+			}
+		}
+		if err != nil {
+			return d.Pool.Authority.FailApprovedDispatch(saveCtx, d, err)
+		}
+	}
 	if errors.Is(err, ErrNotSent) {
 		next, backupErr := s.store.Backup(saveCtx, d)
 		stop()

@@ -210,13 +210,19 @@ describe('AI Runtime Gateway (Design 54)', () => {
     it('balances providers before credentials and does not consume quota when planning', async () => {
       const selector = new RouteSelectorService();
       const channels = ['a1', 'a2', 'b1'].map(id =>
-        makeCandidate({channelId: id, providerId: id[0]!, rpmLimit: 1}),
+        makeCandidate({channelId: id, providerId: id[0]!, rpmLimit: 4}),
       );
       const ids: string[] = [];
-      for (let i = 0; i < 4; i++)
-        ids.push((await selector.selectChannel(channels))!.channelId);
+      for (let i = 0; i < 4; i++) {
+        const preview = await selector.selectChannel(channels);
+        expect(await selector.selectChannel(channels)).toEqual(preview);
+        const lease = await selector.acquireRoute(channels);
+        expect(lease?.candidate).toEqual(preview);
+        ids.push(lease!.candidate.channelId);
+        await lease?.release();
+      }
       expect(ids).toEqual(['a1', 'b1', 'a2', 'b1']);
-      expect(await selector.acquireRoute(channels)).toBeDefined();
+      expect(await selector.acquireRoute(channels)).toBeUndefined();
     });
     it('keeps the local rolling RPM window after release', async () => {
       const selector = new RouteSelectorService();

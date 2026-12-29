@@ -134,8 +134,8 @@ func New(database *gorm.DB, cfg config.Config) (*Runtime, error) {
 	} else if cfg.Env != "" && cfg.Env != "local" {
 		return nil, fmt.Errorf("configure unified gateway keyring: GLOWLOOM_GATEWAY_MASTER_KEYS is required in %s", cfg.Env)
 	}
-	if gwOrigin := cfg.EffectiveAIGatewayOrigin(); gwOrigin != "" {
-		gw, err := runtimeclient.NewGatewayClient(gwOrigin, cfg.EffectiveAIGatewayServiceToken())
+	if gwOrigin := cfg.AIGatewayOrigin; gwOrigin != "" {
+		gw, err := runtimeclient.NewGatewayClient(gwOrigin, cfg.AIGatewayServiceToken)
 		if err != nil {
 			return nil, err
 		}
@@ -154,7 +154,7 @@ func New(database *gorm.DB, cfg config.Config) (*Runtime, error) {
 		r.Keys = keys
 	}
 	if r.AgentGateway != nil {
-		baseProvider := provider.New(r.Keys, nil).WithMediaReferences(r.mediaReferences).WithMediaGateway(r.AgentGateway)
+		baseProvider := provider.New(r.Keys, nil).WithMediaReferences(r.mediaReferences).WithMediaGateway(r.AgentGateway).WithReadGateway(r.AgentGateway)
 		dispatch := NewAgentGatewayProvider(r.AgentGateway, r.Keys, baseProvider)
 		if r.Channels != nil {
 			dispatch.WithChannelKeys(r.Channels)

@@ -12,7 +12,7 @@ import {
 } from '@/modules/gateway/media-dispatch.service.js';
 import {fromWireCandidates} from '@/modules/gateway/gateway-candidates.adapter.js';
 
-const dbURL = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
+const dbURL = process.env.GLOWLOOM_TEST_GATEWAY_RUNTIME_DB_DSN;
 const redisURL = process.env.GLOWLOOM_TEST_GATEWAY_REDIS_URL;
 const check = dbURL && redisURL ? it : it.skip;
 function order(): GatewayMediaRequest {
@@ -91,7 +91,7 @@ check(
   async () => {
     const url = new URL(dbURL!);
     expect(url.hostname).toBe('127.0.0.1');
-    expect(url.username).toBe('glowloom_agent');
+    expect(url.username).toBe('glowloom_gateway');
     expect(url.pathname).toMatch(/_test$/);
     expect(new URL(redisURL!).hostname).toBe('127.0.0.1');
     const bundle = createPrismaDatabaseBundle(dbURL!, 4);

@@ -3,12 +3,17 @@ import {
   Controller,
   Get,
   Post,
+  HttpCode,
   Query,
   UseFilters,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
-import {z} from 'zod';
+import {
+  GatewayOperationService,
+  gatewayReadSchema,
+  type GatewayReadInput,
+} from '@/modules/gateway/gateway-operation.service.js';
 import {AgentHttpExceptionFilter} from '@/common/errors/http-exception.filter.js';
 import {
   AllowBearerOnly,
@@ -18,26 +23,16 @@ import {TraceContextInterceptor} from '@/common/interceptors/trace-context.inter
 import {ZodValidationPipe} from '@/common/pipes/zod-validation.pipe.js';
 import {PiCatalogService} from '@/modules/gateway/pi-catalog.service.js';
 
-const smokeTestSchema = z.object({
-  provider: z.string().default(''),
-  api_format: z.string().default('openai'),
-  protocol: z.string().default('openai_chat'),
-  base_url: z.string().min(1),
-  upstream_model_id: z.string().min(1),
-  api_key: z.string().min(1),
-  headers: z.record(z.string(), z.string()).optional(),
-  allow_private_network: z.boolean().optional(),
-});
-
-type SmokeTestInput = z.infer<typeof smokeTestSchema>;
-
 @Controller('internal/gateway')
 @UseGuards(ServiceAuthGuard)
 @AllowBearerOnly()
 @UseInterceptors(TraceContextInterceptor)
 @UseFilters(AgentHttpExceptionFilter)
 export class PiGatewayInternalController {
-  constructor(private readonly piCatalog: PiCatalogService) {}
+  constructor(
+    private readonly piCatalog: PiCatalogService,
+    private readonly operations: GatewayOperationService,
+  ) {}
 
   @Get('pi-catalog')
   getPiCatalog(@Query('provider') provider?: string) {
@@ -47,10 +42,11 @@ export class PiGatewayInternalController {
     };
   }
 
-  @Post('smoke-test')
-  async smokeTest(
-    @Body(new ZodValidationPipe(smokeTestSchema)) input: SmokeTestInput,
+  @Post('v2/operations')
+  @HttpCode(200)
+  async readOnly(
+    @Body(new ZodValidationPipe(gatewayReadSchema)) input: GatewayReadInput,
   ) {
-    return this.piCatalog.smokeTest(input);
+    return this.operations.read(input);
   }
 }

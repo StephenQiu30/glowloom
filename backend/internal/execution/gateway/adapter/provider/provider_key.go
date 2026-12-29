@@ -17,6 +17,7 @@ import (
 	catalog "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
+	contract "github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
 )
 
 // VerifyProviderKey checks authentication on a provider's official read-only API.
@@ -38,6 +39,12 @@ func (c *Client) checkProviderKey(ctx context.Context, route domain.Route, key s
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
+	if c.reader != nil {
+		return c.readAccount(ctx, endpoint, route.UpstreamModel, key, discover)
+	}
+	if c.injectedTransport == nil {
+		return nil, domain.ErrUnavailable
+	}
 	route.BaseURL = endpoint.BaseURL
 	requestURL := endpoint.BaseURL + endpoint.Path
 	if discover && endpoint.Provider == "anthropic" {
@@ -114,6 +121,74 @@ func (c *Client) checkProviderKey(ctx context.Context, route domain.Route, key s
 			return nil, domain.ErrUnavailable
 		}
 	case "openai", "deepseek", "anthropic", "volcengine_ark":
+	default:
+		return nil, nil
+	}
+	return AccountModelIDs(raw)
+}
+
+// Only the catalogue-owned base and exact non-generating operation are sent.
+// The existing validators decide what the provider actually proved.
+func (c *Client) readAccount(ctx context.Context, endpoint application.KeyEndpoint, model, key string, discover bool) ([]string, error) {
+	kind := "models"
+	success := http.StatusOK
+	switch endpoint.Provider {
+	case "volcengine_speech":
+		kind = "speech_access"
+		success = http.StatusSwitchingProtocols
+	case "volcengine_motion":
+		if model != catalog.VolcengineMotionModel {
+			return nil, domain.ErrProviderKeyCheckUnsupported
+		}
+		kind = "motion_access"
+	case "volcengine_avatar":
+		if model != catalog.VolcengineAvatarModel {
+			return nil, domain.ErrProviderKeyCheckUnsupported
+		}
+		kind = "avatar_access"
+	case "anthropic":
+		kind = "anthropic_access"
+		if discover {
+			kind = "anthropic_models"
+		}
+	case "openrouter":
+		kind = "router_key"
+	case "byteplus":
+		kind = "byteplus_history"
+	case "openai", "deepseek", "volcengine_ark":
+	default:
+		return nil, domain.ErrProviderKeyCheckUnsupported
+	}
+	read := func(op string) ([]byte, error) {
+		reply, err := c.reader.ReadGateway(ctx, contract.GatewayReadRequest{Kind: op, BaseURL: endpoint.BaseURL, APIKey: key})
+		if err != nil {
+			return nil, domain.ErrUnavailable
+		}
+		if err = keyCheckStatus(reply.Status, success); err != nil {
+			return nil, err
+		}
+		return reply.Payload, nil
+	}
+	raw, err := read(kind)
+	if err != nil {
+		return nil, err
+	}
+	if kind == "speech_access" {
+		if discover {
+			return []string{"seed-tts-2.0"}, nil
+		}
+		return nil, nil
+	}
+	if err = readKeyResponse(endpoint.Provider, raw); err != nil || !discover {
+		return nil, err
+	}
+	switch kind {
+	case "router_key":
+		raw, err = read("router_models")
+		if err != nil {
+			return nil, err
+		}
+	case "models", "anthropic_models":
 	default:
 		return nil, nil
 	}

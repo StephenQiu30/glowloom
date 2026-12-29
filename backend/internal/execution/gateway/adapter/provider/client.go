@@ -22,6 +22,7 @@ import (
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
+	contract "github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpclient"
 )
 
@@ -38,6 +39,7 @@ type Client struct {
 	lookup            func(context.Context, string, string) ([]netip.Addr, error)
 	mediaReferences   MediaReferences
 	mediaGateway      MediaGateway
+	reader            contract.GatewayReader
 }
 
 // New copies the HTTP settings and enforces bounded requests without redirects.
@@ -52,6 +54,13 @@ func New(keys Keys, client *http.Client) *Client {
 		out.injectedTransport = client.Transport
 	}
 	return out
+}
+
+// WithReadGateway installs the read-only transport for account and billing lookups.
+func (c *Client) WithReadGateway(g contract.GatewayReader) *Client {
+	configured := *c
+	configured.reader = g
+	return &configured
 }
 
 func public(a netip.Addr) bool {
@@ -89,6 +98,9 @@ type fenced struct {
 }
 
 func (f fenced) Do(r *http.Request) (*http.Response, error) {
+	if f.client.injectedTransport == nil {
+		return nil, application.ErrNotSent
+	}
 	base, err := url.Parse(f.route.BaseURL)
 	if err != nil || base.Scheme != "https" || base.Host == "" || r.URL.Scheme != "https" || r.URL.User != nil || r.URL.Opaque != "" || r.URL.Fragment != "" {
 		return nil, application.ErrNotSent

@@ -14,7 +14,9 @@ GLOWLOOM_TEST_AI_REBUILD_DSN='host=/tmp dbname=glowloom_ai_rebuild_20261117 sslm
 
 视频计费专项可追加 `-run 'TestVideoToken'`。测试走真实创作报价、确认、任务轮询、可播放 MP4 归档和 PostgreSQL 积分账本。方舟 HTTP 响应和对象读写使用隔离夹具，覆盖预计积分、确认上限、交付后结算、实际用量超限、缺用量后原单对账及明确失败释放。
 
-MVP 保持现有 Go 业务进程及 Execution worker 的共享业务事务装配，网关 HTTP 接入由应用代理到 Execution。资金路径不经过 Kafka credit 消费者。测试额外验证 `glowloom_app` 当前业务角色的完整准入/结算权限；独立 owner 角色的跨服务授权协议不在本轮部署范围，不能将本轮验证当作微服务完全隔离验收。
+Go Execution 负责授权、预算、签发执行许可和结算，独立 Nest 网关持有供应商连接并写入请求与尝试事实。网关和 Agent 使用各自的数据库账号。Go 与 Agent 都走独立网关，授权应用通过 `/v1/models`、`/v1/chat/completions` 访问网关。管理台直接保存当前路由和限额，试算可选。重复保存不产生历史配置，既有请求仍能查看当次选择、实际响应模型和费用。
+
+管理员须先按 [00-bootstrap.sql](../../db/schema/00-bootstrap.sql) 建好业务角色、`glowloom_agent` 和 `glowloom_gateway LOGIN NOSUPERUSER`，再加载空库结构和种子数据。网关账号不能加入业务角色或 Agent 角色。测试角色、独立库及 Redis 的完整准备步骤可参考 [verify-local.sh](../../../agent/tests/verify-local.sh)。
 
 ## 已发布文本、Pi 和媒体的跨进程验证
 
@@ -23,17 +25,21 @@ MVP 保持现有 Go 业务进程及 Execution worker 的共享业务事务装配
 | 变量 | 取值 |
 | --- | --- |
 | `GLOWLOOM_TEST_AI_REBUILD_DSN` | 只指向隔离测试库。测试使用建库角色写入合成审核资料，并通过 `SET ROLE` 验证 `glowloom_app` 权限 |
-| `GLOWLOOM_TEST_TEXT_AGENT_DATABASE_URL` | 同一库的 PostgreSQL URL，主机为 `127.0.0.1`，用户名为 `glowloom_agent`。未配置时跨进程用例跳过 |
+| `GLOWLOOM_TEST_GATEWAY_DATABASE_URL` | 与 `GLOWLOOM_TEST_AI_REBUILD_DSN` 同库的 PostgreSQL URL，主机为 `127.0.0.1`，用户名为 `glowloom_gateway`。未配置时跨进程用例跳过 |
+| `GLOWLOOM_TEST_GATEWAY_RUNTIME_DB_DSN` | Agent 测试库对应的 `glowloom_gateway` 连接，用于网关分派和存储测试 |
+| `GLOWLOOM_TEST_GATEWAY_BOUNDARY_DB_DSN` | Go 与 Agent 边界测试库对应的 `glowloom_gateway` 连接，需与该组的业务连接指向同一隔离库 |
 | `GLOWLOOM_TEST_GATEWAY_REDIS_URL` | 独立 Redis 的 URL，主机为 `127.0.0.1`。启用跨进程用例后必须提供 |
 
 ```sh
-(cd agent && pnpm exec tsc -p tsconfig.build.json)
-(cd backend && go test -race -count=1 -v ./tests/aigateway -run '^Test(TextRelease|PiRelease|PiDispatch|MediaRelease|ReleasedSeedance|ReleasedSeedream|ReleasedMediaReceipt|Capture)')
+(cd agent && pnpm build)
+(cd backend && go test -race -count=1 -v ./tests/aigateway -run '^Test(Gateway|TextRelease|PiRelease|PiDispatch|MediaRelease|ReleasedSeedance|ReleasedSeedream|ReleasedMediaReceipt|Capture)')
 ```
 
-`TestTextReleaseCrossProcess` 启动临时 NestJS gRPC 服务。Go 以正式授权、冻结、派发、回执、结算和后台确认流程执行普通与流式各一单。真实 SDK 在测试进程内只允许将预期的官方 URL 改送本机 HTTP 夹具。每单重放一次，上游共收到两次请求。随后耗尽共享分钟限额，两笔被拒绝的请求均全额解冻，上游调用次数不变。缺失或矛盾的用量、调价、并发、撤权和三处写失败由同组用例覆盖。
+`TestTextReleaseCrossProcess` 启动临时独立 NestJS 网关，通过 HTTP 和 SSE 联调。Go 以正式授权、冻结、派发、回执、结算和后台确认流程执行普通与流式各一单。真实 SDK 在测试进程内只允许将预期的官方 URL 改送本机 HTTP 夹具。每单重放一次，上游共收到两次请求。随后耗尽共享分钟限额，两笔被拒绝的请求均全额解冻，上游调用次数不变。缺失或矛盾的用量、调价、并发、撤权和三处写失败由同组用例覆盖。
 
 `TestPiReleaseCrossProcess` 从 Pi 进入 `ResolveDispatchPlan`，普通、流式、带工具调用及带模拟工具结果的四步均经 Go 独立准入。每步预占 7、核销 2、释放 5。网关回报后模拟确认丢失并补报，验证单次采购和结算。`TestMediaReleaseCrossProcess` 经创作入口和 `GenerateMedia` 验证图片与视频。视频受理后丢失 RPC 响应只允许 `GetMediaTask` 查询原派发，之后沿原任务轮询。单项审批用 `TestMediaReleaseSingleApprovalRequiresOriginalCap` 核对原报价和展示明细。媒体用例中的 `agent-batch` 从 Agent 报价和批准进入两笔视频，核对预占、逐项授权上限、余额不足后的补扣、事务回滚和并发核销。归档使用 FFmpeg、ffprobe 和隔离对象读写。用量由模拟 HTTP 提供，覆盖少用释放、授权内补扣、预算不足、超限与失败采购。另用 `TestMediaReleaseCrossProcessSendEvidence` 验证发送前拒绝和发送后未知的不同资金结果。
+
+`TestGatewayConsumerCrossProcess` 联通本地 SDK 调用方、网关和 Go，使用本机上游夹具。`TestGatewayConsumerReservedCapacity` 验证批量流量不能用掉交互预留名额。用例中的限流依赖隔离 Redis，断路器和并发名额按进程生效。
 
 跨进程用例的 `checkLedger` 从数据库独立复核资金和计价。先按请求核对 `ai.money_event` 的预占、补扣、实扣和释放，再按原版本将采购与销售的原币明细分别汇总并折算为人民币微元。原回执标明采购待核时，按请求号和尝试号读取后续对账凭证。只有已核销的销售金额才与用户扣款比较，超出授权的金额单独核对。
 

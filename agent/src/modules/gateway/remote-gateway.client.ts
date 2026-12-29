@@ -223,7 +223,7 @@ export class RemoteGatewayClient implements GatewayOrchestratorLike {
     this.baseUrl = options.origin.replace(/\/+$/, '');
     this.authHeaders = {
       authorization: `Bearer ${options.serviceToken}`,
-      'x-agent-audience': 'agent',
+      'x-agent-audience': 'ai-gateway',
       'content-type': 'application/json',
     };
   }
@@ -511,10 +511,14 @@ export class RemoteGatewayClient implements GatewayOrchestratorLike {
       return undefined;
     };
 
+    let finished = false;
     try {
       while (true) {
         const {done, value} = await reader.read();
-        if (done) break;
+        if (done) {
+          finished = true;
+          break;
+        }
         buffer += decoder.decode(value, {stream: true});
         let newlineIdx = buffer.indexOf('\n');
         while (newlineIdx !== -1) {
@@ -531,6 +535,7 @@ export class RemoteGatewayClient implements GatewayOrchestratorLike {
         if (frame) yield frame;
       }
     } finally {
+      if (!finished) await reader.cancel().catch(() => undefined);
       reader.releaseLock();
     }
   }

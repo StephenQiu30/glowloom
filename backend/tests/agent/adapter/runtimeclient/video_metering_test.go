@@ -19,7 +19,7 @@ func TestNewVideoTokenMeterHTTP(t *testing.T) {
 		if r.URL.Path != "/internal/gateway/video/estimate-tokens" {
 			t.Fatalf("unexpected path %s", r.URL.Path)
 		}
-		if r.Header.Get("Authorization") != "Bearer "+token || r.Header.Get("X-Agent-Audience") != "agent" {
+		if r.Header.Get("Authorization") != "Bearer "+token || r.Header.Get("X-Agent-Audience") != "ai-gateway" {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}

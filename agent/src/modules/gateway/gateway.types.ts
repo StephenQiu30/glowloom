@@ -46,6 +46,9 @@ export interface GatewayDispatchIdentity {
 }
 
 export interface GatewayCandidateChannel {
+  memberReleaseId?: string;
+  purchaseVersionId?: string;
+  leaseId?: string;
   channelId: string;
   routeId?: string;
   credentialId?: string;
@@ -70,6 +73,12 @@ export interface GatewayCandidateChannel {
 }
 
 export interface GatewayDispatchPlan {
+  grant?: {
+    integrationId?: string;
+    snapshotHash: string;
+    strategy: 'priority' | 'capacity';
+    maxAttempts: number;
+  };
   modelReleaseId: string;
   freezeId: string;
   candidates: readonly GatewayCandidateChannel[];
@@ -226,6 +235,8 @@ export type RouteFailureCategory =
   | 'cancelled';
 
 export interface GatewayDispatchSettlementInput {
+  routeId?: string;
+  purchaseVersionId?: string;
   identity: GatewayDispatchIdentity;
   dispatchId: string;
   attemptId: string;
@@ -242,6 +253,22 @@ export interface GatewayDispatchSettlementInput {
 }
 
 export interface GatewayBusinessBridge {
+  authorizeAttempt?(input: {
+    identity: GatewayDispatchIdentity;
+    dispatchId: string;
+    memberReleaseId: string;
+    leaseId: string;
+    integrationId?: string;
+    snapshotHash: string;
+    attemptNo: number;
+    previous?: {attemptId: string; reason: string};
+  }): Promise<{
+    attemptId: string;
+    credentialVersion: string;
+    memberReleaseId: string;
+    apiKey: string;
+    validForMs: number;
+  }>;
   resolveDispatchPlan(input: {
     identity: GatewayDispatchIdentity;
     dispatchId: string;

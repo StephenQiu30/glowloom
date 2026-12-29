@@ -120,6 +120,10 @@ function replay(
     status,
     attemptId: attempt.id,
     channelId: attempt.channelId,
+    ...(attempt.routeId ? {routeId: attempt.routeId} : {}),
+    ...(attempt.purchaseVersionId
+      ? {purchaseVersionId: attempt.purchaseVersionId}
+      : {}),
     credentialVersion: attempt.credentialVersion,
     purchaseRevision: attempt.purchaseRevision.toString(),
     ...(attempt.providerRequestId

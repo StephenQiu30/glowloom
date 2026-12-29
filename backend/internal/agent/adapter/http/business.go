@@ -3,7 +3,6 @@ package http
 
 import (
 	"context"
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"strconv"
@@ -22,6 +21,7 @@ import (
 type BusinessHandler struct {
 	concurrent        chan struct{}
 	gatewayConcurrent chan struct{}
+	gatewayToken      string
 	store             app.BusinessStore
 	capabilities      app.Capabilities
 	token             string
@@ -113,9 +113,9 @@ func (h *BusinessHandler) Register(router *gin.Engine) {
 	if h.gatewayConcurrent == nil {
 		h.gatewayConcurrent = make(chan struct{}, 256)
 	}
-	authAndLimit := func(slots chan struct{}) gin.HandlerFunc {
+	authAndLimit := func(slots chan struct{}, token, audience string) gin.HandlerFunc {
 		return func(c *gin.Context) {
-			if len(h.token) < 32 || subtle.ConstantTimeCompare([]byte(c.GetHeader("Authorization")), []byte("Bearer "+h.token)) != 1 || c.GetHeader("X-Agent-Audience") != "agent-business" {
+			if !httpapi.ServiceIdentity(c, token, audience) {
 				c.AbortWithStatusJSON(401, gin.H{"code": "service_identity_required"})
 				return
 			}
@@ -129,10 +129,17 @@ func (h *BusinessHandler) Register(router *gin.Engine) {
 			}
 		}
 	}
-	gw := router.Group("/internal/agent-business", authAndLimit(h.gatewayConcurrent))
+	// Without a dedicated credential, the gateway bridge stays closed.
+	token := h.gatewayToken
+	if token == h.token {
+		token = ""
+	}
+	gw := router.Group("/internal/agent-business", authAndLimit(h.gatewayConcurrent, token, "gateway-business"))
 	h.registerGatewayBusiness(gw)
 
-	g := router.Group("/internal/agent-business", authAndLimit(h.concurrent))
+	g := router.Group("/internal/agent-business", authAndLimit(h.concurrent, h.token, "agent-business"))
+	g.GET("/catalog/skills", h.listCatalogSkills)
+	g.POST("/direct-creations", h.executeDirectCreation)
 	h.registerInputSources(g)
 	g.POST("/grants", h.registerGrant)
 	g.POST("/grants/validate", h.validateGrant)

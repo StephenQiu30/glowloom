@@ -17,7 +17,7 @@ description: Glowloom 的工程工具链、运行约定、数据契约与质量�
 
 新增实现先查标准库、框架原语和仓库已有实现。请求标识、通用错误响应、公共协议校验复用 `backend/internal/platform/httpapi`，请求级横切行为由中间件处理，接口参数和业务规则由所属模块维护。前端复用现有请求层、状态工具和 shadcn 组件。已有实现覆盖不了合同且复用收益明确时，选用职责明确、持续维护的依赖，核对版本、许可证和维护状态。内部复用放在最小共同拥有者下，以职责命名。
 
-Agent 创作与运行架构见[设计48](content/02-Agent运行时/design/01-Pi架构与技术选型设计.md#agent-stack-contract)，运行网关与 Prisma 数据层见[设计54](content/02-Agent运行时/design/02-AI运行时网关与Prisma数据层设计.md)。
+Agent 创作与运行架构见[设计48](content/02-Agent运行时/design/01-Pi架构与技术选型设计.md#agent-stack-contract)，独立模型服务见[网关边界](content/01-AI网关/design/02-独立AI网关与号池调度架构设计.md#gw-ownership)和[本地验证](../backend/tests/aigateway/README.md)，早期运行网关与 Prisma 数据层见[设计54](content/02-Agent运行时/design/02-AI运行时网关与Prisma数据层设计.md)。
 
 `canvas/` 维护私有包 `@glowloom/canvas` 和 Node.js 协作服务。浏览器从包根入口使用通用编辑器、React 组件、同步和历史能力。共享 Yjs 文档内核独立于 React 和业务页面。Hocuspocus 负责实时连接与同步，Node.js 通过私有 gRPC 提供候选计算，Go 负责鉴权、持久化和接受回执。正式画布的业务投影、媒体上传、生成输入、导演和时间线编辑归 `frontend/src/components/canvas/` 与 `frontend/src/components/canvas-editor/`。
 
@@ -25,7 +25,7 @@ Go 入口为 `backend/cmd/glowloom`。Backend 和独立 Canvas 分别使用 `--r
 
 Go 业务代码收敛于 `backend/internal/`（按业务域组织 `identity`、`creation`、`media`、`execution` 及专用子包 `datacenter`、`agent`、`skill`、`analytics`、`observability`、`audit`、`infra`、`platform`、`app`、`gen`），保留根 `backend/go.mod`/`go.sum`、`backend/cmd/glowloom`、`backend/api/proto`、`backend/db` 与 `backend/tests`。已有业务分层保持 `adapter → application → domain`：`domain` 只含规则，`application` 编排用例，`adapter/<技术>` 对接协议、数据库或外部系统；领域与应用不依赖 Gin、GORM，跨模块事实由消费方定义小接口，不使用 `util`、`common` 等无职责通用包。
 
-`backend/internal/platform/` 的职责为 Go 配置、日志及 PostgreSQL、Redis、Kafka、对象存储连接。Agent 独立拥有 Pi 执行循环、gRPC/健康探针与受限 PostgreSQL 运行存储；双方不共享业务数据库模型。配置只接受当前 `GLOWLOOM_*`，不保留旧键回退。实际凭据、数据库角色与既有资源使用现有部署配置；新增受限角色/schema 由部署管理员按完整结构定义提供，应用启动不建表。
+`backend/internal/platform/` 的职责为 Go 配置、日志及 PostgreSQL、Redis、Kafka、对象存储连接。Agent 负责 Pi 执行循环和会话存储。独立网关以 `GLOWLOOM_AGENT_ROLE=gateway` 运行，与 Agent 分开配置 HTTP、健康检查、服务凭据和 PostgreSQL 受限账号。Go 负责业务授权与原账。配置只接受当前 `GLOWLOOM_*`，不保留旧键回退。实际凭据、数据库角色与既有资源使用现有部署配置；新增受限角色/schema 由部署管理员按完整结构定义提供，应用启动不建表。
 
 前端复用组件按 feature 放在 `frontend/src/components/<feature>/`；`components/ui/` 只保留有消费者的 shadcn/Radix 基础组件。当前跨页面复用内容按实际业务职责归属维护，直接导入具体文件，不使用产品拼音目录或统一导出层。
 

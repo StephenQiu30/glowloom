@@ -236,6 +236,14 @@ declare namespace API {
     sid: string;
   };
 
+  type ApplicationLimits = {
+    actor_id?: string;
+    application_id?: string;
+    rpm_limit?: number;
+    traffic_class?: string;
+    updated_at?: string;
+  };
+
   type AppliedReceipt = {
     authorization_revision?: number;
     decision_id?: string;
@@ -1252,6 +1260,12 @@ declare namespace API {
     id: string;
   };
 
+  type ConfigureProtection = {
+    application_id?: string;
+    rpm_limit?: number;
+    traffic_class?: string;
+  };
+
   type ConfirmationPage = {
     items?: ConfirmationSummary[];
     next_revision?: number;
@@ -1318,6 +1332,18 @@ declare namespace API {
   type confirmScriptEpisodeSplitParams = {
     /** 项目UUID */
     pid: string;
+  };
+
+  type ConsumerCapacity = {
+    reserved?: number;
+    total?: number;
+  };
+
+  type ConsumerProtection = {
+    available?: boolean;
+    caller_limit?: number;
+    capacity?: ConsumerCapacity;
+    impact?: ProtectionImpact;
   };
 
   type ConsumptionCell = {
@@ -3358,6 +3384,32 @@ declare namespace API {
     weight?: number;
   };
 
+  type GatewayArrival = {
+    applicationId?: string;
+    callerService?: string;
+    clientRequestId?: string;
+    createdAt?: string;
+    effectiveRpm?: number;
+    finishedAt?: string;
+    httpStatus?: number;
+    id?: string;
+    instance?: string;
+    integrationId?: string;
+    operation?: string;
+    outcome?: string;
+    retryAfterSeconds?: number;
+    traceId?: string;
+    trafficClass?: string;
+  };
+
+  type GatewayArrivalCount = {
+    callerService?: string;
+    count?: number;
+    httpStatus?: number;
+    operation?: string;
+    outcome?: string;
+  };
+
   type GatewayBatchDeleteRequest = {
     ids?: string[];
   };
@@ -3378,6 +3430,99 @@ declare namespace API {
     channels?: Channel[];
   };
 
+  type GatewayCircuitState = {
+    failures?: number;
+    fires?: number;
+    lastChange?: string;
+    rejects?: number;
+    state?: string;
+    successes?: number;
+    target?: string;
+  };
+
+  type GatewayConsumer = {
+    actor_id?: string;
+    application_id?: string;
+    budget?: number;
+    created_at?: string;
+    expires_at?: string;
+    grant_id?: string;
+    held?: number;
+    model_code?: string;
+    model_id?: string;
+    name?: string;
+    project_id?: string;
+    rpm_limit?: number;
+    scope_id?: string;
+    spent?: number;
+    state?: string;
+    traffic_class?: string;
+  };
+
+  type GatewayDecision = {
+    attemptNo?: number;
+    entries?: GatewayRouteEntry[];
+    instance?: string;
+    observedAt?: string;
+    order?: string[];
+  };
+
+  type GatewayDependencyCheck = {
+    dependency?: string;
+    durationMs?: number;
+    ok?: boolean;
+  };
+
+  type GatewayDirectory = {
+    members?: GatewayMember[];
+    options?: GatewayReviewedOption[];
+    reviewed?: GatewayReviewedMember[];
+    service?: GatewayService;
+  };
+
+  type GatewayDispatchObservation = {
+    attempts?: GatewayObservedAttempt[];
+    completedAt?: string;
+    createdAt?: string;
+    decisions?: GatewayDecision[];
+    freezeId?: string;
+    id?: string;
+    protocol?: string;
+    requestId?: string;
+    settlementStatus?: string;
+    status?: string;
+    strategy?: string;
+    updatedAt?: string;
+  };
+
+  type GatewayEgress = {
+    attempt_no?: number;
+    cached_tokens?: number;
+    channel_id?: string;
+    channel_name?: string;
+    connector?: string;
+    credential_id?: string;
+    delivery_failed?: boolean;
+    failure_code?: string;
+    finished_at?: string;
+    id?: string;
+    input_tokens?: number;
+    member_release_id?: string;
+    output_tokens?: number;
+    proof_kind?: string;
+    protocol?: string;
+    purchase_estimated?: boolean;
+    purchase_micros?: number;
+    purchase_version_id?: string;
+    request_id?: string;
+    response_model?: string;
+    route_id?: string;
+    started_at?: string;
+    state?: string;
+    target_model?: string;
+    ttft_ms?: number;
+  };
+
   type GatewayFetchModelsRequest = {
     access_key_id?: string;
     allow_private_network?: boolean;
@@ -3390,8 +3535,36 @@ declare namespace API {
     secret_key?: string;
   };
 
+  type GatewayInspection = {
+    circuits?: GatewayCircuitState[];
+    counts?: GatewayArrivalCount[];
+    dispatches?: GatewayDispatchObservation[];
+    instance?: string;
+    journalAvailable?: boolean;
+    observedAt?: string;
+    pending?: number;
+    protection?: GatewayProtection;
+    readiness?: GatewayReadiness;
+    recent?: GatewayArrival[];
+    since?: string;
+  };
+
   type GatewayLogicalModelsResponse = {
     models?: LogicalModel[];
+  };
+
+  type GatewayMember = {
+    member_id?: string;
+    preference?: number;
+    priority?: number;
+  };
+
+  type GatewayMemberReview = {
+    actor_id?: string;
+    member_id?: string;
+    operation_key?: string;
+    reason?: string;
+    reviewed_at?: string;
   };
 
   type GatewayModelPage = {
@@ -3399,6 +3572,26 @@ declare namespace API {
     page?: number;
     page_size?: number;
     total?: number;
+  };
+
+  type GatewayObservedAttempt = {
+    attemptNo?: number;
+    finishedAt?: string;
+    firstContentMs?: number;
+    id?: string;
+    memberReleaseId?: string;
+    routeId?: string;
+    startedAt?: string;
+    status?: string;
+    upstreamModelId?: string;
+  };
+
+  type GatewayPolicy = {
+    actor_id?: string;
+    max_attempts?: number;
+    model_id?: string;
+    strategy?: string;
+    updated_at?: string;
   };
 
   type GatewayPresetsResponse = {
@@ -3413,6 +3606,17 @@ declare namespace API {
     preview?: string;
     status_code?: number;
     ttft_ms?: number;
+  };
+
+  type GatewayProtection = {
+    breakerVersion?: string;
+    callerLimit?: number;
+    errorPercent?: number;
+    limiterVersion?: string;
+    minimumSamples?: number;
+    probeVersion?: string;
+    resetMs?: number;
+    windowMs?: number;
   };
 
   type GatewayQuickConnectRequest = {
@@ -3461,8 +3665,145 @@ declare namespace API {
     sale_micros?: number;
   };
 
+  type GatewayReadiness = {
+    checkedAt?: string;
+    checks?: GatewayDependencyCheck[];
+    failed?: string[];
+    ready?: boolean;
+    validUntil?: string;
+  };
+
   type GatewayRequestLogsResponse = {
     requests?: RequestLogRecord[];
+  };
+
+  type GatewayReviewedMember = {
+    channel_id?: string;
+    channel_name?: string;
+    credential_id?: string;
+    credential_name?: string;
+    eligible?: boolean;
+    expires_at?: string;
+    max_concurrency?: number;
+    member_id?: string;
+    route_id?: string;
+    rpm_limit?: number;
+    upstream_id?: string;
+    verified_at?: string;
+  };
+
+  type GatewayReviewedOption = {
+    channel_id?: string;
+    channel_name?: string;
+    credential_id?: string;
+    credential_name?: string;
+    expires_at?: string;
+    max_concurrency?: number;
+    route_id?: string;
+    rpm_limit?: number;
+    upstream_id?: string;
+  };
+
+  type GatewayRouteEntry = {
+    binding?: string;
+    capacity?: number;
+    freeSlots?: number;
+    group?: string;
+    member?: string;
+    priority?: number;
+    remainingRequests?: number;
+    share?: number;
+    status?: string;
+  };
+
+  type GatewayService = {
+    active?: number;
+    active_grants?: number;
+    available_priority?: number;
+    capability?: string;
+    code?: string;
+    configured?: boolean;
+    driver?: string;
+    earliest_expiry?: string;
+    eligible_members?: number;
+    enabled?: boolean;
+    last_request?: string;
+    latest_verification?: string;
+    max_attempts?: number;
+    members?: number;
+    model_id?: string;
+    name?: string;
+    preferred_priority?: number;
+    primary_member_id?: string;
+    recent_requests?: number;
+    rpm?: number;
+    sample_at?: string;
+    sample_failure?: string;
+    sample_fresh?: boolean;
+    sample_request?: string;
+    sample_result?: string;
+    sampled_at?: string;
+    settled?: number;
+    slots?: number;
+    strategy?: string;
+    uncertain?: number;
+  };
+
+  type GatewaySettings = {
+    max_attempts?: number;
+    members?: GatewayMember[];
+    model_id?: string;
+    strategy?: string;
+  };
+
+  type GatewayTrafficPage = {
+    has_more?: boolean;
+    items?: GatewayTrafficRow[];
+    summary?: GatewayTrafficSummary;
+  };
+
+  type GatewayTrafficRow = {
+    actor_id?: string;
+    attempts?: GatewayEgress[];
+    capability?: string;
+    charged_credits?: number;
+    consumer_name?: string;
+    created_at?: string;
+    grant_id?: string;
+    hold_closed?: boolean;
+    id?: string;
+    model_code?: string;
+    model_id?: string;
+    origin?: string;
+    project_id?: string;
+    protocol?: string;
+    release_id?: string;
+    released_credits?: number;
+    reserved_credits?: number;
+    run_id?: string;
+    sale_micros?: number;
+    scope_id?: string;
+    source?: string;
+    state?: string;
+    strategy?: string;
+    stream?: boolean;
+    updated_at?: string;
+  };
+
+  type GatewayTrafficSummary = {
+    avg_ms?: number;
+    charged_credits?: number;
+    failed?: number;
+    provisional?: number;
+    purchase_micros?: number;
+    released?: number;
+    requests?: number;
+    rerouted?: number;
+    sale_micros?: number;
+    settled?: number;
+    since?: string;
+    uncertain?: number;
+    until?: string;
   };
 
   type GatewayUpdateCredentialRequest = {
@@ -3710,6 +4051,16 @@ declare namespace API {
 
   type getEvalRunParams = {
     /** 评测 ID */
+    id: string;
+  };
+
+  type getGatewayDirectoryParams = {
+    /** 服务 ID */
+    id: string;
+  };
+
+  type getGatewayProtectionParams = {
+    /** 应用 ID */
     id: string;
   };
 
@@ -4374,6 +4725,11 @@ declare namespace API {
     revision?: number;
   };
 
+  type inspectGatewayParams = {
+    /** request_id */
+    request_id?: string;
+  };
+
   type installAgentSkillParams = {
     /** 项目UUID */
     pid: string;
@@ -4449,6 +4805,12 @@ declare namespace API {
   };
 
   type InvitationTokenRequest = {
+    token?: string;
+  };
+
+  type IssuedConsumer = {
+    expires_in?: number;
+    grant_id?: string;
     token?: string;
   };
 
@@ -4926,6 +5288,46 @@ declare namespace API {
 
   type ListEvalSuitesResult = {
     items: EvalSuiteView[];
+  };
+
+  type listGatewayConsumersParams = {
+    /** model_id */
+    model_id?: string;
+  };
+
+  type listGatewayTrafficParams = {
+    /** 5m / 1h / 24h / range（按创建时间统计整个窗口） */
+    window?: string;
+    /** request_id */
+    request_id?: string;
+    /** channel_id */
+    channel_id?: string;
+    /** actor_id */
+    actor_id?: string;
+    /** scope_id */
+    scope_id?: string;
+    /** project_id */
+    project_id?: string;
+    /** run_id */
+    run_id?: string;
+    /** grant_id */
+    grant_id?: string;
+    /** model */
+    model?: string;
+    /** origin */
+    origin?: string;
+    /** state */
+    state?: string;
+    /** since */
+    since?: string;
+    /** until */
+    until?: string;
+    /** before */
+    before?: string;
+    /** before_id */
+    before_id?: string;
+    /** limit */
+    limit?: number;
   };
 
   type listHitlInterruptsParams = {
@@ -7004,6 +7406,14 @@ declare namespace API {
     id: string;
   };
 
+  type ProtectionImpact = {
+    active_grants?: number;
+    name?: string;
+    rpm_limit?: number;
+    services?: number;
+    traffic_class?: string;
+  };
+
   type Protocol =
     | "openai_chat"
     | "openai_responses"
@@ -7602,6 +8012,15 @@ declare namespace API {
     upstream_revision_id?: string;
   };
 
+  type RegisterConsumer = {
+    budget?: number;
+    model_id?: string;
+    name?: string;
+    operation_key?: string;
+    project_id?: string;
+    seconds?: number;
+  };
+
   type RegisteredGraderInfo = {
     description: string;
     id: string;
@@ -7914,6 +8333,14 @@ declare namespace API {
     verified?: number;
   };
 
+  type ReviewGatewayMember = {
+    credential_id?: string;
+    model_id?: string;
+    operation_key?: string;
+    reason?: string;
+    route_id?: string;
+  };
+
   type ReviewInput = {
     local_review_confirmed?: boolean;
     project_id?: string;
@@ -7964,6 +8391,11 @@ declare namespace API {
 
   type revokeAiIntegrationGrantParams = {
     /** 标识 */
+    id: string;
+  };
+
+  type revokeGatewayConsumerParams = {
+    /** 调用授权号 */
     id: string;
   };
 

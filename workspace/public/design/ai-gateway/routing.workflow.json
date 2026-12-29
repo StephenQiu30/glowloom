@@ -5,7 +5,7 @@
     "title": "号池怎么分流 · 资源优先与只读试算提案",
     "locale": "zh-CN",
     "quality_profile": "showcase",
-    "output": ".archify/workflow-gateway-routing-20261229-154658/routing.html",
+    "output": "routing.html",
     "parentHref": "architecture.html",
     "legend": {
       "mode": "hidden"
@@ -67,8 +67,8 @@
       "col": 0,
       "type": "backend",
       "label": "读取合同",
-      "sublabel": "主体与模型版本",
-      "explanation": "实际调用必须有 Go 授权。试算读取已获准查看的发布与草稿，仅作假设评估。"
+      "sublabel": "主体与模型服务",
+      "explanation": "实际调用必须有 Go 授权。试算按当前表单读取可用资源，不写订单。可直接保存设置。"
     },
     {
       "id": "allowlist",
@@ -77,7 +77,7 @@
       "type": "security",
       "label": "筛选可用线路",
       "sublabel": "按优先级取首层",
-      "explanation": "在允许集合内校验能力、地域、采购上界、版本、健康和状态。只在整个优先层不可用且合同允许时下探。"
+      "explanation": "在允许集合内校验能力、地域、采购上界、健康和状态。只在整个优先层不可用且合同允许时下探。"
     },
     {
       "id": "combine",
@@ -122,7 +122,7 @@
       "type": "database",
       "label": "共享准入",
       "sublabel": "核对现有硬限制",
-      "explanation": "按预计份额选组和凭据。既有共享准入负责已验证的并发与 RPM，Go 核对业务预算。缺少必需的执行组件时禁止发布。"
+      "explanation": "按预计份额选组和凭据。既有共享准入负责已验证的并发与 RPM，Go 核对业务预算。缺少必需的执行组件时拒绝启用。"
     },
     {
       "id": "busy",
@@ -140,7 +140,7 @@
       "type": "security",
       "label": "申请本次批准",
       "sublabel": "Go 绑定实际成员",
-      "explanation": "核验所选凭据、版本、限额和前次证据。批准响应丢失时按原序号查询。"
+      "explanation": "核验所选凭据、限额和前次证据。批准响应丢失时按原序号查询。"
     },
     {
       "id": "deny",

@@ -443,6 +443,188 @@ export async function correctAdminCreditSettlement(
   );
 }
 
+/** 查看登记应用与当前授权用量 GET /api/ai/admin/gateway/consumers */
+export async function listGatewayConsumers(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.listGatewayConsumersParams,
+  options?: RequestOptions,
+) {
+  return request<API.GatewayConsumer[]>("/api/ai/admin/gateway/consumers", {
+    method: "GET",
+    params: {
+      ...params,
+    },
+    ...(options || {}),
+  });
+}
+
+/** 登记调用方并一次性返回短期访问凭据 POST /api/ai/admin/gateway/consumers */
+export async function registerGatewayConsumer(
+  body: API.RegisterConsumer,
+  options?: RequestOptions,
+) {
+  return request<API.IssuedConsumer>("/api/ai/admin/gateway/consumers", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    data: body,
+    ...(options || {}),
+  });
+}
+
+/** 撤销调用方凭据并保留历史回执 DELETE /api/ai/admin/gateway/consumers/${param0} */
+export async function revokeGatewayConsumer(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.revokeGatewayConsumerParams,
+  options?: RequestOptions,
+) {
+  const { id: param0, ...queryParams } = params;
+  return request<any>(`/api/ai/admin/gateway/consumers/${param0}`, {
+    method: "DELETE",
+    params: { ...queryParams },
+    ...(options || {}),
+  });
+}
+
+/** 查询网关实例近期入站、调度与熔断状态 GET /api/ai/admin/gateway/diagnostics */
+export async function inspectGateway(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.inspectGatewayParams,
+  options?: RequestOptions,
+) {
+  return request<API.GatewayInspection>("/api/ai/admin/gateway/diagnostics", {
+    method: "GET",
+    params: {
+      ...params,
+    },
+    ...(options || {}),
+  });
+}
+
+/** 核验同合同的成员并记录独立采购凭据 POST /api/ai/admin/gateway/members/review */
+export async function reviewGatewayMember(
+  body: API.ReviewGatewayMember,
+  options?: RequestOptions,
+) {
+  return request<API.GatewayMemberReview>(
+    "/api/ai/admin/gateway/members/review",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      data: body,
+      ...(options || {}),
+    },
+  );
+}
+
+/** 保存当前服务的路由和号池设置 PUT /api/ai/admin/gateway/policies */
+export async function saveGatewayPolicy(
+  body: API.GatewaySettings,
+  options?: RequestOptions,
+) {
+  return request<API.GatewayPolicy>("/api/ai/admin/gateway/policies", {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    data: body,
+    ...(options || {}),
+  });
+}
+
+/** 按当前容量预演路由，仅读取并返回候选顺序 POST /api/ai/admin/gateway/policies/preview */
+export async function previewGatewayPolicy(
+  body: API.GatewaySettings,
+  options?: RequestOptions,
+) {
+  return request<API.GatewayDecision>(
+    "/api/ai/admin/gateway/policies/preview",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      data: body,
+      ...(options || {}),
+    },
+  );
+}
+
+/** 保存应用的请求限额与流量类别 PUT /api/ai/admin/gateway/protection */
+export async function saveGatewayProtection(
+  body: API.ConfigureProtection,
+  options?: RequestOptions,
+) {
+  return request<API.ApplicationLimits>("/api/ai/admin/gateway/protection", {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    data: body,
+    ...(options || {}),
+  });
+}
+
+/** 查看应用流量设置、影响范围和网关上限 GET /api/ai/admin/gateway/protection/${param0} */
+export async function getGatewayProtection(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.getGatewayProtectionParams,
+  options?: RequestOptions,
+) {
+  const { id: param0, ...queryParams } = params;
+  return request<API.ConsumerProtection>(
+    `/api/ai/admin/gateway/protection/${param0}`,
+    {
+      method: "GET",
+      params: { ...queryParams },
+      ...(options || {}),
+    },
+  );
+}
+
+/** 列出模型服务、路由和调用授权数量 GET /api/ai/admin/gateway/services */
+export async function listGatewayServices(options?: RequestOptions) {
+  return request<API.GatewayService[]>("/api/ai/admin/gateway/services", {
+    method: "GET",
+    ...(options || {}),
+  });
+}
+
+/** 读取服务可用成员与当前路由 GET /api/ai/admin/gateway/services/${param0} */
+export async function getGatewayDirectory(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.getGatewayDirectoryParams,
+  options?: RequestOptions,
+) {
+  const { id: param0, ...queryParams } = params;
+  return request<API.GatewayDirectory>(
+    `/api/ai/admin/gateway/services/${param0}`,
+    {
+      method: "GET",
+      params: { ...queryParams },
+      ...(options || {}),
+    },
+  );
+}
+
+/** 按调用方、时间与实际出口查询请求及各次尝试 GET /api/ai/admin/gateway/traffic */
+export async function listGatewayTraffic(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.listGatewayTrafficParams,
+  options?: RequestOptions,
+) {
+  return request<API.GatewayTrafficPage>("/api/ai/admin/gateway/traffic", {
+    method: "GET",
+    params: {
+      ...params,
+    },
+    ...(options || {}),
+  });
+}
+
 /** 核对方舟账号目录并发布图像或视频计价 POST /api/ai/admin/media-releases/confirm */
 export async function confirmMediaRoute(
   body: API.DirectConfirmation,

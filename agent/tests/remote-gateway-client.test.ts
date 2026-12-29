@@ -17,7 +17,7 @@ function startMockGatewayServer(token: string) {
     seenHeaders.push(req.headers);
     if (
       req.headers.authorization !== `Bearer ${token}` ||
-      req.headers['x-agent-audience'] !== 'agent'
+      req.headers['x-agent-audience'] !== 'ai-gateway'
     ) {
       res.writeHead(401, {'content-type': 'application/json'});
       res.end(JSON.stringify({error: 'unauthorized', message: 'bad token'}));

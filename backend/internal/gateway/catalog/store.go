@@ -1248,7 +1248,9 @@ func (s *Store) LoadModelCandidates(ctx context.Context, modelCode string) (mode
 		).
 		Joins("LEFT JOIN ai.logical_model_revision rev ON rev.id = m.active_revision_id").
 		Where("m.archived_at IS NULL AND m.enabled = ?", true).
-		Where("m.code = ? OR m.legacy_model_ids_json ? ?", code, code).
+		Where("m.enabled AND m.archived_at IS NULL").
+		Where("(m.code = ? OR jsonb_exists(m.legacy_model_ids_json, ?))", code, code).
+		Order(clause.OrderBy{Expression: gorm.Expr("m.code = ? DESC, m.id", code)}).
 		Limit(1).
 		Scan(&mRow)
 	if q.Error != nil {
@@ -1309,7 +1311,7 @@ func (s *Store) LoadModelCandidates(ctx context.Context, modelCode string) (mode
 		Joins("JOIN ai.channel ch ON ch.id = r.channel_id AND ch.enabled = true AND ch.deleted_at IS NULL").
 		Joins("JOIN ai.channel_credential cr ON cr.channel_id = ch.id AND cr.state = ?", string(model.CredentialActive)).
 		Where("r.revision_id = ? AND r.enabled = ? AND r.upstream_delisted = ?", *mRow.ActiveRevisionID, true, false).
-		Order("r.priority ASC, r.weight DESC, cr.weight DESC").
+		Order("r.priority ASC, r.weight DESC, cr.weight DESC, r.id, cr.id").
 		Scan(&cRows).Error
 	if err != nil {
 		return model.LogicalModel{}, nil, err

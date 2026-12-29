@@ -1,4 +1,8 @@
 import {describe, expect, it, jest} from '@jest/globals';
+import fastify from 'fastify';
+import {setTimeout as wait} from 'node:timers/promises';
+import {RemoteGatewayClient} from '@/modules/gateway/remote-gateway.client.js';
+import {AiGatewayHttpController} from '@/modules/transport/http/ai-gateway.controller.js';
 import {
   classifyFailure,
   parseRetryAfterMs,
@@ -101,10 +105,23 @@ describe('AI Gateway High Availability & Security Regressions', () => {
     );
   });
 
-  it('classifies pre-first-byte 401/402/429 with Retry-After as safe pre-send failures', () => {
+  it.each([401, 402, 403, 404, 429, 500, 501])(
+    'does not infer no purchase from HTTP %i or Retry-After',
+    statusCode => {
+      expect(
+        classifyFailure(
+          {statusCode, preFirstByte: true, rejectionProof: 'not_accepted'},
+          {statusCode, preFirstByte: true, retryAfterMs: 2000},
+        ).definitelyPreSend,
+      ).toBe(false);
+    },
+  );
+
+  it('allows a verified rejection only before output', () => {
     expect(parseRetryAfterMs('12')).toBe(12_000);
     const rateLimited = classifyFailure(new Error('rate limited'), {
       statusCode: 429,
+      rejectionProof: 'not_accepted',
       retryAfterMs: 15_000,
       preFirstByte: true,
     });
@@ -117,6 +134,7 @@ describe('AI Gateway High Availability & Security Regressions', () => {
 
     const authFailed = classifyFailure(new Error('invalid api key'), {
       statusCode: 401,
+      rejectionProof: 'not_accepted',
       preFirstByte: true,
     });
     expect(authFailed).toEqual({
@@ -179,7 +197,11 @@ describe('AI Gateway High Availability & Security Regressions', () => {
       streamText: jest.fn(async (opts: StreamPiTextOptions) => {
         attemptedKeys.push(opts.candidate.apiKey);
         if (opts.candidate.apiKey === 'sk-bad-key') {
-          opts.onHttpFailure?.({statusCode: 401, preFirstByte: true});
+          opts.onHttpFailure?.({
+            statusCode: 401,
+            preFirstByte: true,
+            rejectionProof: 'not_accepted',
+          });
           throw new Error('401 Unauthorized');
         }
         return (async function* () {
@@ -262,6 +284,97 @@ describe('AI Gateway High Availability & Security Regressions', () => {
       }),
     );
   });
+
+  it.each(['iterator', 'http'])(
+    'stops on an early %s close without replaying any output',
+    async transport => {
+      const selector = new RouteSelectorService();
+      const primary = makeCandidate({maxConcurrency: 1});
+      const standby = makeCandidate({credentialId: 'other', priority: 1});
+      const served = Promise.withResolvers<void>();
+      const settleDispatch = jest
+        .fn<GatewayBusinessBridge['settleDispatch']>()
+        .mockResolvedValue({
+          settlementStatus: 'reconciliation_required',
+          receiptId: 'receipt',
+        });
+      let upstream: AbortSignal | undefined;
+      const streamText = jest.fn(async (opts: StreamPiTextOptions) => {
+        upstream = opts.signal;
+        return (async function* () {
+          yield {type: 'text_delta', delta: 'part'};
+          // Only the network consumer requests another frame.
+          await wait(5000, undefined, {signal: opts.signal});
+          throw new Error('Producer kept running after the caller left');
+        })();
+      });
+      const orchestrator = new GatewayOrchestratorService(
+        {streamText} as unknown as ProviderFactoryService,
+        selector,
+        new UsageNormalizerService(),
+        new ReasoningPolicyService(),
+        undefined,
+        {
+          resolveDispatchPlan: async () => ({
+            modelReleaseId: 'rel',
+            freezeId: 'freeze',
+            candidates: [primary, standby],
+            deadlineMs: 10000,
+          }),
+          settleDispatch,
+        },
+      );
+      const server = fastify();
+      try {
+        const controller = new AiGatewayHttpController(orchestrator);
+        server.post('/internal/gateway/text/stream', (req, reply) =>
+          controller.streamText(req.body, reply).finally(served.resolve),
+        );
+        const client =
+          transport === 'iterator'
+            ? orchestrator
+            : new RemoteGatewayClient({
+                origin: await server.listen({host: '127.0.0.1', port: 0}),
+                serviceToken: 'a'.repeat(32),
+                httpClient: new HttpClientService(),
+              });
+        const stream = client.streamText({
+          identity: {actorId: 'a', orgId: 'o', scopeId: 's'},
+          requestId: 'req',
+          idempotencyKey: 'idem',
+          modelKey: 'gpt-test',
+          messages: [{role: 'user', content: 'hi'}],
+        });
+        expect((await stream.next()).value).toMatchObject({
+          frameType: 'text_delta',
+          textDelta: 'part',
+        });
+        await stream.return(undefined);
+        if (transport === 'http') {
+          await Promise.race([
+            served.promise,
+            wait(2000, undefined, {ref: false}),
+          ]);
+        }
+        expect(upstream?.aborted).toBe(true);
+        expect(streamText).toHaveBeenCalledTimes(1);
+        expect(settleDispatch).toHaveBeenCalledTimes(1);
+        expect(settleDispatch).toHaveBeenCalledWith(
+          expect.objectContaining({
+            status: 'unknown',
+            errorCode: 'request_cancelled',
+            usage: expect.objectContaining({source: 'missing'}),
+          }),
+        );
+        const next = await selector.acquireRoute([primary], new Set(), 10000);
+        expect(next).toBeDefined();
+        await next?.release();
+      } finally {
+        server.server.closeAllConnections();
+        await server.close();
+      }
+    },
+  );
 
   it('blocks hex IPv4-mapped IPv6 and NAT64 private addresses in SSRF guard', () => {
     expect(isPrivateOrReservedIp('::ffff:7f00:1')).toBe(true);

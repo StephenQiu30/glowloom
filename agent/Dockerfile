@@ -19,5 +19,5 @@ COPY --from=build --chown=node:node /app/dist ./dist
 COPY --from=build --chown=node:node /app/node_modules ./node_modules
 COPY --chown=node:node resources/skills ./resources/skills
 USER node
-EXPOSE 4401
+EXPOSE 4401 4420
 CMD ["node", "--enable-source-maps", "dist/src/main.js"]

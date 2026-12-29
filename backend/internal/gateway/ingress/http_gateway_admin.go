@@ -1,13 +1,13 @@
 package ingress
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -393,8 +393,11 @@ func (h *HTTPHandler) quickConnectChannel(c *gin.Context) {
 		writeError(c, err)
 		return
 	}
-	if len(ch.Credentials) > 0 {
-		_ = h.Service.Store.MarkCredentialVerified(c.Request.Context(), ch.Credentials[0].ID)
+	if source == "live" && len(discovered) > 0 && len(ch.Credentials) > 0 {
+		if err := h.Service.Store.MarkCredentialVerified(c.Request.Context(), ch.Credentials[0].ID); err != nil {
+			writeError(c, err)
+			return
+		}
 	}
 	c.JSON(http.StatusCreated, GatewayQuickConnectResponse{
 		Channel:        ch,
@@ -430,7 +433,7 @@ func (h *HTTPHandler) testCredential(c *gin.Context) {
 		return
 	}
 	start := time.Now()
-	models, _, probeErr := h.discoverModelsWithAgent(c.Request.Context(), catalog.DiscoveryRequest{
+	models, source, probeErr := h.discoverModelsWithAgent(c.Request.Context(), catalog.DiscoveryRequest{
 		PresetID:     ch.PresetID,
 		APIFormat:    ch.APIFormat,
 		BaseURL:      ch.BaseURL,
@@ -447,7 +450,14 @@ func (h *HTTPHandler) testCredential(c *gin.Context) {
 		})
 		return
 	}
-	_ = h.Service.Store.MarkCredentialVerified(c.Request.Context(), cred.ID)
+	if source != "live" || len(models) == 0 {
+		c.JSON(http.StatusOK, GatewayProbeResult{LatencyMS: latencyMS, ErrorMessage: "没有可核验的账号模型目录，凭据状态未更改"})
+		return
+	}
+	if err := h.Service.Store.MarkCredentialVerified(c.Request.Context(), cred.ID); err != nil {
+		writeError(c, err)
+		return
+	}
 	c.JSON(http.StatusOK, GatewayProbeResult{
 		OK:         true,
 		StatusCode: http.StatusOK,
@@ -474,15 +484,7 @@ func (h *HTTPHandler) smokeTestRoute(c *gin.Context) {
 		return
 	}
 	start := time.Now()
-	// Delegate to Agent Pi-Native smoke-test endpoint if configured.
-	if h.AgentGatewayURL != "" {
-		res, err := h.callAgentSmokeTest(c.Request.Context(), ch, rt, secret)
-		if err == nil {
-			c.JSON(http.StatusOK, res)
-			return
-		}
-	}
-	// Direct lightweight HTTP check fallback when agent gateway URL is unset.
+	// A route check only reads the account-specific directory, never a generation.
 	res, probeErr := h.Service.Discoverer.FetchModels(c.Request.Context(), catalog.DiscoveryRequest{
 		PresetID:     ch.PresetID,
 		APIFormat:    ch.APIFormat,
@@ -503,22 +505,21 @@ func (h *HTTPHandler) smokeTestRoute(c *gin.Context) {
 	models := res.Models
 	found := false
 	for _, m := range models {
-		if strings.EqualFold(m.ID, rt.UpstreamModelID) {
+		if res.Verified && m.ID == rt.UpstreamModelID {
 			found = true
 			break
 		}
 	}
-	preview := fmt.Sprintf("渠道连通正常（%d 个模型）", len(models))
-	if found {
-		preview = fmt.Sprintf("上游型号 %s 已确认在线", rt.UpstreamModelID)
+	result := GatewayProbeResult{OK: found, LatencyMS: latencyMS, ModelCount: len(models)}
+	if res.Verified {
+		result.StatusCode = http.StatusOK
 	}
-	c.JSON(http.StatusOK, GatewayProbeResult{
-		OK:         true,
-		StatusCode: http.StatusOK,
-		LatencyMS:  latencyMS,
-		ModelCount: len(models),
-		Preview:    preview,
-	})
+	if found {
+		result.Preview = fmt.Sprintf("账号目录包含 %s，未执行生成", rt.UpstreamModelID)
+	} else {
+		result.ErrorMessage = "账号目录未确认此模型，未执行生成"
+	}
+	c.JSON(http.StatusOK, result)
 }
 
 func (h *HTTPHandler) discoverModelsWithAgent(ctx context.Context, in catalog.DiscoveryRequest) ([]model.CatalogModel, string, error) {
@@ -555,6 +556,7 @@ func (h *HTTPHandler) discoverModelsWithAgent(ctx context.Context, in catalog.Di
 }
 
 var internalAgentHTTPClient = &http.Client{
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	Transport: &http.Transport{
 		MaxIdleConns:        32,
 		MaxIdleConnsPerHost: 16,
@@ -565,13 +567,14 @@ var internalAgentHTTPClient = &http.Client{
 func (h *HTTPHandler) fetchAgentPiCatalog(ctx context.Context, provider string) ([]model.CatalogModel, error) {
 	reqCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	url := strings.TrimRight(h.AgentGatewayURL, "/") + "/internal/gateway/pi-catalog?provider=" + strings.TrimSpace(provider)
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, url, nil)
+	endpoint := strings.TrimRight(h.AgentGatewayURL, "/") + "/internal/gateway/pi-catalog?provider=" + url.QueryEscape(strings.TrimSpace(provider))
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, err
 	}
 	if h.InternalToken != "" {
 		req.Header.Set("Authorization", "Bearer "+h.InternalToken)
+		req.Header.Set("X-Agent-Audience", "ai-gateway")
 	}
 	resp, err := internalAgentHTTPClient.Do(req)
 	if err != nil {
@@ -592,51 +595,6 @@ func (h *HTTPHandler) fetchAgentPiCatalog(ctx context.Context, provider string) 
 		return nil, err
 	}
 	return payload.Models, nil
-}
-
-func (h *HTTPHandler) callAgentSmokeTest(ctx context.Context, ch model.Channel, rt model.LogicalModelRoute, secret model.CredentialSecret) (GatewayProbeResult, error) {
-	reqCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	allowPrivate := h.Service.AllowLocal
-	if v, ok := ch.ExtraConfig["allow_private_network"].(bool); ok && v {
-		allowPrivate = true
-	}
-	url := strings.TrimRight(h.AgentGatewayURL, "/") + "/internal/gateway/smoke-test"
-	body, _ := json.Marshal(map[string]any{
-		"provider":              ch.PresetID,
-		"api_format":            ch.APIFormat,
-		"protocol":              rt.Protocol,
-		"base_url":              ch.BaseURL,
-		"upstream_model_id":     rt.UpstreamModelID,
-		"api_key":               secret.APIKey,
-		"headers":               ch.Headers,
-		"allow_private_network": allowPrivate,
-	})
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, url, bytes.NewReader(body))
-	if err != nil {
-		return GatewayProbeResult{}, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	if h.InternalToken != "" {
-		req.Header.Set("Authorization", "Bearer "+h.InternalToken)
-	}
-	resp, err := internalAgentHTTPClient.Do(req)
-	if err != nil {
-		return GatewayProbeResult{}, err
-	}
-	defer func() {
-		if err := resp.Body.Close(); err != nil {
-			slog.WarnContext(ctx, "closing agent response", "error", err)
-		}
-	}()
-	if resp.StatusCode != http.StatusOK {
-		return GatewayProbeResult{}, fmt.Errorf("agent smoke-test status %d", resp.StatusCode)
-	}
-	var out GatewayProbeResult
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out); err != nil {
-		return GatewayProbeResult{}, err
-	}
-	return out, nil
 }
 
 // GatewayBatchEnabledRequest specifies the selected logical models.

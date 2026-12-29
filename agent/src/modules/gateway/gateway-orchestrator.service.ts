@@ -1,4 +1,9 @@
 import {
+  authorizeRoute,
+  failedMember,
+  type PreviousFailure,
+} from '@/modules/gateway/attempt-authorization.helper.js';
+import {
   classifyFailure,
   type UpstreamHttpFailure,
 } from '@/modules/gateway/gateway-failure.adapter.js';
@@ -34,6 +39,7 @@ import {
 import {ProviderFactoryService} from '@/modules/gateway/provider-factory.service.js';
 import {
   candidateExclusionKey,
+  type RouteLease,
   RouteSelectorService,
 } from '@/modules/gateway/route-selector.service.js';
 import {
@@ -143,42 +149,25 @@ export class GatewayOrchestratorService {
   async generateText(input: GatewayTextInput): Promise<GatewayTextResult> {
     const {dispatch, plan, deadlineMs} = await this.beginText(input, false);
     const excluded = new Set<string>();
+    let previous: PreviousFailure | undefined;
+    const maxAttempts = plan.grant?.maxAttempts ?? MAX_SAFE_FALLBACK_ATTEMPTS;
     const deadlineAt = Date.now() + deadlineMs;
     const effort: ReasoningEffort = input.reasoningEffort ?? 'none';
 
-    for (
-      let attemptNo = 1;
-      attemptNo <= MAX_SAFE_FALLBACK_ATTEMPTS;
-      attemptNo += 1
-    ) {
-      const remainingMs = Math.max(1_000, deadlineAt - Date.now());
-      const lease = await this.routeSelector.acquireRoute(
-        plan.candidates,
-        excluded,
-        remainingMs,
-      );
-      if (!lease) {
-        await this.closeUnroutedText(input, dispatch.id, plan);
-        throw new AgentError(
-          'no_healthy_channel',
-          `No eligible model channel available for ${input.modelKey}`,
-          503,
+    for (let attemptNo = 1; attemptNo <= maxAttempts; attemptNo += 1) {
+      const {lease, candidate, attemptId, remainingMs} =
+        await this.openTextAttempt(
+          input,
+          dispatch.id,
+          plan,
+          excluded,
+          attemptNo,
+          deadlineAt,
+          previous,
         );
-      }
-
-      const candidate = lease.candidate;
-      excluded.add(candidateExclusionKey(candidate));
-      const attemptId = await this.prepareAttempt(
-        dispatch.id,
-        attemptNo,
-        candidate,
-      ).catch(async (error: unknown) => {
-        await lease.release();
-        throw error;
-      });
-
       const deadlineSignal = AbortSignal.timeout(remainingMs);
       let dispatchedToNetwork = false;
+      let finalizing = false;
       let observedHttpFailure: UpstreamHttpFailure | undefined;
       try {
         if (candidate.protocol === 'ark-embedding') {
@@ -207,6 +196,10 @@ export class GatewayOrchestratorService {
         let streamEventId: string | undefined;
         let transportError: unknown;
 
+        await this.markDispatched(attemptId);
+        deadlineSignal.throwIfAborted();
+        input.signal?.throwIfAborted();
+        dispatchedToNetwork = true;
         const eventStream = await this.providerFactory.streamText({
           candidate,
           identity: input.identity,
@@ -249,9 +242,6 @@ export class GatewayOrchestratorService {
           },
         });
 
-        await this.markDispatched(attemptId);
-        dispatchedToNetwork = true;
-
         const finalMessage = await eventStream.result();
         if (
           finalMessage.stopReason === 'error' ||
@@ -273,6 +263,7 @@ export class GatewayOrchestratorService {
         const finishReason = mapPiStopReasonToFinishReason(
           finalMessage.stopReason,
         );
+        finalizing = true;
         const settlementStatus = await this.settleAndFinalize({
           identity: input.identity,
           dispatchId: dispatch.id,
@@ -324,7 +315,12 @@ export class GatewayOrchestratorService {
           settlementStatus,
         };
       } catch (error: unknown) {
-        const failure = classifyFailure(error, observedHttpFailure);
+        if (finalizing) throw error;
+        const failure = classifyFailure(
+          error,
+          observedHttpFailure,
+          input.signal,
+        );
         // A caller deadline is not evidence of an unhealthy provider.
         if (!(
           failure.errorCode === 'provider_outcome_unknown' &&
@@ -341,19 +337,22 @@ export class GatewayOrchestratorService {
         const hasAlternateCandidate = plan.candidates.length > excluded.size;
         const canSafeRetry =
           failure.definitelyPreSend &&
+          !input.signal?.aborted &&
           hasAlternateCandidate &&
-          attemptNo < MAX_SAFE_FALLBACK_ATTEMPTS &&
+          attemptNo < maxAttempts &&
           Date.now() < deadlineAt;
 
         const attemptStatus: GatewayAttemptStatus = canSafeRetry
           ? 'failed'
-          : failure.category === 'cancelled'
-            ? 'cancelled'
-            : failure.definitelyPreSend || failure.category === 'bad_request'
-              ? 'failed'
-              : dispatchedToNetwork
-                ? 'unknown'
-                : 'failed';
+          : dispatchedToNetwork && failure.errorCode === 'request_cancelled'
+            ? 'unknown'
+            : failure.category === 'cancelled'
+              ? 'cancelled'
+              : failure.definitelyPreSend || failure.category === 'bad_request'
+                ? 'failed'
+                : dispatchedToNetwork
+                  ? 'unknown'
+                  : 'failed';
 
         await this.settleAndFinalize({
           identity: input.identity,
@@ -378,6 +377,7 @@ export class GatewayOrchestratorService {
         });
 
         if (canSafeRetry) {
+          previous = failedMember(attemptId, failure.errorCode, candidate);
           continue;
         }
         if (failure.definitelyPreSend) {
@@ -406,41 +406,32 @@ export class GatewayOrchestratorService {
   ): AsyncGenerator<GatewayStreamFrameEvent> {
     const {dispatch, plan, deadlineMs} = await this.beginText(input, true);
     const excluded = new Set<string>();
+    let previous: PreviousFailure | undefined;
+    const maxAttempts = plan.grant?.maxAttempts ?? MAX_SAFE_FALLBACK_ATTEMPTS;
     const deadlineAt = Date.now() + deadlineMs;
 
-    for (
-      let attemptNo = 1;
-      attemptNo <= MAX_SAFE_FALLBACK_ATTEMPTS;
-      attemptNo += 1
-    ) {
-      const remainingMs = Math.max(1_000, deadlineAt - Date.now());
-      const lease = await this.routeSelector.acquireRoute(
-        plan.candidates,
-        excluded,
-        remainingMs,
-      );
-      if (!lease) {
-        await this.closeUnroutedText(input, dispatch.id, plan);
-        throw new AgentError(
-          'no_healthy_channel',
-          `No eligible streaming channel available for ${input.modelKey}`,
-          503,
+    for (let attemptNo = 1; attemptNo <= maxAttempts; attemptNo += 1) {
+      const {lease, candidate, attemptId, remainingMs} =
+        await this.openTextAttempt(
+          input,
+          dispatch.id,
+          plan,
+          excluded,
+          attemptNo,
+          deadlineAt,
+          previous,
         );
-      }
-
-      const candidate = lease.candidate;
-      excluded.add(candidateExclusionKey(candidate));
-      const attemptId = await this.prepareAttempt(
-        dispatch.id,
-        attemptNo,
-        candidate,
-      ).catch(async (error: unknown) => {
-        await lease.release();
-        throw error;
-      });
-
       const deadlineSignal = AbortSignal.timeout(remainingMs);
+      const reader = new AbortController();
+      const signal = AbortSignal.any([
+        deadlineSignal,
+        reader.signal,
+        ...(input.signal ? [input.signal] : []),
+      ]);
+      let dispatchedToNetwork = false;
       let emittedAnyChunk = false;
+      let firstContentMs: number | undefined;
+      let finalizing = false;
       let observedHttpFailure: UpstreamHttpFailure | undefined;
 
       try {
@@ -470,6 +461,11 @@ export class GatewayOrchestratorService {
         let streamEventId: string | undefined;
         let transportError: unknown;
 
+        await this.markDispatched(attemptId);
+        deadlineSignal.throwIfAborted();
+        input.signal?.throwIfAborted();
+        const started = performance.now();
+        dispatchedToNetwork = true;
         const eventStream = await this.providerFactory.streamText({
           candidate,
           identity: input.identity,
@@ -489,9 +485,7 @@ export class GatewayOrchestratorService {
             ? {reasoningBudgetTokens: input.reasoningBudgetTokens}
             : {}),
           timeoutMs: remainingMs,
-          signal: input.signal
-            ? AbortSignal.any([input.signal, deadlineSignal])
-            : deadlineSignal,
+          signal,
           ...(input.reserveModelRequest
             ? {reserveModelRequest: input.reserveModelRequest}
             : {}),
@@ -512,11 +506,21 @@ export class GatewayOrchestratorService {
           },
         });
 
-        await this.markDispatched(attemptId);
-
         let invalidCall = false;
         let finalMessage: AssistantMessage | undefined;
         for await (const event of eventStream) {
+          // Measure from this specific upstream invocation. Start markers,
+          // HTTP headers and finish/usage-only events are not model content.
+          if (
+            firstContentMs === undefined &&
+            (((event.type === 'text_delta' ||
+              event.type === 'thinking_delta' ||
+              event.type === 'toolcall_delta') &&
+              event.delta.length > 0) ||
+              (event.type === 'toolcall_end' &&
+                validArguments(event.toolCall.arguments)))
+          )
+            firstContentMs = Math.round(performance.now() - started);
           if (
             input.onPiProgress &&
             event.type !== 'done' &&
@@ -580,7 +584,9 @@ export class GatewayOrchestratorService {
         const finishReason = mapPiStopReasonToFinishReason(
           finalMessage.stopReason,
         );
+        finalizing = true;
         const settlementStatus = await this.settleAndFinalize({
+          ...(firstContentMs === undefined ? {} : {firstContentMs}),
           identity: input.identity,
           dispatchId: dispatch.id,
           attemptId,
@@ -609,7 +615,12 @@ export class GatewayOrchestratorService {
         };
         return;
       } catch (error: unknown) {
-        const failure = classifyFailure(error, observedHttpFailure);
+        if (finalizing) throw error;
+        const failure = classifyFailure(
+          error,
+          observedHttpFailure,
+          input.signal,
+        );
         if (!(
           failure.errorCode === 'provider_outcome_unknown' &&
           (input.signal?.aborted ||
@@ -627,13 +638,15 @@ export class GatewayOrchestratorService {
         const canSafeRetry =
           !emittedAnyChunk &&
           failure.definitelyPreSend &&
+          !input.signal?.aborted &&
           hasAlternateCandidate &&
-          attemptNo < MAX_SAFE_FALLBACK_ATTEMPTS &&
+          attemptNo < maxAttempts &&
           Date.now() < deadlineAt;
 
         const attemptStatus: GatewayAttemptStatus = canSafeRetry
           ? 'failed'
-          : emittedAnyChunk
+          : emittedAnyChunk ||
+              (dispatchedToNetwork && failure.errorCode === 'request_cancelled')
             ? 'unknown'
             : failure.category === 'cancelled'
               ? 'cancelled'
@@ -641,7 +654,9 @@ export class GatewayOrchestratorService {
                 ? 'failed'
                 : 'unknown';
 
+        finalizing = true;
         const settlementStatus = await this.settleAndFinalize({
+          ...(firstContentMs === undefined ? {} : {firstContentMs}),
           identity: input.identity,
           dispatchId: dispatch.id,
           attemptId,
@@ -664,6 +679,7 @@ export class GatewayOrchestratorService {
         });
 
         if (canSafeRetry) {
+          previous = failedMember(attemptId, failure.errorCode, candidate);
           continue;
         }
 
@@ -680,7 +696,30 @@ export class GatewayOrchestratorService {
         };
         return;
       } finally {
-        await lease.release();
+        try {
+          // Returning from a suspended yield bypasses catch. Stop the producer
+          // and preserve this attempt for reconciliation without making a new call.
+          if (emittedAnyChunk && !finalizing) {
+            reader.abort();
+            await this.settleAndFinalize({
+              ...(firstContentMs === undefined ? {} : {firstContentMs}),
+              identity: input.identity,
+              dispatchId: dispatch.id,
+              attemptId,
+              freezeId: plan.freezeId,
+              candidate,
+              attemptStatus: 'unknown',
+              dispatchStatus: 'unknown',
+              errorCode: 'request_cancelled',
+              usage: this.usageNormalizer.missingUsage(),
+              rawUsage: {},
+              terminalDispatch: true,
+              skipBridgeSettlement: Boolean(input.preResolvedPlan),
+            });
+          }
+        } finally {
+          await lease.release();
+        }
       }
     }
   }
@@ -749,6 +788,7 @@ export class GatewayOrchestratorService {
       throw error;
     });
 
+    let finalizing = false;
     try {
       await this.markDispatched(attemptId);
       const result = await this.providerFactory.embedValues({
@@ -786,6 +826,7 @@ export class GatewayOrchestratorService {
       const settlementRawUsage = providerUsage
         ? {...rawRecord, providerUsage}
         : rawRecord;
+      finalizing = true;
       const settlementStatus = await this.settleAndFinalize({
         identity: input.identity,
         dispatchId: dispatch.id,
@@ -811,7 +852,8 @@ export class GatewayOrchestratorService {
         settlementStatus,
       };
     } catch (error: unknown) {
-      const failure = classifyFailure(error);
+      if (finalizing) throw error;
+      const failure = classifyFailure(error, undefined, input.signal);
       const provenPreSendFailure = failure.definitelyPreSend;
       await this.routeSelector.recordFailure(
         candidate,
@@ -847,10 +889,123 @@ export class GatewayOrchestratorService {
     }
   }
 
+  private async openTextAttempt(
+    input: GatewayTextInput,
+    dispatchId: string,
+    plan: GatewayDispatchPlan,
+    excluded: Set<string>,
+    attemptNo: number,
+    deadlineAt: number,
+    previous: PreviousFailure | undefined,
+  ) {
+    const budget = deadlineAt - Date.now();
+    let lease: RouteLease | undefined;
+    if (budget > 0 && !input.signal?.aborted) {
+      if (plan.grant) {
+        const acquired = await this.routeSelector.acquireApproved(
+          plan.candidates,
+          {
+            strategy: plan.grant.strategy,
+            seed: JSON.stringify([
+              dispatchId,
+              attemptNo,
+              plan.grant.snapshotHash,
+            ]),
+            // Without a verified service-time sample, assume the full call window.
+            expectedBusyMs: plan.deadlineMs ?? budget,
+          },
+          excluded,
+          deadlineAt,
+        );
+        lease = acquired.lease;
+        try {
+          await this.repository?.recordDecision(
+            dispatchId,
+            attemptNo,
+            acquired.decision,
+          );
+        } catch (error) {
+          await lease?.release();
+          throw error;
+        }
+      } else {
+        lease = await this.routeSelector.acquireRoute(
+          plan.candidates,
+          excluded,
+          budget,
+        );
+      }
+    }
+    if (!lease) {
+      await this.closeUnroutedText(input, dispatchId, plan, previous);
+      throw new AgentError(
+        'no_healthy_channel',
+        'No eligible model channel available',
+        503,
+      );
+    }
+    try {
+      const approved = await authorizeRoute({
+        identity: input.identity,
+        dispatchId,
+        plan,
+        lease,
+        attemptNo,
+        deadlineAt,
+        previous,
+        bridge: this.businessBridge,
+      });
+      const {candidate} = approved;
+      excluded.add(candidateExclusionKey(candidate));
+      const attemptId = await this.prepareAttempt(
+        dispatchId,
+        attemptNo,
+        candidate,
+      );
+      const remainingMs = approved.deadlineAt - Date.now();
+      if (remainingMs <= 0) {
+        await this.settleAndFinalize({
+          identity: input.identity,
+          dispatchId,
+          attemptId,
+          freezeId: plan.freezeId,
+          candidate,
+          attemptStatus: 'failed',
+          dispatchStatus: 'failed',
+          terminalDispatch: true,
+          skipBridgeSettlement: Boolean(input.preResolvedPlan),
+          provenPreSendFailure: true,
+          errorCode: 'gateway_deadline_before_send',
+          usage: this.usageNormalizer.missingUsage(),
+          rawUsage: {},
+        });
+        throw new AgentError(
+          'provider_pre_send_failed',
+          'Gateway deadline elapsed',
+          503,
+        );
+      }
+      return {lease, candidate, attemptId, remainingMs};
+    } catch (error: unknown) {
+      await lease.release();
+      // A transport timeout can hide a committed approval. Only Go may
+      // close a grant, and only when no matching send could have occurred.
+      if (
+        plan.grant &&
+        error instanceof BusinessHttpError &&
+        [400, 403, 409].includes(error.status)
+      ) {
+        await this.closeUnroutedText(input, dispatchId, plan, previous);
+      }
+      throw error;
+    }
+  }
+
   private async closeUnroutedText(
     input: GatewayTextInput,
     dispatchId: string,
     plan: GatewayDispatchPlan,
+    previous?: PreviousFailure,
   ) {
     // No route was acquired. Previous fallback attempts, if any, were proven pre-send.
     const bridge = input.preResolvedPlan ? undefined : this.businessBridge;
@@ -858,7 +1013,22 @@ export class GatewayOrchestratorService {
       dispatchId,
       bridge ? 'reconciliation_required' : 'pending',
       Boolean(bridge),
+      ...(previous && plan.grant ? [previous] : []),
     );
+    if (bridge && previous && plan.grant) {
+      await reportDispatch(bridge, this.repository, {
+        ...previous.candidate,
+        identity: input.identity,
+        dispatchId,
+        attemptId: previous.attemptId,
+        freezeId: plan.freezeId,
+        errorCode: previous.reason,
+        status: 'failed_pre_send',
+        usage: this.usageNormalizer.missingUsage(),
+        rawUsage: {},
+      });
+      return;
+    }
     if (bridge)
       await reportDispatch(
         bridge,
@@ -1023,6 +1193,7 @@ export class GatewayOrchestratorService {
       await this.repository.attachDispatchPlan(input.dispatchId, {
         modelReleaseId: plan.modelReleaseId,
         freezeId: plan.freezeId,
+        ...(plan.grant ? {grant: plan.grant} : {}),
       });
     }
     return plan;
@@ -1037,7 +1208,8 @@ export class GatewayOrchestratorService {
       return randomUUID();
     }
     const attempt = await this.repository.createPreparedAttempt({
-      ...(attemptNo === 1 && candidate.authorizedAttemptId
+      ...((attemptNo === 1 || candidate.memberReleaseId) &&
+      candidate.authorizedAttemptId
         ? {attemptId: candidate.authorizedAttemptId}
         : {}),
       dispatchId,
@@ -1059,6 +1231,7 @@ export class GatewayOrchestratorService {
   }
 
   private async settleAndFinalize(input: {
+    firstContentMs?: number;
     identity: GatewayTextInput['identity'];
     dispatchId: string;
     attemptId: string;
@@ -1093,6 +1266,9 @@ export class GatewayOrchestratorService {
 
     if (this.repository) {
       await this.repository.finalizeAttempt({
+        ...(input.firstContentMs === undefined
+          ? {}
+          : {firstContentMs: input.firstContentMs}),
         dispatchId: input.dispatchId,
         attemptId: input.attemptId,
         attemptStatus: input.attemptStatus,
@@ -1117,6 +1293,14 @@ export class GatewayOrchestratorService {
       attemptId: input.attemptId,
       freezeId: input.freezeId,
       channelId: input.candidate.channelId,
+      ...(input.candidate.memberReleaseId &&
+      input.candidate.routeId &&
+      input.candidate.purchaseVersionId
+        ? {
+            routeId: input.candidate.routeId,
+            purchaseVersionId: input.candidate.purchaseVersionId,
+          }
+        : {}),
       credentialVersion: input.candidate.credentialVersion,
       purchaseRevision: input.candidate.purchaseRevision,
       ...(input.providerRequestId

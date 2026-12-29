@@ -7,8 +7,8 @@ package ingress
 import (
 	"github.com/google/uuid"
 
-	"github.com/StephenQiu30/glowloom-server/backend/internal/gateway/adapter"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/gateway/catalog"
+	contract "github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
 )
 
 // CallContext captures caller identity and telemetry metadata for one gateway invocation.
@@ -31,11 +31,10 @@ type Service struct {
 }
 
 // NewService constructs a control-plane gateway Service.
-func NewService(store *catalog.Store, allowPrivate bool) *Service {
-	client := adapter.NewFencedClient(allowPrivate)
+func NewService(store *catalog.Store, allowPrivate bool, reader contract.GatewayReader) *Service {
 	return &Service{
 		Store:      store,
-		Discoverer: catalog.NewDiscoverer(client),
+		Discoverer: catalog.NewGatewayDiscoverer(reader),
 		AllowLocal: allowPrivate,
 	}
 }

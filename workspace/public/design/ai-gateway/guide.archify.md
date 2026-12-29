@@ -4,9 +4,9 @@
 
 - 业务应用使用网关身份和模型别名。自建推理、外部中转和号池按需接入。
 - 看一次请求，先区分入口是否放行、上游是否受理、用户是否收到。[](source:magpie)
-- 限流与熔断交给现成组件，控制台标明保护范围和验证结果。
+- 直接保存路由和应用限额。试算由管理员按需使用。
 
-@answer scope="方案评审 · 2026-12-29 · S-17 为合成场景，组件数据来自本地隔离试验"
+@answer scope="本地实现 · 2026-12-29 · S-17 为合成场景，未接入收费上游"
 @meta locale=zh-CN quality_profile=showcase style=product
 @source magpie title="Magpie · 路由决策回放" url=https://github.com/yetone/magpie/blob/2fbf85dfdbe0d6fe79b7dc6457fa8b86cfdde5cf/internal/gui/assets/plugins/routing/client.js#L5975-L6000
 @source nest title="NestJS · ThrottlerGuard" url=https://github.com/nestjs/throttler/blob/v6.8.0/src/throttler.guard.ts
@@ -18,7 +18,7 @@
 
 ## 业务应用只需接入一次 {#request}
 
-@architecture id=journey title="S-17 · 首版只开通厂商 A，虚线为后续可选线路"
+@architecture id=journey title="S-17 · 仅开通厂商 A，虚线为后续可选线路"
 | role frontend | 调用方 |
 | role backend | 统一服务 |
 | role cloud | 上游 |
@@ -37,10 +37,22 @@
 @steps id=replay
 | from-app | 工作室应用 | 项目 P7 的 studio-app 请求 `text-pro`。它使用自己的调用凭据，不需要开一个 Agent 会话。 | journey | caller |
 | from-edge | 织光网关 | 登记入口号，核验身份与限额。Go 按业务原单授权并确认预算。被拒绝的请求即使没有出站也能追踪。 | journey | entry |
-| from-route | 上游调度 | 检查授权、健康和并发，只选一个合格目标。Go 批准实际成员，网关记录模型与凭据版本。 | journey | route |
-| from-direct | 厂商直连 A | 首版只访问 A。模型映射为 `text-pro-v3`。记录响应声明、有效输出和费用回执，一笔原单至多核销一次。 | journey | direct |
-| from-host | 自建推理 H | 若后续版本允许 H，A 不可用时 H 可承接新单。A 已受理的请求继续查原任务。 | journey | hosted |
+| from-route | 上游调度 | 检查授权、健康和并发，只选一个合格目标。Go 批准实际成员，网关记录实际线路与凭据标识。 | journey | route |
+| from-direct | 厂商直连 A | 单路只访问 A。模型映射为 `text-pro-v3`。记录响应声明、有效输出和费用回执，一笔原单至多核销一次。 | journey | direct |
+| from-host | 自建推理 H | 若 H 已核准且被选为备用，A 不可用时 H 可承接新单。A 已受理的请求继续查原任务。 | journey | hosted |
 | from-relay | 外部中转 B | 另一条可选线路。单独核对额度、价格和披露范围。只展示能够证明的下一跳。 | journey | relay |
+
+## 需要改分配时，直接改当前设置 {#settings}
+
+| 管理入口 | 操作 | 生效范围 |
+| --- | --- | --- |
+| 服务与调用方 → 路由策略 | 选已核验账号，调优先级和权重，保存路由 | 每个服务保留一套设置。新请求读取当前成员 |
+| 路由策略 → 试算分配 | 按需查看可用容量和未选原因 | 不联系供应商，不消耗额度。跳过试算也能保存 |
+| 调用方 → 应用限额 | 填每分钟请求数，选择交互或批量，保存流量设置 | 同一应用的凭据共用限额。调整后沿用当前窗口 |
+| 请求 → 实际尝试 | 查看来源、选路、出站模型和用量 | 读原请求的真实记录，调整路由不会改写过去 |
+
+@callout level=note title="本地浏览器验证"
+同一应用从每分钟 60 次调到 71 次，刷新后仍为 71 次。此前两次选路的请求仍可复盘。测试使用本地上游和隔离数据库。
 
 ## 服务为何接不了新单？ {#incident}
 
@@ -96,10 +108,10 @@ xychart-beta
 | Nest Throttler [](source:nest) | 每实例限 10 次，两个进程共放行 20 次 | 默认按进程和接口统计 |
 | Fastify 限流与 Redis [](source:fastify) | 两进程合发 240 次，10 次放行，230 次返回 429 | 认证后共用同一键，断开存储返回 503 |
 | Fastify 路由熔断 [](source:circuit) | 同路径的健康目标也被拦截，试探峰值 3 次 | 暂不用于多模型共享路径 |
-| Opossum 出站候选 [](source:opossum) | 恢复时两个进程各放行 1 次，共 2 次 | 独立维护库，未满足全局单次试探 |
+| Opossum 出站熔断 [](source:opossum) | 恢复时两个进程各放行 1 次，共 2 次 | 独立维护库，未满足全局单次试探 |
 | Nest Terminus [](source:terminus) | 备用故障返回 200 降级，必需依赖断开后就绪返回 503 | 存活仍返回 200，另一实例就绪不受影响 |
 
-本机使用隔离夹具，业务服务没有新增依赖。上线前需逐项验证保护范围和故障行为。
+表中数据来自隔离实验。网关用 Fastify 和 Redis 限流，用 Opossum 按目标保护出站。Terminus 聚合就绪状态。Go 用信号量预留交互并发。
 
 ## 如何分批切换？ {#migration span=6}
 
@@ -107,7 +119,7 @@ xychart-beta
 | 接入前 | 登记服务与调用方，盘点所有模型出口和共享限制。 |
 | 首轮 | 只接厂商 A，验证同步、流、取消、停机与回执。 |
 | 扩展 | 验证同合同备用，再逐步开启号池、外部中转或容量分流。 |
-| 回退 | 只回退新请求，存量继续查询原任务，业务侧禁止绕行。 |
+| 故障 | 停用故障线路，保留原任务查询和补报。没有合格目标时明确拒绝。 |
 
 ## 评审时逐项核对 {#checks span=6}
 

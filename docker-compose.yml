@@ -32,8 +32,49 @@ services:
       retries: 3
       start_period: 15s
 
+  ai-gateway:
+    depends_on:
+      backend:
+        condition: service_healthy
+    build:
+      context: ./agent
+    image: glowloom/ai-gateway:current
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    stop_grace_period: 35s
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    environment:
+      GLOWLOOM_AGENT_ROLE: gateway
+      GLOWLOOM_AI_GATEWAY_HTTP_ADDR: 0.0.0.0:4420
+      GLOWLOOM_AI_GATEWAY_BUSINESS_ORIGIN: http://backend:8080
+      GLOWLOOM_AI_GATEWAY_SERVICE_TOKEN: ${GLOWLOOM_AI_GATEWAY_SERVICE_TOKEN:?Set the Go-to-Gateway credential}
+      GLOWLOOM_AI_GATEWAY_AGENT_TOKEN: ${GLOWLOOM_AI_GATEWAY_AGENT_TOKEN:?Set the Agent-to-Gateway credential}
+      GLOWLOOM_AI_GATEWAY_BUSINESS_TOKEN: ${GLOWLOOM_AI_GATEWAY_BUSINESS_TOKEN:?Set the Gateway-to-Go credential}
+      GLOWLOOM_AI_GATEWAY_DB_DSN: ${GLOWLOOM_AI_GATEWAY_DB_DSN:?Set the restricted gateway PostgreSQL DSN}
+      GLOWLOOM_AI_GATEWAY_POOL_MAX: ${GLOWLOOM_AI_GATEWAY_POOL_MAX:-12}
+      GLOWLOOM_AI_GATEWAY_RATE_PER_MINUTE: ${GLOWLOOM_AI_GATEWAY_RATE_PER_MINUTE:-600}
+      GLOWLOOM_AI_GATEWAY_BREAKER_MIN_SAMPLES: ${GLOWLOOM_AI_GATEWAY_BREAKER_MIN_SAMPLES:-5}
+      GLOWLOOM_AI_GATEWAY_BREAKER_ERROR_PERCENT: ${GLOWLOOM_AI_GATEWAY_BREAKER_ERROR_PERCENT:-50}
+      GLOWLOOM_AI_GATEWAY_BREAKER_WINDOW_MS: ${GLOWLOOM_AI_GATEWAY_BREAKER_WINDOW_MS:-30000}
+      GLOWLOOM_AI_GATEWAY_BREAKER_RESET_MS: ${GLOWLOOM_AI_GATEWAY_BREAKER_RESET_MS:-15000}
+      GLOWLOOM_AGENT_DOH_HOSTS: ${GLOWLOOM_AGENT_DOH_HOSTS:-}
+      GLOWLOOM_REDIS_URL: ${GLOWLOOM_REDIS_URL:?Shared admission requires Redis}
+    expose: ["4420"]
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:4420/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      start_period: 30s
+      timeout: 3s
+      retries: 3
+
   agent:
     depends_on:
+      ai-gateway:
+        condition: service_healthy
       backend:
         condition: service_healthy
     container_name: glowloom-agent
@@ -56,6 +97,9 @@ services:
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=64m
     environment:
+      GLOWLOOM_AGENT_ROLE: agent
+      GLOWLOOM_AI_GATEWAY_ORIGIN: http://ai-gateway:4420
+      GLOWLOOM_AI_GATEWAY_AGENT_TOKEN: ${GLOWLOOM_AI_GATEWAY_AGENT_TOKEN:?Set the Agent-to-Gateway credential}
       GLOWLOOM_AGENT_HTTP_ADDR: 0.0.0.0:4401
       GLOWLOOM_AGENT_BUSINESS_ORIGIN: http://backend:8080
       GLOWLOOM_AGENT_CANVAS_MCP_ORIGIN: http://canvas:4410
@@ -156,6 +200,11 @@ services:
       GLOWLOOM_CANVAS_HTTP_ORIGIN: http://canvas:4410
       GLOWLOOM_CANVAS_RUNTIME_URL: grpc://canvas:4402
       GLOWLOOM_AGENT_ORIGIN: http://agent:4401
+      GLOWLOOM_AI_GATEWAY_ORIGIN: http://ai-gateway:4420
+      GLOWLOOM_AI_GATEWAY_SERVICE_TOKEN: ${GLOWLOOM_AI_GATEWAY_SERVICE_TOKEN:?Set the Go-to-Gateway credential}
+      GLOWLOOM_AI_GATEWAY_BUSINESS_TOKEN: ${GLOWLOOM_AI_GATEWAY_BUSINESS_TOKEN:?Set the Gateway-to-Go credential}
+      GLOWLOOM_AI_GATEWAY_CONSUMER_SLOTS: ${GLOWLOOM_AI_GATEWAY_CONSUMER_SLOTS:-128}
+      GLOWLOOM_AI_GATEWAY_INTERACTIVE_RESERVED: ${GLOWLOOM_AI_GATEWAY_INTERACTIVE_RESERVED:-16}
       GLOWLOOM_AGENT_SERVICE_TOKEN: ${GLOWLOOM_AGENT_SERVICE_TOKEN:?Set a separate Go-to-Agent token}
       GLOWLOOM_AGENT_BUSINESS_TOKEN: ${GLOWLOOM_AGENT_BUSINESS_TOKEN:?Set a separate Agent-to-Go token}
       GLOWLOOM_AGENT_SEARCH_KEY: ${GLOWLOOM_AGENT_SEARCH_KEY:-}

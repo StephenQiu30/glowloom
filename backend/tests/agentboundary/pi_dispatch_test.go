@@ -28,12 +28,16 @@ type piDispatchFixture struct {
 }
 
 func (env nodeEnvironment) servePiDispatch(t *testing.T, origin, token string) string {
+	return env.serveSplitDispatch(t, origin, token, uuid.NewString())
+}
+
+func (env nodeEnvironment) serveSplitDispatch(t *testing.T, origin, token, gateway string) string {
 	t.Helper()
 	target, err := url.Parse(origin)
 	require.NoError(t, err)
 	f := &piDispatchFixture{env: env, origin: origin, token: token, channel: uuid.NewString()}
 	routes := gin.New()
-	agenthttp.NewBusinessHandler(nil, app.Capabilities{}, token).WithDispatchControlPlane(f).WithCatalogSkills(f).Register(routes)
+	agenthttp.NewBusinessHandler(nil, app.Capabilities{}, token).WithGatewayCredential(gateway).WithDispatchControlPlane(f).WithCatalogSkills(f).Register(routes)
 	mux := http.NewServeMux()
 	mux.Handle("/internal/agent-business/gateway/", routes)
 	mux.Handle("/internal/agent-business/catalog/skills", routes)

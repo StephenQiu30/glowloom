@@ -40,6 +40,7 @@ export class GatewayAppModule {
         HttpClientModule,
         gatewayModule,
         GatewayTransportModule.register({
+          ...(options.consumer ? {consumer: options.consumer} : {}),
           serviceToken: options.serviceToken,
           healthState: options.healthState,
           gatewayModule,

@@ -1,0 +1,468 @@
+"use client";
+
+import { useState } from "react";
+import useSWR from "swr";
+import {
+  ArrowRightLeft,
+  ChevronRight,
+  Pause,
+  Play,
+  RefreshCw,
+} from "lucide-react";
+import { listGatewayTraffic } from "@/api/aiGateway";
+import { getSessionGeneration } from "@/lib/request";
+import { DEFAULT_PAGE_SIZE, type PageSize } from "@/lib/pagination";
+import { toast } from "@/components/feedback/notification";
+import { PageActionToolbar } from "@/components/layout/page-toolbar";
+import {
+  ChoiceFilter,
+  QueryBar,
+  TextFilter,
+} from "@/components/governance/query-controls";
+import { useCompactTable } from "@/components/governance/use-compact-table";
+import { ListPagination } from "@/components/layout/list-pagination";
+import { DataTable } from "@/components/layout/data-table";
+import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
+import { IconAction } from "@/components/ui/icon-action";
+import {
+  trafficHref,
+  type GatewaySearch,
+  type TrafficQuery,
+  validField,
+} from "./navigation";
+import { after, defaultWindow, queryFor, type Position } from "./traffic-data";
+import { activeFilters, AdvancedFilters } from "./traffic-filter";
+import {
+  Facts,
+  ModelName,
+  Retry,
+  Status,
+  stamp,
+  strategy,
+  short,
+  count,
+  duration,
+  label,
+} from "./presentation";
+import {
+  RequestDetails,
+  RequestTrail,
+  caller,
+  reason,
+  money,
+  elapsed,
+} from "./request-trail";
+
+function Totals({
+  data: s,
+  usage,
+}: {
+  data: API.GatewayTrafficSummary;
+  usage: boolean;
+}) {
+  return (
+    <div>
+      <Facts
+        items={
+          usage
+            ? [
+                ["已结算 / 总单", count(s.settled) + " / " + count(s.requests)],
+                ["已扣积分", count(s.charged_credits)],
+                ["已结算销售", money(s.sale_micros)],
+                ["已记录采购", money(s.purchase_micros)],
+                ["估算或缺少成本", count(s.provisional)],
+                ["平均完单耗时", duration(s.avg_ms)],
+              ]
+            : [
+                ["请求", count(s.requests)],
+                ["多次尝试", count(s.rerouted)],
+                ["已结算", count(s.settled)],
+                ["已释放", count(s.released)],
+                ["记录失败", count(s.failed)],
+                ["待核对", count(s.uncertain)],
+              ]
+        }
+      />
+    </div>
+  );
+}
+export function GatewayTraffic({
+  actorID,
+  usage,
+  query,
+}: {
+  actorID: string;
+  usage: boolean;
+  query: GatewaySearch;
+}) {
+  const [filters, setFilters] = useState<TrafficQuery>(query.filters);
+  const [ignored, setIgnored] = useState(query.ignored);
+  const [paused, setPaused] = useState(false);
+  const [selected, setSelected] = useState<API.GatewayTrafficRow>();
+  const [pageSize, setPageSize] = useState<PageSize>(DEFAULT_PAGE_SIZE);
+  const [positions, setPositions] = useState<Position[]>([{}]);
+  const { ref, compact } = useCompactTable(890);
+  const first = positions.length === 1;
+  const live = first && !paused && !selected && !filters.day;
+  const params = queryFor(filters, usage, pageSize, positions.at(-1) ?? {});
+  const key = ["gateway-traffic", actorID, getSessionGeneration(), params];
+  const { data, error, isValidating, isLoading, mutate } = useSWR(
+    key,
+    () => listGatewayTraffic(params),
+    {
+      refreshInterval: live ? (usage ? 15000 : 4000) : 0,
+      revalidateOnFocus: live,
+    },
+  );
+  const rows = data?.items ?? [];
+  const top = selected ?? rows[0];
+  const extra = activeFilters(filters);
+  function apply(next: TrafficQuery) {
+    const safe: TrafficQuery = {};
+    for (const [key, value] of Object.entries(next)) {
+      if (!value) continue;
+      const field = key as keyof TrafficQuery;
+      if (!validField(field, value)) {
+        toast.error("筛选内容无效，请核对模型名、日期或标识。");
+        return;
+      }
+      safe[field] = value;
+    }
+    setSelected(undefined);
+    setFilters(safe);
+    setIgnored(false);
+    setPositions([{}]);
+    window.history.replaceState(null, "", trafficHref(safe, usage));
+  }
+  function turn(page: number) {
+    if (page < positions.length) {
+      setPositions(positions.slice(0, page));
+      return;
+    }
+    const next = after(data);
+    if (next && page === positions.length + 1)
+      setPositions([...positions, next]);
+  }
+  const refresh = () => void mutate();
+  const reset = () => apply({});
+  const activity = usage ? "用量与对账" : "路由与请求";
+  return (
+    <div ref={ref} className="admin-page">
+      <h1 className="sr-only">{activity}</h1>
+      <PageActionToolbar
+        label={activity + "工具栏"}
+        filters={
+          <QueryBar
+            label="筛选请求"
+            search={{
+              label: "搜索请求 ID 或精确模型标识",
+              value: filters.request_id ?? filters.model,
+              placeholder: "请求 ID 或模型标识",
+              onApply: (value) =>
+                apply({
+                  ...filters,
+                  request_id: validField("request_id", value)
+                    ? value
+                    : undefined,
+                  model: validField("request_id", value) ? undefined : value,
+                }),
+            }}
+            onReset={Object.keys(filters).length || ignored ? reset : undefined}
+          >
+            <ChoiceFilter
+              label="统计窗口"
+              title={usage ? "近 24 小时" : "近 1 小时"}
+              compact
+              value={filters.day ? "day" : defaultWindow(filters, usage)}
+              defaultValue={usage ? "24h" : "1h"}
+              options={[
+                ["5m", "近 5 分钟"],
+                ["1h", "近 1 小时"],
+                ["24h", "近 24 小时"],
+                ["all", "全部历史"],
+                ...(filters.day ? [["day", filters.day] as const] : []),
+              ]}
+              onChange={(v) => {
+                if (v !== "day")
+                  apply({ ...filters, day: undefined, window: v });
+              }}
+            />
+            <TextFilter
+              label="按日查看（北京时间）"
+              title="日期"
+              type="date"
+              value={filters.day}
+              onApply={(v) => apply({ ...filters, day: v, window: undefined })}
+              validate={(v) =>
+                !v || validField("day", v) ? undefined : "日期无效"
+              }
+            />
+            <ChoiceFilter
+              label="请求来源"
+              title="来源"
+              compact
+              options={[
+                ["", "全部来源"],
+                ["agent_gateway", "Agent 网关"],
+                ["agent", "Agent"],
+                ["sdk", "SDK 与登记应用"],
+              ]}
+              value={filters.origin}
+              onChange={(v) => apply({ ...filters, origin: v })}
+            />
+            <ChoiceFilter
+              label="请求状态"
+              title="状态"
+              compact
+              options={[
+                ["", "全部状态"],
+                ...[
+                  "sending",
+                  "pending",
+                  "received",
+                  "settled",
+                  "released",
+                  "failed",
+                  "unknown",
+                ].map((v) => [v, label(v)] as const),
+              ]}
+              value={filters.state}
+              onChange={(v) => apply({ ...filters, state: v })}
+            />
+          </QueryBar>
+        }
+      >
+        <ButtonGroup aria-label="请求操作">
+          <AdvancedFilters filters={filters} onApply={apply} />
+          {!compact ? (
+            <IconAction
+              variant="outline"
+              label={usage ? "查看同条件的路由" : "查看同条件的账务"}
+              icon={ArrowRightLeft}
+              href={trafficHref(filters, !usage)}
+            />
+          ) : null}
+          {!filters.day ? (
+            <IconAction
+              variant="outline"
+              label={live ? "暂停实时刷新" : "跟随最新请求"}
+              icon={live ? Pause : Play}
+              aria-pressed={live}
+              onClick={() => {
+                if (!first) setPositions([{}]);
+                setPaused(live);
+                if (!live && first) refresh();
+              }}
+            />
+          ) : null}
+          <IconAction
+            variant="outline"
+            label="刷新请求"
+            icon={RefreshCw}
+            onClick={refresh}
+            disabled={isValidating}
+          />
+        </ButtonGroup>
+      </PageActionToolbar>
+      {ignored ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          链接中有无法识别的筛选条件，已忽略。请核对当前范围。
+        </p>
+      ) : null}
+      {extra.length || !first || paused || filters.day ? (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+          {extra.map((v) => (
+            <span key={v}>{v}</span>
+          ))}
+          {filters.day ? (
+            <span>{filters.day} · 北京时间</span>
+          ) : !live ? (
+            <span>已暂停跟随</span>
+          ) : null}
+          {extra.length ? (
+            <Button variant="link" size="sm" onClick={reset}>
+              清除筛选
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+      {error && !data ? (
+        <Retry title="请求记录读取失败" action={refresh} />
+      ) : (
+        <>
+          {error ? (
+            <p role="alert" className="text-sm text-destructive">
+              刷新失败，当前显示上次成功读取的记录。
+            </p>
+          ) : null}
+          {!usage && top ? <RequestTrail item={top} /> : null}
+          {data?.summary ? <Totals data={data.summary} usage={usage} /> : null}
+          <DataTable
+            fixed={compact}
+            label={activity}
+            getRowId={(r) => r.id ?? ""}
+            data={rows}
+            loading={isLoading}
+            emptyTitle={
+              Object.keys(filters).length
+                ? "没有符合条件的请求"
+                : "当前时间窗暂无请求"
+            }
+            columnVisibility={{
+              time: !compact,
+              source: !compact,
+              attempts: !usage && !compact,
+              duration: !usage && !compact,
+              credits: usage,
+              tokens: usage && !compact,
+              sale: usage && !compact,
+            }}
+            columns={[
+              {
+                id: "time",
+                header: "更新（北京时间）",
+                cell: ({ row: { original: r } }) => (
+                  <div className="space-y-1 tabular-nums">
+                    <p>{stamp(r.updated_at, true)}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {short(r.id)}
+                    </p>
+                  </div>
+                ),
+              },
+              {
+                id: "source",
+                header: "来源 / 主体",
+                cell: ({ row: { original: r } }) => (
+                  <div className="max-w-40">
+                    <p className="truncate" title={caller(r)}>
+                      {caller(r)}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {short(r.actor_id)}
+                    </p>
+                  </div>
+                ),
+              },
+              {
+                id: "model",
+                header: "请求模型",
+                cell: ({ row: { original: r } }) => (
+                  <div className="max-w-56">
+                    <ModelName
+                      code={r.model_code}
+                      caption={
+                        compact
+                          ? caller(r) + " · " + stamp(r.updated_at)
+                          : [
+                              r.stream ? "流式" : "非流式",
+                              r.strategy ? strategy(r.strategy) : null,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")
+                      }
+                    />
+                  </div>
+                ),
+              },
+              {
+                id: "attempts",
+                header: "最后尝试",
+                cell: ({ row: { original: r } }) => {
+                  const a = r.attempts?.at(-1);
+                  return (
+                    <div className="max-w-44">
+                      <p className="truncate">{a?.channel_name ?? "—"}</p>
+                      <p className="truncate text-xs text-muted-foreground">
+                        {r.attempts?.length ?? 0} 次 · {reason(a)}
+                      </p>
+                    </div>
+                  );
+                },
+              },
+              {
+                id: "tokens",
+                header: "输入 / 输出",
+                cell: ({ row: { original: r } }) => {
+                  const a = r.attempts?.at(-1);
+                  return (
+                    count(a?.input_tokens) + " / " + count(a?.output_tokens)
+                  );
+                },
+              },
+              {
+                id: "duration",
+                header: "完单耗时",
+                cell: ({ row: { original: r } }) =>
+                  ["settled", "released", "failed"].includes(r.state ?? "")
+                    ? elapsed(r.created_at, r.updated_at)
+                    : "—",
+              },
+              {
+                id: "sale",
+                header: "销售 / 末次采购",
+                cell: ({ row: { original: r } }) =>
+                  money(r.sale_micros) +
+                  " / " +
+                  money(r.attempts?.at(-1)?.purchase_micros),
+              },
+              {
+                id: "credits",
+                header: "扣除积分",
+                meta: {
+                  align: "right",
+                  headClassName: compact ? "w-20" : undefined,
+                },
+                cell: ({ row: { original: r } }) => count(r.charged_credits),
+              },
+              {
+                id: "state",
+                header: "状态",
+                meta: { headClassName: compact ? "w-20" : undefined },
+                cell: ({ row: { original: r } }) => <Status value={r.state} />,
+              },
+              {
+                id: "actions",
+                header: "详情",
+                meta: {
+                  align: "right",
+                  headClassName: compact ? "w-14" : undefined,
+                },
+                cell: ({ row: { original: r } }) => (
+                  <IconAction
+                    label={"查看请求 " + short(r.id)}
+                    icon={ChevronRight}
+                    onClick={() => setSelected(r)}
+                  />
+                ),
+              },
+            ]}
+          />
+          <ListPagination
+            label="请求分页"
+            mode="cursor"
+            current={positions.length}
+            itemCount={rows.length}
+            pageSize={pageSize}
+            pending={isLoading}
+            hasNextPage={!!after(data)}
+            compact={compact}
+            onPageChange={turn}
+            onPageSizeChange={(size) => {
+              setPositions([{}]);
+              setPageSize(size);
+            }}
+          />
+        </>
+      )}
+      {selected ? (
+        <RequestDetails
+          actorID={actorID}
+          item={selected}
+          close={() => setSelected(undefined)}
+        />
+      ) : null}
+    </div>
+  );
+}

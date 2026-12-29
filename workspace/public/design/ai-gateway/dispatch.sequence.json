@@ -5,7 +5,7 @@
     "title": "一次请求、两次尝试、一次核销 · R-42 合成验收样例",
     "locale": "zh-CN",
     "quality_profile": "showcase",
-    "output": ".archify/sequence-gateway-dispatch-20261229-133102/dispatch.html",
+    "output": "dispatch.html",
     "parentHref": "architecture.html"
   },
   "participants": [
@@ -80,7 +80,7 @@
       "from": "caller",
       "to": "gateway",
       "y": 168,
-      "label": "调用 text-pro@17",
+      "label": "调用 text-pro",
       "variant": "emphasis",
       "payload": {
         "sample": {
@@ -88,7 +88,7 @@
           "actor": "U-17",
           "project": "P-6",
           "purpose": "工作室文本",
-          "requested_model": "text-pro@17"
+          "requested_model": "text-pro"
         },
         "contentType": "application/json"
       }
@@ -116,7 +116,7 @@
             "B/K2"
           ],
           "max_attempts": 2,
-          "policy": "v7"
+          "strategy": "capacity"
         },
         "contentType": "application/json"
       }

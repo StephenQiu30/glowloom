@@ -15,6 +15,7 @@ export type AgentErrorCode =
   | 'invalid_cursor'
   | 'shutting_down'
   | 'no_healthy_channel'
+  | 'rate_limited'
   | 'provider_pre_send_failed'
   | 'not_found'
   | 'conflict'
@@ -41,6 +42,8 @@ export class AgentError extends Error {
 
 function defaultStatusForCode(code: AgentErrorCode): number {
   switch (code) {
+    case 'rate_limited':
+      return 429;
     case 'invalid_request':
     case 'invalid_cursor':
       return 422;

@@ -41,3 +41,4 @@
 \ir schema/35-scene-occurrences.sql
 \ir schema/36-text-releases.sql
 \ir schema/37-monitoring.sql
+\ir schema/38-gateway-service.sql

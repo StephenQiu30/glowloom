@@ -11,10 +11,13 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 )
 
-// RecoverStale closes only an expired send window. It never dispatches, releases
-// funds or fabricates supplier evidence. Late known receipts can still settle it.
+// RecoverStale closes an expired send window. Only a v2 grant without
+// any approval can release funds. Authorized sends need supplier evidence.
 func (s *Store) RecoverStale(ctx context.Context, id uuid.UUID) (time.Time, error) {
 	var next time.Time
+	if closed, err := s.releaseUnclaimedGrant(ctx, id, nil); err != nil || closed {
+		return next, err
+	}
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var row struct {
 			State    string

@@ -64,6 +64,7 @@ export function loadingLayoutForScreen(screen: Screen): LoadingLayout {
     case "reset-password":
       return "form";
     case "users":
+    case "ai-gateway":
     case "models":
     case "providers":
     case "analytics":

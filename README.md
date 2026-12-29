@@ -17,11 +17,11 @@
   <a href="BACKLOG.md">当前进展</a>
 </p>
 
-> Agent 使用 NestJS、Pi Agent Core 和 Prisma 7。模型调用经 Vercel AI SDK，持久任务由 Temporal 调度。各服务的职责和迁移进度见[总体架构](workspace/ARCHITECTURE.md)。
+> Agent 使用 NestJS、Pi Agent Core 和 Prisma 7。独立 AI 网关负责模型转发，文本使用 Pi AI 适配器。持久任务由 Temporal 调度。各服务的职责和迁移进度见[总体架构](workspace/ARCHITECTURE.md)。
 
 ## 在织光中创作
 
-Glowloom 是面向个人与团队的视觉创作工作台。仓库包含 Frontend、Backend、独立 Canvas（Go 与 Yjs）、Agent 和 Workspace。
+Glowloom 是面向个人与团队的视觉创作工作台。仓库包含 Frontend、Backend、独立 Canvas（Go 与 Yjs）、Agent、独立 AI 网关和 Workspace。
 
 - **从参考开始**：通过创作入口和多参考提示词编辑器，组织文字、图片及其他参考内容。
 - **在画布中连接**：用节点组织创作内容、主体与引用关系，配合画布持久化和协作运行时。
@@ -42,7 +42,7 @@ cd glowloom
 启动前，按 [.env.example](.env.example) 与 [PROJECT](workspace/PROJECT.md) 准备本地配置：
 
 1. 可用的 PostgreSQL 18、Redis、Kafka、Temporal 与对象存储。项目资料由 Go 读取，Skill 与个人记忆在授权范围内做本地词法匹配。
-2. 按 [.env.example](.env.example) 填写依赖连接、身份与 Access 会话密钥、Agent 服务凭据、Canvas 的三个服务令牌及受限 DSN。模型接入还需要凭据加密与请求 MAC 密钥。
+2. 按 [.env.example](.env.example) 填写依赖连接、身份与 Access 会话密钥、Agent 服务凭据、网关的三个方向令牌、Canvas 的三个服务令牌及受限 DSN。模型接入还需要凭据加密与请求 MAC 密钥。
 3. 业务空库由管理员加载 [schema.sql](backend/db/schema.sql)，独立 Canvas 空库加载 [canvas.sql](backend/db/canvas.sql)。已有画布按[独立 Canvas 数据搬迁方案](workspace/content/03-Canvas画布服务/design/01-独立Canvas服务架构设计.md)离线搬迁并核对后再连接新库。
 
 发布随仓库维护的内置技能时，构建 Agent 并通过有权写入技能目录的运维连接执行离线同步。运行中的 Agent 动态读取已发布版本，创作入口根据项目上下文解析和锁定版本。
@@ -72,7 +72,8 @@ docker compose ps
 | 前端工作台 | [localhost:1122](http://localhost:1122)                               |
 | Go 单体后端 | Compose 内部 `backend:8080`（业务 API）与 `backend:4403`（内部 gRPC） |
 | Workspace  | [localhost:1130/docs](http://localhost:1130/docs)                     |
-| Agent      | Compose 内部 `agent:4402`（gRPC）/ `4401`（健康），无宿主端口         |
+| Agent      | Compose 内部 `agent:4401`（HTTP），无宿主端口 |
+| AI 网关    | Compose 内部 `ai-gateway:4420`（HTTP 与流式转发），无宿主端口 |
 | Canvas     | Compose 内部 `canvas:4410`（HTTP、MCP、WebSocket）与 `canvas:4411`（生命周期 gRPC） |
 
 首次启动成功后，打开工作台；需要私人素材、主体、画布或生成时，使用有效账号登录，并按对象权限访问。容器健康不等于真实生成能力已验收。
@@ -101,14 +102,18 @@ Backend、Canvas 和前端复用同一个 `GLOWLOOM_PUBLIC_ORIGIN`，本地默�
 
 基础设施入口启动 PostgreSQL、Redis、Kafka 和 Temporal。运行 `--role=all` 时，Backend 的 Worker 需要通过 `GLOWLOOM_OBJECT_STORAGE_CONFIG` 配置可访问的 COS 写入配置及其凭据。部署前核对 `.env`、身份密钥和数据库结构。
 
-部署管理员创建空业务库 `glowloom`、`glowloom_app NOLOGIN NOSUPERUSER`、加入该组的业务运行账号及独立的受限 `glowloom_agent LOGIN NOSUPERUSER`，再配置登录凭据。由结构所有者执行一次空库初始化：
+部署管理员创建空业务库 `glowloom`、`glowloom_app NOLOGIN NOSUPERUSER`、[四个受限业务角色](backend/db/schema/00-bootstrap.sql)、业务运行账号，以及分别用于 Agent 和网关的 `glowloom_agent`、`glowloom_gateway` 两个独立受限的 `LOGIN NOSUPERUSER` 角色，再配置登录凭据。由结构所有者执行一次空库初始化：
 
 ```sh
 docker compose -f docker-compose-env.yml exec postgres \
   psql -U postgres -d glowloom -X --single-transaction -v ON_ERROR_STOP=1 -f /schema/schema.sql
 ```
 
-应用启动依赖已初始化的业务结构。配置 `GLOWLOOM_AGENT_DB_DSN` 使用该受限角色，`GLOWLOOM_AGENT_SERVICE_TOKEN` 和 `GLOWLOOM_AGENT_BUSINESS_TOKEN` 为两个不同的至少32字节凭据；Go 不能把自己的业务库账号复用于 Agent。
+应用启动依赖已初始化的业务结构。配置 `GLOWLOOM_AGENT_DB_DSN` 使用 `glowloom_agent`，`GLOWLOOM_AGENT_SERVICE_TOKEN` 和 `GLOWLOOM_AGENT_BUSINESS_TOKEN` 为两个不同的至少32字节凭据；Go 不能把自己的业务库账号复用于 Agent。
+
+Go 和 Agent 通过 `GLOWLOOM_AI_GATEWAY_ORIGIN` 调用独立网关。网关以 `GLOWLOOM_AGENT_ROLE=gateway` 单独启动，使用 `GLOWLOOM_AI_GATEWAY_DB_DSN` 连接 `glowloom_gateway`，用 `GLOWLOOM_REDIS_URL` 连接共享 Redis。`GLOWLOOM_AI_GATEWAY_SERVICE_TOKEN`（Go 调网关）、`GLOWLOOM_AI_GATEWAY_AGENT_TOKEN`（Agent 调网关）和 `GLOWLOOM_AI_GATEWAY_BUSINESS_TOKEN`（网关回调 Go）须分别生成至少 32 字节的独立凭据，不与 Agent 服务令牌复用。
+
+在管理台选择模型服务或调用方，保存路由和流量保护后，新请求直接使用当前设置。默认每分钟 600 次，Go 每实例有 128 个调用方并发名额，其中 16 个预留给交互请求。详见[网关设置与请求链路](workspace/public/design/ai-gateway/guide.html)和[隔离验证](backend/tests/aigateway/README.md)。初始化 SQL 仅用于空库，已有业务库不能直接重放。
 
 Canvas 管理员单独创建受限的 `glowloom_canvas` NOLOGIN 组、专用运行账号和空库 `glowloom_canvas`，通过同一个 PostgreSQL 容器执行 `psql -U postgres -d glowloom_canvas -X --single-transaction -v ON_ERROR_STOP=1 -f /schema/canvas.sql`。应用使用受限账号的 `GLOWLOOM_CANVAS_DB_DSN`。若环境关闭 Kafka 自动建主题，部署前创建 `glowloom.workspace.project_canvas_provision`、`glowloom.canvas.authority_invalidated`、`glowloom.canvas.document_changed` 和 `glowloom.canvas.collaboration_committed`。
 

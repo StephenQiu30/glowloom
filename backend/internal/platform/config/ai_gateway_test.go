@@ -6,28 +6,6 @@ import (
 	"testing"
 )
 
-func TestEffectiveAIGatewayOriginAndTokenFallback(t *testing.T) {
-	cfg := Config{
-		AgentOrigin:       "http://agent:4401",
-		AgentServiceToken: strings.Repeat("a", 32),
-	}
-	if got := cfg.EffectiveAIGatewayOrigin(); got != "http://agent:4401" {
-		t.Fatalf("expected fallback to AgentOrigin, got %q", got)
-	}
-	if got := cfg.EffectiveAIGatewayServiceToken(); got != cfg.AgentServiceToken {
-		t.Fatalf("expected fallback to AgentServiceToken, got %q", got)
-	}
-
-	cfg.AIGatewayOrigin = "http://ai-gateway:4402"
-	cfg.AIGatewayServiceToken = strings.Repeat("g", 32)
-	if got := cfg.EffectiveAIGatewayOrigin(); got != "http://ai-gateway:4402" {
-		t.Fatalf("expected dedicated AIGatewayOrigin, got %q", got)
-	}
-	if got := cfg.EffectiveAIGatewayServiceToken(); got != cfg.AIGatewayServiceToken {
-		t.Fatalf("expected dedicated AIGatewayServiceToken, got %q", got)
-	}
-}
-
 func TestValidateAIGatewayConfig(t *testing.T) {
 	base := Config{
 		Env:                            "local",
@@ -36,7 +14,7 @@ func TestValidateAIGatewayConfig(t *testing.T) {
 		WorkerHealthAddr:               ":8081",
 		RelayHealthAddr:                ":8082",
 		LogLevel:                       "info",
-		CreditCommandRequestsPerMinute: 120,
+		CreditCommandRequestsPerMinute: 120, AIGatewayConsumerSlots: 128, AIGatewayInteractiveReserved: 16,
 	}
 
 	badOrigin := base
@@ -54,6 +32,19 @@ func TestValidateAIGatewayConfig(t *testing.T) {
 	good := base
 	good.AIGatewayOrigin = "http://ai-gateway:4402"
 	good.AIGatewayServiceToken = strings.Repeat("g", 32)
+	if err := good.validate(); !errors.Is(err, ErrInvalid) {
+		t.Fatal("missing gateway callback credential accepted")
+	}
+	good.AIGatewayBusinessToken = good.AIGatewayServiceToken
+	if err := good.validate(); !errors.Is(err, ErrInvalid) {
+		t.Fatal("reused gateway credential accepted")
+	}
+	good.AIGatewayBusinessToken = strings.Repeat("b", 32)
+	saturated := good
+	saturated.AIGatewayInteractiveReserved = 128
+	if err := saturated.validate(); !errors.Is(err, ErrInvalid) {
+		t.Fatal("invalid interactive reserve accepted")
+	}
 	if err := good.validate(); err != nil {
 		t.Fatalf("expected valid gateway config, got %v", err)
 	}

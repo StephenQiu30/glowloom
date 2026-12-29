@@ -26,6 +26,9 @@ type Config struct {
 	AgentServiceToken              string
 	AIGatewayOrigin                string
 	AIGatewayServiceToken          string
+	AIGatewayBusinessToken         string
+	AIGatewayConsumerSlots         int64
+	AIGatewayInteractiveReserved   int64
 	AgentBusinessToken             string
 	AgentBusinessGRPCAddr          string
 	CanvasRuntimeURL               string
@@ -119,6 +122,8 @@ func Load() (Config, error) {
 	v.SetDefault("GLOWLOOM_RELAY_HEALTH_ADDR", ":8082")
 	v.SetDefault("GLOWLOOM_LOG_LEVEL", "info")
 	v.SetDefault("GLOWLOOM_CREDIT_COMMANDS_PER_MINUTE", 120)
+	v.SetDefault("GLOWLOOM_AI_GATEWAY_CONSUMER_SLOTS", 128)
+	v.SetDefault("GLOWLOOM_AI_GATEWAY_INTERACTIVE_RESERVED", 16)
 	if path := os.Getenv("GLOWLOOM_ENV_FILE"); path != "" {
 		v.SetConfigFile(path)
 		v.SetConfigType("env")
@@ -134,6 +139,9 @@ func Load() (Config, error) {
 		AgentServiceToken:              strings.TrimSpace(v.GetString("GLOWLOOM_AGENT_SERVICE_TOKEN")),
 		AIGatewayOrigin:                strings.TrimSpace(v.GetString("GLOWLOOM_AI_GATEWAY_ORIGIN")),
 		AIGatewayServiceToken:          strings.TrimSpace(v.GetString("GLOWLOOM_AI_GATEWAY_SERVICE_TOKEN")),
+		AIGatewayBusinessToken:         strings.TrimSpace(v.GetString("GLOWLOOM_AI_GATEWAY_BUSINESS_TOKEN")),
+		AIGatewayConsumerSlots:         v.GetInt64("GLOWLOOM_AI_GATEWAY_CONSUMER_SLOTS"),
+		AIGatewayInteractiveReserved:   v.GetInt64("GLOWLOOM_AI_GATEWAY_INTERACTIVE_RESERVED"),
 		AgentBusinessToken:             strings.TrimSpace(v.GetString("GLOWLOOM_AGENT_BUSINESS_TOKEN")),
 		AgentBusinessGRPCAddr:          strings.TrimSpace(v.GetString("GLOWLOOM_AGENT_BUSINESS_GRPC_ADDR")),
 		CanvasRuntimeURL:               strings.TrimSpace(v.GetString("GLOWLOOM_CANVAS_RUNTIME_URL")),
@@ -206,24 +214,6 @@ func Load() (Config, error) {
 	return cfg, nil
 }
 
-// EffectiveAIGatewayOrigin returns the dedicated AI Gateway origin when configured,
-// falling back to AgentOrigin in combined single-container deployments.
-func (c Config) EffectiveAIGatewayOrigin() string {
-	if c.AIGatewayOrigin != "" {
-		return c.AIGatewayOrigin
-	}
-	return c.AgentOrigin
-}
-
-// EffectiveAIGatewayServiceToken returns the dedicated AI Gateway bearer token when
-// configured, falling back to AgentServiceToken in combined deployments.
-func (c Config) EffectiveAIGatewayServiceToken() string {
-	if c.AIGatewayServiceToken != "" {
-		return c.AIGatewayServiceToken
-	}
-	return c.AgentServiceToken
-}
-
 // DiagnosticMode enables authenticated collection when the BFF credential is present.
 func (c Config) DiagnosticMode() string {
 	if c.LogMode != "" {
@@ -239,6 +229,9 @@ func (c Config) DiagnosticMode() string {
 }
 
 func (c Config) validate() error {
+	if c.AIGatewayBusinessToken != "" && (c.AIGatewayConsumerSlots < 1 || c.AIGatewayConsumerSlots > 65536 || c.AIGatewayInteractiveReserved < 0 || c.AIGatewayInteractiveReserved >= c.AIGatewayConsumerSlots) {
+		return fmt.Errorf("%w: invalid AI gateway consumer concurrency or interactive reserve", ErrInvalid)
+	}
 	switch c.DiagnosticMode() {
 	case "off":
 	case "local":
@@ -275,8 +268,15 @@ func (c Config) validate() error {
 			return fmt.Errorf("%w: invalid GLOWLOOM_AI_GATEWAY_ORIGIN", ErrInvalid)
 		}
 	}
-	if n := len(c.AIGatewayServiceToken); n != 0 && n < 32 {
-		return fmt.Errorf("%w: GLOWLOOM_AI_GATEWAY_SERVICE_TOKEN must contain at least 32 bytes", ErrInvalid)
+	if c.AIGatewayOrigin != "" || c.AIGatewayServiceToken != "" || c.AIGatewayBusinessToken != "" {
+		if c.AIGatewayOrigin == "" || strings.TrimRight(c.AIGatewayOrigin, "/") == strings.TrimRight(c.AgentOrigin, "/") {
+			return fmt.Errorf("%w: independent AI gateway origin required", ErrInvalid)
+		}
+		for _, token := range []string{c.AIGatewayServiceToken, c.AIGatewayBusinessToken} {
+			if len(token) < 32 || token == c.AgentServiceToken || token == c.AgentBusinessToken || token == c.CanvasServiceToken || token == c.CanvasRuntimeToken || token == c.CanvasAuthorityToken || c.AIGatewayBusinessToken == c.AIGatewayServiceToken {
+				return fmt.Errorf("%w: independent AI gateway credentials required", ErrInvalid)
+			}
+		}
 	}
 	if c.CanvasHTTPOrigin != "" {
 		endpoint, err := url.Parse(c.CanvasHTTPOrigin)

@@ -40,6 +40,7 @@ type AgentBoundaryOptions struct {
 	Gateway                                               *aigateway.Runtime
 	SourceObjects                                         script.PrivateObjects
 	Origin, ServiceToken, BusinessToken, BusinessGRPCAddr string
+	GatewayBusinessToken                                  string
 	Model                                                 agentapp.ModelCapability
 	ModelRecover                                          agentapp.RecoverCapability
 	CanvasRuntime                                         canvas.YjsCommandRuntime
@@ -100,7 +101,7 @@ func registerAgentBoundary(ctx context.Context, router *gin.Engine, api, protect
 	agenthttp.NewPublicHandler(boundary.Store, boundary.Store, client).WithTurnarounds(boundary).WithProducts(boundary).WithEpisodeProduction(boundary).WithSceneTimeline(boundary.SceneTimeline).WithAssetDrafts(boundary.AssetDraft).WithShotDrafts(boundary).WithShotFields(boundary.ShotFieldDecision).WithProjectMemory(boundary.ActiveProjectMemory).WithProjectEvidenceVersion(boundary.ActiveProjectEvidenceVersion).WithRunEvidence(boundary.RunEvidenceCurrent).WithCanvasAccess(boundary.CheckCanvas).WithPrivateCanvas(boundary.CreatePersonalCanvas).WithControlStatus(boundary.Store).WithConversationInputs(boundary.ConversationInputs(quotes)).WithHistoryProjects(boundary.HistoryProjects).WithConversationHistory(boundary.ConversationHistory(), boundary.Store).WithConversationOperation(boundary.ConversationOperation).WithConversationSettlement(boundary.ConversationOperationsSettled).Register(protected)
 	business := boundary.BusinessHandler(options.BusinessToken).WithCatalogSkills(boundary.Store)
 	if options.Gateway != nil {
-		business.WithDispatchControlPlane(options.Gateway.DispatchControlPlane())
+		business.WithDispatchControlPlane(options.Gateway.DispatchControlPlane()).WithGatewayCredential(options.GatewayBusinessToken)
 		business.WithDirectCreation(directCreation.ExecuteDirectCreation)
 	}
 	if options.CanvasAuthority != nil {

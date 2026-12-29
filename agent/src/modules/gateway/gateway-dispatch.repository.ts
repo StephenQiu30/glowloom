@@ -1,5 +1,7 @@
 import {Injectable} from '@nestjs/common';
 import {randomUUID} from 'node:crypto';
+import {gatewayInstance} from '@/modules/gateway/gateway-instance.helper.js';
+import type {RoutingResult} from '@/modules/gateway/route-capacity.helper.js';
 import type {
   GatewayAttemptStatus,
   GatewayDispatchStatus,
@@ -16,6 +18,7 @@ import type {
   GatewayAttemptRecord,
   GatewayCandidateChannel,
   GatewayDispatchIdentity,
+  GatewayDispatchPlan,
   GatewayDispatchSettlementInput,
   GatewayDispatchRecord,
   GatewayNormalizedUsage,
@@ -153,16 +156,55 @@ export class GatewayDispatchRepository {
 
   async attachDispatchPlan(
     dispatchId: string,
-    plan: {modelReleaseId: string; freezeId: string},
+    plan: Pick<GatewayDispatchPlan, 'modelReleaseId' | 'freezeId' | 'grant'>,
   ): Promise<void> {
     await this.db.gatewayDispatch.update({
       where: {id: dispatchId},
       data: {
         modelReleaseId: plan.modelReleaseId || null,
         freezeId: plan.freezeId || null,
+        ...(plan.grant
+          ? {
+              snapshotHash: plan.grant.snapshotHash,
+              strategy: plan.grant.strategy,
+            }
+          : {}),
         status: 'dispatching',
         updatedAt: new Date(),
       },
+    });
+  }
+
+  // Only the dispatch owner writes these bounded, secret-free explanations.
+  // Keep the first selection when an approved second attempt is considered.
+  async recordDecision(
+    dispatchId: string,
+    attemptNo: number,
+    decision: RoutingResult,
+  ) {
+    const previous =
+      attemptNo === 2
+        ? await this.db.gatewayDispatch.findUnique({
+            where: {id: dispatchId},
+            select: {routingDecision: true},
+          })
+        : null;
+    const history = Array.isArray(previous?.routingDecision)
+      ? previous.routingDecision.slice(0, 1)
+      : [];
+    const data = [
+      ...history,
+      {
+        attemptNo,
+        observedAt: new Date().toISOString(),
+        instance: gatewayInstance,
+        entries: decision.entries,
+        order: decision.order,
+      },
+    ];
+    await this.db.gatewayDispatch.update({
+      where: {id: dispatchId, status: 'dispatching', completedAt: null},
+      data: {routingDecision: data as Prisma.InputJsonValue},
     });
   }
 
@@ -178,6 +220,15 @@ export class GatewayDispatchRepository {
         dispatchId: input.dispatchId,
         attemptNo: input.attemptNo,
         channelId: input.candidate.channelId,
+        ...(input.candidate.memberReleaseId
+          ? {
+              routeId: input.candidate.routeId ?? null,
+              credentialId: input.candidate.credentialId ?? null,
+              memberReleaseId: input.candidate.memberReleaseId,
+              purchaseVersionId: input.candidate.purchaseVersionId ?? null,
+              leaseId: input.candidate.leaseId ?? null,
+            }
+          : {}),
         providerId: input.candidate.providerId,
         upstreamModelId: input.candidate.upstreamModelId,
         credentialVersion: input.candidate.credentialVersion,
@@ -260,6 +311,7 @@ export class GatewayDispatchRepository {
   }
 
   async finalizeAttempt(input: {
+    firstContentMs?: number;
     dispatchId: string;
     attemptId: string;
     attemptStatus: GatewayAttemptStatus;
@@ -283,6 +335,7 @@ export class GatewayDispatchRepository {
         },
         data: {
           status: input.attemptStatus,
+          firstContentMs: input.firstContentMs ?? null,
           providerRequestId: input.providerRequestId ?? null,
           finishReason: input.finishReason ?? null,
           rawUsage:
@@ -317,6 +370,7 @@ export class GatewayDispatchRepository {
     dispatchId: string,
     settlementStatus: GatewaySettlementStatus,
     report = false,
+    previous?: {attemptId: string; reason: string},
   ) {
     const now = new Date();
     await this.db.gatewayDispatch.update({
@@ -324,7 +378,8 @@ export class GatewayDispatchRepository {
       data: {
         status: 'failed',
         settlementStatus,
-        errorCode: 'no_healthy_channel',
+        errorCode: previous?.reason ?? 'no_healthy_channel',
+        ...(previous ? {finalAttemptId: previous.attemptId} : {}),
         pendingReport: report ? 'failed_pre_send' : null,
         completedAt: now,
         updatedAt: now,

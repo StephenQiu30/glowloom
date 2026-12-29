@@ -1,5 +1,6 @@
 /// <reference lib="esnext.error" />
 import {OutboundTargetError} from '@/infrastructure/http/http-client.service.js';
+import {GatewayCircuitOpen} from '@/modules/gateway/gateway-circuit.service.js';
 import type {RouteFailureCategory} from '@/modules/gateway/gateway.types.js';
 
 const PRE_SEND_ERROR_CODES = new Set([
@@ -12,6 +13,9 @@ const PRE_SEND_ERROR_CODES = new Set([
 ]);
 
 export interface UpstreamHttpFailure {
+  // Only a trusted adapter with an explicit no-acceptance contract may
+  // supply this. Never infer it from HTTP status, message or headers.
+  rejectionProof?: 'not_accepted';
   statusCode: number;
   retryAfterMs?: number;
   preFirstByte?: boolean;
@@ -59,7 +63,11 @@ export function extractRetryAfterFromHeaders(
 // returned by an upstream server establish that all connections failed.
 export function isPreSendNetworkError(error: unknown, depth = 0): boolean {
   if (!Error.isError(error) || depth >= 12) return false;
-  if (error instanceof OutboundTargetError) return true;
+  if (
+    error instanceof OutboundTargetError ||
+    error instanceof GatewayCircuitOpen
+  )
+    return true;
   if ('statusCode' in error && typeof error.statusCode === 'number')
     return false;
   if ('errors' in error && Array.isArray(error.errors))
@@ -119,12 +127,20 @@ function readHttpFailure(
 export function classifyFailure(
   error: unknown,
   observedHttp?: UpstreamHttpFailure,
+  caller?: AbortSignal,
 ): {
   category: RouteFailureCategory;
   errorCode: string;
   retryAfterMs?: number;
   definitelyPreSend: boolean;
 } {
+  if (error instanceof GatewayCircuitOpen) {
+    return {
+      category: 'endpoint',
+      errorCode: 'gateway_circuit_open',
+      definitelyPreSend: true,
+    };
+  }
   if (error instanceof Error && error.name === 'ModelBudgetExhaustedError') {
     return {
       category: 'cancelled',
@@ -132,7 +148,10 @@ export function classifyFailure(
       definitelyPreSend: false,
     };
   }
-  if (error instanceof Error && error.name === 'AbortError') {
+  if (
+    (caller?.aborted && !observedHttp) ||
+    (error instanceof Error && error.name === 'AbortError')
+  ) {
     return {
       category: 'cancelled',
       errorCode: 'request_cancelled',
@@ -142,7 +161,11 @@ export function classifyFailure(
 
   const http = readHttpFailure(error, observedHttp);
   if (http) {
-    const preSendRejected = http.preFirstByte !== false;
+    const preSendRejected =
+      http.preFirstByte !== false &&
+      observedHttp?.preFirstByte === true &&
+      observedHttp.statusCode === http.statusCode &&
+      observedHttp.rejectionProof === 'not_accepted';
     const retryAfter =
       http.retryAfterMs !== undefined ? {retryAfterMs: http.retryAfterMs} : {};
     if (http.statusCode === 401 || http.statusCode === 403) {
@@ -178,7 +201,7 @@ export function classifyFailure(
         category: 'endpoint',
         errorCode: `provider_http_${http.statusCode}`,
         ...retryAfter,
-        definitelyPreSend: preSendRejected,
+        definitelyPreSend: false,
       };
     }
     if (http.statusCode >= 400 && http.statusCode < 500) {

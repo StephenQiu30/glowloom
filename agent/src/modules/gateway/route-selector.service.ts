@@ -1,4 +1,11 @@
 import {randomUUID} from 'node:crypto';
+import {GatewayCircuitService} from '@/modules/gateway/gateway-circuit.service.js';
+import {
+  planCapacity,
+  type RouteObservation,
+  type RoutingContext,
+  type RoutingResult,
+} from '@/modules/gateway/route-capacity.helper.js';
 import {Inject, Injectable, Optional} from '@nestjs/common';
 import type {RedisQuotaClient} from '@/infrastructure/redis/redis-client.factory.js';
 import {
@@ -8,6 +15,7 @@ import {
 } from '@/modules/gateway/gateway.types.js';
 
 export interface RouteLease {
+  leaseId?: string;
   candidate: GatewayCandidateChannel;
   release(): Promise<void>;
 }
@@ -79,6 +87,7 @@ export class RouteSelectorService {
     @Optional()
     @Inject(GATEWAY_REDIS_TOKEN)
     private readonly redis?: RedisQuotaClient,
+    @Optional() private readonly circuits?: GatewayCircuitService,
   ) {}
 
   async acquireRoute(
@@ -96,6 +105,7 @@ export class RouteSelectorService {
     if (!acquired) return undefined;
     let released = false;
     return {
+      leaseId,
       candidate: acquired.candidate,
       release: async () => {
         if (released) return;
@@ -105,19 +115,113 @@ export class RouteSelectorService {
     };
   }
 
+  // A read uses the same two Redis keys as the existing atomic admission.
+  // No counters, TTLs, breaker state or cursor are modified by a preview.
+  async previewApproved(
+    candidates: readonly GatewayCandidateChannel[],
+    context: RoutingContext,
+    excluded: ReadonlySet<string> = new Set(),
+  ): Promise<RoutingResult> {
+    const redis = this.redis;
+    const clock = await redis?.time?.().catch(() => undefined);
+    const now = clock
+      ? Number(clock[0]) * 1000 + Math.floor(Number(clock[1]) / 1000)
+      : Number.NaN;
+    const samples = new Map<string, Promise<[number, number]>>();
+    const rows = await Promise.all(
+      candidates.map(async (candidate): Promise<RouteObservation> => {
+        if (
+          excluded.has(candidateExclusionKey(candidate)) ||
+          excluded.has(candidate.channelId)
+        )
+          return {candidate, excluded: 'already_tried'};
+        if (
+          !Number.isFinite(now) ||
+          !redis?.zcount ||
+          !candidate.requireSharedQuota
+        )
+          return {candidate, excluded: 'quota_unavailable'};
+        try {
+          if (
+            this.circuits?.isOpen(
+              candidate.baseUrl,
+              'text:' + candidate.protocol,
+            )
+          )
+            return {candidate, excluded: 'circuit_open'};
+          const cooldowns = await redis.mget(
+            ...(['auth', 'quota_exhausted', 'endpoint'] as const).map(
+              category => REDIS_PREFIX + this.cooldownKey(candidate, category),
+            ),
+          );
+          if (cooldowns.length !== 3)
+            return {candidate, excluded: 'quota_unavailable'};
+          if (cooldowns.some(x => x !== null))
+            return {candidate, excluded: 'cooldown'};
+          const group = this.quotaGroupKey(candidate);
+          let counts = samples.get(group);
+          if (!counts) {
+            counts = Promise.all([
+              redis.zcount(
+                `${REDIS_PREFIX}leases:{${group}}`,
+                `(${now}`,
+                '+inf',
+              ),
+              redis.zcount(
+                `${REDIS_PREFIX}window:{${group}}`,
+                `(${now - 60_000}`,
+                '+inf',
+              ),
+            ]);
+            samples.set(group, counts);
+          }
+          const [active, used] = await counts;
+          return {
+            candidate,
+            sample: {
+              freeSlots: Math.max(0, candidate.maxConcurrency - active),
+              remainingRequests: Math.max(0, candidate.rpmLimit - used),
+              expectedBusyMs: context.expectedBusyMs,
+            },
+          };
+        } catch {
+          return {candidate, excluded: 'quota_unavailable'};
+        }
+      }),
+    );
+    return planCapacity(rows, context, now);
+  }
+
+  async acquireApproved(
+    candidates: readonly GatewayCandidateChannel[],
+    context: RoutingContext,
+    excluded: ReadonlySet<string>,
+    deadlineAt: number,
+  ) {
+    const decision = await this.previewApproved(candidates, context, excluded);
+    for (const id of decision.order) {
+      const candidate = candidates.find(c => c.memberReleaseId === id);
+      const entry = decision.entries.find(c => c.member === id);
+      const ttl = deadlineAt - Date.now();
+      if (ttl <= 0) break;
+      if (!candidate || !entry) continue;
+      const lease = await this.acquireRoute([candidate], excluded, ttl);
+      if (lease) {
+        entry.status = 'selected';
+        return {lease, decision};
+      }
+      entry.status = 'excluded';
+      entry.binding = 'capacity_changed';
+    }
+    return {lease: undefined, decision};
+  }
+
   // Stateless eligibility check (does not consume capacity).
   async selectChannel(
     candidates: readonly GatewayCandidateChannel[],
     excluded: ReadonlySet<string> = new Set(),
-    leaseId?: string,
-    ttl = 120_000,
   ): Promise<GatewayCandidateChannel | undefined> {
-    const res = await this.selectWithBackend(
-      candidates,
-      excluded,
-      leaseId,
-      ttl,
-    );
+    const res = await this.selectWithBackend(candidates, excluded);
     return res?.candidate;
   }
 
@@ -160,14 +264,6 @@ export class RouteSelectorService {
         for (const candidate of orderedKeys) {
           if (await this.isCoolingDown(candidate)) continue;
           if (!leaseId) {
-            this.advanceCursors(
-              poolKey,
-              providerIdx,
-              providers.length,
-              provider,
-              keys,
-              candidate,
-            );
             return {candidate, backend: this.redis ? 'redis' : 'local'};
           }
           const backend = await this.tryAcquireQuota(candidate, ttl, leaseId);
@@ -268,7 +364,11 @@ export class RouteSelectorService {
     category: RouteFailureCategory,
     retryAfterMs?: number,
   ): Promise<void> {
-    if (category === 'bad_request' || category === 'cancelled') {
+    if (
+      category === 'bad_request' ||
+      category === 'cancelled' ||
+      (category === 'endpoint' && this.circuits)
+    ) {
       return;
     }
 

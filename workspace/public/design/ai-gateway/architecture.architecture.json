@@ -2,10 +2,10 @@
   "schema_version": 1,
   "diagram_type": "architecture",
   "meta": {
-    "title": "织光 AI 网关 · 独立模型服务提案",
+    "title": "织光 AI 网关 · 独立模型服务",
     "locale": "zh-CN",
     "quality_profile": "showcase",
-    "output": ".archify/architecture-gateway-architecture-20261229-154658/architecture.html",
+    "output": "architecture.html",
     "parentHref": "guide.html",
     "views": [
       {
@@ -55,7 +55,7 @@
       "type": "external",
       "label": "业务应用",
       "sublabel": "工作室 · SDK · Agent",
-      "explanation": "工作室可独立调用。原 SDK 仍可通过 Go 兼容入口接入，Agent 的每个模型步骤同样经过网关。点击查看现状。",
+      "explanation": "工作室可独立调用。原 SDK 仍可通过 Go 兼容入口接入，Agent 的每个模型步骤同样经过网关。点击查看迁移前路径。",
       "href": "current.html"
     },
     {
@@ -69,15 +69,15 @@
       "id": "authority",
       "type": "security",
       "label": "Go 业务授权",
-      "sublabel": "模型发布 · 原单核销",
-      "explanation": "Go 负责范围、发布、价格、逐次批准和回执核销。未获批准不能发送，重复回执不重复扣费。"
+      "sublabel": "模型核价 · 原单核销",
+      "explanation": "Go 负责授权、模型、价格、逐次批准和回执核销。未获批准不能发送，重复回执不重复扣费。"
     },
     {
       "id": "console",
       "type": "frontend",
       "label": "网关控制台",
       "sublabel": "服务与调用方 · 策略",
-      "explanation": "登记模型服务及调用方。设置可用上游、保护范围和降级选择。试算不占额度。"
+      "explanation": "每个服务直接保存一份路由，每个应用直接保存一份限额。试算可选，不占额度。"
     },
     {
       "id": "guard",
@@ -107,14 +107,14 @@
       "type": "external",
       "label": "厂商直连 A",
       "sublabel": "首个服务只用 A",
-      "explanation": "逻辑模型 text-pro 映射到 text-pro-v3，使用 K1.v3。记录实际应答方和声明型号。"
+      "explanation": "逻辑模型 text-pro 映射到 text-pro-v3，使用 K1。记录实际应答方和声明型号。"
     },
     {
       "id": "hosted",
       "type": "cloud",
       "label": "自建推理 H",
       "sublabel": "可选 · 同合同备用",
-      "explanation": "只有 p2 授权的等价部署才能承接新的请求。受理未知的请求保持原单。"
+      "explanation": "只有已授权的等价部署才能承接新的请求。受理未知的请求保持原单。"
     },
     {
       "id": "relay",
@@ -137,7 +137,7 @@
       "id": "console-gateway",
       "from": "console",
       "to": "gateway",
-      "label": "发布策略"
+      "label": "保存设置"
     },
     {
       "id": "gateway-authority",

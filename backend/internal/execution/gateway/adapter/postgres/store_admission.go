@@ -29,14 +29,25 @@ func (s *Store) Admit(ctx context.Context, call domain.Call) (application.Dispat
 	if call.Origin == agentGatewayOrigin {
 		return result, domain.ErrForbidden
 	}
+	if call.Origin == "sdk" && s.approvedSDK && call.Model.Release != nil && call.Model.Protocol == "chat" {
+		return s.reserveSDK(ctx, call)
+	}
 	return s.admitPrepared(ctx, call)
 }
 
 // admitPrepared is the only writer of requests and reservations. Its callers
 // either revalidated a native body or verified a pinned Agent run.
 func (s *Store) admitPrepared(ctx context.Context, call domain.Call) (application.Dispatch, error) {
+	return s.reserveDispatch(ctx, call, false)
+}
+
+func (s *Store) reserveDispatch(ctx context.Context, call domain.Call, deferredAttempt bool) (application.Dispatch, error) {
 	var result application.Dispatch
 	agent := call.Origin == agentGatewayOrigin
+	sdk := s.approvedSDK && call.Origin == "sdk" && s.grant != uuid.Nil
+	if deferredAttempt && ((!agent && !sdk) || call.Model.Release == nil || call.Model.Protocol != "chat") {
+		return result, domain.ErrInvalid
+	}
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := s.check(ctx, tx, call.Scope, call.Project, false); err != nil {
 			return err
@@ -88,7 +99,28 @@ func (s *Store) admitPrepared(ctx context.Context, call domain.Call) (applicatio
 				return domain.ErrForbidden
 			}
 			var err error
-			releasedRoute, err = reviewedRoute(tx, call, planAdmission)
+			use := planAdmission
+			if deferredAttempt {
+				// Lock before reading the service settings, in the same order as
+				// the editor. Only the later attempt approval reads a key.
+				var guard struct{ ID uuid.UUID }
+				q := tx.Table("ai.logical_model").Select("id").Where("current_release_id=?", call.Model.Release.ID).Clauses(clause.Locking{Strength: "SHARE"}).Scan(&guard)
+				if q.Error != nil {
+					return q.Error
+				}
+				if q.RowsAffected != 1 {
+					return domain.ErrConflict
+				}
+				p, err := currentGatewayPolicy(tx, call.Model.Release.ID)
+				if err != nil {
+					return err
+				}
+				use = planPublish
+				if p.ModelID != uuid.Nil {
+					use = planPoolReserve
+				}
+			}
+			releasedRoute, err = reviewedRoute(tx, call, use)
 			if err != nil {
 				return err
 			}
@@ -200,9 +232,12 @@ func (s *Store) admitPrepared(ctx context.Context, call domain.Call) (applicatio
 				return err
 			}
 		}
-		if call.Model.Release != nil {
+		switch {
+		case deferredAttempt:
+			route = releasedRoute
+		case call.Model.Release != nil:
 			attempt, route, err = insertAttempt(tx, call, releasedRoute, 1)
-		} else {
+		default:
 			attempt, route, err = s.bindAttempt(tx, call, uuid.Nil, s.onboarding, 1)
 		}
 		if err != nil {

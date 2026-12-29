@@ -3,7 +3,6 @@ package catalog
 import (
 	"context"
 	"encoding/json"
-
 	"fmt"
 	"io"
 	"net/http"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/gateway/adapter"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/gateway/model"
+	contract "github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
 )
 
 // DiscoveryRequest carries connection parameters for transaction-free model discovery.
@@ -37,15 +37,21 @@ type DiscoveryResponse struct {
 
 // Discoverer probes upstream model endpoints strictly outside any database transaction.
 type Discoverer struct {
-	Client *adapter.FencedClient
+	reader  contract.GatewayReader
+	fixture *adapter.FencedClient
 }
 
-// NewDiscoverer constructs a transaction-free upstream model discoverer.
+// NewGatewayDiscoverer only uses the named gateway operation, even on outage.
+func NewGatewayDiscoverer(reader contract.GatewayReader) *Discoverer {
+	return &Discoverer{reader: reader}
+}
+
+// NewDiscoverer accepts an explicit, isolated protocol fixture transport.
 func NewDiscoverer(client *adapter.FencedClient) *Discoverer {
-	if client == nil {
-		client = adapter.NewFencedClient(false)
+	if client == nil || client.OverrideTransport == nil {
+		return &Discoverer{}
 	}
-	return &Discoverer{Client: client}
+	return &Discoverer{fixture: client}
 }
 
 // FetchModels returns only models listed by the current connection.
@@ -68,7 +74,7 @@ func (d *Discoverer) FetchModels(ctx context.Context, req DiscoveryRequest) (Dis
 	if baseURL == "" {
 		return DiscoveryResponse{}, fmt.Errorf("%w: base_url is required", model.ErrInvalid)
 	}
-	if _, err := adapter.ValidateTargetURL(baseURL, req.AllowPrivate || d.Client.AllowPrivateNetwork); err != nil {
+	if _, err := adapter.ValidateTargetURL(baseURL, d.fixture != nil && (req.AllowPrivate || d.fixture.AllowPrivateNetwork)); err != nil {
 		return DiscoveryResponse{}, err
 	}
 	if req.Secret.IsEmpty() {
@@ -95,9 +101,6 @@ func (d *Discoverer) FetchModels(ctx context.Context, req DiscoveryRequest) (Dis
 	default:
 		if strings.EqualFold(req.PresetID, "openrouter") {
 			models, err = d.fetchOpenAIModels(ctx, baseURL+"/models/user", req)
-			if err != nil {
-				models, err = d.fetchOpenAIModels(ctx, baseURL+"/models", req)
-			}
 		} else {
 			models, err = d.fetchOpenAIModels(ctx, normalizeOpenAIModelsURL(baseURL), req)
 		}
@@ -136,91 +139,80 @@ func (d *Discoverer) DirectModelList(ctx context.Context, presetID, baseURL, api
 }
 
 func (d *Discoverer) readOpenAIModels(ctx context.Context, endpoint string, req DiscoveryRequest) ([]byte, error) {
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if base, ok := strings.CutSuffix(endpoint, "/models/user"); ok {
+		return d.readCatalog(ctx, "router_models", base, "/models/user", req)
+	}
+	return d.readCatalog(ctx, "models", strings.TrimSuffix(endpoint, "/models"), "/models", req)
+}
+
+func (d *Discoverer) readCatalog(ctx context.Context, kind, base, path string, req DiscoveryRequest) ([]byte, error) {
+	key := strings.TrimSpace(req.Secret.APIKey)
+	if key == "" || strings.ContainsAny(key, "\r\n\x00") {
+		return nil, model.ErrInvalid
+	}
+	if d.fixture == nil {
+		if d.reader == nil {
+			return nil, model.ErrUnavailable
+		}
+		result, err := d.reader.ReadGateway(ctx, contract.GatewayReadRequest{Kind: kind, BaseURL: base, APIKey: key, Headers: req.Headers})
+		if err != nil {
+			return nil, model.ErrUnavailable
+		}
+		if result.Status != http.StatusOK {
+			return nil, adapter.ClassifyHTTPStatus(&http.Response{StatusCode: result.Status}, "")
+		}
+		return result.Payload, nil
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, base+path, nil)
 	if err != nil {
 		return nil, err
 	}
-	httpReq.Header.Set("Authorization", "Bearer "+strings.TrimSpace(req.Secret.APIKey))
 	httpReq.Header.Set("Accept", "application/json")
+	switch kind {
+	case "anthropic_models":
+		httpReq.Header.Set("x-api-key", key)
+		httpReq.Header.Set("anthropic-version", "2023-06-01")
+	case "google_models":
+		httpReq.Header.Set("x-goog-api-key", key)
+	default:
+		httpReq.Header.Set("Authorization", "Bearer "+key)
+	}
 	applyExtraHeaders(httpReq, req.Headers)
-
-	resp, err := d.Client.Do(httpReq, req.AllowPrivate)
+	resp, err := d.fixture.Do(httpReq, req.AllowPrivate)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	const maxList = 4 << 20
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxList+1))
-	if len(body) > maxList {
+	if resp.StatusCode != http.StatusOK {
+		return nil, adapter.ClassifyHTTPStatus(resp, "")
+	}
+	const limit = 4 << 20
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil || len(body) > limit {
 		return nil, model.ErrInvalid
 	}
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, adapter.ClassifyHTTPStatus(resp, string(body))
-	}
-
 	return body, nil
 }
 
 func (d *Discoverer) fetchAnthropicModels(ctx context.Context, baseURL string, req DiscoveryRequest) ([]model.CatalogModel, error) {
-	endpoint := strings.TrimRight(baseURL, "/")
-	if !strings.HasSuffix(endpoint, "/v1") {
-		endpoint += "/v1"
+	if !strings.HasSuffix(baseURL, "/v1") {
+		baseURL += "/v1"
 	}
-	endpoint += "/models?limit=1000"
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	body, err := d.readCatalog(ctx, "anthropic_models", baseURL, "/models?limit=1000", req)
 	if err != nil {
 		return nil, err
-	}
-	httpReq.Header.Set("x-api-key", strings.TrimSpace(req.Secret.APIKey))
-	httpReq.Header.Set("anthropic-version", "2023-06-01")
-	httpReq.Header.Set("Accept", "application/json")
-	applyExtraHeaders(httpReq, req.Headers)
-
-	resp, err := d.Client.Do(httpReq, req.AllowPrivate)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, adapter.ClassifyHTTPStatus(resp, string(body))
 	}
 	return parseOpenAICatalogPayload(req.PresetID, model.APIFormatAnthropic, body)
 }
 
 func (d *Discoverer) fetchGeminiModels(ctx context.Context, baseURL string, req DiscoveryRequest) ([]model.CatalogModel, error) {
-	endpoint := strings.TrimRight(baseURL, "/")
-	if !strings.Contains(endpoint, "/v1") {
-		endpoint += "/v1beta"
+	if !strings.Contains(baseURL, "/v1") {
+		baseURL += "/v1beta"
 	}
-	endpoint += "/models?pageSize=200"
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	body, err := d.readCatalog(ctx, "google_models", baseURL, "/models?pageSize=200", req)
 	if err != nil {
 		return nil, err
 	}
-	httpReq.Header.Set("x-goog-api-key", strings.TrimSpace(req.Secret.APIKey))
-	httpReq.Header.Set("Accept", "application/json")
-	applyExtraHeaders(httpReq, req.Headers)
-
-	resp, err := d.Client.Do(httpReq, req.AllowPrivate)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, adapter.ClassifyHTTPStatus(resp, string(body))
-	}
-
 	var payload struct {
 		Models []struct {
 			Name                       string   `json:"name"`
@@ -232,6 +224,9 @@ func (d *Discoverer) fetchGeminiModels(ctx context.Context, baseURL string, req 
 	}
 	if err := json.Unmarshal(body, &payload); err != nil {
 		return nil, fmt.Errorf("decode gemini models payload: %w", err)
+	}
+	if payload.Models == nil {
+		return nil, model.ErrUnavailable
 	}
 	out := make([]model.CatalogModel, 0, len(payload.Models))
 	for _, m := range payload.Models {
@@ -267,6 +262,9 @@ func parseOpenAICatalogPayload(presetID string, format model.APIFormat, body []b
 	}
 	if err := json.Unmarshal(body, &envelope); err != nil {
 		return nil, fmt.Errorf("decode upstream /models JSON: %w", err)
+	}
+	if envelope.Data == nil && envelope.Models == nil {
+		return nil, model.ErrUnavailable
 	}
 	items := envelope.Data
 	if len(items) == 0 {

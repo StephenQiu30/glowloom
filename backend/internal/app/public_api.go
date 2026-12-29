@@ -274,7 +274,7 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 		return urls
 	}
 	identityProtected := protected.Group("")
-	gatewayRuntime, err := registerAIGateway(api, identityProtected, database, cfg, resolveProviderLogoURLs, sessions.RedisClient)
+	gatewayRuntime, err := registerAIGateway(router, api, identityProtected, database, cfg, resolveProviderLogoURLs, sessions.RedisClient)
 	if err != nil {
 		return nil, err
 	}
@@ -406,7 +406,7 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 		context.AfterFunc(socketLifetime, func() { _ = localRuntime.Close() })
 		agentCanvasRuntime = localRuntime
 	}
-	agentOptions := AgentBoundaryOptions{SearchCache: sessions.RedisClient, SearchKey: cfg.AgentSearchKey, SearchScopes: cfg.AgentSearchScopes, Definitions: definitions, Gateway: gatewayRuntime, DocumentExtractor: documentExtractor, Origin: cfg.AgentOrigin, ServiceToken: cfg.AgentServiceToken, BusinessToken: cfg.AgentBusinessToken, BusinessGRPCAddr: cfg.AgentBusinessGRPCAddr, MediaObjects: subjectObjects.Routed, SourceObjects: scriptobjects.NewRoutedStorage(registry, pgmedia.NewStorageRoutes(database)), CanvasRuntime: agentCanvasRuntime, CanvasNotify: notifyCanvas}
+	agentOptions := AgentBoundaryOptions{SearchCache: sessions.RedisClient, SearchKey: cfg.AgentSearchKey, SearchScopes: cfg.AgentSearchScopes, Definitions: definitions, Gateway: gatewayRuntime, DocumentExtractor: documentExtractor, Origin: cfg.AgentOrigin, ServiceToken: cfg.AgentServiceToken, BusinessToken: cfg.AgentBusinessToken, GatewayBusinessToken: cfg.AIGatewayBusinessToken, BusinessGRPCAddr: cfg.AgentBusinessGRPCAddr, MediaObjects: subjectObjects.Routed, SourceObjects: scriptobjects.NewRoutedStorage(registry, pgmedia.NewStorageRoutes(database)), CanvasRuntime: agentCanvasRuntime, CanvasNotify: notifyCanvas}
 	if gatewayRuntime.Provider != nil {
 		agentOptions.Model = gatewayRuntime.AgentModel
 		agentOptions.ModelRecover = gatewayRuntime.AgentRecover

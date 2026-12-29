@@ -97,7 +97,11 @@ func (h *Handler) native(protocol string, quoteOnly bool) gin.HandlerFunc {
 			problem(c, err)
 			return
 		}
-		call, err := application.Prepare(model, grant.Actor.ID, grant.Scope, uuid.Nil, grant.ID, c.GetHeader("Idempotency-Key"), "sdk", raw)
+		if grant.ModelID != uuid.Nil && (model.Release == nil || model.ID != grant.ModelID) {
+			problem(c, domain.ErrForbidden)
+			return
+		}
+		call, err := application.Prepare(model, grant.Actor.ID, grant.Scope, grant.Project, grant.ID, c.GetHeader("Idempotency-Key"), "sdk", raw)
 		if err != nil {
 			problem(c, err)
 			return
@@ -195,6 +199,9 @@ func (h *Handler) models(c *gin.Context) {
 	}
 	rows := []gin.H{}
 	for _, m := range models {
+		if grant.ModelID != uuid.Nil && (m.Release == nil || m.ID != grant.ModelID) {
+			continue
+		}
 		row := gin.H{"id": m.Name, "object": "model", "created": 0, "owned_by": "glowloom", "protocol": m.Protocol, "tools": m.Tools, "stream": m.Stream}
 		if m.Release != nil {
 			prices, offPeak, err := m.Price.TextBandsCNY()
@@ -251,3 +258,6 @@ func (h *Handler) responses(c *gin.Context) { h.native("responses", false)(c) }
 // @Success 200 {object} map[string]any
 // @Router /api/ai/messages [post]
 func (h *Handler) messages(c *gin.Context) { h.native("messages", false)(c) }
+
+// WithApprovedSDK requires a durable approval before each released chat send.
+func (h *Handler) WithApprovedSDK() *Handler { h.approvedSDK = true; return h }
