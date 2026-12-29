@@ -336,8 +336,11 @@ it("收起后保留可访问导航和当前页，重新挂载保持偏好", asyn
     </BasicLayout>,
   );
   fireEvent.click(await screen.findByRole("button", { name: "收起导航" }));
+  const nav = screen.getByRole("navigation", { name: "主导航" });
   expect(
-    screen.getByRole("link", { name: "探索" }).getAttribute("aria-current"),
+    within(nav)
+      .getByRole("link", { name: "探索" })
+      .getAttribute("aria-current"),
   ).toBe("page");
   expect(screen.getByRole("button", { name: "新建画布" })).toBeTruthy();
   expect(document.querySelector('[data-collapsible="icon"]')).toBeTruthy();
