@@ -31,10 +31,10 @@ import (
 func TestPublicBuiltinSkillUsesPrivateCanvasAndPinnedRuntime(t *testing.T) {
 	// The storyboard skill ships with the Agent. Supply the two optional legacy packages.
 	skillDir := t.TempDir()
-	for _, name := range []string{"episode-script-analysis", "chapter-asset-extraction"} {
+	for name, kinds := range map[string]string{"episode-script-analysis": "script", "chapter-asset-extraction": "character,scene,prop"} {
 		directory := filepath.Join(skillDir, name)
 		require.NoError(t, os.Mkdir(directory, 0700))
-		body := fmt.Sprintf("---\nname: %s\ndescription: Boundary fixture for editable canvas drafts.\ncatalog-title: %s\nallowed-tools: script_workspace\n---\n关键事实带有出处。请按用户要求准备画布草稿。\n", name, name)
+		body := fmt.Sprintf("---\nname: %s\ndescription: Boundary fixture for editable canvas drafts.\ncatalog-title: %s\nallowed-tools: script_workspace\nmetadata:\n  glowloom.delivery_kinds: '%s'\n---\n关键事实带有出处。请按用户要求准备画布草稿。\n", name, name, kinds)
 		require.NoError(t, os.WriteFile(filepath.Join(directory, "SKILL.md"), []byte(body), 0600))
 	}
 	t.Setenv("GLOWLOOM_AGENT_SKILLS_DIRS", skillDir)
