@@ -36,6 +36,7 @@ export function GatewayWorkspace({
     case "services":
       return (
         <GatewayServices
+          key={[view, query.panel, query.service].join("/")}
           actorID={actorID}
           health={view === "health"}
           query={query}

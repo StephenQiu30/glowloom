@@ -224,7 +224,7 @@ export function errorMessage(error: unknown, fallback: string) {
   }
   return fallback;
 }
-const binding: Record<string, string> = {
+export const binding: Record<string, string> = {
   slots: "并发余量",
   rpm: "分钟额度",
   tokens: "令牌余量",

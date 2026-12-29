@@ -29,6 +29,7 @@ import {
   SheetContent,
   SheetDescription,
 } from "@/components/ui/sheet";
+import { ServiceRouting } from "./service-routing";
 import { GatewayConsumers } from "./consumers";
 import { reason } from "./request-trail";
 import { GatewayPolicyEditor } from "./policy";
@@ -254,6 +255,14 @@ export function GatewayServices({
         retry={refresh}
       />
     );
+  if (!health && query.service && !query.panel)
+    return (
+      <ServiceRouting
+        key={query.service}
+        actorID={actorID}
+        id={query.service}
+      />
+    );
   return (
     <div className="admin-page" ref={ref}>
       <h1 className="sr-only">{health ? "运行与诊断" : "服务与调用方"}</h1>
@@ -381,6 +390,16 @@ export function GatewayServices({
                               .join(" · ")
                       }
                     />
+                    {s.primary_member_id && s.capability === "chat" && (
+                      <Link
+                        className="inline-flex items-center gap-1 text-xs underline-offset-4 hover:underline"
+                        href={
+                          "/admin/ai-gateway/services?service=" + s.model_id
+                        }
+                      >
+                        线路与号池 <ArrowUpRight className="size-3" />
+                      </Link>
+                    )}
                   </div>
                 ),
               },

@@ -418,6 +418,69 @@ describe("独立 AI 网关控制台", () => {
       ),
     ).toBe(true);
   });
+  it("groups current accounts by channel and separates sampled retries from switches", async () => {
+    const attempts = [
+      { channel_id: "a", member_release_id: release },
+      { channel_id: "b", member_release_id: secondary },
+    ];
+    stubRequests((url) => {
+      if (url.endsWith("/services")) return [service];
+      if (url.endsWith("/services/" + requestID))
+        return {
+          service,
+          members: [release, secondary].map((member_id) => ({
+            member_id,
+            priority: 0,
+            preference: 100,
+          })),
+          reviewed: [release, secondary].map((member_id) => ({
+            member_id,
+            channel_id: "a",
+            channel_name: "同一线路",
+            credential_id: member_id,
+            eligible: true,
+          })),
+        };
+      if (url.endsWith("/preview"))
+        return {
+          entries: [
+            {
+              member: release,
+              binding: "circuit_open",
+              status: "excluded",
+              share: 0,
+            },
+            { member: secondary, share: 1 },
+          ],
+        };
+      if (url.endsWith("/diagnostics")) return {};
+      if (url.endsWith("/traffic"))
+        return {
+          items: [
+            { id: "one", model_id: requestID, attempts },
+            {
+              id: "two",
+              model_id: requestID,
+              attempts: [attempts[0], attempts[0]],
+            },
+            { id: "other", model_id: secondary, attempts },
+          ],
+        };
+      throw Error(url);
+    });
+    renderWithSWR(
+      <GatewayWorkspace
+        actorID="admin"
+        view="services"
+        query={gatewaySearch({ service: requestID })}
+      />,
+    );
+    expect(await screen.findByText("1 个成员熔断中")).toBeTruthy();
+    expect(screen.getAllByText("同一线路")).toHaveLength(1);
+    expect(screen.getAllByText("跨线路切换")).toHaveLength(1);
+    expect(screen.getByText("多次尝试")).toBeTruthy();
+  });
+
   it("keeps the simulation optional and saves edited settings without a second preview", async () => {
     const directory: API.GatewayDirectory = {
       service,
