@@ -2,13 +2,13 @@ package postgres
 
 import (
 	"context"
-	"database/sql"
 	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // GatewayService describes one public model alias. Unpublished services have no release.
@@ -125,11 +125,13 @@ func (s *Store) GatewayServices(ctx context.Context) ([]GatewayService, error) {
 
 // GatewayDirectory returns the current routing choices for a service.
 func (s *Store) GatewayDirectory(ctx context.Context, model uuid.UUID) (GatewayDirectory, error) {
-	out := GatewayDirectory{Reviewed: []GatewayReviewedMember{}, Options: []GatewayReviewedOption{}, Members: []GatewayMember{}}
+	empty := GatewayDirectory{Reviewed: []GatewayReviewedMember{}, Options: []GatewayReviewedOption{}, Members: []GatewayMember{}}
 	if model == uuid.Nil {
-		return out, domain.ErrInvalid
+		return empty, domain.ErrInvalid
 	}
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	var out GatewayDirectory
+	err := platformdb.ReadSnapshot(ctx, s.db, func(tx *gorm.DB) error {
+		out = empty
 		if err := s.check(ctx, tx, s.actor.ScopeID, uuid.Nil, true); err != nil {
 			return err
 		}
@@ -176,6 +178,6 @@ func (s *Store) GatewayDirectory(ctx context.Context, model uuid.UUID) (GatewayD
 			out.Members = append(out.Members, GatewayMember{MemberReleaseID: m.MemberReleaseID, Priority: m.Priority, Preference: m.Preference})
 		}
 		return nil
-	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
+	})
 	return out, err
 }

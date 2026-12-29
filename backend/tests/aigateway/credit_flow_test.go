@@ -236,18 +236,13 @@ func TestCreditFlowSeparatesBalancesReceiptsAndReleasedHold(t *testing.T) {
 	require.ErrorIs(t, err, domain.ErrForbidden)
 }
 
-// Session activity can commit after a snapshot starts and before it locks the
-// session. Restart the snapshot and recheck authority against the new version.
 func TestCreditListsRetryConcurrentSessionActivity(t *testing.T) {
 	db, _, _, actor := fixture(t, 0)
 	entrypointProject(t, db, actor)
 	entrypointSession(t, db, actor)
 	ctx := t.Context()
 
-	reads := []struct {
-		name string
-		read func(*pg.Store) error
-	}{
+	checkSessionSnapshotReads(t, db, actor, []sessionSnapshotRead{
 		{"orders", func(store *pg.Store) error {
 			_, err := store.CreditOrders(ctx, "", actor.ScopeID.String(), 1, 20)
 			return err
@@ -256,7 +251,18 @@ func TestCreditListsRetryConcurrentSessionActivity(t *testing.T) {
 			_, err := store.CreditAccounts(ctx, pg.CreditAccountFilter{Search: actor.ID.String(), Days: 7, Page: 1, Limit: 20})
 			return err
 		}},
-	}
+	})
+}
+
+type sessionSnapshotRead struct {
+	name string
+	read func(*pg.Store) error
+}
+
+// Commit activity between acquiring the snapshot and locking the session.
+// Each read must reauthorize in a new transaction and still reject revocation.
+func checkSessionSnapshotReads(t *testing.T, db *gorm.DB, actor identity.Principal, reads []sessionSnapshotRead) {
+	t.Helper()
 	for _, tc := range reads {
 		t.Run(tc.name, func(t *testing.T) {
 			attempts := 0

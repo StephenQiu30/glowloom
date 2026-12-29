@@ -2,7 +2,6 @@ package postgres
 
 import (
 	"context"
-	"database/sql"
 	"strings"
 	"time"
 
@@ -10,6 +9,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // GatewayTrafficFilter uses an exclusive keyset cursor. The day bounds refer to
@@ -215,7 +215,8 @@ func (s *Store) GatewayTraffic(ctx context.Context, f GatewayTrafficFilter) (Gat
 		len(f.Model) > 256 || len(f.Origin) > 64 || len(f.State) > 48 || strings.ContainsRune(f.Model+f.Origin+f.State, 0) {
 		return page, domain.ErrInvalid
 	}
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := platformdb.ReadSnapshot(ctx, s.db, func(tx *gorm.DB) error {
+		page = GatewayTrafficPage{Items: []GatewayTrafficRow{}}
 		if err := s.check(ctx, tx, s.actor.ScopeID, uuid.Nil, true); err != nil {
 			return err
 		}
@@ -255,6 +256,6 @@ func (s *Store) GatewayTraffic(ctx context.Context, f GatewayTrafficFilter) (Gat
 			page.Items[i].Attempts = byRequest[id]
 		}
 		return nil
-	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
+	})
 	return page, err
 }

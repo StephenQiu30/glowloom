@@ -39,6 +39,21 @@ func (o *observedConsole) PreviewGateway(_ context.Context, p pg.AgentDispatchPl
 	return out, nil
 }
 
+func TestGatewayConsoleRetryConcurrentSessionActivity(t *testing.T) {
+	f := newRelease(t)
+	ctx := t.Context()
+	checkSessionSnapshotReads(t, f.db, f.actor, []sessionSnapshotRead{
+		{"traffic", func(store *pg.Store) error {
+			_, err := store.GatewayTraffic(ctx, pg.GatewayTrafficFilter{Window: "1h", ActorID: f.actor.ID})
+			return err
+		}},
+		{"directory", func(store *pg.Store) error {
+			_, err := store.GatewayDirectory(ctx, f.cmd.ModelID)
+			return err
+		}},
+	})
+}
+
 func TestGatewayConsoleAdmin(t *testing.T) {
 	f := newTextRelease(t, true)
 	key := addPoolCredential(t, f, uuid.NewString())
