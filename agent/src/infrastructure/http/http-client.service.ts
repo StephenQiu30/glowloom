@@ -9,6 +9,10 @@ import {
 import type {z} from 'zod';
 import {getTraceContext} from '@/infrastructure/observability/trace-context.store.js';
 import {UpstreamHttpError} from '@/infrastructure/http/http.errors.js';
+import {
+  resolveCloudflarePublicA,
+  type PublicDnsAddress,
+} from '@/infrastructure/http/public-dns.helper.js';
 
 export const HTTP_FETCH_IMPL_TOKEN = Symbol('HTTP_FETCH_IMPL');
 
@@ -171,6 +175,8 @@ export function isPrivateOrReservedIp(address: string): boolean {
     if ((g0 & 0xff00) === 0xff00) return true;
     // 2001:db8::/32 documentation
     if (g0 === 0x2001 && g1 === 0x0db8) return true;
+    // 2001:2::/48 benchmarking
+    if (g0 === 0x2001 && g1 === 2 && g2 === 0) return true;
     return false;
   }
   return true;
@@ -200,12 +206,28 @@ function assertSafeTargetUrl(rawUrl: string, requireHttps = false): URL {
   return parsed;
 }
 
-interface ResolvedAddr {
-  address: string;
-  family: 4 | 6;
+function isSyntheticBenchmarkAddress(address: string): boolean {
+  if (isIP(address) === 4) {
+    const [first, second] = address.split('.').map(Number);
+    return first === 198 && (second === 18 || second === 19);
+  }
+  if (isIP(address) === 6) {
+    const groups = expandIpv6Groups(address);
+    return groups?.[0] === 0x2001 && groups[1] === 2 && groups[2] === 0;
+  }
+  return false;
 }
 
-async function resolvePublicHost(hostname: string): Promise<ResolvedAddr[]> {
+interface PublicHostResolutionOptions {
+  lookupHost?: (hostname: string) => Promise<PublicDnsAddress[]>;
+  resolveDoh?: (hostname: string) => Promise<PublicDnsAddress[]>;
+  dohHosts?: readonly string[];
+}
+
+export async function resolvePublicHost(
+  hostname: string,
+  options: PublicHostResolutionOptions = {},
+): Promise<PublicDnsAddress[]> {
   const cleanHost = hostname.replace(/^\[|\]$/g, '').toLowerCase();
   if (
     cleanHost === 'localhost' ||
@@ -225,15 +247,42 @@ async function resolvePublicHost(hostname: string): Promise<ResolvedAddr[]> {
     }
     return [{address: cleanHost, family: ipKind as 4 | 6}];
   }
-  const records = await lookup(cleanHost, {all: true});
+  const records = options.lookupHost
+    ? await options.lookupHost(cleanHost)
+    : (await lookup(cleanHost, {all: true})).map(record => ({
+        address: record.address,
+        family: (record.family === 6 ? 6 : 4) as 4 | 6,
+      }));
   if (records.length === 0) {
     throw new OutboundTargetError(
       `DNS resolution returned no addresses for ${hostname}`,
     );
   }
-  const verified: ResolvedAddr[] = [];
-  for (const record of records) {
-    if (isPrivateOrReservedIp(record.address)) {
+  const dohHosts =
+    options.dohHosts ??
+    (process.env.GLOWLOOM_AGENT_DOH_HOSTS ?? '')
+      .split(',')
+      .map(host => host.trim().toLowerCase())
+      .filter(Boolean);
+  // Opt-in only for explicitly named hosts whose entire system answer is
+  // synthetic benchmarking space. Private or mixed answers still fail closed.
+  const resolved =
+    dohHosts.includes(cleanHost) &&
+    records.every(record => isSyntheticBenchmarkAddress(record.address))
+      ? await (options.resolveDoh ?? resolveCloudflarePublicA)(cleanHost)
+      : records;
+  if (!resolved.length) {
+    throw new OutboundTargetError(
+      `DNS resolution returned no addresses for ${hostname}`,
+    );
+  }
+  const verified: PublicDnsAddress[] = [];
+  for (const record of resolved) {
+    if (
+      isIP(record.address) !== record.family ||
+      isSyntheticBenchmarkAddress(record.address) ||
+      isPrivateOrReservedIp(record.address)
+    ) {
       throw new OutboundTargetError(
         `Blocked DNS resolution to private/reserved address for ${hostname}`,
       );
