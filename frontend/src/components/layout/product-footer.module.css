@@ -4,7 +4,11 @@
   position: relative;
   aspect-ratio: 1000 / 110;
   clip-path: url(#glowloom-letters);
-  mask-image: linear-gradient(transparent, #0008 30%, #000 88%);
+  mask-image: linear-gradient(
+    transparent,
+    color-mix(in srgb, currentColor 53.333333%, transparent) 30%,
+    currentColor 88%
+  );
   pointer-events: none;
   user-select: none;
 }
@@ -15,7 +19,7 @@
   inset: 0;
   mask-image: radial-gradient(
     circle closest-side,
-    #000 var(--radius),
+    currentColor var(--radius),
     transparent calc(var(--radius) + 18%)
   );
   mask-size: var(--pitch) var(--pitch);
