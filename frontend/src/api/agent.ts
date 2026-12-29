@@ -551,6 +551,28 @@ export async function submitRunInput(
   );
 }
 
+/** 撤回尚未采用的排队输入 POST /api/projects/${param0}/agent/sessions/${param1}/runs/${param2}/inputs/withdraw */
+export async function withdrawRunInput(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.withdrawRunInputParams,
+  body: API.RunInputWithdrawal,
+  options?: RequestOptions,
+) {
+  const { pid: param0, sid: param1, rid: param2, ...queryParams } = params;
+  return request<API.RunInputWithdrawalReceipt>(
+    `/api/projects/${param0}/agent/sessions/${param1}/runs/${param2}/inputs/withdraw`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      params: { ...queryParams },
+      data: body,
+      ...(options || {}),
+    },
+  );
+}
+
 /** 读取运行中的补充或审核请求 GET /api/projects/${param0}/agent/sessions/${param1}/runs/${param2}/interaction */
 export async function getRunInteraction(
   // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)

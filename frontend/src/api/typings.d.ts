@@ -7201,6 +7201,7 @@ declare namespace API {
     content_hash: string;
     message_id: string;
     run_id: string;
+    shot?: StoryboardQuote;
     text: string;
   };
 
@@ -7226,8 +7227,9 @@ declare namespace API {
   };
 
   type QuoteRef = {
-    message_id?: string;
-    run_id?: string;
+    message_id: string;
+    run_id: string;
+    shot?: StoryboardQuote;
   };
 
   type QuoteResponse = {
@@ -8036,6 +8038,19 @@ declare namespace API {
     sequence: number;
   };
 
+  type RunInputWithdrawal = {
+    attempt: string;
+    request_id: string;
+  };
+
+  type RunInputWithdrawalReceipt = {
+    attempt: string;
+    request_id: string;
+    run_id: string;
+    sequence: number;
+    withdrawn: boolean;
+  };
+
   type RunInteraction = {
     allowed_actions: string[];
     decision_id?: string;
@@ -8808,6 +8823,12 @@ declare namespace API {
 
   type Storyboard = {
     shots?: StoryboardShot[];
+  };
+
+  type StoryboardQuote = {
+    board: number;
+    position: number;
+    version: string;
   };
 
   type StoryboardRequest = {
@@ -10339,6 +10360,15 @@ declare namespace API {
     pid: string;
     /** 资料 UUID */
     id: string;
+  };
+
+  type withdrawRunInputParams = {
+    /** 项目 UUID */
+    pid: string;
+    /** 会话 UUID */
+    sid: string;
+    /** 运行 UUID */
+    rid: string;
   };
 
   type WorkflowControlResult = {

@@ -47,6 +47,70 @@ function controller(active = false) {
     stop: mockFn(),
   } as unknown as ConversationController;
 }
+it("普通会话直接展示不兼容原因，只在确认切换后改变模型，不清空草稿或请求估价", () => {
+  const value = controller();
+  value.draft.references = [
+    {
+      id: "ref",
+      bindingGeneration: 1,
+      order: 0,
+      mediaKind: "image",
+      role: "reference_image",
+      source: { kind: "media", sourceId: "image", sourceVersion: "1" },
+    },
+  ];
+  value.model = {
+    key: "text",
+    capability: "text.generate",
+    available: true,
+    mode_availability: [{ mode: "text_to_text", available: true }],
+    current_price: { id: "price" },
+    current_version: { id: "text" },
+  } as API.ModelResponse;
+  value.models = [
+    value.model,
+    {
+      ...value.model,
+      key: "vision",
+      input_roles: ["reference_image"],
+      current_version: {
+        id: "vision",
+        limits: {
+          roles: { reference_image: { types: ["image"], max_count: 2 } },
+        },
+      },
+    } as API.ModelResponse,
+  ];
+  value.canSend = false;
+  value.sendReason = "当前对话模型无法读取图片，请更换模型或移除图片。";
+  value.referenceProblem = {
+    reason: value.sendReason,
+    referenceID: "ref",
+    alternative: value.models[1],
+  };
+  render(
+    <ConversationComposer
+      conversation={value}
+      contextKey="thread"
+      standalone
+      projectID="project"
+      authorized
+      onChooseProject={() => {}}
+    />,
+  );
+  expect(screen.getByText(value.sendReason).classList.contains("sr-only")).toBe(
+    false,
+  );
+  expect(screen.queryByLabelText("正在估算积分")).toBeNull();
+  expect(value.changeSettings).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: /切换到 vision/ }));
+  expect(value.changeSettings).toHaveBeenCalledWith({
+    ...value.settings,
+    modelKey: "vision",
+  });
+  expect(value.changeDraft).not.toHaveBeenCalled();
+  expect(value.send).not.toHaveBeenCalled();
+});
 it("仅选中分镜不估算空对话，输入文字后才估算，清空后停止", () => {
   const value = controller();
   value.model = { current_version: { id: "version" } } as NonNullable<

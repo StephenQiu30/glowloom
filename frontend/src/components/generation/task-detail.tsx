@@ -69,6 +69,12 @@ import {
 } from "./generation-parameters";
 import { QuoteCostDetail } from "./quote-cost-detail";
 import { usePublishThreadTask } from "./use-canvas-generation-task";
+import {
+  taskCharge,
+  usePublishReceipt,
+  referenceableOutput,
+  useReferenceAdvice,
+} from "./thread-receipts";
 import { referenceRoleLabel } from "./reference-source";
 import { isProjectID } from "@/components/projects/project";
 import { ResultImageGallery } from "./result-image-gallery";
@@ -182,6 +188,11 @@ function ScopedTaskDetail({
       ? task
       : null,
   );
+  const verifiedTask =
+    inThread && !(failure?.scope === scope && failure.read) ? task : null;
+  const canReference = !!onReference && !previewOnly && !readOnly;
+  usePublishReceipt(verifiedTask, canReference);
+  const referenceAdvice = useReferenceAdvice(inThread ? projectID : undefined);
   const cancelKey = useRef<string | null>(null);
   const recoverKey = useRef<{
     scope: string;
@@ -240,14 +251,13 @@ function ScopedTaskDetail({
   async function reference(
     asset: string,
     kind: "image" | "video",
-    revision?: number,
+    revision: number,
   ) {
     if (!onReference || referencing || adopting) return;
     setReferencing(true);
     setError("");
     try {
-      if (revision === undefined) await onReference(asset, kind);
-      else await onReference(asset, kind, revision);
+      await onReference(asset, kind, revision);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "参考素材暂不可用");
     } finally {
@@ -693,23 +703,39 @@ function ScopedTaskDetail({
       </Popover>
     ) : null;
   const inMenu = presentation === "workspace" && resultActions;
-  const referenceButton = (o: API.TaskOutput) =>
-    task?.status === "completed" &&
-    onReference &&
-    (o.kind === "image" || o.kind === "video") && (
+  const referenceButton = (o: API.TaskOutput) => {
+    if (
+      task?.status !== "completed" ||
+      !canReference ||
+      (inThread && !verifiedTask) ||
+      (o.kind !== "image" && o.kind !== "video")
+    )
+      return null;
+    const item = referenceableOutput(o);
+    if (!item)
+      return (
+        <span className="text-xs text-muted-foreground">
+          暂缺素材版本，无法引用
+        </span>
+      );
+    const hint = referenceAdvice?.(item);
+    return (
       <Button
+        aria-label="用作参考"
+        aria-description={hint}
         size="sm"
         variant={inMenu ? "ghost" : "outline"}
         className="max-md:min-h-11 pointer-coarse:min-h-11"
         disabled={adopting || referencing}
         onClick={() => {
-          if (o.kind === "image" || o.kind === "video")
-            void reference(o.media_asset_id!, o.kind, o.media_asset_revision);
+          void reference(item.assetID, item.kind, item.revision);
         }}
       >
         用作参考
+        {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
       </Button>
     );
+  };
   const renderOutput = (o: API.TaskOutput, thumbnail?: ReactNode) =>
     task && (
       <div key={o.id} data-generation-output>
@@ -802,14 +828,15 @@ function ScopedTaskDetail({
               !!thumbnail ||
               (inThread && (o.kind === "video" || o.kind === "audio"))
             }
-            leadingAction={actionsBelowMedia ? editAction : undefined}
+            leadingAction={
+              <>
+                {actionsBelowMedia && editAction}
+                {inMenu && referenceButton(o)}
+              </>
+            }
             overflow={inMenu}
             trailingAction={
-              inMenu
-                ? referenceButton(o)
-                : actionsBelowMedia
-                  ? feeAction
-                  : undefined
+              !inMenu && actionsBelowMedia ? feeAction : undefined
             }
           />
         ) : null}
@@ -933,12 +960,15 @@ function ScopedTaskDetail({
     </>
   );
   if (inThread) {
+    const charge = verifiedTask ? taskCharge(verifiedTask) : undefined;
     const recoverable = task?.billing_outcome?.delivery_state === "recoverable";
     const uncertain =
       task && ["unknown", "reconciling", "manual"].includes(task.status);
     const billingPending =
-      presentation === "workspace" &&
       task &&
+      (presentation === "workspace" ||
+        task.billing_outcome?.charge_state === "pending" ||
+        task.billing_outcome?.reconciliation_required) &&
       ["completed", "failed", "cancelled", "expired"].includes(task.status) &&
       (!generationSettled(task) ||
         task.billing_outcome?.reconciliation_required);
@@ -1112,6 +1142,14 @@ function ScopedTaskDetail({
           )
         ) : null}
         {preview}
+        {charge && (
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {hasResult &&
+              verifiedTask?.status === "completed" &&
+              `${status} · `}
+            {charge}
+          </span>
+        )}
         {!agentLimit && !actionsBelowMedia && (editAction || feeAction) && (
           <div className="flex flex-wrap items-center gap-2">
             {editAction}

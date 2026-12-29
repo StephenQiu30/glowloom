@@ -1058,10 +1058,26 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
       onEvent,
       liveInputs: {
         open: async () => {},
+        claim: async (_attempt, id) =>
+          id !== 'withdrawn' && id !== 'withdrawn-follow',
         read: async () => {
           if (!ready || read) return [];
           read = true;
           return [
+            {
+              seq: 2,
+              requestId: 'withdrawn',
+              mode: 'steer',
+              content: '不应采用的指令',
+              timestamp: 121,
+            },
+            {
+              seq: 3,
+              requestId: 'withdrawn-follow',
+              mode: 'follow_up',
+              content: '不应采用的后续',
+              timestamp: 122,
+            },
             {
               seq: 4,
               requestId: 'after',
@@ -1146,6 +1162,7 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
       abortSignal: new AbortController().signal,
       liveInputs: {
         open: async () => {},
+        claim: async () => true,
         // The queue is populated as soon as the input window opens.
         read: async (_attempt, after) =>
           queue

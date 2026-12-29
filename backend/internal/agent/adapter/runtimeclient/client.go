@@ -2,7 +2,9 @@
 package runtimeclient
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -88,7 +90,7 @@ func (c *RuntimeClient) Request(ctx context.Context, operation string, params ma
 	switch operation {
 	case "getAgentSession", "listSessionOperationIDs", "updateAgentSession", "createAgentRun", "listAgentRuns", "getCurrentAgentSubmission":
 		required = []string{"sid"}
-	case "getRunInteraction", "respondRunInteraction", "submitRunInput":
+	case "getRunInteraction", "respondRunInteraction", "submitRunInput", "withdrawRunInput":
 		required = []string{"sid", "rid"}
 	case "getAgentSubmission":
 		required = []string{"sid", "requestId"}
@@ -165,12 +167,17 @@ func (c *RuntimeClient) Request(ctx context.Context, operation string, params ma
 		}
 		response, err = c.client.UpdateAgentSession(requestCtx, params["sid"], &UpdateAgentSessionParams{XAgentAudience: "agent"}, input)
 	case "createAgentRun":
-		input, ok := body.(CreateRunRequest)
+		input, ok := body.(AuthorizedRunRequest)
 		if !ok {
 			err = fmt.Errorf("invalid Agent request body for %s", operation)
 			break
 		}
-		response, err = c.client.CreateAgentRun(requestCtx, params["sid"], &CreateAgentRunParams{XAgentAudience: "agent"}, input)
+		raw, marshalErr := json.Marshal(input)
+		if marshalErr != nil {
+			err = marshalErr
+			break
+		}
+		response, err = c.client.CreateAgentRunWithBody(requestCtx, params["sid"], &CreateAgentRunParams{XAgentAudience: "agent"}, "application/json", bytes.NewReader(raw))
 	case "listAgentRuns":
 		response, err = c.client.ListAgentRuns(requestCtx, params["sid"], &ListAgentRunsParams{ActorId: actor, ProjectId: project, XAgentAudience: "agent", Limit: limit, Cursor: optional("cursor")}, queryEditor)
 	case "getCurrentAgentSubmission":
@@ -211,6 +218,21 @@ func (c *RuntimeClient) Request(ctx context.Context, operation string, params ma
 			"request_id":  in.RequestID.String(),
 			"mode":        in.Mode,
 			"content":     in.Content,
+			"replay_only": in.ReplayOnly,
+		})
+	case "withdrawRunInput":
+		in, ok := body.(RunInputWithdrawal)
+		if !ok {
+			err = fmt.Errorf("invalid Agent request body for %s", operation)
+			break
+		}
+		response, err = c.httpDoJSON(requestCtx, http.MethodPost, fmt.Sprintf("/internal/agent/sessions/%s/runs/%s/inputs/withdraw", url.PathEscape(params["sid"]), url.PathEscape(params["rid"])), nil, map[string]any{
+			"actor_id":    actor,
+			"org_id":      query.Get("org_id"),
+			"scope_id":    query.Get("scope_id"),
+			"project_id":  project,
+			"attempt":     in.Attempt.String(),
+			"request_id":  in.RequestID.String(),
 			"replay_only": in.ReplayOnly,
 		})
 	case "getRunInteraction":

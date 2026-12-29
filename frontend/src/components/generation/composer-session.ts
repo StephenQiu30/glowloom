@@ -840,6 +840,18 @@ export class ComposerSession {
   get composing() {
     return inComposition(this.editor);
   }
+  // Toolbar shortcuts open the same candidates without adding a literal "@"
+  // to the saved document, undo stack, estimate or next send.
+  openReferenceMenu() {
+    if (!this.editable() || this.composing) return;
+    const { to } = this.editor.state.selection;
+    this.editor.commands.focus(to, { scrollIntoView: false });
+    this.editor.emit("composerMention", {
+      query: "",
+      range: { from: to, to },
+      index: 0,
+    });
+  }
   referencePending(id: string) {
     return collaborationOptions(this.editor)?.pendingReference(id) ?? false;
   }

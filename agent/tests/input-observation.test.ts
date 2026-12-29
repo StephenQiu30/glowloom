@@ -1,5 +1,5 @@
 import {expect, it, jest} from '@jest/globals';
-import {randomUUID} from 'node:crypto';
+import {createHash, randomUUID} from 'node:crypto';
 import {
   canvasClarification,
   canAnswerFromTurn,
@@ -657,6 +657,52 @@ it('preserves cancellation if an owner reply arrives late', async () => {
       return 'late';
     }),
   ).rejects.toThrow('cancelled');
+});
+
+it('allows questions about a pinned shot without forcing a drafted question into a fixed prefix', () => {
+  const text = '原分镜内容';
+  const version = createHash('sha256').update(text).digest('hex');
+  const quote = {
+    text,
+    content_hash: version,
+    run_id: id,
+    message_id: 'm',
+    shot: {board: 1, position: 2, version},
+  };
+  const goal = '这束光怎么拍？';
+  const turn = {
+    goal,
+    manifest: {supports_pi_tools: false},
+    input: {plain_text: goal, quote},
+  };
+  expect(canAnswerFromTurn(goal, turn)).toBe(true);
+  expect(canOmitDefaultSkills(turn)).toBe(true);
+  expect(canAnswerFromTurn('保留主角，只改第二镜的光线。', turn)).toBe(true);
+  for (const request of [
+    '搜索素材',
+    '做一张图',
+    '写入画布',
+    '把这段配音',
+    '生成一个视频',
+    '在项目中保存',
+  ]) {
+    expect(canAnswerFromTurn(request, turn)).toBe(false);
+  }
+  expect(
+    canAnswerFromTurn(goal, {
+      ...turn,
+      input: {quote: {...quote, shot: undefined}},
+    }),
+  ).toBe(false);
+  expect(
+    canAnswerFromTurn(goal, {...turn, input: {quote, media_pins: [{}]}}),
+  ).toBe(false);
+  expect(
+    canAnswerFromTurn(goal, {
+      ...turn,
+      manifest: {...turn.manifest, requires_approval: true},
+    }),
+  ).toBe(false);
 });
 
 it('uses plain inference for explicit in-chat boards and quoted single shots on a text-only route', () => {

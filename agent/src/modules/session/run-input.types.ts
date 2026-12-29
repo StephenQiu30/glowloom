@@ -11,3 +11,9 @@ export const runInputSchema = z.strictObject({
     .refine(v => !v.includes('\0') && Array.from(v).length <= 4000),
 });
 export type RunInput = z.infer<typeof runInputSchema>;
+
+export const runInputTargetSchema = runInputSchema.pick({
+  attempt: true,
+  request_id: true,
+});
+export type RunInputTarget = z.infer<typeof runInputTargetSchema>;

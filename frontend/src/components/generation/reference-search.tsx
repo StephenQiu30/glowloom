@@ -53,6 +53,7 @@ const kinds: Record<Kind, string> = {
 
 /** Searches authorized pages only; query/context changes invalidate every outstanding page. */
 export function ReferenceSearch({
+  planning = false,
   context,
   projectID,
   initialQuery,
@@ -60,6 +61,7 @@ export function ReferenceSearch({
   onClose,
 }: {
   context: RequestContext;
+  planning?: boolean;
   projectID: string;
   initialQuery: string;
   onSelect: (value: { media?: API.AssetSummary; subject?: Subject }[]) => void;
@@ -183,11 +185,13 @@ export function ReferenceSearch({
         </SelectTrigger>
         <SelectContent>
           <SelectGroup>
-            {Object.entries(kinds).map(([value, label]) => (
-              <SelectItem key={value} value={value}>
-                {label}
-              </SelectItem>
-            ))}
+            {Object.entries(kinds)
+              .filter(([value]) => !planning || value !== "audio")
+              .map(([value, label]) => (
+                <SelectItem key={value} value={value}>
+                  {label}
+                </SelectItem>
+              ))}
           </SelectGroup>
         </SelectContent>
       </Select>

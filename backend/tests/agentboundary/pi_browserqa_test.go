@@ -32,6 +32,8 @@ import (
 	canvaslive "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/websocket"
 	prompthttp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/adapter/http"
 	promptapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
+	subjecthttp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/subject/adapter/http"
+	subjectapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/subject/application"
 	workspacehttp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/http"
 	identityhttp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/http"
 	pgidentity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/postgres"
@@ -57,7 +59,11 @@ func runPiBrowser(t *testing.T, storyboard, modelKey string) {
 	env := boundaryEnvironment(t)
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
-	defer listener.Close()
+	t.Cleanup(func() {
+		if listener != nil {
+			require.NoError(t, listener.Close())
+		}
+	})
 	origin := "http://" + listener.Addr().String()
 	auth, login, actor := canvasfixture.Access(t, env.db, origin)
 	session := identityhttp.NewEmailAuthHandler(auth, origin, false)
@@ -89,12 +95,15 @@ func runPiBrowser(t *testing.T, storyboard, modelKey string) {
 		ticker := time.NewTicker(40 * time.Millisecond)
 		defer ticker.Stop()
 		for {
-			var n int
-			err := env.db.WithContext(ctx).Raw(`SELECT count(*) FROM agent.service_run_events e JOIN agent.service_runs r ON r.id=e.run_id JOIN agent.service_sessions ss ON ss.id=r.session_id WHERE ss.project_id=? AND e.event_type='run.input.queued'`, scope.ProjectID).Row().Scan(&n)
+			var n, withdrawn int
+			err := env.db.WithContext(ctx).Raw(`SELECT count(*) FILTER (WHERE e.event_type='run.input.queued'),
+              count(*) FILTER (WHERE e.event_type='run.input.withdrawn')
+              FROM agent.service_run_events e JOIN agent.service_runs r ON r.id=e.run_id
+              JOIN agent.service_sessions ss ON ss.id=r.session_id WHERE ss.project_id=?`, scope.ProjectID).Row().Scan(&n, &withdrawn)
 			if err != nil {
 				return err
 			}
-			if n >= count {
+			if withdrawn == 1 && n-withdrawn >= count {
 				break
 			}
 			select {
@@ -122,6 +131,9 @@ func runPiBrowser(t *testing.T, storyboard, modelKey string) {
 		step := calls.Add(1)
 		messages, _ := json.Marshal(in.Messages)
 		contains := func(text string) bool { return strings.Contains(string(messages), text) }
+		if contains("撤回这句海风") {
+			return domain.CallResult{}, fmt.Errorf("withdrawn input reached the model")
+		}
 		t.Logf("provider request %d (%d messages)", step, len(in.Messages))
 		if storyboard != "" {
 			if modelKey == "boundary-chat-only" && len(in.Tools) != 0 {
@@ -255,6 +267,9 @@ func runPiBrowser(t *testing.T, storyboard, modelKey string) {
 		workspacehttp.RegisterIndependentCreation(group, projects.EnsureIndependentCreation)
 		creation := gatewaywire.Creation{Runtime: &gatewaywire.Runtime{DB: owner}}
 		creation.RegisterCreation(group)
+		// The @ menu also looks up subject descriptions with text-only models.
+		subjectStore := subjectwire.NewStore(owner, subjectwire.Objects{}, nil)
+		subjecthttp.NewHandler(subjectapp.NewService(subjectStore, time.Now), subjectStore).Register(group)
 		prompthttp.NewDraftHandler(promptwire.ProvideDraftStore(owner, subjectwire.NewPromptSources), func(c *gin.Context) (promptapp.Actor, error) {
 			return promptwire.ActorFromPrincipal(identityhttp.Principal(c)), nil
 		}).Register(group)
@@ -289,6 +304,7 @@ func runPiBrowser(t *testing.T, storyboard, modelKey string) {
 		})
 	})
 	require.NoError(t, listener.Close())
+	listener = nil // The browser fixture can now bind the reserved origin.
 	command := exec.CommandContext(t.Context(), "node", "tests/browser/pi-native.mjs", strings.Split(base, "/api/")[0], scope.ProjectID.String(), scope.ActorID.String(), scope.ScopeID.String(), model.ID.String())
 	command.Dir = "../../../frontend"
 	command.Args = append(command.Args, storyboard, modelKey)
@@ -343,7 +359,7 @@ func runPiBrowser(t *testing.T, storyboard, modelKey string) {
 	require.NoError(t, env.db.Raw("SELECT count(*) FROM agent.service_runs r JOIN agent.service_sessions s ON r.session_id=s.id WHERE s.project_id=? AND r.status='cancelled'", scope.ProjectID).Row().Scan(&count))
 	require.Equal(t, 1, count)
 	require.Equal(t, int32(7), calls.Load())
-	for kind, want := range map[string]int{"run.input.queued": 4, "run.input.included": 3} {
+	for kind, want := range map[string]int{"run.input.queued": 5, "run.input.withdrawn": 1, "run.input.claimed": 3, "run.input.included": 3} {
 		require.NoError(t, env.db.Raw("SELECT count(*) FROM agent.service_run_events e JOIN agent.service_runs r ON r.id=e.run_id JOIN agent.service_sessions s ON s.id=r.session_id WHERE s.project_id=? AND e.event_type=?", scope.ProjectID, kind).Row().Scan(&count))
 		require.Equal(t, want, count, kind)
 	}

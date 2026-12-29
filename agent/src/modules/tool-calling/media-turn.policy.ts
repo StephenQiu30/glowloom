@@ -66,6 +66,21 @@ function plainTextRequest(text: string) {
 const externalAction =
   /配音|朗读|音频|录音|合成|制作|剪辑|插入|上传|发送|发给|导入|文档|文件|打开|下载|删除|同步|授权|审批/u;
 
+// An explicit shot selection supplies the subject of an in-chat question.
+// Only the new author text can request an action beyond this discussion.
+export function requestsShotDiscussion(goal: string) {
+  const text = unquotedGoal(goal).trim();
+  return (
+    !!text &&
+    !externalAction.test(text) &&
+    !requestsMedia(text) &&
+    !requestsCreativeChoice(text) &&
+    !/生成|查找|最新|调研|画图|生图|渲染|写入|新建|替换节点|出片|记住|偏好|费用|积分|退款|状态|\b(?:web|search|tool|canvas|generate)\b/iu.test(
+      text,
+    )
+  );
+}
+
 // A sentence count can specify the entire deliverable. Keep compound requests
 // on the tool path unless the trailing clauses only constrain the wording.
 function requestsShortCopy(task: string) {

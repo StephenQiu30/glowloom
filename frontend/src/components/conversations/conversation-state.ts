@@ -6,6 +6,11 @@ import {
 } from "./conversation-live";
 import { isProjectID } from "@/components/projects/project";
 import { modelAvailableForMode } from "@/components/generation/model-availability";
+import {
+  planningReferences,
+  visualCapacity,
+  type PlanningProblem,
+} from "@/components/generation/planning-references";
 import type { PromptDraft } from "@/components/generation/prompt-document";
 import type { ConversationSkillPin } from "./conversation-context";
 
@@ -338,6 +343,7 @@ export function segmentMatchesDraft(
 export interface SubmitCheck {
   draft: PromptDraft;
   planningModel?: API.ModelResponse;
+  models?: readonly API.ModelResponse[];
   authorized: boolean;
   busy: boolean;
   active: boolean;
@@ -429,38 +435,6 @@ export function draftText(draft: PromptDraft) {
     .join("\n");
 }
 
-// Go counts three sampled frames per video. The picker and the submit guard
-// must apply the same released model contract, including subject media.
-function visualCapacity(model: API.ModelResponse) {
-  const roles: unknown = model.current_version?.limits?.roles;
-  const raw =
-    roles && typeof roles === "object"
-      ? (roles as Record<string, unknown>).reference_image
-      : undefined;
-  const limit =
-    raw && typeof raw === "object"
-      ? (raw as { types?: unknown; max_count?: unknown })
-      : undefined;
-  return model.input_roles?.includes("reference_image") &&
-    Array.isArray(limit?.types) &&
-    limit.types.includes("image") &&
-    typeof limit.max_count === "number" &&
-    Number.isSafeInteger(limit.max_count) &&
-    limit.max_count > 0
-    ? limit.max_count
-    : 0;
-}
-
-function visualCount(draft: PromptDraft) {
-  return draft.references.reduce((total, ref) => {
-    if (ref.source.kind === "pending_upload") return total;
-    const pins = ref.source.kind === "media" ? [ref] : ref.source.media;
-    for (const { mediaKind } of pins)
-      total += mediaKind === "video" ? 3 : mediaKind === "image" ? 1 : 0;
-    return total;
-  }, 0);
-}
-
 export function planningModelAvailable(model: API.ModelResponse) {
   return Boolean(
     model.key &&
@@ -478,7 +452,7 @@ export function automaticPlanningModel(
   draft: PromptDraft,
   preferTools = false,
 ) {
-  const visuals = visualCount(draft);
+  const { visuals } = planningReferences(draft.references);
   let model: API.ModelResponse | undefined;
   let referenceModel: API.ModelResponse | undefined;
   for (const candidate of models) {
@@ -502,42 +476,29 @@ export function automaticPlanningModel(
 export function canSubmitConversation({
   draft,
   planningModel: model,
+  models,
   authorized,
   busy,
   active,
-}: SubmitCheck): { allowed: boolean; reason?: string } {
+}: SubmitCheck): {
+  allowed: boolean;
+  reason?: string;
+  referenceProblem?: PlanningProblem;
+} {
   const blocked = (reason: string) => ({ allowed: false, reason });
   if (!authorized) return blocked("需要当前创作空间的发送权限");
   if (busy) return blocked("正在核对本次提交");
   if (active) return blocked("请先完成或停止当前创作");
   if (!model || !planningModelAvailable(model))
     return blocked("请选择可用的规划模型");
-  let media = 0,
-    subjectText = false;
-  const counts: Record<string, number> = {};
-  for (const ref of draft.references) {
-    if (ref.source.kind === "pending_upload")
-      return blocked("等待参考上传完成，或移除待上传项");
-    const pins =
-      ref.source.kind === "media"
-        ? [{ mediaKind: ref.mediaKind }]
-        : ref.source.media;
-    if (ref.source.kind !== "media" && ref.source.description.trim())
-      subjectText = true;
-    for (const pin of pins) {
-      counts[pin.mediaKind] = (counts[pin.mediaKind] ?? 0) + 1;
-      media++;
-      if (!["image", "video", "document"].includes(pin.mediaKind))
-        return blocked("当前规划模型不支持这份参考，请更换模型或调整素材");
-      if (counts[pin.mediaKind]! > 30)
-        return blocked("每次最多读取30张图片、30个视频和30份文档");
-    }
-  }
-  if (visualCount(draft) > visualCapacity(model))
-    return blocked(
-      "当前规划模型不能读取全部参考画面（每视频抽取3帧），请减少素材或更换模型",
-    );
-  if (!draftText(draft).trim() && !media && !subjectText)
+  const references = planningReferences(draft.references);
+  const referenceProblem = references.problem(
+    model,
+    models?.filter(planningModelAvailable),
+  );
+  if (referenceProblem)
+    return { ...blocked(referenceProblem.reason), referenceProblem };
+  if (!draftText(draft).trim() && !references.hasContent)
     return blocked("输入新要求，或添加可用的参考素材");
   return { allowed: true };
 }

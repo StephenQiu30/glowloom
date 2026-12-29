@@ -29,6 +29,24 @@ const second =
   "| 02 | 3.5s | 仰拍 | 近景 | 灯亮了。 | 塔顶 | 铃声 | 推近 | 暗示归来 | C1 |";
 const table = [heading, first, second].join("\n");
 
+it("在引用条展示来源轮次、原文版本和单镜时间，整卡引用保留总镜数", () => {
+  const text =
+    "| 镜号 | 时长 | 画面 |\n|---|---|---|\n|01|2s|天亮|\n|02|3s|灯塔|";
+  const shot = { board: 1, position: 2, version: "ab".repeat(32) };
+  const view = render(<ReplyQuote text={text} shot={shot} round="第 1 轮" />);
+  expect(view.container.textContent).toContain("第 02 镜 · 2–5 秒");
+  expect(view.container.textContent).toContain("第 1 轮");
+  expect(view.container.textContent).toContain("版本 abababab");
+  view.rerender(
+    <ReplyQuote text={text + "\n\n" + text} shot={{ ...shot, board: 2 }} />,
+  );
+  expect(view.container.textContent).toContain("第 2 组");
+  view.rerender(<ReplyQuote text={text} shot={null} />);
+  expect(view.container.textContent).toBe("原分镜已变化，请重新选择");
+  view.rerender(<ReplyQuote text={text} />);
+  expect(view.container.textContent).toBe("分镜 · 2 镜");
+});
+
 it("recognizes timed director and compact writing tables without losing extra columns", () => {
   const parsed = readStoryboardTable("夜航\n\n" + table + "\n\n淡出。")!;
   expect(parsed.before).toBe("夜航");

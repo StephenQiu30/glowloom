@@ -258,6 +258,29 @@ try {
       timeout: 30000,
     });
     await observer.getByText("追问 · 已排队").first().waitFor();
+    const withdrawn = "撤回这句海风。";
+    await follow.fill(withdrawn);
+    await Promise.all([waitForReceipt(), button("排队追问").click()]);
+    const queuedEntry = (tab) =>
+      tab.getByRole("listitem").filter({ hasText: withdrawn });
+    await queuedEntry(observer).waitFor();
+    const passive = observer.getByRole("textbox", { name: "调整内容" });
+    await passive.fill("保留旁观窗口的草稿");
+    await follow.fill("本窗口未发的补充");
+    await Promise.all([
+      page.waitForResponse(
+        (res) => res.url().endsWith("/inputs/withdraw") && res.status() === 200,
+      ),
+      queuedEntry(page).getByRole("button", { name: "撤回到草稿" }).click(),
+    ]);
+    await queuedEntry(observer).waitFor({ state: "detached" });
+    await button("合并到草稿").waitFor();
+    await capture("pi-withdraw");
+    assert.equal(await follow.inputValue(), "本窗口未发的补充");
+    await button("合并到草稿").click();
+    assert.equal(await follow.inputValue(), "本窗口未发的补充\n" + withdrawn);
+    assert.equal(await passive.inputValue(), "保留旁观窗口的草稿");
+    await follow.fill("");
     await page.getByRole("radio", { name: "调整本轮", exact: true }).click();
     const steer = page.getByRole("textbox", { name: "调整内容" });
     await steer.fill("只写两镜夜景。");
@@ -290,7 +313,13 @@ try {
     await preview(observer).waitFor();
     for (const tab of [page, observer]) {
       assert.equal(await preview(tab).count(), 1);
-      assert.equal(await tab.getByText("追问 · 已排队").count(), 1);
+      await tab.getByText("追问 · 正在采用").waitFor();
+      assert.equal(await tab.getByText("追问 · 已排队").count(), 0);
+      assert.equal(
+        await tab.getByRole("button", { name: "撤回到草稿" }).count(),
+        0,
+      );
+      assert.equal(await tab.getByText("追问 · 已纳入").count(), 0);
       assert.equal(await tab.getByText(/最后一束光/).count(), 0);
     }
     await capture("pi-live");
@@ -417,7 +446,12 @@ try {
     await capture("pi-cancelled");
     const writes = routes.filter((r) => r.method === "POST");
     assert.equal(writes.filter((r) => r.route.endsWith("/runs")).length, 3);
-    assert.equal(writes.filter((r) => r.route.endsWith("/inputs")).length, 2);
+    assert.equal(writes.filter((r) => r.route.endsWith("/inputs")).length, 3);
+    assert.equal(
+      writes.filter((r) => r.route.endsWith("/inputs/withdraw")).length,
+      1,
+    );
+    assert.equal(await page.getByText(withdrawn).count(), 0);
     assert.ok(
       routes.some((r) => r.route.endsWith("/events") && r.status === 200),
     );

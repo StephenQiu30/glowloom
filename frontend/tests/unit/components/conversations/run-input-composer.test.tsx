@@ -17,17 +17,26 @@ import {
 import { applyStreamingEvent } from "@/components/conversations/conversation-state";
 
 const submit = mockFn();
-jest.doMock("@/api/agent", () => ({ submitRunInput: submit }));
+const withdraw = mockFn();
+jest.doMock("@/api/agent", () => ({
+  submitRunInput: submit,
+  withdrawRunInput: withdraw,
+}));
 jest.doMock("@/lib/request", () => ({
   captureRequestContext: () => ({ isCurrent: () => true }),
   RequestError: class extends Error {},
 }));
 const { RunInputComposer } =
   require("@/components/conversations/run-input-composer") as typeof import("@/components/conversations/run-input-composer");
+const { RunInputQueue } =
+  require("@/components/conversations/run-input-queue") as typeof import("@/components/conversations/run-input-queue");
+const { RunInputWithdrawals } =
+  require("@/components/conversations/run-input-withdrawals") as typeof import("@/components/conversations/run-input-withdrawals");
 
 afterEach(() => {
   cleanup();
   submit.mockReset();
+  withdraw.mockReset();
 });
 
 function edge(event: string, extra: Record<string, unknown> = {}) {
@@ -36,7 +45,7 @@ function edge(event: string, extra: Record<string, unknown> = {}) {
     payload: { attempt: "attempt", ...extra },
   };
 }
-function sample() {
+function sample(withQueue = false) {
   const focusDraft = mockFn();
   const run = {
     root_run_id: "r",
@@ -63,16 +72,30 @@ function sample() {
       },
     },
   } as unknown as ConversationController;
-  const ui = (enabled = true) => (
-    <RunInputComposer
-      enabled={enabled}
-      onRestore={focusDraft}
-      conversation={controller}
-      projectID="project"
-    >
-      <p>普通输入</p>
-    </RunInputComposer>
-  );
+  const ui = (enabled = true) => {
+    const items = piTranscript(run).filter(
+      (item) => item.kind === "user" && item.state === "queued",
+    ) as Parameters<typeof RunInputQueue>[0]["items"];
+    return (
+      <RunInputWithdrawals
+        enabled={enabled}
+        conversation={controller}
+        projectID="project"
+      >
+        {withQueue && items.length > 0 && (
+          <RunInputQueue runID="r" items={items} />
+        )}
+        <RunInputComposer
+          enabled={enabled}
+          onRestore={focusDraft}
+          conversation={controller}
+          projectID="project"
+        >
+          <p>普通输入</p>
+        </RunInputComposer>
+      </RunInputWithdrawals>
+    );
+  };
   const { rerender } = render(ui());
   return {
     run,
@@ -89,6 +112,127 @@ const change = (value: string) =>
   fireEvent.change(editor(), { target: { value } });
 const send = () =>
   fireEvent.click(screen.getByRole("button", { name: "发送调整" }));
+
+function queuedSample() {
+  const result = sample(true);
+  result.run.events = [
+    edge("opened", { can_withdraw: true }),
+    edge("queued", {
+      request_id: "item",
+      mode: "follow_up",
+      content: "只补环境声",
+    }),
+  ];
+  result.refresh();
+  return result;
+}
+const retract = () =>
+  fireEvent.click(screen.getByRole("button", { name: "撤回到草稿" }));
+it("只恢复本窗口主动撤回的条目，事件先到也能恢复原追问模式且不自动发送", async () => {
+  withdraw.mockImplementation(() => new Promise(() => {}));
+  const { run, refresh } = queuedSample();
+  retract();
+  expect(withdraw).toHaveBeenCalledWith(
+    { pid: "project", sid: "s", rid: "r" },
+    { request_id: "item", attempt: "attempt" },
+    expect.anything(),
+  );
+  run.events.push(edge("withdrawn", { request_id: "item", attempt: "other" }));
+  refresh();
+  expect(editor().value).toBe("");
+  expect(screen.getByText("只补环境声")).toBeTruthy();
+  run.events.push(edge("withdrawn", { request_id: "item" }));
+  refresh();
+  await waitFor(() =>
+    expect(
+      (screen.getByLabelText("追问内容") as HTMLTextAreaElement).value,
+    ).toBe("只补环境声"),
+  );
+  expect(screen.queryByRole("list")).toBeNull();
+  fireEvent.change(screen.getByLabelText("追问内容"), {
+    target: { value: "继续修改" },
+  });
+  refresh();
+  expect((screen.getByLabelText("追问内容") as HTMLTextAreaElement).value).toBe(
+    "继续修改",
+  );
+  expect(submit).not.toHaveBeenCalled();
+});
+
+it("撤回回执先到时刷新队列，保留已有文字，由用户确认合并", async () => {
+  const { controller } = queuedSample();
+  withdraw.mockImplementation((_: unknown, input: API.RunInputWithdrawal) =>
+    Promise.resolve({ ...input, run_id: "r", sequence: 8, withdrawn: true }),
+  );
+  change("保留原稿");
+  retract();
+  const merge = await screen.findByRole("button", { name: "合并到草稿" });
+  expect(editor().value).toBe("保留原稿");
+  expect(controller.loadRun).toHaveBeenCalledWith("r");
+  change("");
+  expect(editor().value).toBe("");
+  expect(merge.isConnected).toBe(true);
+  change("保留原稿");
+  fireEvent.click(merge);
+  expect(editor().value).toBe("保留原稿\n只补环境声");
+  expect(submit).not.toHaveBeenCalled();
+});
+
+it("撤回请求未返回时，服务端已开始采用的事件直接终止等待，保留用户输入", () => {
+  withdraw.mockImplementation(() => new Promise(() => {}));
+  const { run, refresh } = queuedSample();
+  change("保留原稿");
+  retract();
+  run.events.push(edge("claimed", { request_id: "item" }));
+  refresh();
+  expect(screen.getByText(/补充已进入处理/)).toBeTruthy();
+  expect(screen.queryByText("重新核对")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "关闭" }));
+  expect(editor().value).toBe("保留原稿");
+  expect(submit).not.toHaveBeenCalled();
+});
+
+it("其他窗口撤回、当前执行已采用或停止时禁用撤回，不把队列文本注入草稿", () => {
+  const { run, refresh, controller } = queuedSample();
+  controller.stopping = true;
+  refresh();
+  expect(screen.queryByText("撤回到草稿")).toBeNull();
+  controller.stopping = false;
+  run.events.push(edge("claimed", { request_id: "item", attempt: "other" }));
+  refresh();
+  expect(screen.getByText("撤回到草稿")).toBeTruthy();
+  run.events.push(edge("claimed", { request_id: "item" }));
+  refresh();
+  expect(piTranscript(run)).toEqual([
+    expect.objectContaining({ state: "claimed", id: "item" }),
+  ]);
+  expect(screen.queryByText("撤回到草稿")).toBeNull();
+  run.events.pop();
+  run.events.push(edge("withdrawn", { request_id: "item" }));
+  refresh();
+  expect(editor().value).toBe("");
+  expect(piTranscript(run)).toEqual([]);
+  expect(withdraw).not.toHaveBeenCalled();
+});
+
+it("撤回回执错配时不触碰草稿，仍可核对原请求", async () => {
+  const { controller } = queuedSample();
+  withdraw.mockImplementation(() =>
+    Promise.resolve({
+      run_id: "r",
+      request_id: "other",
+      attempt: "attempt",
+      sequence: 5,
+      withdrawn: true,
+    }),
+  );
+  change("保留");
+  retract();
+  await screen.findByText("重新核对");
+  expect(controller.loadRun).toHaveBeenCalledWith("r");
+  expect(editor().value).toBe("保留");
+  expect(submit).not.toHaveBeenCalled();
+});
 
 it("在运行中输入框按 Esc 停止且保留未发送的编辑，选词和长按不触发", () => {
   const { controller, refresh, run } = sample();

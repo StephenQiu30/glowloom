@@ -30,7 +30,10 @@ import {
   interactionScope,
   responseSchema,
 } from '@/modules/hitl/hitl-interaction.helper.js';
-import {runInputSchema} from '@/modules/session/run-input.types.js';
+import {
+  runInputSchema,
+  runInputTargetSchema,
+} from '@/modules/session/run-input.types.js';
 import type {
   AgentApplication,
   Identity,
@@ -155,6 +158,10 @@ const submitRunInputBodySchema = z.object({
   content: z.string(),
   replay_only: z.boolean().optional(),
 });
+
+const withdrawRunInputBodySchema = submitRunInputBodySchema
+  .omit({mode: true, content: true})
+  .strict();
 
 const respondInteractionBodySchema = z.object({
   actor_id: z.string().trim().min(1),
@@ -563,6 +570,41 @@ export class AgentRuntimeHttpController {
       attempt: input.data.attempt,
       sequence,
     };
+  }
+
+  @Post('/sessions/:sid/runs/:rid/inputs/withdraw')
+  @HttpCode(200)
+  async withdrawRunInput(
+    @Param('sid') sessionId: string,
+    @Param('rid') runId: string,
+    @Body() body: unknown,
+  ) {
+    const parsed = withdrawRunInputBodySchema.safeParse(body);
+    if (!parsed.success)
+      throw new AgentError(
+        'invalid_request',
+        'Invalid withdrawal payload',
+        422,
+      );
+    const scope = interactionScope.safeParse({
+      ...toIdentity(parsed.data),
+      sessionId,
+      runId,
+    });
+    const input = runInputTargetSchema.safeParse({
+      attempt: parsed.data.attempt,
+      request_id: parsed.data.request_id,
+    });
+    if (!scope.success || !input.success)
+      throw new AgentError('invalid_request', 'Invalid withdrawal scope', 422);
+    if (!this.service.withdrawRunInput)
+      throw new AgentError('unavailable', 'Withdrawal unavailable', 503);
+    const sequence = await this.service.withdrawRunInput(
+      scope.data,
+      input.data,
+      parsed.data.replay_only === true,
+    );
+    return {run_id: scope.data.runId, ...input.data, sequence, withdrawn: true};
   }
 
   @Get('/sessions/:sid/runs/:rid/interaction')

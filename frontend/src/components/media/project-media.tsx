@@ -349,11 +349,13 @@ export function ProjectMediaPicker({
   onCloseAutoFocus,
   kind = "image",
   restrictKind = false,
+  allowedKinds,
   allowDocuments = false,
 }: {
   projectID: string;
   kind?: string;
   restrictKind?: boolean;
+  allowedKinds?: readonly string[];
   allowDocuments?: boolean;
   onSelect: (asset: API.AssetSummary) => void;
   onClose: () => void;
@@ -363,7 +365,7 @@ export function ProjectMediaPicker({
     <AssetDialog
       projectID={projectID}
       initialKind={kind}
-      allowedKinds={restrictKind ? [kind] : undefined}
+      allowedKinds={restrictKind ? [kind] : allowedKinds}
       reference
       allowDocumentSelection={allowDocuments}
       onClose={onClose}

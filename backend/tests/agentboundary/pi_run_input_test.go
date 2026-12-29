@@ -93,6 +93,17 @@ func TestPiInputsAreScopedIdempotentAndRestored(t *testing.T) {
 	requestJSON(t, client, http.MethodPost, url, bad, nil, 409)
 	correction := runtimeclient.RunInput{Attempt: attempt, RequestID: uuid.New(), Mode: "steer", Content: "改成两镜夜景"}
 	requestJSON(t, client, http.MethodPost, url, correction, nil, 202)
+	dropped := runtimeclient.RunInput{Attempt: attempt, RequestID: uuid.New(), Mode: "steer", Content: "已撤回的第三镜"}
+	requestJSON(t, client, http.MethodPost, url, dropped, nil, 202)
+	withdraw := url + "/withdraw"
+	target := map[string]any{"attempt": attempt, "request_id": dropped.RequestID}
+	requestJSON(t, client, http.MethodPost, strings.Replace(withdraw, sess.Id, uuid.NewString(), 1), target, nil, 404)
+	requestJSON(t, client, http.MethodPost, withdraw, map[string]any{"request_id": dropped.RequestID}, nil, 422)
+	requestJSON(t, client, http.MethodPost, withdraw, map[string]any{"attempt": uuid.New(), "request_id": dropped.RequestID}, nil, 409)
+	receipt := requestJSON(t, client, http.MethodPost, withdraw, target, nil, 200)
+	require.Contains(t, string(receipt), `"withdrawn":true`)
+	require.JSONEq(t, string(receipt), string(requestJSON(t, client, http.MethodPost, withdraw, target, nil, 200)))
+	requestJSON(t, client, http.MethodPost, url, dropped, nil, 202)
 	unblock()
 	final := waitState(t, client, path, "completed")
 	require.EqualValues(t, 3, calls.Load())
@@ -105,9 +116,13 @@ func TestPiInputsAreScopedIdempotentAndRestored(t *testing.T) {
 	for _, event := range final.Events {
 		count[event.EventType]++
 	}
-	require.Equal(t, 2, count["run.input.queued"])
+	require.Equal(t, 3, count["run.input.queued"])
+	require.Equal(t, 1, count["run.input.withdrawn"])
+	require.Equal(t, 2, count["run.input.claimed"])
 	require.Equal(t, 2, count["run.input.included"])
 	require.Equal(t, 1, count["run.input.closed"])
+	require.JSONEq(t, string(receipt), string(requestJSON(t, client, http.MethodPost, withdraw, target, nil, 200)))
+	requestJSON(t, client, http.MethodPost, withdraw, map[string]any{"attempt": attempt, "request_id": in.RequestID}, nil, 409)
 	require.JSONEq(t, string(first), string(requestJSON(t, client, http.MethodPost, url, in, nil, 202)))
 	bad.RequestID = uuid.New()
 	requestJSON(t, client, http.MethodPost, url, bad, nil, 409)
@@ -120,6 +135,9 @@ func TestPiInputsAreScopedIdempotentAndRestored(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	require.EqualValues(t, 4, calls.Load())
+	for _, messages := range captured {
+		require.NotContains(t, messages, dropped.Content)
+	}
 	for _, expected := range []string{"第一版有四镜", correction.Content, "夜景只有两镜", in.Content, "远处汽笛响起"} {
 		require.Contains(t, captured[3], expected)
 	}

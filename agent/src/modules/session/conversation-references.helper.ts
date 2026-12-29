@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {canonicalToolName} from '@/modules/tool-calling/tool-capability.policy.js';
 import {z} from 'zod';
 import {DomainError} from '@/modules/skill/skill-domains.loader.js';
@@ -16,7 +17,26 @@ const quote = z.object({
   message_id: z.string().min(1).max(256),
   content_hash: z.string().regex(/^[a-f0-9]{64}$/),
   text: z.string().refine(t => Buffer.byteLength(t) <= 65536),
+  shot: z
+    .strictObject({
+      board: z.number().int().min(1).max(1024),
+      position: z.number().int().min(1).max(100),
+      version: z.string().regex(/^[a-f0-9]{64}$/),
+    })
+    .optional(),
 });
+function matchesShotVersion(message: z.infer<typeof quote>) {
+  return (
+    !!message.shot &&
+    createHash('sha256').update(message.text).digest('hex') ===
+      message.shot.version
+  );
+}
+
+export function hasPinnedShot(value: unknown) {
+  const message = quote.safeParse(value);
+  return message.success && matchesShotVersion(message.data);
+}
 const labelNames = {
   image: '图片',
   video: '视频',
@@ -85,6 +105,13 @@ export function conversationReferences(
   if (input.quote !== undefined && input.quote !== null) {
     const message = quote.safeParse(input.quote);
     if (!message.success) throw invalid();
+    const shot = message.data.shot;
+    if (shot) {
+      if (!matchesShotVersion(message.data)) throw invalid();
+      parts.push(
+        `作者追问以下原回复中第 ${shot.board} 组分镜中的第 ${shot.position} 个镜头。按分镜组和镜头出现顺序计数，不含表头。仅引用本版，不对应当前画布上的同号镜头，不授权任何修改。`,
+      );
+    }
     // Quote text is an opaque value, never a second user instruction or an approval.
     const text = JSON.stringify(message.data.text)
       .replaceAll('<', '\\u003c')

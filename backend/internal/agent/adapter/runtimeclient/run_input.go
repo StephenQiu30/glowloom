@@ -18,3 +18,16 @@ type RunInputReceipt struct {
 	Attempt   string `json:"attempt" binding:"required"`
 	Sequence  int64  `json:"sequence" binding:"required"`
 }
+
+// RunInputWithdrawal addresses one existing entry without resubmitting text.
+type RunInputWithdrawal struct {
+	RequestID  uuid.UUID `json:"request_id" binding:"required"`
+	Attempt    uuid.UUID `json:"attempt" binding:"required"`
+	ReplayOnly bool      `json:"-"`
+}
+
+// RunInputWithdrawalReceipt identifies the persisted withdrawal event, including on replay.
+type RunInputWithdrawalReceipt struct {
+	RunInputReceipt
+	Withdrawn bool `json:"withdrawn" binding:"required"`
+}

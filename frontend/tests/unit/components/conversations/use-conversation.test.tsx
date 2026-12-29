@@ -1,9 +1,15 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { webcrypto, createHash } from "node:crypto";
 import type { ConversationOptions } from "@/components/conversations/use-conversation";
 
 import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
 
-import { resetTestMocks, mockFn } from "../../../test-mocks";
+import {
+  resetTestMocks,
+  mockFn,
+  restoreGlobals,
+  stubGlobal,
+} from "../../../test-mocks";
 
 const calls = (() => ({
   create: mockFn(),
@@ -773,6 +779,68 @@ it("preserves the current draft and coalesces double clicks on regenerate", asyn
   expect(result.current.draft.document).toEqual(draft().document);
   expect(result.current.runs).toHaveLength(2);
 });
+it.each([2, 0, 3])(
+  "重试历史分镜保留原位置，失效时不得降级为整段引用（位置 %s）",
+  async (position) => {
+    const text =
+      "| 镜号 | 时长 | 画面 |\n|---|---|---|\n|01|2s|天亮|\n|02|3s|灯塔|";
+    const shot = {
+      board: 1,
+      position,
+      version: createHash("sha256").update(text).digest("hex"),
+    };
+    const quote: API.QuotedMessage = {
+      run_id: "00000000-0000-4000-8000-000000000006",
+      message_id: "original",
+      text,
+      content_hash: "b".repeat(64),
+      shot,
+    };
+    const run = {
+      ...snapshot,
+      input: {
+        draft: draft(),
+        quote,
+        plain_text: "这束光怎么拍",
+        prompt: "这束光怎么拍",
+        media_pins: [],
+        schema_version: 1,
+        input_hash: "a".repeat(64),
+      },
+    };
+    calls.read.mockResolvedValue({
+      id: sid,
+      project_id: pid,
+      execution_revision: 2,
+      run,
+    });
+    const next = "00000000-0000-4000-8000-000000000004";
+    calls.start.mockResolvedValue({ ...receipt, root_run_id: next });
+    calls.run.mockResolvedValue({ ...run, root_run_id: next });
+    const { result } = renderHook(() =>
+      useConversation({
+        ownerKey: "actor/space",
+        projectID: pid,
+        sessionID: sid,
+        enabled: true,
+        initialDraft: draft(),
+      }),
+    );
+    await waitFor(() => expect(result.current.runs).toHaveLength(1));
+    await act(() => result.current.retry(rid));
+    expect(result.current.draft.document).toEqual(draft().document);
+    if (position === 2) {
+      expect(calls.start.mock.calls[0]?.[1].quoted_from).toEqual({
+        run_id: quote.run_id,
+        message_id: quote.message_id,
+        shot,
+      });
+    } else {
+      expect(calls.start).not.toHaveBeenCalled();
+      expect(result.current.error).toMatch(/原分镜.*重新选择/);
+    }
+  },
+);
 it("blocks retry_of on a completed approved creation even when called directly", async () => {
   const source = {
     ...snapshot,
@@ -3493,6 +3561,73 @@ it("保留服务端的混合分页顺序，最新媒体页不会把更早的已�
   expect(result.current.timeline).toEqual([earlier, direct]);
   expect(result.current.summaries.map((row) => row.root_run_id)).toEqual([rid]);
   expect(result.current.hasOlderRuns).toBe(false);
+});
+
+it("历史分镜按已验证的原文版本提交组号、行号，不把镜头内容写入草稿", async () => {
+  stubGlobal("crypto", webcrypto);
+  try {
+    const source =
+      "| 镜号 | 时长 | 画面 |\n|---|---|---|\n|01|2s|天亮|\n|02|3s|灯塔|";
+    const target = { source, board: 1, position: 2, round: "第 1 轮" };
+    const response = {
+      run_id: rid,
+      message_id: "shot",
+      kind: "assistant",
+      content: source,
+    };
+    calls.read.mockResolvedValue({
+      id: sid,
+      project_id: pid,
+      execution_revision: 2,
+      title: "会话",
+      run: snapshot,
+    });
+    calls.message
+      .mockResolvedValueOnce({
+        ...response,
+        content: source.replace("灯塔", "礁石"),
+      })
+      .mockResolvedValue(response);
+    const { result } = renderHook(() =>
+      useConversation({
+        ownerKey: "actor/space",
+        projectID: pid,
+        sessionID: sid,
+        enabled: true,
+      }),
+    );
+    await waitFor(() => expect(result.current.runs).toHaveLength(1));
+    act(() => result.current.changeDraft(draft()));
+    await act(() => result.current.quoteMessage(rid, "shot", target));
+    expect(result.current.error).toContain("重新选择");
+    expect(result.current.quote).toBeNull();
+    await act(() => result.current.quoteMessage(rid, "shot", target));
+    expect(result.current.quote?.round).toBe("第 1 轮");
+    expect(result.current.draft).toEqual(draft());
+    expect(calls.start).not.toHaveBeenCalled();
+    calls.start.mockRejectedValueOnce(
+      new RequestError("conversation_reference_unavailable", 422),
+    );
+    await act(() => result.current.send());
+    const body = calls.start.mock.calls[0]![1];
+    expect(body.quoted_from).toEqual({
+      run_id: rid,
+      message_id: "shot",
+      shot: {
+        board: 1,
+        position: 2,
+        version: createHash("sha256").update(source).digest("hex"),
+      },
+    });
+    expect(body.input.document).toEqual(draft().document);
+    expect(result.current.error).toMatch(/原分镜.*重新选择.*草稿已保留/);
+    expect(result.current.draft).toEqual(draft());
+    expect(result.current.quote?.ref).toEqual(body.quoted_from);
+    await act(() => result.current.quoteMessage(rid, "shot", target));
+    expect(result.current.error).toBeFalsy();
+  } finally {
+    restoreGlobals();
+  }
 });
 
 it("只有最新授权的回复可以进入引用，移除或请求错配后拒绝迟到回填", async () => {

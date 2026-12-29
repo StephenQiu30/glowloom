@@ -47,7 +47,7 @@ async function seedMixedHistory() {
   const response = await fetch("/api/fixture/mixed", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ draft: seed }),
+    body: JSON.stringify({ draft: seed, charges: params.has("charges") }),
   });
   if (!response.ok) throw new Error("无法准备隔离历史");
 }

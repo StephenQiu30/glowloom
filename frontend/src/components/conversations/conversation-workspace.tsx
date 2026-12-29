@@ -5,7 +5,13 @@ import {
   appendConversationDraft,
 } from "./run-input-composer";
 import { ContextRing } from "./context-ring";
+import { RunInputWithdrawals } from "./run-input-withdrawals";
 import { mediaBinding } from "@/components/generation/reference-source";
+import {
+  ThreadReceipts,
+  resultReferenceError,
+} from "@/components/generation/thread-receipts";
+import { planningMediaAdvice } from "@/components/generation/planning-references";
 import { readProjectMediaPreview } from "@/components/media/project-preview";
 import { useSpaceSwitchGuard } from "@/components/spaces/space-switch-guard";
 import {
@@ -537,9 +543,8 @@ export function ConversationWorkspace({
       if (!target.attachReference(mediaBinding(asset, "reference_" + kind)))
         throw new Error("当前对话暂不可编辑");
       target.focusPrompt();
-    } catch {
-      if (!request.signal.aborted)
-        throw new Error("未能添加参考，请核对素材权限和当前对话。");
+    } catch (cause) {
+      if (!request.signal.aborted) throw new Error(resultReferenceError(cause));
     } finally {
       if (reading.current === request) reading.current = null;
     }
@@ -654,7 +659,7 @@ export function ConversationWorkspace({
       )}
     </EmptyStateSuggestions>
   );
-  return (
+  const surface = (
     <div
       data-conversation-workspace={standalone || undefined}
       data-conversation-welcome={welcome || undefined}
@@ -1123,5 +1128,28 @@ export function ConversationWorkspace({
         />
       )}
     </div>
+  );
+  const referenceAdvice =
+    canReference &&
+    !alternateComposer &&
+    c.model &&
+    !c.modelCatalogLoading &&
+    !c.modelCatalogError
+      ? planningMediaAdvice(c.draft.references, c.model, c.models, c.autoMode)
+      : undefined;
+  return (
+    <ThreadReceipts
+      key={composerIdentity}
+      projectID={options.projectID}
+      advice={referenceAdvice}
+    >
+      <RunInputWithdrawals
+        conversation={c}
+        projectID={options.projectID}
+        enabled={authorized && !waiting && !alternateComposer}
+      >
+        {surface}
+      </RunInputWithdrawals>
+    </ThreadReceipts>
   );
 }

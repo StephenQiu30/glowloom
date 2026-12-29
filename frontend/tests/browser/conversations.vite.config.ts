@@ -102,6 +102,8 @@ function productionFacts() {
 const operationID = "11111111-1111-4111-8111-111111111130";
 let operationStatus = "completed";
 const directID = "11111111-1111-4111-8111-111111111137";
+const chargedID = "11111111-1111-4111-8111-111111111141";
+const unsettledID = "11111111-1111-4111-8111-111111111142";
 const mixedAsset = "11111111-1111-4111-8111-111111111138";
 const originalPrompt = "日落海边，琥珀色香水瓶映出海浪的碎金，留出干净的天空。";
 const imageVersion = "44444444-4444-4444-8444-444444444444";
@@ -165,7 +167,10 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   if (route === "/api/fixture/mixed" && req.method === "POST") {
     const id = randomUUID(),
       message = randomUUID(),
-      text = "为海边日落的香水广告想一个开场，先只给文字方案。";
+      text =
+        body.charges === true
+          ? "给出海边日落的香水广告方案，再生成两张图片。"
+          : "为海边日落的香水广告想一个开场，先只给文字方案。";
     revision++;
     acceptedAt = new Date().toISOString();
     drafts.clear();
@@ -209,6 +214,13 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
           event_type: "run.completed",
           sequence: `${revision}:3`,
           payload: {
+            ...(body.charges === true
+              ? {
+                  items: [chargedID, unsettledID].map((operation_id) => ({
+                    operation_id,
+                  })),
+                }
+              : {}),
             pi_turns: {
               version: 1,
               items: [
@@ -267,6 +279,47 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     sessionCanvasID = undefined;
     return reply({});
   }
+  if (
+    mixed &&
+    [chargedID, unsettledID].some((id) => route === `/api/operations/${id}`)
+  ) {
+    const settled = route.endsWith(chargedID);
+    return reply({
+      id: settled ? chargedID : unsettledID,
+      project_id: pid,
+      requested_by_me: true,
+      capability: "image.generate",
+      status: settled ? "completed" : "failed",
+      mode: "text_to_image",
+      quote_detail: { version: "gateway.v1", exact_credits: "13" },
+      model_name: "隔离图片模型",
+      inputs: [{ role: "prompt", text: "香水广告 · 隔离生成任务" }],
+      outputs: settled
+        ? [
+            {
+              id: operationID,
+              kind: "image",
+              media_asset_id: mixedAsset,
+              media_asset_revision: 1,
+              moderation_status: "passed",
+            },
+          ]
+        : [],
+      billing_outcome: settled
+        ? {
+            delivery_state: "ready",
+            charge_state: "settled",
+            charged_micros: 1100000,
+            regenerate: "allowed",
+          }
+        : {
+            delivery_state: "pending",
+            charge_state: "unknown",
+            reconciliation_required: true,
+            regenerate: "blocked",
+          },
+    });
+  }
   if (route === `/api/operations/${directID}` && mixed) {
     const draft = {
       ...(mixed.input.draft as object),
@@ -301,6 +354,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
           id: operationID,
           kind: "image",
           media_asset_id: mixedAsset,
+          media_asset_revision: 1,
           moderation_status: "passed",
         },
       ],
@@ -591,6 +645,16 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       );
     return valid ? reply({}) : reply({ code: "reference_unavailable" }, 403);
   }
+  if (mixed && route === "/api/subjects" && req.method === "GET")
+    return reply({
+      items: [],
+      current_actor_id: session.actor_id,
+      current_scope_id: "11111111-1111-4111-8111-111111111113",
+      total: 0,
+      page: 1,
+      page_size: 20,
+      capabilities: { intelligent_voice: { available: false } },
+    });
   if (route === "/api/me/preferences")
     return reply({ prompt_suffix: "", revision: "1", theme: "system" });
   // Only emulate draft persistence and a fresh quote. No confirmation or provider endpoint.
@@ -707,6 +771,24 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
           },
           current_price: { id: "price" },
         },
+        ...(mixed
+          ? [
+              {
+                id: "text-only",
+                key: "writer",
+                display_name: "纯文字模型",
+                capability: "text.generate",
+                available: true,
+                mode_availability: [{ mode: "text_to_text", available: true }],
+                status: "active",
+                provider_status: "active",
+                credential_present: true,
+                input_roles: ["prompt"],
+                current_version: { id: "11111111-1111-4111-8111-111111111196" },
+                current_price: { id: "price" },
+              },
+            ]
+          : []),
       ],
     });
   if (route.endsWith("/agent/skills"))

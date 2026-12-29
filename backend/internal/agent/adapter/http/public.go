@@ -173,6 +173,7 @@ func (h *PublicHandler) Register(g *gin.RouterGroup) {
 	g.GET("/projects/:pid/agent/sessions/:sid/runs/:rid", h.Run)
 	g.GET("/projects/:pid/agent/sessions/:sid/runs/:rid/interaction", h.RunInteraction)
 	g.POST("/projects/:pid/agent/sessions/:sid/runs/:rid/inputs", h.SubmitRunInput)
+	g.POST("/projects/:pid/agent/sessions/:sid/runs/:rid/inputs/withdraw", h.WithdrawRunInput)
 	g.POST("/projects/:pid/agent/sessions/:sid/runs/:rid/interaction", h.RespondRunInteraction)
 	g.POST("/projects/:pid/agent/sessions/:sid/runs/:rid/commands", h.Command)
 	g.GET("/projects/:pid/agent/sessions/:sid/runs/:rid/commands/current", h.ControlStatus)
@@ -858,7 +859,10 @@ func (h *PublicHandler) Start(c *gin.Context) {
 		send(c, nil, domain.ErrInvalid)
 		return
 	}
-	if segment == nil && scope.CanvasID != nil && h.storyboardTargets != nil && in.RetryOfRunID == nil {
+	// A referenced historical shot may have the same number as a different
+	// shot on today's canvas. Never infer an edit target from this question.
+	quotedShot := frozen.Quote != nil && frozen.Quote.Shot != nil
+	if !quotedShot && segment == nil && scope.CanvasID != nil && h.storyboardTargets != nil && in.RetryOfRunID == nil {
 		frozen.StoryboardTargets, err = h.storyboardTargets(c.Request.Context(), identityhttp.Principal(c), scope.ProjectID, *scope.CanvasID, frozen.PlainText)
 		if err != nil {
 			send(c, nil, err)
@@ -938,12 +942,9 @@ func (h *PublicHandler) Start(c *gin.Context) {
 		goal = "请根据已提供的参考素材创作。"
 	}
 	body := runtimeclient.CreateRunRequest{ActorId: scope.ActorID.String(), OrgId: scope.OrgID.String(), ScopeId: scope.ScopeID.String(), ProjectId: scope.ProjectID.String(), CanvasId: canvasString(scope.CanvasID), RequestId: in.RequestID.String(), ContentHash: hash, ExpectedExecutionRevision: in.ExpectedExecutionRevision, Goal: goal}
-	encoded, err := json.Marshal(frozen)
-	inputDecoder := json.NewDecoder(bytes.NewReader(encoded))
-	inputDecoder.UseNumber()
 	manifestDecoder := json.NewDecoder(bytes.NewReader(in.Manifest))
 	manifestDecoder.UseNumber()
-	if err != nil || inputDecoder.Decode(&body.Input) != nil || manifestDecoder.Decode(&body.Manifest) != nil {
+	if manifestDecoder.Decode(&body.Manifest) != nil {
 		send(c, nil, domain.ErrInvalid)
 		return
 	}
@@ -980,7 +981,7 @@ func (h *PublicHandler) Start(c *gin.Context) {
 		value := in.RetryOfRunID.String()
 		body.RetryOfRunId = &value
 	}
-	h.proxy(c, "createAgentRun", scope, body)
+	h.proxy(c, "createAgentRun", scope, runtimeclient.AuthorizedRunRequest{CreateRunRequest: body, Input: frozen})
 }
 func (h *PublicHandler) authority(c *gin.Context) (domain.Authority, bool) {
 	if h.store == nil {

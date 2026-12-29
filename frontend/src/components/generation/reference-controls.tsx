@@ -95,6 +95,8 @@ import {
   useEffectEvent,
   useLayoutEffect,
   useRef,
+  useImperativeHandle,
+  type Ref,
   useState,
   useId,
   useMemo,
@@ -126,6 +128,13 @@ import { uploadMediaAsset } from "@/api/media";
 import { validateUpload } from "@/components/media/library";
 import { ReferenceSearch } from "./reference-search";
 import { ReferenceMentionMenu } from "./reference-mention-menu";
+import { planningKinds } from "./planning-references";
+import {
+  useThreadMedia,
+  resultReferenceError,
+  type ThreadMedia,
+} from "./thread-receipts";
+import { readProjectMediaPreview } from "@/components/media/project-preview";
 import { ReferenceStack } from "./reference-stack";
 import { ReferenceRoleSlot } from "./reference-role-slot";
 import { ReferenceThumbnail } from "./reference-thumbnail";
@@ -196,6 +205,9 @@ export function ReferenceControls({
   home = false,
   frameSlots,
   assistant = false,
+  planning = false,
+  planningIssue,
+  removalRef,
   allowDocuments = assistant,
   canvasMentions,
   canvasSources,
@@ -221,6 +233,9 @@ export function ReferenceControls({
   home?: boolean;
   frameSlots?: ("first_frame" | "last_frame")[];
   assistant?: boolean;
+  planning?: boolean;
+  planningIssue?: string;
+  removalRef?: Ref<(id: string) => void>;
   allowDocuments?: boolean;
   canvasMentions?: CanvasMentionContext;
   canvasSources?: CanvasReferenceSource[];
@@ -258,6 +273,7 @@ export function ReferenceControls({
       replace?: string;
       fromCanvasMenu?: boolean;
       role?: string;
+      range?: { from: number; to: number };
       inline?: boolean;
     } | null>(null),
     [menuOpen, setMenu] = useState(false),
@@ -300,18 +316,23 @@ export function ReferenceControls({
       ? sourceReading.nodeID
       : null;
   const sourceRequest = useRef<AbortController | null>(null);
+  const results = useThreadMedia(
+    planning && authorized && referenceScopeCurrent ? projectID : undefined,
+  );
   const currentSources = useRef({
+    results,
     canvasSources,
     canvasSubjectSources,
     incomingSources,
   });
   useEffect(() => {
     currentSources.current = {
+      results,
       canvasSources,
       canvasSubjectSources,
       incomingSources,
     };
-  }, [canvasSources, canvasSubjectSources, incomingSources]);
+  }, [canvasSources, canvasSubjectSources, incomingSources, results]);
   useLayoutEffect(() => {
     activeReferenceOwner.current = referenceOwner;
     return () => {
@@ -366,9 +387,10 @@ export function ReferenceControls({
       : "subject";
   const allowSubjects =
     (!scopeID || (authorized && referenceScopeCurrent)) &&
-    ["image", "video", "audio"].some((kind) =>
-      supportsSubjectMedia(model, subjectRole, kind),
-    );
+    (planning ||
+      ["image", "video", "audio"].some((kind) =>
+        supportsSubjectMedia(model, subjectRole, kind),
+      ));
   const canBrowseSubjects =
     allowSubjects && authorized && !!actorID && referenceScopeCurrent;
   const subjectCatalog = useSubjectPage(referenceContext, {
@@ -404,11 +426,19 @@ export function ReferenceControls({
       (reference) => reference.id === subjectDialog?.replace,
     );
     const role = original?.role ?? subjectRole;
-    if (!subjectSupported(subject, model, role)) {
+    if (!planning && !subjectSupported(subject, model, role)) {
       setError("当前模型不支持该主体的参考素材。");
       return;
     }
     const binding = unifiedSubjectBinding(subject, role);
+    if (
+      planning &&
+      binding.source.kind === "subject" &&
+      binding.source.media.some((pin) => pin.mediaKind === "audio")
+    ) {
+      setError("对话暂不支持含音频的主体，请选择其他主体。");
+      return;
+    }
     if (original) session.replaceReference(original.id, binding);
     else {
       const existing = draft.references.find(
@@ -424,6 +454,20 @@ export function ReferenceControls({
     setMenu(false);
   }
   const mentionFrom = mention?.range.from;
+  const shortcut = !!mention && mention.range.from === mention.range.to;
+  useEffect(() => {
+    if (!shortcut || !menu) return;
+    const dismiss = () => {
+      setMention(null);
+      setMenu(false);
+    };
+    session.editor.on("update", dismiss);
+    session.editor.on("selectionUpdate", dismiss);
+    return () => {
+      session.editor.off("update", dismiss);
+      session.editor.off("selectionUpdate", dismiss);
+    };
+  }, [session, shortcut, menu]);
   const mentionAnchor = useMemo(
     () => ({
       current: {
@@ -523,7 +567,7 @@ export function ReferenceControls({
     }
   }
   async function addCanvasSource(
-    source: CanvasReferenceSource,
+    source: CanvasReferenceSource | ThreadMedia,
     inline: boolean,
   ) {
     if (
@@ -549,10 +593,17 @@ export function ReferenceControls({
     sourceRequest.current = controller;
     setSourceReading({ owner: referenceOwner, nodeID: source.nodeID });
     try {
-      const preview = await getMediaPreview(
-        { pid: projectID, asset_id: source.assetID },
-        { signal },
-      );
+      const preview =
+        "revision" in source
+          ? await readProjectMediaPreview(projectID, source.assetID, signal, {
+              expected: source,
+            }).catch((cause) => {
+              throw new Error(resultReferenceError(cause));
+            })
+          : await getMediaPreview(
+              { pid: projectID, asset_id: source.assetID },
+              { signal },
+            );
       if (!isCurrent() || session.editor.isDestroyed) return;
       if (
         preview.asset?.project_id !== projectID ||
@@ -562,15 +613,20 @@ export function ReferenceControls({
         throw new Error("参考素材范围不匹配，请重新选择。");
       if (session.snapshot().localSeq !== seq)
         throw new Error("正文已变化，请重新选择参考。");
-      const latestSources = connection
-        ? currentSources.current.incomingSources
-        : currentSources.current.canvasSources;
+      const latestSources =
+        "revision" in source
+          ? currentSources.current.results
+          : connection
+            ? currentSources.current.incomingSources
+            : currentSources.current.canvasSources;
       if (
         !latestSources?.some(
           (item) =>
             item.nodeID === source.nodeID &&
             item.kind === source.kind &&
             item.assetID === source.assetID &&
+            (!("revision" in source) ||
+              ("revision" in item && source.revision === item.revision)) &&
             (!connection ||
               ("edgeID" in item && item.edgeID === connection.edgeID)),
         )
@@ -690,13 +746,13 @@ export function ReferenceControls({
       ![
         "image",
         "video",
-        ...(!assistant ? ["audio"] : []),
+        ...(!assistant && !planning ? ["audio"] : []),
         ...(allowDocuments ? ["document"] : []),
       ].includes(kind)
     ) {
       setError(
         allowDocuments
-          ? assistant
+          ? assistant || planning
             ? "请选择图片、视频或TXT/DOCX/MD小说文档。"
             : "请选择图片、视频、音频或TXT/DOCX/MD小说文档。"
           : "请选择图片、视频或音频文件。",
@@ -892,6 +948,11 @@ export function ReferenceControls({
         ) ?? [],
     ),
   );
+  function requestRemove(id: string) {
+    if (mentioned.has(id)) setRemove(id);
+    else session.removeReference(id);
+  }
+  useImperativeHandle(removalRef, () => requestRemove);
   const referenceActions = (
     <>
       {draft.references.some((r) => r.role === "first_frame") &&
@@ -946,7 +1007,7 @@ export function ReferenceControls({
         >
           ＠ 引用
         </Button>
-        {(assistant
+        {(assistant || planning
           ? (["image", "video", "document"] as const)
           : (["image", "video", "audio"] as const)
         ).map((kind) => (
@@ -1295,7 +1356,7 @@ export function ReferenceControls({
   const kinds = [
     { kind: "image" as const, label: "图片", icon: ImageIcon },
     { kind: "video" as const, label: "视频", icon: Video },
-    ...(!assistant
+    ...(!assistant && !planning
       ? [{ kind: "audio" as const, label: "音频", icon: AudioLines }]
       : []),
     ...(allowDocuments
@@ -1561,7 +1622,8 @@ export function ReferenceControls({
       </CommandList>
     </Command>
   );
-  const subjectModelIssue = unifiedSubjectModelIssue(draft.references, model);
+  const subjectModelIssue =
+    !planning && unifiedSubjectModelIssue(draft.references, model);
   return (
     <TooltipProvider>
       {compact && (
@@ -1580,6 +1642,7 @@ export function ReferenceControls({
       <Popover
         open={compact && menu}
         onOpenChange={(open) => {
+          if (!open && shortcut) setMention(null);
           setMenu(open);
         }}
       >
@@ -1686,10 +1749,7 @@ export function ReferenceControls({
                       } else setAddOpen(true);
                     }}
                     onSelect={setDetailsID}
-                    onRemove={(id) => {
-                      if (mentioned.has(id)) setRemove(id);
-                      else session.removeReference(id);
-                    }}
+                    onRemove={requestRemove}
                   />
                 </div>
               ) : null}
@@ -2103,6 +2163,21 @@ export function ReferenceControls({
                 }}
               >
                 <ReferenceMentionMenu
+                  results={results}
+                  planning={planning}
+                  planningIssue={planningIssue}
+                  onPickMedia={
+                    planning && authorized && projectID
+                      ? () => {
+                          setPicker({
+                            kind: "image",
+                            inline: true,
+                            range: mention?.range,
+                          });
+                          setMenu(false);
+                        }
+                      : undefined
+                  }
                   scopeID={scopeID}
                   session={session}
                   draft={draft}
@@ -2152,7 +2227,12 @@ export function ReferenceControls({
                   subjectCandidates={
                     canBrowseSubjects
                       ? subjectCatalog.page?.items.filter((subject) =>
-                          subjectSupported(subject, model, subjectRole),
+                          planning
+                            ? !subject.voice &&
+                              [subject.primary, ...subject.references].every(
+                                (media) => media.kind !== "audio",
+                              )
+                            : subjectSupported(subject, model, subjectRole),
                         )
                       : []
                   }
@@ -2218,6 +2298,7 @@ export function ReferenceControls({
                 <DialogTitle>选择项目参考</DialogTitle>
 
                 <ReferenceSearch
+                  planning={planning}
                   context={referenceContext}
                   projectID={projectID}
                   initialQuery={lookup.query}
@@ -2280,7 +2361,7 @@ export function ReferenceControls({
             accept={
               canvasPicker && canvasImage
                 ? "image/*"
-                : assistant
+                : assistant || planning
                   ? "image/*,video/*,.txt,.docx,.md"
                   : allowDocuments
                     ? "image/*,video/*,audio/*,.txt,.docx,.md"
@@ -2327,6 +2408,7 @@ export function ReferenceControls({
               projectID={projectID}
               kind={picker.kind}
               restrictKind={!!picker.role}
+              allowedKinds={planning ? planningKinds : undefined}
               allowDocuments={allowDocuments}
               onClose={() => setPicker(null)}
               onCloseAutoFocus={(event) => {
@@ -2366,7 +2448,7 @@ export function ReferenceControls({
                       ...binding,
                       role: original.role,
                     });
-                  } else add(binding, picker.inline);
+                  } else add(binding, picker.inline, picker.range);
                   rememberAsset(asset);
                   setPicker(null);
                 } catch (e) {

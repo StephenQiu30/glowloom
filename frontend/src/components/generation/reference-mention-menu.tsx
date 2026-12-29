@@ -12,6 +12,7 @@ import {
   Video,
   Plus,
   VideoIcon,
+  FolderOpen,
 } from "lucide-react";
 import { unifiedSubjectModelIssue } from "@/components/subjects/unified-reference";
 import type { UnifiedSubject } from "@/components/subjects/unified-contracts";
@@ -47,6 +48,8 @@ import type {
 import { LocalImage } from "./inline-references";
 import { ReferenceThumbnail } from "./reference-thumbnail";
 import { CanvasMentionIcon } from "./canvas-mention-label";
+import { planningReferences, planningCapability } from "./planning-references";
+import { useReferenceAdvice, type ThreadMedia } from "./thread-receipts";
 
 const allCategories = [
   { kind: "subject", label: "主体", icon: UserRound },
@@ -82,6 +85,10 @@ export function ReferenceMentionMenu({
   files,
   names,
   allowSubjects = true,
+  planning = false,
+  planningIssue,
+  results = [],
+  onPickMedia,
   model,
   subjectCandidates = [],
   subjectLoading = false,
@@ -104,10 +111,14 @@ export function ReferenceMentionMenu({
   busy: boolean;
   disabled: boolean;
   onReference: (reference: ReferenceBinding) => void;
-  onSource: (source: CanvasReferenceSource) => void;
+  onSource: (source: CanvasReferenceSource | ThreadMedia) => void;
   files?: ReadonlyMap<string, File>;
   names?: Record<string, string>;
   allowSubjects?: boolean;
+  planning?: boolean;
+  planningIssue?: string;
+  results?: ThreadMedia[];
+  onPickMedia?: () => void;
   model?: API.ModelResponse;
   subjectCandidates?: UnifiedSubject[];
   subjectLoading?: boolean;
@@ -119,15 +130,21 @@ export function ReferenceMentionMenu({
   const canvasPrompt = !!canvasNodes && !!onCanvasNode;
   // A node mention references a canvas ID. File and subject bindings still
   // go through the model's own input roles.
-  const permittedCategories = allCategories.filter(({ kind }) => {
-    if (kind === "subject") return allowSubjects;
-    if (!model) return true;
-    return model.input_roles?.some((role) => {
-      const types: unknown =
-        model.current_version?.limits?.roles?.[role]?.types;
-      return Array.isArray(types) && types.includes(kind);
-    });
-  });
+  const advice = useReferenceAdvice(planning ? projectID : undefined);
+  const permittedCategories = planning
+    ? [
+        ...allCategories,
+        { kind: "document", label: "文档", icon: Type } as const,
+      ]
+    : allCategories.filter(({ kind }) => {
+        if (kind === "subject") return allowSubjects;
+        if (!model) return true;
+        return model.input_roles?.some((role) => {
+          const types: unknown =
+            model.current_version?.limits?.roles?.[role]?.types;
+          return Array.isArray(types) && types.includes(kind);
+        });
+      });
   const categories = canvasPrompt
     ? canvasCategories.filter(
         (entry) =>
@@ -398,7 +415,7 @@ export function ReferenceMentionMenu({
         const references = draft.references.filter(
           (ref) =>
             labelKind(ref) === itemKind &&
-            !unifiedSubjectModelIssue([ref], model) &&
+            (planning || !unifiedSubjectModelIssue([ref], model)) &&
             matches(referenceLabel(draft.labelState, ref.id) + titleFor(ref)),
         );
         const connected = unbound.filter(
@@ -498,6 +515,98 @@ export function ReferenceMentionMenu({
               subjectRows(!canvas && !!(onSubject || onCreateSubject))}
             {resourceRows(kind)}
           </CommandGroup>
+        </CommandList>
+      </Command>
+    );
+  }
+  if (planning && !canvasPrompt) {
+    const issue =
+      planningIssue ??
+      planningReferences(draft.references).problem(model)?.reason;
+    const ordinals = { image: 0, video: 0 };
+    const available = results
+      .map((item) => ({
+        ...item,
+        title: item.title + " " + ++ordinals[item.kind],
+      }))
+      .filter(
+        (item) =>
+          matches(item.title) &&
+          !draft.references.some(
+            ({ source }) =>
+              source.kind === "media" &&
+              source.sourceId === item.assetID &&
+              source.sourceVersion === String(item.revision),
+          ),
+      );
+    return (
+      <Command
+        ref={query ? itemsCommand : rootCommand}
+        className="h-auto"
+        shouldFilter={false}
+        onMouseDown={(event) => event.preventDefault()}
+      >
+        <CommandList
+          aria-label="引用素材"
+          className="max-h-[min(24rem,var(--radix-popover-content-available-height))]"
+        >
+          <p className="px-3 py-2 text-xs leading-5 text-muted-foreground">
+            {!projectID
+              ? "请进入有编辑权限的项目后添加参考。"
+              : (issue ??
+                (model
+                  ? `支持${planningCapability(model)}`
+                  : "请选择可用的对话模型。"))}
+          </p>
+          <CommandEmpty>
+            {query ? "没有匹配的参考" : "还没有添加参考素材"}
+          </CommandEmpty>
+          {draft.references.length > 0 && (
+            <CommandGroup heading="本次参考">{resourceRows()}</CommandGroup>
+          )}
+          {available.length > 0 && projectID && (
+            <CommandGroup heading="本次对话作品">
+              {available.map((item) => (
+                <CommandItem
+                  key={item.nodeID}
+                  value={"result/" + item.nodeID}
+                  disabled={busy || disabled}
+                  className={rowClass}
+                  onSelect={() => onSource(item)}
+                >
+                  <ReferenceThumbnail aria-hidden>
+                    <ProjectMediaPreview
+                      projectID={projectID}
+                      id={item.assetID}
+                      kind={item.kind}
+                      revision={item.revision}
+                      compact
+                    />
+                  </ReferenceThumbnail>
+                  <span className="truncate">{item.title}</span>
+                  <CommandShortcut>
+                    {advice?.(item) ?? `版本 ${item.revision}`}
+                  </CommandShortcut>
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          )}
+          {onPickMedia && !query && (
+            <CommandGroup>
+              <CommandItem
+                value="pick-media"
+                className={rowClass}
+                disabled={busy || disabled}
+                onSelect={onPickMedia}
+              >
+                <FolderOpen />
+                从项目添加素材
+              </CommandItem>
+            </CommandGroup>
+          )}
+          {allowSubjects && (onSubject || onCreateSubject) && (
+            <CommandGroup heading="主体库">{subjectRows(!query)}</CommandGroup>
+          )}
         </CommandList>
       </Command>
     );

@@ -238,7 +238,9 @@ try {
   await secondShot.click();
   await button("追问这一镜").click();
   await detail.waitFor({ state: "hidden" });
-  await label("分镜 · 2 镜").waitFor();
+  await page
+    .getByText(/第 02 镜 · 2–5 秒 · 第 1 轮 · 版本 [a-f0-9]{8}/)
+    .waitFor();
   await expectFocus(field("对话创作输入"));
   assert.equal(
     (await field("对话创作输入").innerText()).trim(),
@@ -286,7 +288,41 @@ try {
     "Verified clarification focus, keyboard submit and partial failure.",
   );
 
-  await send("只调整第二镜的光线。");
+  const oldDraft = "只调整第二镜的光线。";
+  const composer = field("对话创作输入");
+  await composer.fill(oldDraft);
+  const initialRuns = await page
+    .getByLabel("用户消息", { exact: true })
+    .count();
+  await board.first().getByRole("button", { name: "查看分镜 02" }).click();
+  await button("追问这一镜").click();
+  await detail.waitFor({ state: "hidden" });
+  await expectFocus(composer);
+  await page
+    .getByText(/第 02 镜 · 2–5 秒 · 第 1 轮 · 版本 [a-f0-9]{8}/)
+    .waitFor();
+  assert.equal((await composer.innerText()).trim(), oldDraft);
+  assert.equal(
+    await page.getByLabel("用户消息", { exact: true }).count(),
+    initialRuns,
+  );
+  if (process.env.PI_SCREENSHOTS)
+    await page.screenshot({
+      path: path.join(process.env.PI_SCREENSHOTS, "historical-shot.png"),
+    });
+  const shotRequest = page.waitForRequest(
+    (req) =>
+      req.method() === "POST" && new URL(req.url()).pathname.endsWith("/runs"),
+  );
+  await send(oldDraft);
+  const body = (await shotRequest).postDataJSON();
+  assert.equal(body.quoted_from.shot.board, 1);
+  assert.equal(body.quoted_from.shot.position, 2);
+  assert.match(body.quoted_from.shot.version, /^[a-f0-9]{64}$/);
+  assert.equal(body.input.document.content[0].content[0].text, oldDraft);
+  console.log(
+    "Verified historical shot selection, source version, retained draft and explicit send.",
+  );
   await button("失败").click();
   const retry = button("重新生成").last();
   await label("回复失败").last().waitFor();
@@ -436,6 +472,139 @@ try {
       quality: 94,
       animations: "disabled",
     });
+  const prompt = field("对话创作输入");
+  const draftText = "保留主角，只改变光线。";
+  const submissions = [];
+  page.on("request", (request) => {
+    if (
+      request.method() === "POST" &&
+      new URL(request.url()).pathname.endsWith("/runs")
+    )
+      submissions.push(request.postDataJSON());
+  });
+  const chooseText = async () => {
+    await button("对话模型").click();
+    const textModel = page.getByRole("menuitemradio", { name: /纯文字模型/ });
+    await textModel.getByText("文字、文档").waitFor();
+    await textModel.click();
+  };
+  await label("已完成 · 实扣 0 积分").first().waitFor();
+  await prompt.fill(draftText);
+  await chooseText();
+  await button("用作参考").getByText("需切换模型").waitFor();
+  await button("添加主体或素材引用").click();
+  await page
+    .getByRole("option", { name: /图片 1/ })
+    .getByText(/需切换模型/)
+    .waitFor();
+  await page.keyboard.press("Escape");
+  await button("用作参考").click();
+  await expectFocus(prompt);
+  await page.getByText(/当前对话模型无法读取图片/).waitFor();
+  assert.equal(await button("发送").isDisabled(), true);
+  await prompt.press("Enter");
+  await button("添加主体或素材引用").click();
+  await page.getByRole("option", { name: /图片1/ }).waitFor();
+  await page.keyboard.press("Escape");
+  assert.equal((await prompt.innerText()).trim(), draftText);
+  await button("切换到 隔离规划模型").click();
+  await page
+    .getByRole("button", { name: "发送", disabled: false, exact: true })
+    .waitFor();
+  await button("添加主体或素材引用").click();
+  await page.getByRole("option", { name: /图片1/ }).click();
+  await page.getByText(/本次参考 1 项 · 正文提及 1 处/).waitFor();
+  await chooseText();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const remove = button("从本次参考移除图片1");
+  await remove.waitFor();
+  assert.equal(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth > innerWidth,
+    ),
+    false,
+  );
+  if (process.env.PI_SCREENSHOTS)
+    await page.screenshot({
+      path: path.join(process.env.PI_SCREENSHOTS, "reference-fix-mobile.png"),
+      animations: "disabled",
+    });
+  await remove.click();
+  await button("取消").click();
+  await remove.click();
+  await button("移除参考及标签").click();
+  await page
+    .getByRole("button", { name: "发送", disabled: false, exact: true })
+    .waitFor();
+  assert.equal((await prompt.innerText()).trim(), draftText);
+  assert.deepEqual(submissions, []);
+  await page.setViewportSize({ width: 1068, height: 820 });
+  await button("添加主体或素材引用").click();
+  await page.getByRole("option", { name: /图片 1/ }).click();
+  await button("切换到 隔离规划模型").click();
+  const submitted = page.waitForResponse(
+    (res) =>
+      res.request().method() === "POST" &&
+      new URL(res.url()).pathname.endsWith("/runs"),
+  );
+  await button("发送").click();
+  assert.ok((await submitted).ok());
+  assert.equal(submissions.length, 1);
+  assert.equal(submissions[0].manifest.model_key, "fixture");
+  assert.equal(submissions[0].input.references.length, 1);
+  assert.equal(submissions[0].input.references[0].source.sourceVersion, "1");
+  console.log(
+    "Verified model compatibility, blocked Enter, explicit switch, inline removal and pinned reference submission.",
+  );
+  const singleModel = async (route) => {
+    const response = await route.fetch();
+    const result = await response.json();
+    if (result.items.some((item) => item.key === "writer"))
+      result.items = result.items.filter((item) => item.key === "writer");
+    await route.fulfill({ response, json: result });
+  };
+  const catalogURL = (url) =>
+    url.origin === origin && url.pathname === "/api/models";
+  await page.route(catalogURL, singleModel);
+  await page.goto(fixture + "?mixed");
+  await button("用作参考").getByText("暂无兼容模型").waitFor();
+  await prompt.fill(draftText);
+  await button("用作参考").click();
+  await page.getByText(/当前项目没有能读取图片的对话模型/).waitFor();
+  assert.equal(
+    await page.getByRole("button", { name: /切换到 隔离规划模型/ }).count(),
+    0,
+  );
+  assert.equal(await button("发送").isDisabled(), true);
+  if (process.env.PI_SCREENSHOTS)
+    await page.screenshot({
+      path: path.join(process.env.PI_SCREENSHOTS, "reference-no-model.png"),
+      animations: "disabled",
+    });
+  await button("从本次参考移除图片1").click();
+  await page
+    .getByRole("button", { name: "发送", disabled: false, exact: true })
+    .waitFor();
+  assert.equal((await prompt.innerText()).trim(), draftText);
+  assert.equal(submissions.length, 1);
+  await page.unroute(catalogURL, singleModel);
+  const stalePreview = (url) =>
+    url.origin === origin && url.pathname.endsWith("/preview");
+  await page.route(stalePreview, async (route) => {
+    const response = await route.fetch();
+    const result = await response.json();
+    result.asset.revision++;
+    await route.fulfill({ response, json: result });
+  });
+  await button("用作参考").click();
+  await page.getByText(/无法核对这份作品的版本/).waitFor({ timeout: 3500 });
+  assert.equal((await prompt.innerText()).trim(), draftText);
+  assert.equal(submissions.length, 1);
+  await page.unroute(stalePreview);
+  console.log(
+    "Verified a text-only project can remove the blocked reference without losing text or sending.",
+  );
+  await page.goto(fixture + "?mixed");
   await button("重新编辑").click();
   await page
     .getByRole("textbox")
@@ -444,6 +613,60 @@ try {
   await button("预计消耗 1 积分").waitFor();
   assert.deepEqual(errors, []);
   console.log("Verified mixed history, image re-editing and credit estimates.");
+  // The direct image below the run has its own zero-credit receipt. It must
+  // never be attributed to the Agent's two operations.
+  let releaseReceipt;
+  const pendingReceipt = new Promise((resolve) => {
+    releaseReceipt = resolve;
+  });
+  await page.route(
+    (url) =>
+      url.origin === origin &&
+      url.pathname === "/api/operations/11111111-1111-4111-8111-111111111142",
+    async (route) => {
+      await pendingReceipt;
+      await route.fallback();
+    },
+  );
+  await page.goto(fixture + "?mixed&charges");
+  const partial = page.getByRole("button", { name: /费用回执 1\/2/ });
+  try {
+    await partial.waitFor({ timeout: 7000 });
+    assert.doesNotMatch(await partial.innerText(), /实扣|预估/);
+    await partial.click();
+    await label("另有 1 项暂无费用回执").waitFor({ timeout: 3500 });
+    await page
+      .getByText(/图片生成 · .*实扣 11 积分/)
+      .waitFor({ timeout: 3500 });
+    if (process.env.PI_SCREENSHOTS)
+      await page.screenshot({
+        path: path.join(process.env.PI_SCREENSHOTS, "tool-partial.png"),
+        animations: "disabled",
+      });
+  } finally {
+    releaseReceipt();
+  }
+  await page
+    .getByRole("button", { name: /2 项费用/ })
+    .waitFor({ timeout: 5000 });
+  await page.getByText(/图片生成 · .*费用待核对/).waitFor({ timeout: 3500 });
+  await label("已完成 · 实扣 11 积分").waitFor({ timeout: 3500 });
+  assert.equal(await page.getByText(/图片生成 · .*实扣 0 积分/).count(), 0);
+  assert.equal(await label("另有 1 项暂无费用回执").count(), 0);
+  assert.ok(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  );
+  if (process.env.PI_SCREENSHOTS)
+    await page.screenshot({
+      path: path.join(process.env.PI_SCREENSHOTS, "tool-receipts.png"),
+      animations: "disabled",
+    });
+  assert.deepEqual(errors, []);
+  console.log(
+    "Verified delayed tool billing, per-task settlement and independent direct-image charges.",
+  );
 } finally {
   await browser?.close();
   await server?.close();

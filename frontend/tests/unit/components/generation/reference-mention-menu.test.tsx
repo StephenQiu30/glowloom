@@ -238,6 +238,91 @@ it("输入@后方向键先选分类再选参考，Enter替换触发文本且只�
   editor.view.dom.remove();
 });
 
+it("对话快捷入口不写入占位符，已绑定的图片可见且说明受限，切换后复用同一份参考", async () => {
+  const editor = new Editor(
+    composerEditorOptions({
+      contextKey: "conversation/bound",
+      replicaId: "test",
+      draft: emptyPromptDraft(),
+    }),
+  );
+  editors.push(editor);
+  document.body.appendChild(editor.view.dom);
+  const session = new ComposerSession(editor);
+  editor.commands.insertContent("保留主角");
+  session.insertReference(
+    {
+      id: "bound",
+      bindingGeneration: 1,
+      order: 0,
+      mediaKind: "image",
+      role: "reference_image",
+      source: { kind: "media", sourceId: "image", sourceVersion: "1" },
+    },
+    false,
+  );
+  const draft = session.snapshot().draft;
+  const removalRef: { current: ((id: string) => void) | null } = {
+    current: null,
+  };
+  const controls = (capacity: number) => (
+    <ReferenceControls
+      removalRef={removalRef}
+      session={session}
+      draft={session.snapshot().draft}
+      projectID="project"
+      compact
+      home
+      planning
+      allowDocuments
+      authorized
+      model={
+        {
+          input_roles: ["prompt", "reference_image"],
+          current_version: {
+            limits: {
+              roles: {
+                reference_image: { types: ["image"], max_count: capacity },
+              },
+            },
+          },
+        } as API.ModelResponse
+      }
+    />
+  );
+  const view = render(controls(0));
+  expect(
+    screen.getByLabelText("上传参考文件").getAttribute("accept"),
+  ).not.toContain("audio");
+  act(() => session.openReferenceMenu());
+  expect(await screen.findByText("本次参考")).toBeTruthy();
+  expect(screen.getByText(/无法读取图片/)).toBeTruthy();
+  expect(screen.getByRole("option", { name: /图片1/ })).toBeTruthy();
+  fireEvent.keyDown(editor.view.dom, { key: "Escape" });
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog", { name: "引用候选" })).toBeNull(),
+  );
+  expect(session.snapshot().draft).toEqual(draft);
+  view.rerender(controls(3));
+  act(() => {
+    editor.commands.insertContent("@");
+  });
+  fireEvent.click(await screen.findByRole("option", { name: "图片1" }));
+  await waitFor(() => expect(editor.getText()).toBe("保留主角图片1"));
+  expect(session.snapshot().draft.references).toEqual(draft.references);
+  view.rerender(controls(0));
+  act(() => removalRef.current!("bound"));
+  fireEvent.click(await screen.findByRole("button", { name: "取消" }));
+  expect(editor.getText()).toBe("保留主角图片1");
+  act(() => removalRef.current!("bound"));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "移除参考及标签" }),
+  );
+  expect(editor.getText()).toBe("保留主角");
+  expect(session.snapshot().draft.references).toEqual([]);
+  editor.view.dom.remove();
+});
+
 it("纯文本模型的 @ 菜单隐藏主体和媒体分类", async () => {
   const editor = new Editor(
     composerEditorOptions({

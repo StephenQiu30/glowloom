@@ -1,4 +1,7 @@
-import type {RunInput} from '@/modules/session/run-input.types.js';
+import type {
+  RunInput,
+  RunInputTarget,
+} from '@/modules/session/run-input.types.js';
 import type {
   UserPreferenceView,
   UpsertUserPreferenceInput,
@@ -141,6 +144,11 @@ export interface AgentApplication {
   submitRunInput?(
     scope: InteractionScope,
     input: RunInput,
+    replayOnly: boolean,
+  ): Promise<number>;
+  withdrawRunInput?(
+    scope: InteractionScope,
+    input: RunInputTarget,
     replayOnly: boolean,
   ): Promise<number>;
   runInteraction?(

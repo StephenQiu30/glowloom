@@ -326,40 +326,47 @@ export async function runPiAgent(input: PiExecution) {
       pendingInput
     )
       return;
-    const arrivals = await input.liveInputs.read(
-      attempt,
-      liveCursor,
-      final && queuedInputs.length === 0,
-    );
-    if (arrivals === null) {
-      liveOpened = false;
+    while (!signal.aborted) {
+      const arrivals = await input.liveInputs.read(
+        attempt,
+        liveCursor,
+        final && queuedInputs.length === 0,
+      );
+      if (arrivals === null) {
+        liveOpened = false;
+        return;
+      }
+      for (const item of arrivals) {
+        if (item.seq <= liveCursor) continue;
+        liveCursor = item.seq;
+        queuedInputs.push(item);
+      }
+      const steer = queuedInputs.findIndex(item => item.mode === 'steer');
+      if (steer < 0 && !final) return;
+      const [item] = queuedInputs.splice(steer < 0 ? 0 : steer, 1);
+      if (!item || signal.aborted) return;
+      // A follow-up can sit in this worker's buffer across several tool calls.
+      // Recheck at handoff, then keep looking if another tab has withdrawn it.
+      if (!(await input.liveInputs.claim(attempt, item.requestId))) continue;
+      if (signal.aborted) return;
+      const sub = await conversation
+        .submit(
+          {
+            type: 'input',
+            content: item.content,
+            requestId: item.requestId,
+            whenBusy: item.mode === 'steer' ? 'steer' : 'followUp',
+            // An input tied to this attempt cannot start a run after cancellation.
+            whenIdle: 'reject',
+          },
+          BACKGROUND_CONTEXT,
+        )
+        .catch(() => undefined);
+      if (sub) {
+        pendingInput = item;
+        liveSubmissions.push(sub);
+      }
       return;
-    }
-    for (const item of arrivals) {
-      if (item.seq <= liveCursor) continue;
-      liveCursor = item.seq;
-      queuedInputs.push(item);
-    }
-    const steer = queuedInputs.findIndex(item => item.mode === 'steer');
-    if (steer < 0 && !final) return;
-    const [item] = queuedInputs.splice(steer < 0 ? 0 : steer, 1);
-    if (!item || signal.aborted) return;
-    const sub = await conversation
-      .submit(
-        {
-          type: 'input',
-          content: item.content,
-          requestId: item.requestId,
-          whenBusy: item.mode === 'steer' ? 'steer' : 'followUp',
-          // An input tied to this attempt cannot start a run after cancellation.
-          whenIdle: 'reject',
-        },
-        BACKGROUND_CONTEXT,
-      )
-      .catch(() => undefined);
-    if (sub) {
-      pendingInput = item;
-      liveSubmissions.push(sub);
     }
   };
 

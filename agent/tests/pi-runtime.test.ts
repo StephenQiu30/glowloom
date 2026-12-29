@@ -354,6 +354,7 @@ describe('Pi creative runtime with a local HTTP provider', () => {
         ? {
             liveInputs: {
               open: async () => {},
+              claim: async () => true,
               read: async (_attempt: string, after: number) => {
                 const queued = [
                   {

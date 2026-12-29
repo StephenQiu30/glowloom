@@ -12,6 +12,7 @@ import type { DirectReuse } from "./conversation-direct-composer";
 import { replyCitations, WebSources, webSources } from "./web-sources";
 import { RunInputQueue } from "./run-input-queue";
 import { ConversationReply, ReplyQuote } from "./conversation-reply";
+import { readQuotedShot, type ShotSelection } from "./shot-quote";
 import { readCanvasAdmission, useCanvasQuoteReview } from "./canvas-approval";
 import { conversationTurn } from "./conversation-turn";
 import {
@@ -128,7 +129,7 @@ function failureNotice(code: unknown, reason?: unknown) {
   }
 }
 
-type QuoteDraft = { source: string; prompt: string };
+type QuoteDraft = { source: string; prompt: string; shot?: ShotSelection };
 
 export function ConversationThread({
   conversation: c,
@@ -203,6 +204,13 @@ export function ConversationThread({
   }, []);
   const { rows, earlier, pending, unavailable, protectedItems } =
     conversationTimeline(c, filter, prompts);
+  const roundName = (turn?: number) =>
+    turn ? `${c.hasOlderRuns ? "已加载的" : ""}第 ${turn} 轮` : undefined;
+  const roundByRun = new Map(
+    rows.flatMap(({ entry, turn }) =>
+      entry.kind === "agent" ? [[entry.id, roundName(turn)] as const] : [],
+    ),
+  );
   const search = filterLabel(filter);
   // Replacing a placeholder can leave the same number of DOM children.
   // The scroller then locates the first unhandled anchor. Older turns must
@@ -233,7 +241,7 @@ export function ConversationThread({
     appendConversationDraft(c, text);
     onFocusComposer?.();
   }
-  const canPrefill =
+  const canSelectShot =
     writable &&
     canEditDraft &&
     c.canStartSubmission &&
@@ -241,7 +249,9 @@ export function ConversationThread({
     !c.quotePending &&
     !c.canvasDraft?.task &&
     !c.canvasDraft?.nodes.length &&
-    !!c.draft &&
+    !!c.draft;
+  const canPrefill =
+    canSelectShot &&
     !c.draft.references.length &&
     !c.draft.document.content.some((p) => p.content?.length);
   function quoteReply(
@@ -251,7 +261,8 @@ export function ConversationThread({
     draft?: QuoteDraft,
   ) {
     pendingQuote.current = { trigger, run, message, draft };
-    void c.quoteMessage(run, message);
+    if (draft?.shot) void c.quoteMessage(run, message, draft.shot);
+    else void c.quoteMessage(run, message);
   }
   const focusQuote = useEffectEvent(() => onFocusComposer?.());
   const prepareQuote = useEffectEvent((draft: QuoteDraft) => {
@@ -259,11 +270,16 @@ export function ConversationThread({
       !writable ||
       !canEditDraft ||
       !c.canStartSubmission ||
-      c.quote?.text.trim() !== draft.source.trim() ||
-      c.draft.references.length ||
-      c.draft.document.content.some((p) => p.content?.length)
+      c.quote?.text.trim() !== draft.source.trim()
     )
       return;
+    if (
+      c.draft.references.length ||
+      c.draft.document.content.some((p) => p.content?.length)
+    ) {
+      if (draft.shot) focusQuote();
+      return;
+    }
     insertDraft(draft.prompt);
   });
   useEffect(() => {
@@ -771,7 +787,11 @@ export function ConversationThread({
                       ) : null}
                       {s.input?.quote ? (
                         <blockquote className="mt-2 line-clamp-3 border-l-2 pl-2 text-xs text-muted-foreground">
-                          <ReplyQuote text={s.input.quote.text ?? ""} />
+                          <ReplyQuote
+                            text={s.input.quote.text ?? ""}
+                            shot={readQuotedShot(s.input.quote)}
+                            round={roundByRun.get(s.input.quote.run_id)}
+                          />
                         </blockquote>
                       ) : null}
                     </ChatPanelUserMessage>
@@ -856,12 +876,26 @@ export function ConversationThread({
                       {turnRows.map((item) => {
                         if (item.kind === "queue")
                           return (
-                            <RunInputQueue key="queue" items={item.items} />
+                            <RunInputQueue
+                              key="queue"
+                              runID={s.root_run_id}
+                              items={item.items}
+                            />
                           );
                         if (item.kind === "activity")
                           return (
                             <ConversationActivity
                               key={"activity/" + item.id}
+                              operationIDs={
+                                item.current
+                                  ? (approvedOrder ?? [
+                                      ...completedOperationIds,
+                                      ...run.messages
+                                        .filter((p) => p.kind === "operation")
+                                        .map((p) => p.content),
+                                    ])
+                                  : undefined
+                              }
                               parts={item.parts}
                               appliedSkills={
                                 item.current
@@ -904,7 +938,9 @@ export function ConversationThread({
                                 {item.mode === "steer" ? "调整本轮" : "追问"} ·{" "}
                                 {item.state === "included"
                                   ? "已纳入"
-                                  : "未确认纳入"}
+                                  : item.state === "claimed"
+                                    ? "正在采用"
+                                    : "未确认纳入"}
                               </span>
                               <p className="whitespace-pre-wrap">{item.text}</p>
                               {item.state === "unconfirmed" &&
@@ -1018,8 +1054,12 @@ export function ConversationThread({
                             apply={allowDraft ? insertDraft : undefined}
                             actions={{
                               onAskShot:
-                                canPrepareQuote && last
-                                  ? (button, label) =>
+                                canSelectShot &&
+                                completed &&
+                                !s.history_incomplete &&
+                                !completedPayload?.truncated &&
+                                !interrupted
+                                  ? (button, label, selection) =>
                                       quoteReply(
                                         button,
                                         s.root_run_id,
@@ -1027,6 +1067,12 @@ export function ConversationThread({
                                         {
                                           source: message.text,
                                           prompt: `关于${label}，`,
+                                          shot: {
+                                            ...selection,
+                                            source: message.text,
+                                            round:
+                                              roundName(turn) ?? "历史回复",
+                                          },
                                         },
                                       )
                                   : undefined,

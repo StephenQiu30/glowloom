@@ -16,16 +16,25 @@ import (
 
 // QuoteRef identifies a public message in an existing run.
 type QuoteRef struct {
-	RunID     uuid.UUID `json:"run_id"`
-	MessageID string    `json:"message_id"`
+	RunID     uuid.UUID        `json:"run_id" binding:"required"`
+	MessageID string           `json:"message_id" binding:"required"`
+	Shot      *StoryboardQuote `json:"shot,omitempty"`
+}
+
+// StoryboardQuote is a one-based reading position in a frozen public reply.
+// It never identifies a live canvas node or grants a write.
+type StoryboardQuote struct {
+	Board    int    `json:"board" binding:"required"`
+	Position int    `json:"position" binding:"required"`
+	Version  string `json:"version" binding:"required"`
 }
 
 // ConversationQuote freezes an authorized message's text and content hash.
 type ConversationQuote struct {
 	QuoteRef
-	Text        string `json:"text"`
-	ContentHash string `json:"content_hash"`
-}
+	Text        string `json:"text" binding:"required"`
+	ContentHash string `json:"content_hash" binding:"required"`
+} // @name QuotedMessage
 
 // StoryboardTarget records the position and stable shot revision at admission.
 type StoryboardTarget struct {
@@ -154,6 +163,16 @@ func (s *ConversationInputService) Prepare(ctx context.Context, a identity.Princ
 		}
 		if value.RunID != quote.RunID || value.MessageID != quote.MessageID || len(value.Text) > 65536 || value.ContentHash != domain.Hash([]byte(value.Text)) {
 			return out, selected, domain.ErrInvalid
+		}
+		if shot := quote.Shot; shot != nil {
+			if shot.Board < 1 || shot.Board > 1024 || shot.Position < 1 || shot.Position > 100 {
+				return out, selected, domain.ErrInvalid
+			}
+			if shot.Version != domain.RawHash([]byte(value.Text)) {
+				return out, selected, prompt.ErrReferenceUnavailable
+			}
+			frozenShot := *shot
+			value.Shot = &frozenShot
 		}
 		out.Quote = &value
 		out.InputHash = domain.ContentHash(struct {

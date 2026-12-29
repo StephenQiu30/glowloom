@@ -311,10 +311,15 @@ export const StudioReply = memo(function StudioReply({
         nextInput={forms.length === 1 ? nextInput : undefined}
       />,
     );
-  for (const { start, shots } of boards) {
+  for (const [index, { start, shots }] of boards.entries()) {
     blocks.set(
       start,
-      <StoryboardTable shots={shots} live={live} onAsk={onAsk} />,
+      <StoryboardTable
+        shots={shots}
+        board={index + 1}
+        live={live}
+        onAsk={onAsk}
+      />,
     );
   }
   return (

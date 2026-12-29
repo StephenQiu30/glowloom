@@ -18,10 +18,30 @@ import { readableReply } from "./studio-ui";
 import { readScreenplay } from "./screenplay-reply";
 import { readStoryboardTable, storyboardBlocks } from "./storyboard-table";
 import type { AskAboutShot } from "./storyboard-view";
+import { quotedShotLabel } from "./shot-quote";
 
 const iconClass = "max-md:size-11 pointer-coarse:size-11";
 
-export const ReplyQuote = memo(function ReplyQuote({ text }: { text: string }) {
+export const ReplyQuote = memo(function ReplyQuote({
+  text,
+  shot,
+  round,
+}: {
+  text: string;
+  shot?: API.StoryboardQuote | null;
+  round?: string;
+}) {
+  if (shot !== undefined) {
+    const label = shot && quotedShotLabel(text, shot);
+    if (!shot || !label) return <span>原分镜已变化，请重新选择</span>;
+    return (
+      <span>
+        {[label, round, "版本 " + shot.version.slice(0, 8)]
+          .filter(Boolean)
+          .join(" · ")}
+      </span>
+    );
+  }
   const value = readableReply(text);
   const script = readScreenplay(value);
   if (script)

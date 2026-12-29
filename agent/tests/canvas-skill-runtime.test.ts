@@ -7,7 +7,7 @@ import {
   BUILTIN_SKILL_DIRECTORY,
   resourceDirectory,
 } from '@/config/agent.config.js';
-import {randomUUID} from 'node:crypto';
+import {createHash, randomUUID} from 'node:crypto';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {createPrismaDatabaseBundle} from '@/infrastructure/prisma/prisma.service.js';
@@ -410,6 +410,45 @@ afterAll(async () => {
     },
     10000,
   );
+
+  it('binds a historical shot by board and row without changing the author text or selecting a live canvas node', async () => {
+    const {identity, session} = await createSession();
+    const text =
+      '| 镜号 | 时长 | 画面 |\n|---|---|---|\n|01|2s|天亮|\n|02|3s|灯塔|';
+    const version = createHash('sha256').update(text).digest('hex');
+    const goal = '只说明这一镜的光线。';
+    const accepted = await service.startRun({
+      identity,
+      sessionId: session.id,
+      requestId: randomUUID(),
+      expectedExecutionRevision: 0,
+      goal,
+      manifest: {model_key: 'test-model', media_preferences: {}},
+      input: {
+        plain_text: goal,
+        quote: {
+          run_id: randomUUID(),
+          message_id: 'old',
+          text,
+          content_hash: version,
+          shot: {board: 1, position: 2, version},
+        },
+      },
+    });
+    const id = String(accepted.root_run_id);
+    await retryAssertion(
+      async () =>
+        expect((await service.getRun(identity, id)).state.status).toBe(
+          'completed',
+        ),
+      {timeout: 6000},
+    );
+    const messages = JSON.stringify(requests[0]?.messages);
+    expect(messages).toContain('第 1 组分镜中的第 2 个镜头');
+    expect(messages).toContain('灯塔');
+    expect(messages).toContain(goal);
+    expect(messages).not.toContain('<storyboard_targets>');
+  }, 10000);
 
   it.each(['matched', 'ambiguous'])(
     'uses only verified ordered output context on a %s follow-up',

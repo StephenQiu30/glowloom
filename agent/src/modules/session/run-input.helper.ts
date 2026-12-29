@@ -13,6 +13,7 @@ import {
   permitsCanvasWrite,
   dialogueLength,
   chatShotFormat,
+  requestsShotDiscussion,
   requestsCreativeChoice,
   requestsDirectChoice,
   requestsDirectText,
@@ -33,7 +34,10 @@ import {
   shotFieldName,
   shotFieldLabels,
 } from '@/modules/delivery/canvas-drafts.helper.js';
-import {conversationReferences} from '@/modules/session/conversation-references.helper.js';
+import {
+  conversationReferences,
+  hasPinnedShot,
+} from '@/modules/session/conversation-references.helper.js';
 import {mediaPlanningContext} from '@/modules/session/media-planning.helper.js';
 import type {StartRunInput} from '@/modules/session/session.types.js';
 
@@ -77,6 +81,7 @@ function textOnlyShot(goal: string, turn: TurnInput) {
     )
   )
     return false;
+  if (hasPinnedShot(turn.input?.quote)) return requestsShotDiscussion(request);
   const format = chatShotFormat(goal);
   return turn.input?.quote
     ? format?.kind === 'sentence'

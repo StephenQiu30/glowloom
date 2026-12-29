@@ -13,6 +13,14 @@ import (
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
+// AuthorizedRunRequest keeps the exact input that admission validated and
+// hashed. Projecting it through the legacy generated AuthorizedInput discards
+// fields such as quote.shot and changes the meaning of a follow-up.
+type AuthorizedRunRequest struct {
+	CreateRunRequest
+	Input app.AuthorizedConversationInput `json:"input"`
+}
+
 // ReadConversationQuote reads and verifies an authorized public message for quoting.
 func (c *RuntimeClient) ReadConversationQuote(ctx context.Context, a identity.Principal, pid, sid uuid.UUID, ref app.QuoteRef) (app.ConversationQuote, error) {
 	var out app.ConversationQuote

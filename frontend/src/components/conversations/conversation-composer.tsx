@@ -39,6 +39,7 @@ import {
 } from "@/components/generation/prompt-editor";
 import {
   emptyPromptDraft,
+  referenceLabel,
   type PromptDocument,
   type ReferenceBinding,
 } from "@/components/generation/prompt-document";
@@ -51,6 +52,11 @@ import {
   useGenerationCredits,
 } from "@/components/generation/generation-credits";
 import { ModelPicker } from "@/components/generation/model-picker";
+import { modelPickerLabel } from "@/components/generation/model-picker-label";
+import {
+  planningCapability,
+  planningReferences,
+} from "@/components/generation/planning-references";
 import { ComposerToolbarButton } from "@/components/generation/composer-toolbar";
 import {
   ConversationSkillPicker,
@@ -318,8 +324,7 @@ export function ConversationComposer({
     );
   }
   function mention() {
-    session?.editor.commands.focus();
-    session?.editor.commands.insertContent("@");
+    session?.openReferenceMenu();
   }
   const label = c.active
     ? c.stopping
@@ -347,6 +352,18 @@ export function ConversationComposer({
     drama || canvasComposer || !!c.canvasMentions;
   const homeEntry = homeGeneration && !standalone;
   const modelVersion = c.model?.current_version?.id ?? null;
+  const removalRef = useRef<((id: string) => void) | null>(null);
+  const referenceIssue =
+    c.referenceProblem ??
+    planningReferences(c.draft.references).problem(c.model);
+  const { alternative, referenceID } =
+    !c.modelCatalogError &&
+    !c.historyLoading &&
+    !c.checkingSubmission &&
+    !c.denied &&
+    !c.canvasMentionError
+      ? (c.referenceProblem ?? {})
+      : {};
   // The text estimator accepts resolved labels, never editor atoms or the
   // pinned canvas contents. Keep references and undo history in the editor.
   const estimateInput = useMemo(() => {
@@ -360,6 +377,7 @@ export function ConversationComposer({
     !drama &&
     c.phase === "idle" &&
     !c.active &&
+    !referenceIssue &&
     !estimateInput.error &&
     !c.canvasMentionError &&
     !c.modelCatalogLoading &&
@@ -374,8 +392,7 @@ export function ConversationComposer({
   });
   const showBlockedReason = Boolean(
     c.canvasMentionError ||
-    ((canvasComposer || homeEntry) &&
-      authorized &&
+    (authorized &&
       hasInput &&
       !shortcutOnly &&
       disabled &&
@@ -435,6 +452,7 @@ export function ConversationComposer({
       compact
       compactRows
       label="对话模型"
+      describe={planningCapability}
       triggerClassName={compactEntry ? "conversation-model-trigger" : undefined}
       unavailableLabel={
         c.modelCatalogLoading
@@ -535,6 +553,8 @@ export function ConversationComposer({
   );
   const referenceControls = session ? (
     <ReferenceControls
+      planningIssue={referenceIssue?.reason}
+      removalRef={removalRef}
       session={session}
       draft={c.draft}
       projectID={projectID}
@@ -542,6 +562,7 @@ export function ConversationComposer({
       canvasMentions={c.canvasMentions}
       extraCanvasNodes={c.canvasDraft?.nodes}
       compact
+      planning
       home
       inline={inlineReferences}
       allowDocuments
@@ -625,11 +646,23 @@ export function ConversationComposer({
           <div className="flex min-w-0 items-center gap-2 rounded-lg bg-muted/60 px-2 text-sm">
             <div className="min-w-0 flex-1 border-l-2 border-muted-foreground/50 pl-2">
               <p className="sr-only">引用回复</p>
-              <p className="line-clamp-1 wrap-anywhere text-muted-foreground">
+              <p
+                className={
+                  c.quote?.ref.shot
+                    ? "line-clamp-2 wrap-anywhere text-muted-foreground"
+                    : "line-clamp-1 wrap-anywhere text-muted-foreground"
+                }
+              >
                 {c.quotePending ? (
                   <span role="status">正在读取引用…</span>
                 ) : (
-                  c.quote && <ReplyQuote text={c.quote.text} />
+                  c.quote && (
+                    <ReplyQuote
+                      text={c.quote.text}
+                      shot={c.quote.ref.shot}
+                      round={c.quote.round}
+                    />
+                  )
                 )}
               </p>
             </div>
@@ -1032,11 +1065,13 @@ export function ConversationComposer({
             )}
           </ComposerActions>
         </ComposerToolbar>
-        <p
+        <div
           id={hintID}
           role={showBlockedReason ? "status" : undefined}
           className={
-            showBlockedReason ? "mt-1 text-xs text-muted-foreground" : "sr-only"
+            showBlockedReason
+              ? "flex min-w-0 flex-wrap items-center gap-x-2 text-xs leading-5 text-muted-foreground"
+              : "sr-only"
           }
         >
           {preparingScope
@@ -1044,7 +1079,41 @@ export function ConversationComposer({
             : !authorized && !projectID && !c.denied
               ? "进入创作空间后发送"
               : (c.sendReason ?? "发送当前需求")}
-        </p>
+          {showBlockedReason && alternative && (
+            <Button
+              type="button"
+              variant="link"
+              size="sm"
+              className="h-auto max-w-full px-0 py-1 text-xs pointer-coarse:min-h-11"
+              onClick={() => {
+                c.changeSettings({ ...c.settings, modelKey: alternative.key });
+                session?.editor.commands.focus();
+              }}
+            >
+              <span className="truncate">
+                切换到 {modelPickerLabel(alternative)}
+              </span>
+            </Button>
+          )}
+          {showBlockedReason &&
+            session &&
+            referenceID &&
+            c.draft.labelState.allocations[referenceID] && (
+              <Button
+                type="button"
+                variant="link"
+                size="sm"
+                className="h-auto max-w-full px-0 py-1 text-xs pointer-coarse:min-h-11"
+                aria-label={
+                  "从本次参考移除" +
+                  referenceLabel(c.draft.labelState, referenceID)
+                }
+                onClick={() => removalRef.current?.(referenceID)}
+              >
+                移除{referenceLabel(c.draft.labelState, referenceID)}
+              </Button>
+            )}
+        </div>
       </ComposerBar>
       {flowEditor === contextKey && c.creationFlow && authorized && (
         <FlowEditor

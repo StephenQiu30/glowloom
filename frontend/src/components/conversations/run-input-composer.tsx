@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/assistant-ui/elements/composer";
 import type { ConversationController } from "./use-conversation";
 import { inputAttempt } from "./conversation-live";
+import { useRunInputWithdrawal } from "./run-input-withdrawals";
 import { ContextRing } from "./context-ring";
 
 export function appendConversationDraft(
@@ -177,6 +178,77 @@ export function RunInputComposer({
     setSubmission(undefined);
     setDraft({ attempt, text });
   }
+  const withdrawal = useRunInputWithdrawal();
+  const result = withdrawal?.result;
+  const recovered = result?.status === "confirmed" ? result.target : undefined;
+  // Decide only once per receipt, before committing the editor. Emptying
+  // an occupied draft later must not implicitly confirm a pending merge.
+  const [handled, setHandled] = useState<{ id: string; restored: boolean }>();
+  const arrival = recovered && recovered.attempt + "/" + recovered.entry.id;
+  if (enabled && recovered && arrival && handled?.id !== arrival) {
+    const restored = !draft.text && !sending && !acknowledged;
+    setHandled({ id: arrival, restored });
+    if (restored) {
+      setSelection({ attempt: recovered.attempt, mode: recovered.entry.mode });
+      edit(recovered.attempt, recovered.entry.text);
+    }
+  }
+  const restored = handled?.restored && handled.id === arrival;
+  useEffect(() => {
+    if (!restored || !recovered) return;
+    withdrawal?.dismiss();
+    if (
+      attempt === recovered.attempt &&
+      document.activeElement === document.body
+    )
+      editor.current?.focus({ preventScroll: true });
+  }, [restored, attempt, recovered, withdrawal]);
+  const notice = withdrawal &&
+    !restored &&
+    result &&
+    result.status !== "pending" && (
+      <div className="mb-2 flex flex-wrap items-center gap-2 rounded-xl bg-muted px-3 py-2 text-sm max-sm:[&_button]:min-h-11 pointer-coarse:[&_button]:min-h-11">
+        <div className="min-w-0 flex-1 max-sm:basis-full">
+          <span role="status" className="text-muted-foreground">
+            {recovered
+              ? "已撤回，当前输入已保留"
+              : result.status === "conflict"
+                ? "补充已进入处理或排队已结束，无法撤回。"
+                : "未确认撤回结果，输入已保留。"}
+          </span>
+          {recovered && (
+            <p className="max-h-24 overflow-auto wrap-anywhere whitespace-pre-wrap">
+              {recovered.entry.text}
+            </p>
+          )}
+        </div>
+        {recovered && (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={sending}
+            onClick={() => {
+              edit(
+                draft.attempt,
+                [draft.text, recovered.entry.text].filter(Boolean).join("\n"),
+              );
+              withdrawal.dismiss();
+              editor.current?.focus();
+            }}
+          >
+            合并到草稿
+          </Button>
+        )}
+        {result.status === "uncertain" && (
+          <Button size="sm" variant="outline" onClick={withdrawal.retry}>
+            重新核对
+          </Button>
+        )}
+        <Button size="sm" variant="ghost" onClick={withdrawal.dismiss}>
+          {recovered ? "仅保留原稿" : "关闭"}
+        </Button>
+      </div>
+    );
   // A recovered event may arrive after the request has already failed.
   // Retire the draft once, before switching runs can hide its receipt.
   if (!sending && acknowledged) edit("", "");
@@ -184,6 +256,7 @@ export function RunInputComposer({
   if (!attempt || !run || stale)
     return (
       <>
+        {notice}
         {(stale || sending) && (
           <div className="mb-2 flex flex-wrap items-center gap-2 rounded-xl bg-muted px-3 py-2 text-sm max-sm:[&_button]:min-h-11 pointer-coarse:[&_button]:min-h-11">
             <div className="min-w-0 flex-1 max-sm:basis-full">
@@ -237,106 +310,109 @@ export function RunInputComposer({
       </>
     );
   return (
-    <ComposerBar
-      role="group"
-      aria-label="运行中输入"
-      className="conversation-composer @container/composer min-w-0 text-left"
-    >
-      <Textarea
-        ref={editor}
-        rows={1}
-        aria-label={mode === "steer" ? "调整内容" : "追问内容"}
-        placeholder={
-          mode === "steer" ? "补充要求，下一步生效" : "本轮结束后追问"
-        }
-        className="max-h-40 min-h-11 resize-none border-none bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent"
-        value={acknowledged ? "" : draft.text}
-        readOnly={sending}
-        onChange={(e) => edit(attempt, e.target.value)}
-        onKeyDown={(event) => {
-          event.stopPropagation();
-          if (
-            event.nativeEvent.isComposing ||
-            event.nativeEvent.keyCode === 229
-          )
-            return;
-          if (
-            event.key === "Escape" &&
-            !event.repeat &&
-            !event.altKey &&
-            !event.ctrlKey &&
-            !event.metaKey &&
-            !event.shiftKey
-          ) {
-            event.preventDefault();
-            if (!c.stopping) void c.stop();
-          } else if (event.key === "Enter" && !event.shiftKey) {
-            event.preventDefault();
-            void send(event.currentTarget);
+    <>
+      {notice}
+      <ComposerBar
+        role="group"
+        aria-label="运行中输入"
+        className="conversation-composer @container/composer min-w-0 text-left"
+      >
+        <Textarea
+          ref={editor}
+          rows={1}
+          aria-label={mode === "steer" ? "调整内容" : "追问内容"}
+          placeholder={
+            mode === "steer" ? "补充要求，下一步生效" : "本轮结束后追问"
           }
-        }}
-      />
-      {!acknowledged && (error || tooLong) && (
-        <p role="alert" className="px-2 text-xs text-destructive">
-          {tooLong ? "每次最多输入 4000 个字符" : error}
-        </p>
-      )}
-      <ComposerToolbar className="flex-wrap">
-        <ToggleGroup
-          type="single"
-          aria-label="补充方式"
-          spacing={1}
-          size="sm"
-          value={mode}
-          disabled={sending}
-          onValueChange={(value) => {
-            if (value === "steer" || value === "follow_up") {
-              if (acknowledged) edit(attempt, "");
-              setSelection({ attempt, mode: value });
-              setError("");
-              editor.current?.focus();
+          className="max-h-40 min-h-11 resize-none border-none bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent"
+          value={acknowledged ? "" : draft.text}
+          readOnly={sending}
+          onChange={(e) => edit(attempt, e.target.value)}
+          onKeyDown={(event) => {
+            event.stopPropagation();
+            if (
+              event.nativeEvent.isComposing ||
+              event.nativeEvent.keyCode === 229
+            )
+              return;
+            if (
+              event.key === "Escape" &&
+              !event.repeat &&
+              !event.altKey &&
+              !event.ctrlKey &&
+              !event.metaKey &&
+              !event.shiftKey
+            ) {
+              event.preventDefault();
+              if (!c.stopping) void c.stop();
+            } else if (event.key === "Enter" && !event.shiftKey) {
+              event.preventDefault();
+              void send(event.currentTarget);
             }
           }}
-        >
-          <ToggleGroupItem
-            value="steer"
-            aria-label="调整本轮"
-            className="max-md:min-h-11 pointer-coarse:min-h-11"
+        />
+        {!acknowledged && (error || tooLong) && (
+          <p role="alert" className="px-2 text-xs text-destructive">
+            {tooLong ? "每次最多输入 4000 个字符" : error}
+          </p>
+        )}
+        <ComposerToolbar className="flex-wrap">
+          <ToggleGroup
+            type="single"
+            aria-label="补充方式"
+            spacing={1}
+            size="sm"
+            value={mode}
+            disabled={sending}
+            onValueChange={(value) => {
+              if (value === "steer" || value === "follow_up") {
+                if (acknowledged) edit(attempt, "");
+                setSelection({ attempt, mode: value });
+                setError("");
+                editor.current?.focus();
+              }
+            }}
           >
-            调整本轮
-          </ToggleGroupItem>
-          <ToggleGroupItem
-            value="follow_up"
-            aria-label="追问"
-            className="max-md:min-h-11 pointer-coarse:min-h-11"
-          >
-            追问
-          </ToggleGroupItem>
-        </ToggleGroup>
-        <ComposerActions className="ml-auto">
-          <ContextRing run={run} models={c.models} />
-          {(!!text || sending) && (
+            <ToggleGroupItem
+              value="steer"
+              aria-label="调整本轮"
+              className="max-md:min-h-11 pointer-coarse:min-h-11"
+            >
+              调整本轮
+            </ToggleGroupItem>
+            <ToggleGroupItem
+              value="follow_up"
+              aria-label="追问"
+              className="max-md:min-h-11 pointer-coarse:min-h-11"
+            >
+              追问
+            </ToggleGroupItem>
+          </ToggleGroup>
+          <ComposerActions className="ml-auto">
+            <ContextRing run={run} models={c.models} />
+            {(!!text || sending) && (
+              <ComposerSend
+                streaming={false}
+                idle={disabled}
+                disabled={disabled}
+                aria-label={mode === "steer" ? "发送调整" : "排队追问"}
+                aria-busy={sending}
+                title={mode === "steer" ? "发送调整" : "排队追问"}
+                onClick={(event) => void send(event.currentTarget)}
+              />
+            )}
             <ComposerSend
-              streaming={false}
-              idle={disabled}
-              disabled={disabled}
-              aria-label={mode === "steer" ? "发送调整" : "排队追问"}
-              aria-busy={sending}
-              title={mode === "steer" ? "发送调整" : "排队追问"}
-              onClick={(event) => void send(event.currentTarget)}
+              streaming
+              idle={false}
+              disabled={c.stopping}
+              title="停止 (Esc)"
+              aria-keyshortcuts="Escape"
+              aria-label={c.stopping ? "正在停止" : "停止"}
+              onClick={() => void c.stop()}
             />
-          )}
-          <ComposerSend
-            streaming
-            idle={false}
-            disabled={c.stopping}
-            title="停止 (Esc)"
-            aria-keyshortcuts="Escape"
-            aria-label={c.stopping ? "正在停止" : "停止"}
-            onClick={() => void c.stop()}
-          />
-        </ComposerActions>
-      </ComposerToolbar>
-    </ComposerBar>
+          </ComposerActions>
+        </ComposerToolbar>
+      </ComposerBar>
+    </>
   );
 }

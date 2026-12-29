@@ -2,6 +2,7 @@
 
 import { specialistLabels } from "./studio-receipts";
 import { useState } from "react";
+import { useToolCharges } from "@/components/generation/thread-receipts";
 import {
   interactionNotice,
   toolActivity,
@@ -138,6 +139,7 @@ type Props = {
   decisions?: string[];
   appliedSkills?: string[];
   hasAction?: boolean;
+  operationIDs?: string[];
 };
 
 // Use one visible status for the active segment. Previous segments contain
@@ -158,7 +160,11 @@ export function ConversationActivity({
   decisions = [],
   appliedSkills = [],
   hasAction,
+  operationIDs = [],
 }: Props) {
+  const charges = useToolCharges(operationIDs);
+  const expectedCharges = new Set(operationIDs).size;
+  const missingCharges = expectedCharges - charges.length;
   const [expanded, setExpanded] = useState<{
     running: boolean;
     open: boolean;
@@ -175,6 +181,19 @@ export function ConversationActivity({
   const plan = !previous ? state.plan : undefined;
   const running = !!studio && live && !waiting && !hasAction;
   const entries: RunActivityEntry[] = [];
+  for (const { id, label, status, charge } of charges) {
+    entries.push({
+      id: "operation/" + id,
+      kind: "tool",
+      content: [label, status, charge].join(" · "),
+    });
+  }
+  if (charges.length && missingCharges > 0)
+    entries.push({
+      id: "pending-charges",
+      kind: "tool",
+      content: `另有 ${missingCharges} 项暂无费用回执`,
+    });
   if (appliedSkills.length)
     entries.push({
       id: "applied-skills",
@@ -383,6 +402,12 @@ export function ConversationActivity({
       title += ` · ${completed}/${count}`;
     if (failed) title += ` · ${failed} 次工具调用失败`;
     if (failedSteps) title += ` · ${failedSteps} 步未完成`;
+  }
+  if (charges.length) {
+    if (missingCharges > 0)
+      title += ` · 费用回执 ${charges.length}/${expectedCharges}`;
+    else if (charges.length === 1) title += " · " + charges[0]!.charge;
+    else title += ` · ${charges.length} 项费用`;
   }
   return (
     <RunActivity

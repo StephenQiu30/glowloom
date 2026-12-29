@@ -103,7 +103,7 @@ export function latestAttempt(run?: API.RunSnapshot) {
 
 // The active attempt comes from the run owner. Never infer it from the status
 // alone (workflows, approvals and read-only runs cannot consume plain text).
-export function inputAttempt(run?: API.RunSnapshot) {
+export function inputWindow(run?: API.RunSnapshot) {
   if (!run || run.state.status !== "running" || !run.execution_available)
     return;
   const edge = run.events?.findLast(
@@ -114,7 +114,14 @@ export function inputAttempt(run?: API.RunSnapshot) {
     edge?.event_type === "run.input.opened" &&
     typeof edge.payload.attempt === "string"
   )
-    return edge.payload.attempt;
+    return {
+      attempt: edge.payload.attempt,
+      canWithdraw: edge.payload.can_withdraw === true,
+    };
+}
+
+export function inputAttempt(run?: API.RunSnapshot) {
+  return inputWindow(run)?.attempt;
 }
 
 // Render only locally authored labels. Do not expose arbitrary MCP names,
@@ -158,7 +165,7 @@ export type LiveItem =
       id: string;
       mode: API.RunInput["mode"];
       text: string;
-      state: "included" | "queued" | "unconfirmed";
+      state: "included" | "queued" | "claimed" | "unconfirmed";
     }
   | { kind: "assistant"; id: string; text: string }
   | { kind: "commentary"; id: string; text: string }
@@ -194,6 +201,7 @@ export function piTranscript(
     else rows.push({ kind: "tools", id, operations: [...operations] });
   }
   const queued = new Map<string, API.RunInput>();
+  const claimed = new Set<string>();
   const included = new Map<string, string>();
   const events = run.events ?? [];
   for (const { event_type, payload } of events) {
@@ -210,6 +218,15 @@ export function piTranscript(
         mode: payload.mode,
         attempt: payload.attempt,
       });
+    } else if (
+      (event_type === "run.input.withdrawn" ||
+        event_type === "run.input.claimed") &&
+      typeof payload.request_id === "string"
+    ) {
+      const item = queued.get(payload.request_id);
+      if (!item || item.attempt !== payload.attempt) continue;
+      if (event_type === "run.input.withdrawn") queued.delete(item.request_id);
+      else claimed.add(item.request_id);
     } else if (
       event_type === "run.input.included" &&
       typeof payload.message_id === "string" &&
@@ -232,7 +249,9 @@ export function piTranscript(
       state: included.has(item.request_id)
         ? "included"
         : active === item.attempt
-          ? "queued"
+          ? claimed.has(item.request_id)
+            ? "claimed"
+            : "queued"
           : "unconfirmed",
     });
     queued.delete(item.request_id);

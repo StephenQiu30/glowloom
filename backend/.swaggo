@@ -1,0 +1,3 @@
+// Snapshot responses forward the full stored quote, including its optional shot.
+// Keep the public schema aligned with admission despite the older private client.
+replace github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/runtimeclient.QuotedMessage github.com/StephenQiu30/glowloom-server/backend/internal/agent/application.ConversationQuote

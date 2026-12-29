@@ -157,17 +157,23 @@ function ShotDetail({ shot }: { shot: TableShot }) {
   );
 }
 
-export type AskAboutShot = (trigger: HTMLButtonElement, label: string) => void;
+export type AskAboutShot = (
+  trigger: HTMLButtonElement,
+  label: string,
+  selection: Pick<API.StoryboardQuote, "board" | "position">,
+) => void;
 
 const previewCount = 4;
 
 export function StoryboardTable({
   shots,
   live,
+  board = 1,
   onAsk,
 }: {
   shots: TableShot[];
   live: boolean;
+  board?: number;
   onAsk?: AskAboutShot;
 }) {
   const [selected, setSelected] = useState<string>();
@@ -184,6 +190,11 @@ export function StoryboardTable({
   const tabs = useRef<HTMLDivElement>(null);
   const pendingShot = useRef<string | null>(null);
   const current = shots.find((shot) => shotLabel(shot) === selected);
+  function ask(button: HTMLButtonElement, label: string) {
+    const index = shots.findIndex((shot) => shotLabel(shot) === label);
+    if (!live && index >= 0)
+      onAsk?.(button, label, { board, position: index + 1 });
+  }
   return (
     <section
       className="my-3 min-w-0 overflow-hidden rounded-xl border bg-card text-card-foreground"
@@ -223,9 +234,7 @@ export function StoryboardTable({
                   aria-label={"追问" + shotLabel(shot)}
                   title="追问这一镜"
                   className="text-muted-foreground pointer-coarse:size-11"
-                  onClick={(event) =>
-                    onAsk(event.currentTarget, shotLabel(shot))
-                  }
+                  onClick={(event) => ask(event.currentTarget, shotLabel(shot))}
                 >
                   <MessageCircle aria-hidden className="size-3.5" />
                 </Button>
@@ -319,7 +328,7 @@ export function StoryboardTable({
             trigger.current.focus({ preventScroll: true });
             // The dialog's focus trap must release before the composer can
             // receive focus, even if the quote resolves immediately.
-            if (label && !live) onAsk?.(trigger.current, label);
+            if (label) ask(trigger.current, label);
           }}
         >
           <div className="flex flex-wrap items-center justify-between gap-1 px-1 pr-9">

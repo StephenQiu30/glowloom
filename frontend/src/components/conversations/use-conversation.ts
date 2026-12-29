@@ -2,6 +2,12 @@
 
 import { citationPin, type ProjectSource } from "./project-citation";
 import {
+  pinShot,
+  quotedShotLabel,
+  readQuotedShot,
+  type ShotSelection,
+} from "./shot-quote";
+import {
   useCallback,
   useEffect,
   useEffectEvent,
@@ -280,6 +286,14 @@ async function readConversationCatalog<T>(
   }
 }
 
+const shotChanged = "原分镜已变化或无法核对，请重新读取并重新选择这一镜。";
+const shotUnavailable = "无法核对原分镜或素材，请移除后重新选择。草稿已保留。";
+
+function clearShotError(old: View) {
+  return old.error === shotChanged || old.error === shotUnavailable
+    ? { ...old, error: "" }
+    : old;
+}
 function message(error: unknown) {
   if (error instanceof RequestError) {
     if (error.code === "conversation_reference_unavailable")
@@ -579,15 +593,11 @@ export function useConversation({
   const quoteRequest = useRef(0);
   const [readingQuote, setReadingQuote] = useState<string | null>(null);
   const quotePending = readingQuote === identity;
-  function clearQuote() {
-    quoteRequest.current++;
-    setReadingQuote(null);
-    setQuote(null);
-  }
   const [quote, setQuote] = useState<{
     identity: string;
     ref: API.QuoteRef;
     text: string;
+    round?: string;
   } | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [skillRefreshKey, setSkillRefreshKey] = useState(0);
@@ -810,6 +820,7 @@ export function useConversation({
           ? draft
           : mentioned.input,
       planningModel: model,
+      models: state.models,
       authorized,
       busy: submissionBusy,
       active,
@@ -823,6 +834,12 @@ export function useConversation({
       setView((old) => (old.identity === identity ? change(old) : old)),
     [identity],
   );
+  const clearQuote = useCallback(() => {
+    quoteRequest.current++;
+    setReadingQuote(null);
+    setQuote(null);
+    patch(clearShotError);
+  }, [patch]);
   // Refresh the shared title once after a live turn, including a fast reply
   // that was already complete when the first run snapshot arrived.
   const titleRun = useRef<string | null>(null);
@@ -1269,6 +1286,7 @@ export function useConversation({
     includeOperations,
     historyRevision,
     refreshKey,
+    clearQuote,
     patch,
     applyRun,
     readControl,
@@ -1870,7 +1888,12 @@ export function useConversation({
           ...old,
           phase: "idle",
           outgoing: undefined,
-          error: message(error),
+          error:
+            command.body.quoted_from?.shot &&
+            error instanceof RequestError &&
+            error.code === "conversation_reference_unavailable"
+              ? shotUnavailable
+              : message(error),
           ...(error instanceof RequestError &&
           error.code === "agent_authorization_blocked"
             ? { unresolved: ["original"] }
@@ -1994,7 +2017,11 @@ export function useConversation({
       if (current()) patch((old) => ({ ...old, error: message(error) }));
     }
   }
-  async function quoteMessage(runID: string, messageID: string) {
+  async function quoteMessage(
+    runID: string,
+    messageID: string,
+    selection?: ShotSelection,
+  ) {
     const session = sid.current;
     if (!session || !writable || !current()) return;
     const request = ++quoteRequest.current;
@@ -2019,9 +2046,23 @@ export function useConversation({
         }));
         return;
       }
+      const shot = selection
+        ? await pinShot(value.content, selection)
+        : undefined;
+      if (!relevant()) return;
+      if (selection && !shot) {
+        patch((old) => ({ ...old, error: shotChanged }));
+        return;
+      }
+      patch(clearShotError);
       setQuote({
         identity,
-        ref: { run_id: runID, message_id: messageID },
+        ref: {
+          run_id: runID,
+          message_id: messageID,
+          ...(shot ? { shot } : {}),
+        },
+        ...(selection ? { round: selection.round } : {}),
         text: value.content,
       });
     } catch (error) {
@@ -2364,6 +2405,15 @@ export function useConversation({
       !sid.current
     )
       return;
+    const quote = previous.input.quote;
+    const shot = quote && readQuotedShot(quote);
+    if (shot === null || (shot && !quotedShotLabel(quote.text ?? "", shot))) {
+      patch((old) => ({
+        ...old,
+        error: "无法核对原分镜，请重新选择。草稿已保留。",
+      }));
+      return;
+    }
     const historySignal = signal.current;
     flight.current = true;
     try {
@@ -2404,11 +2454,12 @@ export function useConversation({
                 goal_contract: structuredClone(previous.manifest.goal_contract),
               }
             : {}),
-          ...(previous.input.quote
+          ...(quote
             ? {
                 quoted_from: {
-                  run_id: previous.input.quote.run_id,
-                  message_id: previous.input.quote.message_id,
+                  run_id: quote.run_id,
+                  message_id: quote.message_id,
+                  shot,
                 },
               }
             : {}),
@@ -2508,6 +2559,8 @@ export function useConversation({
     canvasMentionError: mentionError,
     canSend: allowed.allowed,
     sendReason: allowed.reason,
+    referenceProblem:
+      "referenceProblem" in allowed ? allowed.referenceProblem : undefined,
     hasOlderRuns: !!state.olderRuns,
     evidenceSource,
     refreshEvidence: () => {

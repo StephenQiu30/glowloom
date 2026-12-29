@@ -364,6 +364,7 @@ export function ModelPicker({
   onChooseProject,
   compact,
   compactRows = false,
+  describe,
   autoMode,
   textTrigger = !!autoMode,
   footer,
@@ -385,6 +386,7 @@ export function ModelPicker({
   onChooseProject?: () => void;
   compact?: boolean;
   compactRows?: boolean;
+  describe?: (model: API.ModelResponse) => string;
   autoMode?: { active: boolean; onSelect: () => void };
   textTrigger?: boolean;
   footer?: ReactNode;
@@ -535,7 +537,7 @@ export function ModelPicker({
           </span>
         </DropdownMenuRadioItem>
       )}
-      {choices.map(({ id, logo, name, features }) => (
+      {choices.map(({ id, logo, name, features, model }) => (
         <DropdownMenuRadioItem
           key={id}
           value={id}
@@ -549,6 +551,7 @@ export function ModelPicker({
         >
           <ModelOptionContent
             name={name}
+            description={describe?.(model)}
             {...logo}
             detailed={!compactRows}
             features={features}

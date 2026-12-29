@@ -18,6 +18,8 @@ export interface PiLiveInputs {
     after: number,
     closeIfEmpty?: boolean,
   ): Promise<PiLiveInput[] | null>;
+  /** Reserve a buffered entry just before Pi receives it. A withdrawn entry is skipped. */
+  claim(attempt: string, requestId: string): Promise<boolean>;
   included(attempt: string, messageId: string, ids: string[]): Promise<void>;
   close(attempt: string): Promise<void>;
 }

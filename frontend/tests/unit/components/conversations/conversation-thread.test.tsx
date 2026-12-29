@@ -4,6 +4,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import { mergeRun } from "@/components/conversations/conversation-state";
@@ -121,7 +122,12 @@ it.each(["ready", "changed", "typing", "clip"])(
     await act(
       async () => new Promise<void>((resolve) => setTimeout(resolve, 0)),
     );
-    expect(c.quoteMessage).toHaveBeenCalledWith("old", "message");
+    expect(c.quoteMessage).toHaveBeenCalledWith("old", "message", {
+      board: 1,
+      position: 2,
+      source: text,
+      round: "第 1 轮",
+    });
     expect(change).not.toHaveBeenCalled();
     if (state === "typing")
       c.draft.document.content = [
@@ -144,6 +150,62 @@ it.each(["ready", "changed", "typing", "clip"])(
     expect(screen.queryByRole("button", { name: "追问这一镜" })).toBeNull();
   },
 );
+it("历史回复的不同分镜组能追问同名镜头，保留已有草稿并回焦", async () => {
+  const c = controller();
+  c.draft = emptyPromptDraft();
+  c.draft.document.content[0]!.content = [
+    { type: "text", text: "这束光怎么拍？" },
+  ];
+  c.changeDraft = mockFn();
+  const focus = mockFn();
+  const run = c.runMap.old;
+  run.snapshot.state.status = "completed";
+  const text = [1, 2]
+    .map(
+      (i) =>
+        "版本" +
+        i +
+        "\n\n| 镜号 | 时长 | 画面 |\n|---|---|---|\n|01|2s|船灯|\n|02|3s|海面" +
+        i +
+        "|",
+    )
+    .join("\n\n");
+  run.messages[0].content = text;
+  c.activeRunID = "new";
+  const ui = () => (
+    <ConversationThread
+      conversation={c}
+      projectID="project"
+      writable
+      onFocusComposer={focus}
+    />
+  );
+  const view = render(ui());
+  fireEvent.click(screen.getAllByRole("button", { name: "查看分镜 02" })[1]!);
+  fireEvent.click(screen.getByRole("button", { name: "追问这一镜" }));
+  await waitFor(() =>
+    expect(c.quoteMessage).toHaveBeenCalledWith("old", "message", {
+      board: 2,
+      position: 2,
+      source: text,
+      round: "第 1 轮",
+    }),
+  );
+  c.quote = {
+    identity: "session",
+    ref: {
+      run_id: "old",
+      message_id: "message",
+      shot: { board: 2, position: 2, version: "a".repeat(64) },
+    },
+    text,
+  };
+  view.rerender(ui());
+  expect(focus).toHaveBeenCalled();
+  expect(c.changeDraft).not.toHaveBeenCalled();
+  expect(c.command).not.toHaveBeenCalled();
+});
+
 it.each([1, 2])(
   "编剧结果有 %i 场时，选场后先核对原文再填入草稿，单场省略编号",
   (count) => {

@@ -1456,6 +1456,95 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
     ).rejects.toMatchObject({code: 'invalid_cursor'});
   });
 
+  it('serializes owner claims with withdrawal, even for already buffered input on a second worker', async () => {
+    const owner = identity();
+    const {id: sessionId} = await draft(owner);
+    const {id: runId} = await seedRun(sessionId, 1, 'running');
+    const scope = {...owner, sessionId, runId};
+    const lease = randomUUID();
+    const attempt = randomUUID();
+    await db.db.serviceSession.update({
+      where: {id: sessionId},
+      data: {executionRevision: 1n},
+    });
+    await db.db.serviceRun.update({
+      where: {id: runId},
+      data: {
+        leaseOwner: lease,
+        leaseUntil: new Date(Date.now() + 60000),
+        events: {
+          create: {
+            seq: 1n,
+            eventType: 'run.input.opened',
+            payload: {attempt, can_withdraw: true},
+          },
+        },
+      },
+    });
+    const inbox = new SessionStore(db.db).inputs;
+    const receiver = new SessionStore(db.db).inputs;
+    for (let i = 0; i < 8; i++) {
+      const target = {attempt, request_id: randomUUID()};
+      const seq = (
+        await receiver.submit(
+          scope,
+          {...target, mode: 'follow_up', content: '同一句话'},
+          false,
+        )
+      ).sequence;
+      const buffered = await inbox.read(runId, lease, attempt, seq - 1);
+      expect(buffered[0]?.requestId).toBe(target.request_id);
+      await expect(
+        receiver.withdraw({...scope, actorId: randomUUID()}, target, false),
+      ).rejects.toMatchObject({code: 'run_not_found'});
+      await expect(
+        receiver.withdraw(scope, {...target, attempt: randomUUID()}, false),
+      ).rejects.toMatchObject({code: 'revision_conflict'});
+      await expect(
+        receiver.withdraw(scope, target, true),
+      ).rejects.toMatchObject({code: 'revision_conflict'});
+      await expect(
+        inbox.claim(runId, randomUUID(), target),
+      ).rejects.toMatchObject({code: 'revision_conflict'});
+      const claim = () => inbox.claim(runId, lease, target);
+      const remove = () =>
+        receiver.withdraw(scope, target, false).catch((error: unknown) => {
+          expect(error).toMatchObject({code: 'revision_conflict'});
+          return undefined;
+        });
+      // Exercise each serialized order once before racing both clients.
+      let adopted: Awaited<ReturnType<typeof claim>>;
+      let withdrawn: Awaited<ReturnType<typeof remove>>;
+      if (i === 0) {
+        adopted = await claim();
+        withdrawn = await remove();
+        expect(adopted).toBeTruthy();
+      } else if (i === 1) {
+        withdrawn = await remove();
+        adopted = await claim();
+        expect(withdrawn).toBeTruthy();
+      } else {
+        [adopted, withdrawn] = await Promise.all([claim(), remove()]);
+      }
+      expect(Boolean(adopted)).toBe(!withdrawn);
+      if (withdrawn)
+        expect(await receiver.withdraw(scope, target, true)).toEqual({
+          sequence: withdrawn.sequence,
+        });
+      expect(await inbox.claim(runId, lease, target)).toBeUndefined();
+      expect(await inbox.read(runId, lease, attempt, seq - 1)).toEqual([]);
+    }
+    const closed = await inbox.readOrClose(runId, lease, attempt, 0);
+    expect(closed.closed?.event).toBe('run.input.closed');
+    const outcomes = await db.db.serviceRunEvent.count({
+      where: {
+        runId,
+        eventType: {in: ['run.input.withdrawn', 'run.input.claimed']},
+      },
+    });
+    expect(outcomes).toBe(8);
+  });
+
   it('queues live input once for the run owner without opening a second session partition', async () => {
     const receiver = createService();
     const owner = identity();

@@ -304,23 +304,56 @@ export function storyboardBlocks(
   });
 }
 
-function seconds(raw?: string) {
+function timing(
+  raw?: string,
+): { start?: number; duration: number } | undefined {
   const value = raw?.replace(/\s/gu, "");
   if (!value) return;
   const plain = /^(\d{1,4}(?:\.\d{1,3})?)(?:s|秒)$/iu.exec(value);
-  if (plain) return Number(plain[1]);
+  if (plain) return { duration: Number(plain[1]) };
   const interval =
     /^(\d{1,4}(?:\.\d{1,3})?)(?:s|秒)?[–—~至-](\d{1,4}(?:\.\d{1,3})?)(?:s|秒)$/iu.exec(
       value,
     );
-  if (interval) return Number(interval[2]) - Number(interval[1]);
+  if (interval)
+    return {
+      start: Number(interval[1]),
+      duration: Number(interval[2]) - Number(interval[1]),
+    };
   const range = /^(\d{1,3}):([0-5]\d)[–—~至-](\d{1,3}):([0-5]\d)$/u.exec(value);
-  if (range)
-    return (
-      (Number(range[3]) - Number(range[1])) * 60 +
-      Number(range[4]) -
-      Number(range[2])
-    );
+  if (range) {
+    const start = Number(range[1]) * 60 + Number(range[2]);
+    return {
+      start,
+      duration: Number(range[3]) * 60 + Number(range[4]) - start,
+    };
+  }
+}
+function seconds(raw?: string) {
+  return timing(raw)?.duration;
+}
+
+// Preserve explicit timestamps. An unknown duration breaks the cumulative
+// clock until another absolute time appears.
+export function shotTime(shots: TableShot[], index: number) {
+  let elapsed: number | undefined = 0;
+  for (let i = 0; i <= index; i++) {
+    const shot = shots[i];
+    if (!shot) return;
+    const time = timing(shot.duration);
+    if (!time || time.duration <= 0) {
+      elapsed = undefined;
+      continue;
+    }
+    if (i > 0 && shot.clip !== shots[i - 1].clip) elapsed = undefined;
+    const start: number | undefined = time.start ?? elapsed;
+    if (start === undefined) {
+      if (i === index) return time.duration + " 秒";
+      continue;
+    }
+    elapsed = Math.round((start + time.duration) * 1000) / 1000;
+    if (i === index) return `${start}–${elapsed} 秒`;
+  }
 }
 
 export function totalDuration(shots: readonly ShotSummary[]) {

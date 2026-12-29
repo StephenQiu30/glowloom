@@ -1,5 +1,8 @@
 import {isInsufficientFunds} from '@/modules/gateway/gateway-failure.helper.js';
-import type {RunInput} from '@/modules/session/run-input.types.js';
+import type {
+  RunInput,
+  RunInputTarget,
+} from '@/modules/session/run-input.types.js';
 import {canOmitDefaultSkills} from '@/modules/session/run-input.helper.js';
 import {InputIssue} from '@/modules/context/input-observation.helper.js';
 import {ReviewPaused} from '@/modules/delegation/review-state.helper.js';
@@ -677,6 +680,20 @@ export class SessionService implements AgentApplication {
     // Only the run lease owner drains this attempt's durable inbox at Pi
     // generation boundaries. Forwarding by session ID opens a different
     // partition on the receiving host, including for duplicate requests.
+    if (result.event) await this.publishEvents([result.event]);
+    return result.sequence;
+  }
+
+  async withdrawRunInput(
+    scope: InteractionScope,
+    input: RunInputTarget,
+    replayOnly: boolean,
+  ) {
+    const result = await this.options.store.inputs.withdraw(
+      scope,
+      input,
+      replayOnly,
+    );
     if (result.event) await this.publishEvents([result.event]);
     return result.sequence;
   }

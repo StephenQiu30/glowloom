@@ -740,7 +740,18 @@ export class RunRuntimeFactory {
         !shotChange
           ? {
               liveInputs: {
-                open: attempt => emit('run.input.opened', {attempt}),
+                open: attempt =>
+                  emit('run.input.opened', {attempt, can_withdraw: true}),
+                claim: async (attempt, requestId) => {
+                  if (approvalHandedOff || signal.aborted) return false;
+                  const event = await store.inputs.claim(runId, ownerId, {
+                    attempt,
+                    request_id: requestId,
+                  });
+                  if (!event) return false;
+                  await publishEvents([event]);
+                  return true;
+                },
                 read: async (attempt, after, closeIfEmpty) => {
                   if (approvalHandedOff || signal.aborted) return [];
                   if (!closeIfEmpty)

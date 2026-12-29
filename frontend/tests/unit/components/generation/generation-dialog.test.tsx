@@ -1681,6 +1681,28 @@ it("asset detail accepts a completed official document and explains original-onl
   ).toBeTruthy();
 });
 
+it("历史作品缺少可核对的版本时不提供可发送的引用入口", async () => {
+  api.get.mockResolvedValue({
+    id,
+    project_id: project.id,
+    status: "completed",
+    capability: "image.generate",
+    outputs: [
+      { id, kind: "image", media_asset_id: id, moderation_status: "passed" },
+    ],
+  });
+  render(
+    <TaskDetail
+      id={id}
+      projectID={project.id}
+      presentation="conversation"
+      onReference={mockFn(async () => {})}
+    />,
+  );
+  expect(await screen.findByText("暂缺素材版本，无法引用")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "用作参考" })).toBeNull();
+});
+
 it.each(["image", "video"])(
   "从对话的第二个已通过审核的 %s 结果继续创作，不自动采用或报价",
   async (kind) => {

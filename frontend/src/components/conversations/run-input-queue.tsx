@@ -5,14 +5,21 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import type { LiveItem } from "./conversation-live";
+import { useRunInputWithdrawal } from "./run-input-withdrawals";
+import { Button } from "@/components/ui/button";
 
 // Only authenticated run.input.queued events enter the list. Keep its rows
 // separate from confirmed messages, so collapsing it cannot hide an answer.
 export function RunInputQueue({
-  items,
+  items: received,
+  runID,
 }: {
+  runID: string;
   items: Extract<LiveItem, { kind: "user" }>[];
 }) {
+  const withdrawal = useRunInputWithdrawal();
+  const items = received.filter((item) => !withdrawal?.removed(runID, item.id));
+  if (!items.length) return null;
   return (
     <Collapsible defaultOpen className="min-w-0 rounded-xl border bg-muted/40">
       <CollapsibleTrigger
@@ -38,7 +45,7 @@ export function RunInputQueue({
               >
                 {index + 1}
               </span>
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <span className="block text-xs text-muted-foreground">
                   {item.mode === "steer" ? "调整本轮" : "追问"} · 已排队
                 </span>
@@ -46,6 +53,18 @@ export function RunInputQueue({
                   {item.text}
                 </p>
               </div>
+              {withdrawal?.runID === runID && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="shrink-0 text-xs pointer-coarse:min-h-11"
+                  disabled={withdrawal.busy}
+                  onClick={() => withdrawal.start(item)}
+                >
+                  {withdrawal.pendingId === item.id ? "正在撤回" : "撤回到草稿"}
+                </Button>
+              )}
             </li>
           ))}
         </ol>

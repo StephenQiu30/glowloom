@@ -1,4 +1,5 @@
 import { emptyPromptDraft } from "@/components/generation/prompt-document";
+import { planningMediaAdvice } from "@/components/generation/planning-references";
 import { conversationTurn } from "@/components/conversations/conversation-turn";
 import {
   applyStreamingEvent,
@@ -211,6 +212,122 @@ function ready(draft = emptyPromptDraft()) {
     active: false,
   };
 }
+it("仅图片不提示视频，缺少图像能力和画面超限有不同原因", () => {
+  const draft = emptyPromptDraft();
+  const image = {
+    id: "lighthouse",
+    bindingGeneration: 1,
+    mediaKind: "image" as const,
+    role: "reference_image",
+    order: 0,
+    source: { kind: "media" as const, sourceId: "asset", sourceVersion: "2" },
+  };
+  draft.references = [image];
+  const textOnly = { ...model, input_roles: ["prompt"] };
+  const { reason } = canSubmitConversation({
+    ...ready(draft),
+    planningModel: textOnly,
+  });
+  expect(reason).toContain("无法读取图片");
+  expect(reason).not.toContain("视频");
+  const unavailable = canSubmitConversation({
+    ...ready(draft),
+    planningModel: textOnly,
+    models: [textOnly],
+  });
+  expect(unavailable.reason).toMatch(/当前.*没有.*图片/);
+  expect(unavailable.referenceProblem?.referenceID).toBe("lighthouse");
+  expect(unavailable.referenceProblem?.alternative).toBeUndefined();
+  const candidate = { assetID: "asset", kind: "image" as const, revision: 2 };
+  const advise = planningMediaAdvice(draft.references, textOnly, [
+    textOnly,
+    model,
+  ]);
+  expect(advise(candidate)).toBe("已添加");
+  expect(advise({ ...candidate, revision: 3 })).toBe("需切换模型");
+  expect(advise({ ...candidate, kind: "video", revision: 3 })).toBe(
+    "暂无兼容模型",
+  );
+  expect(planningMediaAdvice([], textOnly, [textOnly])(candidate)).toBe(
+    "暂无兼容模型",
+  );
+  expect(planningMediaAdvice([], model, [model])(candidate)).toBeUndefined();
+  const switchable = canSubmitConversation({
+    ...ready(draft),
+    planningModel: textOnly,
+    models: [textOnly, model],
+  });
+  expect(switchable.referenceProblem?.alternative).toBe(model);
+  draft.references.push({
+    ...image,
+    id: "actor",
+    source: {
+      kind: "subject",
+      sourceId: "person",
+      sourceVersion: "1",
+      description: "主角",
+      media: [{ mediaKind: "video", sourceId: "video", sourceVersion: "1" }],
+    },
+  });
+  expect(canSubmitConversation(ready(draft)).reason).toMatch(
+    /4 个画面.*视频.*3.*上限.*2/,
+  );
+  const over = canSubmitConversation({
+    ...ready(draft),
+    models: [model, textOnly],
+  });
+  expect(over.reason).toMatch(/4 个画面.*上限.*2.*移除视频/);
+  expect(over.reason).not.toContain("更换");
+  expect(over.referenceProblem?.referenceID).toBe("actor");
+  draft.references[0] = {
+    ...image,
+    mediaKind: "audio",
+    role: "reference_audio",
+  };
+  expect(canSubmitConversation(ready(draft)).reason).toContain("音频");
+});
+it("同来源、版本与角色的参考只占用一次画面，不同版本分别计数", () => {
+  const draft = emptyPromptDraft();
+  draft.references = ["1", "1", "2"].map((sourceVersion, order) => ({
+    id: String(order),
+    order,
+    bindingGeneration: 1,
+    mediaKind: "image",
+    role: "reference_image",
+    source: { kind: "media", sourceId: "asset", sourceVersion },
+  }));
+  expect(canSubmitConversation(ready(draft)).allowed).toBe(true);
+  draft.references[0]!.source = {
+    kind: "media",
+    sourceId: "asset",
+    sourceVersion: "3",
+  };
+  expect(canSubmitConversation(ready(draft)).allowed).toBe(false);
+});
+it("选择模型时计入待上传的参考，但上传前不允许提交", () => {
+  const draft = emptyPromptDraft();
+  draft.references = [
+    {
+      id: "pending",
+      bindingGeneration: 1,
+      mediaKind: "image",
+      role: "reference_image",
+      order: 0,
+      source: {
+        kind: "pending_upload",
+        clientUploadId: "client",
+        uploadAttemptId: "try",
+      },
+    },
+  ];
+  expect(
+    automaticPlanningModel(
+      [{ ...model, input_roles: ["prompt"] }, model],
+      draft,
+    ).model,
+  ).toBe(model);
+  expect(canSubmitConversation(ready(draft)).reason).toContain("上传");
+});
 it("以视频实际抽帧数量校验视觉模型，小说文档不伪装成图片", () => {
   const draft = emptyPromptDraft();
   draft.references = [
