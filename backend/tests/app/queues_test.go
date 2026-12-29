@@ -17,6 +17,10 @@ func TestResolveWorkerQueuesPreservesCombinedRoleSelection(t *testing.T) {
 	}{
 		{name: "without signing capability", value: "auto", want: "flow,media"},
 		{name: "with inline key", value: "auto", cfg: config.Config{CredentialPrivateKeyPEM: "configured-key"}, want: "flow,media,provider"},
+		{name: "gateway settlement without signing key", value: "auto", cfg: config.Config{AIGatewayOrigin: "http://ai-gateway:4420"}, want: "flow,media,provider"},
+		{name: "gateway and signing key share one provider queue", value: "auto", cfg: config.Config{AIGatewayOrigin: "http://ai-gateway:4420", CredentialPrivateKeyPEM: "configured-key"}, want: "flow,media,provider"},
+		{name: "blank gateway origin", value: "auto", cfg: config.Config{AIGatewayOrigin: "  "}, want: "flow,media"},
+		{name: "gateway respects explicit worker selection", value: "media", cfg: config.Config{AIGatewayOrigin: "http://ai-gateway:4420"}, want: "media"},
 		{name: "blank key is not capability", value: "auto", cfg: config.Config{CredentialPrivateKeyPEM: "  "}, want: "flow,media"},
 		{name: "old worker default", want: "flow"},
 		{name: "explicit queues are canonical", value: "media,flow", want: "flow,media"},

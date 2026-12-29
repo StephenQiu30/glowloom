@@ -8,12 +8,13 @@ import (
 )
 
 // ResolveWorkerQueues expands auto to the queues used by the combined role.
-// Provider tasks require configured signing capability.
+// The provider queue also acknowledges gateway settlements. Direct channels
+// can use the gateway keyring without a legacy signing key.
 // An empty request preserves the standalone worker's flow-only default.
 func ResolveWorkerQueues(value string, cfg config.Config) (string, error) {
 	if value == "auto" {
 		value = "flow,media"
-		if cfg.HasCredentialPrivateKey() {
+		if cfg.HasCredentialPrivateKey() || strings.TrimSpace(cfg.AIGatewayOrigin) != "" {
 			value += ",provider"
 		}
 	}
