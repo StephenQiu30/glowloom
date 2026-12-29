@@ -21,15 +21,7 @@ import { authErrorMessage } from "@/components/auth/contracts";
 import { Item } from "@/components/ui/item";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectGroup,
-  SelectValue,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-} from "@/components/ui/select";
-
+import { ChoiceFilter } from "@/components/governance/query-controls";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 export function AccountGovernanceLists({
@@ -116,36 +108,26 @@ export function AccountGovernanceLists({
             local
             label="邀请操作"
             filters={
-              <Select
-                value={status || "all"}
-                onValueChange={(value) => {
+              <ChoiceFilter
+                label="邀请状态"
+                compact
+                value={status}
+                options={[
+                  ["", "全部状态"],
+                  ["pending", "待接受"],
+                  ["accepted", "已接受"],
+                  ["declined", "已拒绝"],
+                  ["revoked", "已撤销"],
+                  ["expired", "已过期"],
+                ]}
+                onChange={(value) => {
                   setInvites(null);
                   setProposals(null);
                   setInviteError("");
                   setProposalError("");
-                  setStatus(value === "all" ? "" : value);
+                  setStatus(value);
                 }}
-              >
-                <SelectTrigger aria-label="邀请状态" className="max-w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    <SelectItem value="all">全部状态</SelectItem>
-                    {[
-                      "pending",
-                      "accepted",
-                      "declined",
-                      "revoked",
-                      "expired",
-                    ].map((s) => (
-                      <SelectItem key={s} value={s}>
-                        {s}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
+              />
             }
           >
             <form
@@ -276,34 +258,24 @@ export function AccountGovernanceLists({
           <PageActionToolbar
             local
             filters={
-              <Select
-                value={proposalStatus || "all"}
-                onValueChange={(value) => {
+              <ChoiceFilter
+                label="授权提议状态"
+                compact
+                value={proposalStatus}
+                options={[
+                  ["", "全部提议状态"],
+                  ["pending", "待接受"],
+                  ["accepted", "已接受"],
+                  ["declined", "已拒绝"],
+                  ["expired", "已过期"],
+                  ["cancelled", "已取消"],
+                ]}
+                onChange={(value) => {
                   setProposals(null);
                   setProposalError("");
-                  setProposalStatus(value === "all" ? "" : value);
+                  setProposalStatus(value);
                 }}
-              >
-                <SelectTrigger aria-label="授权提议状态" className="max-w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    <SelectItem value="all">全部提议状态</SelectItem>
-                    {[
-                      "pending",
-                      "accepted",
-                      "declined",
-                      "expired",
-                      "cancelled",
-                    ].map((s) => (
-                      <SelectItem key={s} value={s}>
-                        {s}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
+              />
             }
           />
           {proposalError ? (

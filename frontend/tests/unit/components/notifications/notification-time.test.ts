@@ -1,7 +1,4 @@
-import {
-  beijingDateTime,
-  beijingInstant,
-} from "@/components/notifications/notification-time";
+import { beijingDateTime, beijingInstant } from "@/lib/beijing-time";
 
 import { describe, expect, it } from "@jest/globals";
 

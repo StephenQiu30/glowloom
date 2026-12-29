@@ -1,5 +1,7 @@
 "use client";
-import { ListSearch } from "@/components/layout/list-filters";
+import { QueryBar, TextFilter } from "@/components/governance/query-controls";
+import { TimeFilter, withFilter } from "@/components/governance/time-filter";
+import { useCompactTable } from "@/components/governance/use-compact-table";
 import {
   DataTable,
   type DataTableColumn,
@@ -14,7 +16,6 @@ import { ListPagination } from "@/components/layout/list-pagination";
 import { useMemo, useState, useRef } from "react";
 import { getPlatformSecurityEvents } from "@/api/identity";
 import { SessionGate } from "@/components/auth/session";
-import { ContentState } from "@/components/layout/content-state";
 import { Badge } from "@/components/ui/badge";
 import {
   Sheet,
@@ -25,7 +26,6 @@ import {
 } from "@/components/ui/sheet";
 
 import {
-  Loading,
   Panel,
   ReadState,
   CopyValue,
@@ -33,19 +33,8 @@ import {
   RecordDetails,
   RecordFields,
 } from "@/components/insights/shared";
-import {
-  TableFilters,
-  dateFields,
-  type FilterField,
-} from "@/components/governance/table-filters";
 import { useInsightRead } from "@/components/insights/use-insight-read";
 import { timestamp, statusName } from "@/components/insights/contracts";
-const fields: FilterField[] = [
-  ...dateFields,
-  { key: "actor_id", label: "操作者 UUID" },
-  { key: "target_user_id", label: "目标用户 UUID" },
-  { key: "team_id", label: "团队 UUID" },
-];
 function compactID(id?: string | null) {
   return id && id.length > 20 ? `${id.slice(0, 8)}…${id.slice(-4)}` : id || "—";
 }
@@ -76,7 +65,7 @@ function SafeDiff({ value }: { value: API.SecurityEventView["safe_diff"] }) {
 function Events() {
   const identity = useInsightIdentity();
   const [query, setQuery] = useState<Record<string, string>>({});
-  const [draft, setDraft] = useState<Record<string, string>>({});
+  const { ref, compact } = useCompactTable();
   const [cursors, setCursors] = useState([""]);
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [selected, setSelected] = useState<API.SecurityEventView | null>(null);
@@ -130,48 +119,51 @@ function Events() {
     }),
     [],
   );
+  function idFilter(key: string, title: string) {
+    return (
+      <TextFilter
+        label={title + " UUID"}
+        title={title}
+        value={query[key]}
+        onApply={(next) => applyFilters(withFilter(query, key, next))}
+      />
+    );
+  }
+  const headerFilters = !compact && !read.error;
   return (
-    <section aria-label="审计日志" className="grid min-w-0 gap-4">
+    <section ref={ref} aria-label="审计日志" className="grid min-w-0 gap-4">
       <PageActionToolbar
         label="审计工具栏"
         filters={
-          <>
-            <form
-              className="min-w-0"
-              onSubmit={(event) => {
-                event.preventDefault();
-                const next: Record<string, string> = {
-                  ...query,
-                  action: (draft.action ?? "").trim(),
-                };
-                if (!next.action) delete next.action;
-                applyFilters(next);
-              }}
-            >
-              <ListSearch
-                aria-label="搜索操作代码"
-                placeholder="搜索操作代码"
-                value={draft.action ?? ""}
-                onChange={(event) =>
-                  setDraft({ ...draft, action: event.target.value })
-                }
-                submitLabel="查询审计事件"
-              />
-            </form>
-            <TableFilters
-              fields={fields}
-              maxDays={31}
-              draft={draft}
-              onDraftChange={setDraft}
-              applied={query}
-              onApply={applyFilters}
-            />
-          </>
+          <QueryBar
+            label="审计筛选"
+            search={{
+              label: "搜索操作代码",
+              value: query.action,
+              onApply: (value) =>
+                applyFilters(withFilter(query, "action", value)),
+            }}
+            calendar={
+              <TimeFilter query={query} maxDays={31} onApply={applyFilters} />
+            }
+            onReset={
+              Object.keys(query).length ? () => applyFilters({}) : undefined
+            }
+          >
+            {idFilter("team_id", "团队")}
+            {!headerFilters && (
+              <>
+                {idFilter("actor_id", "操作者")}
+                {idFilter("target_user_id", "目标用户")}
+              </>
+            )}
+          </QueryBar>
         }
       >
         <SelectionToolbar>
           <IconAction
             label="刷新"
+            variant="outline"
             icon={RefreshCw}
             disabled={read.pending}
             onClick={restart}
@@ -179,105 +171,88 @@ function Events() {
         </SelectionToolbar>
       </PageActionToolbar>
       {read.error ? <ReadState error={read.error} retry={restart} /> : null}
-      {!d ? (
-        read.pending ? (
-          <Loading />
-        ) : null
-      ) : (
+      {(!read.error || d) && (
         <>
           {checks.actions}
-          <div className="min-w-0 shrink-0">
-            {d.items.length ? (
-              <div className="min-w-0">
-                <DataTable
-                  wrapCells
-                  label="安全事件"
-                  data={d.items}
-                  getRowId={(item) => String(item.id)}
-                  columns={[
-                    {
-                      id: "selection",
-                      header: () => checks.selectAll,
-                      meta: { headClassName: "w-10" },
-                      cell: ({ row: { original: item } }) =>
-                        checks.selectRow(item),
-                    },
-                    {
-                      id: "time",
-                      header: "时间",
-                      cell: ({ row: { original: item } }) => (
-                        <time
-                          dateTime={item.created_at}
-                          className="wrap-normal tabular-nums"
-                        >
-                          {timestamp(item.created_at)}
-                        </time>
-                      ),
-                    },
-                    {
-                      id: "action",
-                      header: "操作 / 结果",
-                      cell: ({ row: { original: item } }) => (
-                        <>
-                          <div className="wrap-normal" title={item.action}>
-                            {item.action === "session.refreshed"
-                              ? "会话续期"
-                              : item.action}
-                          </div>
-                          <Badge variant="outline">
-                            {statusName[item.result] ?? item.result}
-                          </Badge>
-                        </>
-                      ),
-                    },
-                    {
-                      id: "actor",
-                      header: "操作者",
-                      meta: {
-                        hideOnMobile: true,
-                        cellClassName: "insights-code",
-                      },
-                      cell: ({ row: { original: item } }) => (
-                        <span title={item.actor_id}>
-                          {compactID(item.actor_id)}
-                        </span>
-                      ),
-                    },
-                    {
-                      id: "target",
-                      header: "目标用户",
-                      meta: {
-                        hideOnMobile: true,
-                        cellClassName: "insights-code",
-                      },
-                      cell: ({ row: { original: item } }) => (
-                        <span title={item.target_user_id}>
-                          {compactID(item.target_user_id)}
-                        </span>
-                      ),
-                    },
-                    actionColumn,
-                  ]}
-                />
-              </div>
-            ) : (
-              <ContentState
-                title={
-                  Object.keys(query).length
-                    ? "没有匹配的安全事件"
-                    : "暂无安全事件"
-                }
-              />
-            )}
-          </div>
+          <DataTable
+            wrapCells
+            label="安全事件"
+            data={d?.items ?? []}
+            loading={!d && read.pending}
+            emptyTitle={
+              Object.keys(query).length ? "没有匹配的安全事件" : "暂无安全事件"
+            }
+            columnVisibility={{ actor: !compact, target: !compact }}
+            getRowId={(item) => String(item.id)}
+            columns={[
+              checks.column,
+              {
+                id: "time",
+                header: "时间",
+                cell: ({ row: { original: item } }) => (
+                  <time
+                    dateTime={item.created_at}
+                    className="wrap-normal tabular-nums"
+                  >
+                    {timestamp(item.created_at)}
+                  </time>
+                ),
+              },
+              {
+                id: "action",
+                header: "操作 / 结果",
+                cell: ({ row: { original: item } }) => (
+                  <>
+                    <div className="wrap-normal" title={item.action}>
+                      {item.action === "session.refreshed"
+                        ? "会话续期"
+                        : item.action}
+                    </div>
+                    <Badge variant="outline">
+                      {statusName[item.result] ?? item.result}
+                    </Badge>
+                  </>
+                ),
+              },
+              {
+                id: "actor",
+                header: "操作者",
+                meta: {
+                  headerControl: headerFilters
+                    ? idFilter("actor_id", "操作者")
+                    : undefined,
+                  cellClassName: "insights-code",
+                },
+                cell: ({ row: { original: item } }) => (
+                  <span title={item.actor_id}>{compactID(item.actor_id)}</span>
+                ),
+              },
+              {
+                id: "target",
+                header: "目标用户",
+                meta: {
+                  headerControl: headerFilters
+                    ? idFilter("target_user_id", "目标用户")
+                    : undefined,
+                  cellClassName: "insights-code",
+                },
+                cell: ({ row: { original: item } }) => (
+                  <span title={item.target_user_id}>
+                    {compactID(item.target_user_id)}
+                  </span>
+                ),
+              },
+              actionColumn,
+            ]}
+          />
           <ListPagination
             label="安全事件分页"
             mode="cursor"
             current={cursors.length}
             pageSize={pageSize}
             pending={read.pending}
-            itemCount={d.items.length}
-            hasNextPage={Boolean(d.next_cursor)}
+            itemCount={d?.items.length}
+            hasNextPage={Boolean(d?.next_cursor)}
             onPageSizeChange={(size) => {
               setPageSize(size);
               clear();
@@ -288,7 +263,7 @@ function Events() {
               const next =
                 page < cursors.length
                   ? cursors.slice(0, -1)
-                  : d.next_cursor
+                  : d?.next_cursor
                     ? [d.first_cursor, ...cursors.slice(1), d.next_cursor]
                     : cursors;
               setCursors(next);

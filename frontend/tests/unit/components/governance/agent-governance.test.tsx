@@ -54,6 +54,13 @@ function switchTab(name: string) {
 function input(label: string, value: string) {
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 }
+function applyScope(label: string, value: string) {
+  click(label);
+  fireEvent.change(screen.getByRole("textbox", { name: label }), {
+    target: { value },
+  });
+  click("应用");
+}
 function click(name: string) {
   fireEvent.click(screen.getByRole("button", { name }));
 }
@@ -95,12 +102,11 @@ it("separates project head quality and global memory, clearing stale counts on a
   });
   page();
   expect(screen.getAllByRole("tab")).toHaveLength(4);
-  input("项目 ID", pid);
-  click("查看项目");
+  applyScope("项目 ID", pid);
   await screen.findByText("草稿修订 3");
   expect(screen.getByText("原文提取失败 · 1")).toBeTruthy();
   expect(api.getProjectParsingQuality).toHaveBeenCalledWith({ pid });
-  input("项目 ID", rid);
+  applyScope("项目 ID", rid);
   expect(screen.queryByText("草稿修订 3")).toBeNull();
   switchTab("记忆与上下文");
   await screen.findByText("有效摘要");
@@ -142,9 +148,8 @@ it("retains inherited tool constraints, creates a project-specific policy and ne
   page();
   switchTab("HITL 与策略");
   await screen.findByText("全局默认策略");
-  input("项目 ID", pid);
-  input("运行 ID", rid);
-  click("查询");
+  applyScope("项目 ID", pid);
+  applyScope("运行 ID", rid);
   await screen.findByText("确认失败");
   await screen.findByText("项目策略");
   expect(screen.queryByRole("button", { name: "批准" })).toBeNull();

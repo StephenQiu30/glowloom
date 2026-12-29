@@ -12,18 +12,29 @@ import {
 } from "@/components/ui/sheet";
 
 export function PageToolPanel({
+  open,
+  onOpenChange,
+  triggerClassName,
   label,
   icon,
   children,
 }: {
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  triggerClassName?: string;
   label: string;
   icon: LucideIcon;
   children: ReactNode;
 }) {
   return (
-    <Sheet>
+    <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetTrigger asChild>
-        <IconAction label={label} icon={icon} variant="outline" />
+        <IconAction
+          className={triggerClassName}
+          label={label}
+          icon={icon}
+          variant="outline"
+        />
       </SheetTrigger>
       <SheetContent aria-describedby={undefined} className="overflow-y-auto">
         <SheetHeader>

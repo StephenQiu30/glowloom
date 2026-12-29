@@ -194,10 +194,18 @@ it.each(["保存草稿", "发布"])(
         <AnnouncementList />
       </SWRConfig>,
     );
+    const trigger = screen.getByRole("button", { name: "搜索通知" });
+    fireEvent.click(trigger);
     const search = screen.getByRole("searchbox", { name: "搜索通知" });
     fireEvent.change(search, { target: { value: "维护" } });
-    fireEvent.click(screen.getByRole("button", { name: "筛选" }));
-    fireEvent.click(await screen.findByRole("button", { name: "下一页" }));
+    fireEvent.click(trigger);
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "下一页" })).toHaveProperty(
+        "disabled",
+        false,
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "下一页" }));
     await waitFor(() =>
       expect(api.listPlatformNotifications).toHaveBeenCalledWith(
         expect.objectContaining({ cursor: "page-2", search: "维护" }),
@@ -227,7 +235,7 @@ it.each(["保存草稿", "发布"])(
     expect(
       mockedFunction(api.listPlatformNotifications).mock.calls.at(-1)?.[0],
     ).toEqual(expect.objectContaining({ cursor: "page-2", search: "维护" }));
-    expect((search as HTMLInputElement).value).toBe("维护");
+    expect(trigger.getAttribute("aria-description")).toBe("维护");
     expect(router.push).not.toHaveBeenCalled();
     expect(
       screen.getByRole("link", { name: "查看 维护通知" }).getAttribute("href"),
@@ -235,7 +243,7 @@ it.each(["保存草稿", "发布"])(
   },
 );
 
-it("通知移出筛选结果后将焦点还给搜索框", async () => {
+it("通知移出筛选结果后将焦点还给搜索入口", async () => {
   mockedFunction(api.listPlatformNotifications)
     .mockResolvedValueOnce({ items: [saved] })
     .mockResolvedValue({ items: [] });
@@ -248,11 +256,11 @@ it("通知移出筛选结果后将焦点还给搜索框", async () => {
   const dialog = await screen.findByRole("dialog", { name: "编辑通知" });
   fireEvent.click(within(dialog).getByRole("button", { name: "发布" }));
   await screen.findByText("没有符合条件的通知");
-  const search = screen.getByRole("searchbox", { name: "搜索通知" });
+  const search = screen.getByRole("button", { name: "搜索通知" });
   await waitFor(() => expect(document.activeElement).toBe(search));
 });
 
-it("通知筛选就地应用日期范围，表单始终可见", async () => {
+it("生效日期使用同一个入口，包含所选结束日", async () => {
   mockedFunction(api.listPlatformNotifications).mockResolvedValue({
     items: [saved],
   });
@@ -262,17 +270,18 @@ it("通知筛选就地应用日期范围，表单始终可见", async () => {
     </SWRConfig>,
   );
   await screen.findByRole("button", { name: "编辑 维护通知" });
-  expect(screen.getByRole("combobox", { name: "状态" })).toBeTruthy();
-  const filters = screen.getByRole("form", { name: "通知筛选" });
-  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByRole("button", { name: "状态" })).toBeTruthy();
+  const calendar = screen.getByRole("button", { name: "生效日期" });
+  fireEvent.click(calendar);
+  const filters = screen.getByRole("dialog", { name: "生效日期" });
   fireEvent.change(within(filters).getByLabelText("生效开始日期"), {
     target: { value: "2026-12-21" },
   });
   fireEvent.change(within(filters).getByLabelText("生效结束日期"), {
     target: { value: "2026-12-27" },
   });
-  fireEvent.click(within(filters).getByRole("button", { name: "筛选" }));
-  expect(screen.getByRole("form", { name: "通知筛选" })).toBe(filters);
+  fireEvent.click(within(filters).getByRole("button", { name: "应用" }));
+  expect(screen.getByRole("button", { name: "生效日期" })).toBe(calendar);
 
   await waitFor(() =>
     expect(api.listPlatformNotifications).toHaveBeenCalledWith(
@@ -300,16 +309,14 @@ it("手机通知列表在筛选中选择状态，应用后能独立重置", asyn
     </SWRConfig>,
   );
   await screen.findByRole("button", { name: "编辑 维护通知" });
-  expect(screen.getByRole("combobox", { name: "状态" })).toBeTruthy();
-  const panel = within(screen.getByRole("form", { name: "通知筛选" }));
-  fireEvent.keyDown(panel.getByRole("combobox", { name: "状态" }), {
+  expect(screen.getByRole("button", { name: "状态" })).toBeTruthy();
+  const panel = within(screen.getByRole("group", { name: "通知筛选" }));
+  for (const name of ["接收范围", "展示位置"])
+    expect(panel.getByRole("button", { name })).toBeTruthy();
+  fireEvent.keyDown(screen.getByRole("button", { name: "状态" }), {
     key: "ArrowDown",
   });
-  fireEvent.click(await screen.findByRole("option", { name: "草稿" }));
-  expect(api.listPlatformNotifications).not.toHaveBeenCalledWith(
-    expect.objectContaining({ status: "draft" }),
-  );
-  fireEvent.click(panel.getByRole("button", { name: "筛选" }));
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: "草稿" }));
   await waitFor(() =>
     expect(api.listPlatformNotifications).toHaveBeenCalledWith(
       expect.objectContaining({ status: "draft", cursor: undefined }),
@@ -320,6 +327,6 @@ it("手机通知列表在筛选中选择状态，应用后能独立重置", asyn
 
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(
-    panel.getByRole("combobox", { name: "状态" }).textContent,
+    screen.getByRole("button", { name: "状态" }).textContent,
   ).not.toContain("草稿");
 });

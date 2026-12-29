@@ -1,15 +1,15 @@
 "use client";
-import { ListSearch } from "@/components/layout/list-filters";
+import { CreditPeriod, DEFAULT_CREDIT_DAYS } from "./credit-period";
+import { QueryBar } from "@/components/governance/query-controls";
 import { DataTable } from "@/components/layout/data-table";
 
-import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import useSWR from "swr";
-import { ArrowRight } from "lucide-react";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { Eye } from "lucide-react";
 import { listAdminCreditAccounts } from "@/api/aiGateway";
 import { formatCredits } from "@/components/billing/wallet-presentation";
-import { Loading, Panel, ReadState } from "@/components/insights/shared";
-import { ContentState } from "@/components/layout/content-state";
+import { Loading, ReadState } from "@/components/insights/shared";
 import { ListPagination } from "@/components/layout/list-pagination";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { Badge } from "@/components/ui/badge";
@@ -20,21 +20,20 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from "@/components/ui/dialog";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+
 import { DEFAULT_PAGE_SIZE, paginationRange } from "@/lib/pagination";
 import { getSessionGeneration, RequestError } from "@/lib/request";
 import { CreditMovementList } from "./credit-movement-list";
 
-const periods = [7, 30, 90];
-const defaultPeriod = 30;
 type AccountFilter = { query: string; days: number };
-const cutoffFormat = new Intl.DateTimeFormat("zh-CN", {
-  timeZone: "Asia/Shanghai",
-  dateStyle: "short",
-  timeStyle: "short",
-});
+const generatedLogin = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+
+function accountState(account: API.CreditAccount) {
+  if (account.deleted) return "已注销";
+  if (account.status === "disabled") return "已停用";
+  return account.scope_id ? "启用" : "未开通";
+}
 
 export function CreditAccounts({
   actorID,
@@ -45,9 +44,16 @@ export function CreditAccounts({
   revision: number;
   actions: ReactNode;
 }) {
+  const mobile = useIsMobile();
+  const [details, setDetails] = useState<{
+    scopeID: string;
+    label: string;
+    asOf: string;
+  }>();
+  const triggerID = useId();
   const [filter, setFilter] = useState<AccountFilter>({
     query: "",
-    days: defaultPeriod,
+    days: DEFAULT_CREDIT_DAYS,
   });
   const { days, query } = filter;
   const [page, setPage] = useState(1);
@@ -99,141 +105,159 @@ export function CreditAccounts({
       >
         {actions}
       </PageActionToolbar>
-      <Panel
-        title="用户积分账户"
-        description={
-          data && !error
-            ? `全部用户 · 截至 ${cutoffFormat.format(new Date(data.as_of))}（北京时间）`
-            : undefined
-        }
-        actions={
-          <Button asChild variant="ghost" size="sm">
-            <Link href="/admin/analytics?view=credits">
-              积分分析 <ArrowRight data-icon="inline-end" />
-            </Link>
-          </Button>
-        }
-      >
-        <div className="grid min-w-0 gap-3">
-          {denied ? (
-            <ReadState error="forbidden" retry={() => void mutate()} />
-          ) : error ? (
-            <ReadState error="unavailable" retry={() => void mutate()} />
-          ) : !data ? (
-            <Loading />
-          ) : (
-            <>
-              {data.items.length === 0 ? (
-                <ContentState
-                  title="暂无匹配的用户积分账户"
-                  className="min-h-32"
-                />
-              ) : (
-                <DataTable
-                  label="用户积分账户"
-                  data={data.items}
-                  getRowId={(account) => String(account.user_id)}
-                  columns={[
-                    {
-                      id: "user",
-                      header: "用户",
-                      meta: { cellClassName: "py-3 whitespace-normal" },
-                      cell: ({ row: { original: account } }) => (
-                        <>
-                          <div className="font-medium wrap-anywhere">
-                            {account.label}
+      <div className="grid min-w-0 gap-3">
+        {denied ? (
+          <ReadState error="forbidden" retry={() => void mutate()} />
+        ) : error ? (
+          <ReadState error="unavailable" retry={() => void mutate()} />
+        ) : !data ? (
+          <Loading />
+        ) : (
+          <>
+            <DataTable
+              label="用户积分账户"
+              fixed={mobile}
+              columnVisibility={{
+                status: !mobile,
+                held: !mobile,
+                spent: !mobile,
+              }}
+              emptyTitle="暂无匹配的用户积分账户"
+              data={data.items}
+              getRowId={(account) => String(account.user_id)}
+              columns={[
+                {
+                  id: "user",
+                  header: "用户",
+                  meta: { cellClassName: "py-3 whitespace-normal" },
+                  cell: ({ row: { original: account } }) => (
+                    <>
+                      <div
+                        className="font-medium wrap-anywhere"
+                        title={account.login || account.label}
+                      >
+                        {account.label}
+                      </div>
+                      {account.login &&
+                        account.login !== account.label &&
+                        !generatedLogin.test(account.login) && (
+                          <div
+                            className="text-xs text-muted-foreground max-md:truncate md:wrap-anywhere"
+                            title={account.login}
+                          >
+                            {account.login}
                           </div>
-                          {account.login && (
-                            <div className="text-xs wrap-anywhere text-muted-foreground">
-                              {account.login}
-                            </div>
-                          )}
-                        </>
-                      ),
-                    },
-                    {
-                      id: "status",
-                      header: "状态",
-                      cell: ({ row: { original: account } }) => (
-                        <Badge variant="outline">
-                          {account.deleted
-                            ? "已注销"
-                            : account.status === "disabled"
-                              ? "已停用"
-                              : account.scope_id
-                                ? "启用"
-                                : "未开通"}
-                        </Badge>
-                      ),
-                    },
-                    {
-                      id: "available",
-                      header: "可用积分",
-                      meta: {
-                        align: "right",
-                      },
-                      cell: ({ row: { original: account } }) =>
-                        formatCredits(
-                          account.scope_id ? account.available : undefined,
-                        ),
-                    },
-                    {
-                      id: "held",
-                      header: "预占积分",
-                      meta: {
-                        align: "right",
-                      },
-                      cell: ({ row: { original: account } }) =>
-                        formatCredits(
-                          account.scope_id ? account.held : undefined,
-                        ),
-                    },
-                    {
-                      id: "spent",
-                      header: () => <>近 {days} 天实际消耗</>,
-                      meta: {
-                        align: "right",
-                      },
-                      cell: ({ row: { original: account } }) =>
-                        formatCredits(
-                          account.scope_id ? account.spent : undefined,
-                        ),
-                    },
-                    {
-                      id: "actions",
-                      header: "操作",
-                      meta: {
-                        align: "right",
-                      },
-                      cell: ({ row: { original: account } }) =>
-                        account.scope_id && (
-                          <CreditAccountDetails
-                            actorID={actorID}
-                            account={account}
-                            scopeID={account.scope_id}
-                            days={days}
-                            asOf={data.as_of}
-                          />
-                        ),
-                    },
-                  ]}
-                />
-              )}
-              <ListPagination
-                label="用户积分账户分页"
-                total={data.total}
-                current={page}
-                pageSize={pageSize}
-                onPageChange={setPage}
-                onPageSizeChange={(size) => {
-                  setPage(1);
-                  setPageSize(size);
-                }}
+                        )}
+                      {mobile && (
+                        <Badge variant="outline">{accountState(account)}</Badge>
+                      )}
+                    </>
+                  ),
+                },
+                {
+                  id: "status",
+                  header: "状态",
+                  cell: ({ row: { original: account } }) => (
+                    <Badge variant="outline">{accountState(account)}</Badge>
+                  ),
+                },
+                {
+                  id: "available",
+                  header: "可用积分",
+                  meta: {
+                    align: "right",
+                    cellClassName:
+                      "tabular-nums max-md:wrap-anywhere max-md:whitespace-normal",
+                  },
+                  cell: ({ row: { original: account } }) => (
+                    <>
+                      {formatCredits(
+                        account.scope_id ? account.available : undefined,
+                      )}
+                      {mobile && account.scope_id && (
+                        <div className="text-xs text-muted-foreground">
+                          <div>预占 {formatCredits(account.held)}</div>
+                          <div>
+                            {days} 天消耗 {formatCredits(account.spent)}
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  ),
+                },
+                {
+                  id: "held",
+                  header: "预占积分",
+                  meta: { align: "right" },
+                  cell: ({ row: { original: account } }) =>
+                    formatCredits(account.scope_id ? account.held : undefined),
+                },
+                {
+                  id: "spent",
+                  header: `近 ${days} 天消耗`,
+                  meta: {
+                    align: "right",
+                  },
+                  cell: ({ row: { original: account } }) =>
+                    formatCredits(account.scope_id ? account.spent : undefined),
+                },
+                {
+                  id: "actions",
+                  header: "操作",
+                  meta: {
+                    align: "right",
+                    headClassName: "max-md:w-14",
+                  },
+                  cell: ({ row: { original: account } }) =>
+                    account.scope_id && (
+                      <Button
+                        id={`${triggerID}-${account.scope_id}`}
+                        variant="ghost"
+                        size="icon"
+                        title="查看积分流水"
+                        aria-label={`查看 ${account.label} 的积分流水`}
+                        onClick={() => {
+                          if (account.scope_id)
+                            setDetails({
+                              scopeID: account.scope_id,
+                              label: account.label,
+                              asOf: data.as_of,
+                            });
+                        }}
+                      >
+                        <Eye />
+                      </Button>
+                    ),
+                },
+              ]}
+            />
+            {details && (
+              <CreditAccountDetails
+                actorID={actorID}
+                {...details}
+                days={days}
+                onClose={() => setDetails(undefined)}
+                restoreFocus={() =>
+                  document
+                    .getElementById(`${triggerID}-${details.scopeID}`)
+                    ?.focus()
+                }
               />
-            </>
-          )}
-        </div>
-      </Panel>
+            )}
+            <ListPagination
+              label="用户积分账户分页"
+              total={data.total}
+              current={page}
+              pageSize={pageSize}
+              onPageChange={setPage}
+              onPageSizeChange={(size) => {
+                setPage(1);
+                setPageSize(size);
+              }}
+            />
+          </>
+        )}
+      </div>
     </>
   );
 }
@@ -245,77 +269,67 @@ function CreditAccountFilters({
   filter: AccountFilter;
   onApply: (filter: AccountFilter) => void;
 }) {
-  const [query, setQuery] = useState(filter.query);
-  const [days, setDays] = useState(filter.days);
-
+  const { query, days } = filter;
   return (
-    <form
-      className="flex min-w-0 flex-wrap items-center gap-2"
-      onSubmit={(event) => {
-        event.preventDefault();
-        onApply({ query: query.trim(), days });
+    <QueryBar
+      label="积分账户筛选"
+      search={{
+        label: "搜索用户积分账户",
+        placeholder: "姓名、邮箱或用户编号",
+        value: query,
+        maxLength: 100,
+        onApply: (query) => onApply({ ...filter, query }),
       }}
-    >
-      <ListSearch
-        aria-label="搜索用户积分账户"
-        placeholder="姓名、邮箱或用户编号"
-        maxLength={100}
-        value={query}
-        onChange={(event) => setQuery(event.target.value)}
-      />
-      <ToggleGroup
-        type="single"
-        value={String(days)}
-        aria-label="积分消耗时段"
-        onValueChange={(value) => {
-          if (value) setDays(Number(value));
-        }}
-      >
-        {periods.map((value) => (
-          <ToggleGroupItem key={value} value={String(value)}>
-            近 {value} 天
-          </ToggleGroupItem>
-        ))}
-      </ToggleGroup>
-      <Button type="submit" variant="outline">
-        查询
-      </Button>
-    </form>
+      calendar={
+        <CreditPeriod
+          label="积分消耗时段"
+          days={days}
+          onChange={(days) => onApply({ ...filter, days })}
+        />
+      }
+      onReset={
+        query || days !== DEFAULT_CREDIT_DAYS
+          ? () => onApply({ query: "", days: DEFAULT_CREDIT_DAYS })
+          : undefined
+      }
+    />
   );
 }
 
 function CreditAccountDetails({
   actorID,
-  account,
+  label,
   scopeID,
   days,
   asOf,
+  onClose,
+  restoreFocus,
 }: {
   actorID: string;
-  account: API.CreditAccount;
+  label: string;
   scopeID: string;
   days: number;
   asOf: string;
+  onClose: () => void;
+  restoreFocus: () => void;
 }) {
   const [kind, setKind] = useState("");
   return (
     <Dialog
+      open
       onOpenChange={(open) => {
-        if (!open) setKind("");
+        if (!open) onClose();
       }}
     >
-      <DialogTrigger asChild>
-        <Button
-          variant="ghost"
-          size="sm"
-          aria-label={`查看 ${account.label} 的积分流水`}
-        >
-          查看流水
-        </Button>
-      </DialogTrigger>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-4xl">
+      <DialogContent
+        className="max-h-[90dvh] overflow-y-auto sm:max-w-4xl"
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          restoreFocus();
+        }}
+      >
         <DialogHeader>
-          <DialogTitle>{account.label}的积分流水</DialogTitle>
+          <DialogTitle className="wrap-anywhere">{label}的积分流水</DialogTitle>
           <DialogDescription>
             个人空间 · 近 {days} 天 · 北京时间
           </DialogDescription>

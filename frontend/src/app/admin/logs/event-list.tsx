@@ -3,7 +3,7 @@ import {
   DataTable,
   type DataTableColumn,
 } from "@/components/layout/data-table";
-import { useMemo, Fragment, useRef, useState } from "react";
+import { useMemo, type ReactNode, Fragment, useRef, useState } from "react";
 import { Eye } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -31,16 +31,24 @@ function Signal({ outcome }: { outcome: string }) {
 
 export function EventList({
   events,
-  timeline,
+  emptyTitle,
+  filters,
+  compact,
+  view,
   inspect,
 }: {
   events: API.CenterEvent[];
-  timeline: boolean;
-  inspect: (id: string) => void;
+  emptyTitle?: string;
+  filters?: { source: ReactNode; result: ReactNode; duration: ReactNode };
+  compact?: boolean;
+  view: "events" | "timeline" | "requests";
+  inspect?: (id: string) => void;
 }) {
   const [selected, setSelected] = useState<number | null>(null);
   const focus = useRef<HTMLButtonElement>(null);
-  const items = timeline ? events.toReversed() : events;
+  const requests = view === "requests";
+  const items = view === "timeline" ? events.toReversed() : events;
+  const recordLabel = requests ? "请求" : "日志事件";
   const detail = events.find((event) => event.seq === selected);
   const actionColumn = useMemo<DataTableColumn<API.CenterEvent>>(
     () => ({
@@ -50,7 +58,7 @@ export function EventList({
       cell: ({ row: { original: event } }) => (
         <IconAction
           icon={Eye}
-          label={`查看日志事件 ${event.seq}`}
+          label={`查看${recordLabel} ${event.seq}`}
           onClick={(e) => {
             focus.current = e.currentTarget;
             setSelected(event.seq);
@@ -58,13 +66,21 @@ export function EventList({
         />
       ),
     }),
-    [],
+    [recordLabel],
   );
   return (
     <div className="min-w-0">
       <DataTable
         wrapCells
-        label={timeline ? "关联事件" : "日志事件"}
+        label={
+          requests ? "请求流水" : view === "timeline" ? "关联事件" : "日志事件"
+        }
+        emptyTitle={emptyTitle}
+        columnVisibility={{
+          time: !compact,
+          duration: !compact,
+          request: requests && !compact,
+        }}
         data={items}
         getRowId={(event) => String(event.seq)}
         columns={[
@@ -72,44 +88,77 @@ export function EventList({
             id: "time",
             header: "时间",
             cell: ({ row: { original: event } }) => (
-              <time dateTime={event.occurred_at} className="tabular-nums">
+              <time
+                dateTime={event.occurred_at}
+                className="wrap-normal tabular-nums"
+              >
                 {formatTime(event.occurred_at)}
               </time>
             ),
           },
           {
             id: "source",
-            header: "来源 / 操作",
+            header: requests ? "路由 / 操作" : "来源 / 操作",
+            meta: { headerControl: filters?.source },
             cell: ({ row: { original: event } }) => (
               <>
                 <div>
-                  {displayStage(event.operation)}
+                  {requests && event.location
+                    ? event.location
+                    : displayStage(event.operation)}
                   {event.attempt_number != null &&
                     " · 第 " + event.attempt_number + " 次尝试"}
                 </div>
-                <small>
+                <div className="text-xs text-muted-foreground">
                   {sources[event.service] ?? event.service}
-                  {event.location && " · " + event.location}
-                </small>
+                  {!requests && event.location && " · " + event.location}
+                </div>
+                {compact && (
+                  <time
+                    dateTime={event.occurred_at}
+                    className="text-xs text-muted-foreground tabular-nums"
+                  >
+                    {formatTime(event.occurred_at)}
+                  </time>
+                )}
               </>
             ),
           },
           {
             id: "outcome",
             header: "结果",
+            meta: { headerControl: filters?.result },
             cell: ({ row: { original: event } }) => (
-              <Signal outcome={event.outcome} />
+              <>
+                <Signal outcome={event.outcome} />
+                {requests && event.status_code != null && (
+                  <span className="ml-1 text-xs tabular-nums">
+                    {event.status_code}
+                  </span>
+                )}
+                {compact && event.duration_ms != null && (
+                  <div className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+                    {event.duration_ms} ms
+                  </div>
+                )}
+              </>
             ),
           },
           {
             id: "duration",
             header: "耗时",
             meta: {
-              hideOnMobile: true,
+              headerControl: filters?.duration,
               align: "right",
             },
             cell: ({ row: { original: event } }) =>
               event.duration_ms != null ? event.duration_ms + " ms" : "—",
+          },
+          {
+            id: "request",
+            header: "请求 ID",
+            meta: { cellClassName: "font-mono text-xs" },
+            cell: ({ row: { original: event } }) => event.request_id || "—",
           },
           actionColumn,
         ]}
@@ -128,7 +177,7 @@ export function EventList({
           }}
         >
           <SheetHeader>
-            <SheetTitle>日志事件详情</SheetTitle>
+            <SheetTitle>{recordLabel}详情</SheetTitle>
             <SheetDescription>
               {detail &&
                 `${displayStage(detail.operation)} · ${outcomes[detail.outcome] ?? detail.outcome}`}
@@ -137,8 +186,14 @@ export function EventList({
           {detail && (
             <RecordDetails>
               <RecordFields>
-                <dt>时间（上海）</dt>
+                <dt>时间（北京）</dt>
                 <dd>{formatTime(detail.occurred_at)}</dd>
+                {detail.location && (
+                  <>
+                    <dt>路由 / 位置</dt>
+                    <dd className="wrap-anywhere">{detail.location}</dd>
+                  </>
+                )}
                 {[
                   ["任务", detail.task_id],
                   ["请求", detail.request_id],
@@ -150,17 +205,23 @@ export function EventList({
                     <Fragment key={label}>
                       <dt>{label}</dt>
                       <dd>
-                        <Button
-                          variant="link"
-                          size="sm"
-                          className="h-auto px-0 text-left wrap-anywhere whitespace-normal"
-                          onClick={() => {
-                            setSelected(null);
-                            inspect(value);
-                          }}
-                        >
-                          {value}
-                        </Button>
+                        {inspect ? (
+                          <Button
+                            variant="link"
+                            size="sm"
+                            className="h-auto px-0 text-left wrap-anywhere whitespace-normal"
+                            onClick={() => {
+                              setSelected(null);
+                              inspect(value);
+                            }}
+                          >
+                            {value}
+                          </Button>
+                        ) : (
+                          <span className="wrap-anywhere select-all">
+                            {value}
+                          </span>
+                        )}
                       </dd>
                     </Fragment>
                   ) : null,

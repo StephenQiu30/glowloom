@@ -6,9 +6,7 @@ import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { ListPagination } from "@/components/layout/list-pagination";
-import { PAGE_SIZE_OPTIONS } from "@/lib/pagination";
-import { DataTable } from "@/components/layout/data-table";
-import { useListPage } from "@/components/layout/use-list-page";
+import { ReportTable } from "@/components/insights/report-table";
 import {
   Sheet,
   SheetContent,
@@ -32,17 +30,12 @@ import {
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
-import { ListSearch } from "@/components/layout/list-filters";
-import { FunnelX } from "lucide-react";
-import { IconAction } from "@/components/ui/icon-action";
 import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  ChoiceFilter,
+  QueryBar,
+  TextFilter,
+} from "@/components/governance/query-controls";
+import { useReportChange } from "./report-filters";
 import { Panel } from "@/components/insights/shared";
 
 const ReportBars = dynamic(() =>
@@ -105,38 +98,6 @@ const percentage = (value?: number, base?: number) =>
 function change(a: number, b: number) {
   const n = a - b;
   return (n > 0 ? "+" : "") + fmt(n);
-}
-export function ReportTable({
-  heads,
-  rows,
-  empty = "所选范围内暂无记录",
-  paginated = false,
-}: {
-  heads: string[];
-  rows: ReactNode[][];
-  empty?: string;
-  paginated?: boolean;
-}) {
-  const label = heads.join("、");
-  const data = rows.map((cells, id) => ({ id, cells }));
-  const page = useListPage(data);
-  return (
-    <div className="grid min-w-0 gap-3 [&_a]:wrap-anywhere [&_code]:wrap-anywhere">
-      <DataTable<(typeof data)[number]>
-        label={label}
-        data={paginated ? data : page.rows}
-        emptyTitle={empty}
-        columns={heads.map((head, index) => ({
-          id: String(index),
-          header: head,
-          cell: ({ row }) => row.original.cells[index],
-        }))}
-      />
-      {!paginated && rows.length > PAGE_SIZE_OPTIONS[0] && (
-        <ListPagination label={label + "分页"} {...page.pagination} />
-      )}
-    </div>
-  );
 }
 export function Overview({ r, href }: { r: Report; href: Href }) {
   const metrics: Record<string, API.DataCenterPair> = r.metrics ?? {};
@@ -272,6 +233,85 @@ const percentValue = (value?: number, base?: number) => {
   return ratio == null ? null : Number(ratio.toFixed(1));
 };
 
+function MetricFilter({
+  r,
+  href,
+  label,
+}: {
+  r: Report;
+  href: Href;
+  label: string;
+}) {
+  const change = useReportChange(href);
+  const sort = useSearchParams().get("sort");
+  return (
+    <ChoiceFilter
+      label={label}
+      compact
+      value={r.criteria?.metric || "failure"}
+      options={[
+        "failure",
+        "tasks",
+        "creators",
+        "outputs",
+        "productive",
+        "delivered",
+        "adopted",
+      ].map((key) => [key, labels[key]])}
+      onChange={(metric) =>
+        change({
+          metric,
+          ...(metric !== "failure" && sort === "rate" ? { sort: "delta" } : {}),
+        })
+      }
+    />
+  );
+}
+
+function WindowFilter({
+  r,
+  href,
+  delivery = false,
+}: {
+  r: Report;
+  href: Href;
+  delivery?: boolean;
+}) {
+  const change = useReportChange(href);
+  const days = String(r.criteria?.window ?? 7);
+  return (
+    <QueryBar label="观察范围">
+      {delivery && (
+        <ChoiceFilter
+          label="漏斗计数单位"
+          compact
+          value={r.criteria?.unit ?? "actor"}
+          options={[
+            ["actor", "按用户"],
+            ["project", "按项目"],
+          ]}
+          onChange={(unit) => change({ unit })}
+        />
+      )}
+      <TextFilter
+        label="观察窗（天）"
+        title={`观察 ${days} 天`}
+        type="number"
+        value={days}
+        onApply={(value) => change({ window: value })}
+        validate={(value) =>
+          value &&
+          (!Number.isInteger(Number(value)) ||
+            Number(value) < 1 ||
+            Number(value) > 30)
+            ? "请输入 1 到 30 之间的整数"
+            : undefined
+        }
+      />
+    </QueryBar>
+  );
+}
+
 export function Trend({
   r,
   href,
@@ -282,6 +322,7 @@ export function Trend({
   showDetails?: boolean;
 }) {
   const router = useRouter();
+  const changeCriteria = useReportChange(href);
   const metric = r.criteria?.metric || "failure";
   const isRate = metric === "failure";
   const points = (r.trend ?? []).map((x) => ({
@@ -332,6 +373,19 @@ export function Trend({
         />
       }
     >
+      <QueryBar label="趋势设置">
+        <ChoiceFilter
+          label="趋势粒度"
+          compact
+          value={r.criteria?.interval ?? "day"}
+          options={[
+            ["day", "按日"],
+            ["week", "按周"],
+          ]}
+          onChange={(interval) => changeCriteria({ interval })}
+        />
+        <MetricFilter r={r} href={href} label="趋势指标" />
+      </QueryBar>
       <TrendChart
         points={points}
         isRate={isRate}
@@ -352,6 +406,7 @@ export function Groups({
 }) {
   const router = useRouter();
   const isRate = (r.criteria?.metric || "failure") === "failure";
+  const changeCriteria = useReportChange(href);
   const savedOrder = useSearchParams().get("sort");
   const order =
     savedOrder === "count" || (savedOrder === "rate" && isRate)
@@ -406,6 +461,7 @@ export function Groups({
       hasDetails={groups.length > 0}
       details={
         <ReportTable
+          primary="本期"
           heads={[
             labels[r.criteria?.dimension ?? "model"] ?? "维度",
             "本期",
@@ -436,6 +492,36 @@ export function Groups({
         />
       }
     >
+      <QueryBar label="拆解设置">
+        <MetricFilter r={r} href={href} label="拆解指标" />
+        <ChoiceFilter
+          label="拆解维度"
+          compact
+          value={r.criteria?.dimension ?? "model"}
+          options={[
+            "model",
+            "organization",
+            "space_type",
+            "scope",
+            "project",
+            "actor",
+            "origin",
+            "modality",
+          ].map((key) => [key, labels[key]])}
+          onChange={(dimension) => changeCriteria({ dimension })}
+        />
+        <ChoiceFilter
+          label="拆解排序"
+          compact
+          value={order}
+          options={[
+            ["delta", "数量变化"],
+            ["count", "本期数量"],
+            ...(isRate ? [["rate", "本期失败率"] as const] : []),
+          ]}
+          onChange={(sort) => changeCriteria({ sort })}
+        />
+      </QueryBar>
       <ReportBars
         rows={chartRows}
         horizontal
@@ -465,6 +551,7 @@ export function Growth({ r, href }: { r: Report; href: Href }) {
       />
       {(r.cohorts ?? []).length > 0 && (
         <ReportTable
+          primary="留存率"
           heads={["首创周", "已成熟", "D7 回访", "留存率", "待成熟"]}
           rows={(r.cohorts ?? []).map((c) => [
             c.week,
@@ -511,6 +598,7 @@ export function Growth({ r, href }: { r: Report; href: Href }) {
 export function Funnel({ r, href }: { r: Report; href: Href }) {
   return (
     <Panel title="创作到交付">
+      <WindowFilter r={r} href={href} delivery />
       <ReportBars
         horizontal
         rows={(r.funnel ?? []).map((step, i) => ({
@@ -526,6 +614,7 @@ export function Funnel({ r, href }: { r: Report; href: Href }) {
       />
       {(r.funnel ?? []).length > 0 && (
         <ReportTable
+          primary="阶段转化"
           heads={[
             "阶段",
             "进入",
@@ -581,6 +670,7 @@ function exactCost(value: string | undefined, divisor = 1) {
 export function Adoption({ r, href }: { r: Report; href: Href }) {
   return (
     <Panel title="成功产物采用率">
+      <WindowFilter r={r} href={href} />
       <ReportBars
         rows={[
           {
@@ -598,6 +688,7 @@ export function Adoption({ r, href }: { r: Report; href: Href }) {
       {((r.adoption?.eligible ?? 0) > 0 ||
         (r.prior_adoption?.eligible ?? 0) > 0) && (
         <ReportTable
+          primary="采用率"
           heads={["周期", "已走完观察窗", "已采用", "采用率", "仍在观察"]}
           rows={[
             [r.adoption, "current"],
@@ -688,6 +779,7 @@ export function Performance({ r, href }: { r: Report; href: Href }) {
       hasDetails={models.length > 0}
       details={
         <ReportTable
+          primary="本期 P95"
           heads={[
             "模型",
             "受理任务",
@@ -740,6 +832,7 @@ export function Finance({ r }: { r: Report; href?: Href }) {
     <>
       <Panel title="单位成功产出采购成本">
         <ReportTable
+          primary="每个成功产物"
           heads={[
             "原币",
             "已核对采购",
@@ -773,7 +866,19 @@ export function Receipts({ r, href }: { r: Report; href: Href }) {
       href({ record: row ? row.kind + "/" + row.key : undefined }),
       { scroll: false },
     );
-  const [lookup, setLookup] = useState(r.criteria?.lookup ?? "");
+  const lookup = r.criteria?.lookup ?? "";
+  const search = (value: string) =>
+    router.push(
+      href({
+        lookup: value,
+        drill: 1,
+        page: 0,
+        day: undefined,
+        group: undefined,
+        record: undefined,
+      }),
+      { scroll: false },
+    );
   const [kindFilter, setKindFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const allRows = r.rows ?? [];
@@ -847,91 +952,55 @@ export function Receipts({ r, href }: { r: Report; href: Href }) {
       <PageActionToolbar
         local
         filters={
-          <>
-            <form
-              className="flex min-w-0 flex-wrap items-center gap-2"
-              action={href({})}
-              onSubmit={(e) => {
-                e.preventDefault();
-                router.push(
-                  href({
-                    lookup: lookup.trim(),
-                    drill: 1,
-                    page: 0,
-                    day: undefined,
-                    group: undefined,
-                    record: undefined,
-                  }),
-                );
-              }}
-            >
-              <ListSearch
-                aria-label="查找业务编号"
-                className="w-56 max-w-full"
-                value={lookup}
-                onChange={(e) => setLookup(e.target.value)}
-                placeholder="任务、项目或凭据编号"
-              />
-              <Button type="submit" variant="outline">
-                查找
-              </Button>
-            </form>
+          <QueryBar
+            label="凭据筛选"
+            search={{
+              label: "查找业务编号",
+              placeholder: "任务、项目或凭据编号",
+              value: lookup,
+              onApply: search,
+            }}
+            onReset={
+              lookup || kindFilter !== "all" || statusFilter !== "all"
+                ? () => {
+                    setKindFilter("all");
+                    setStatusFilter("all");
+                    if (lookup) search("");
+                  }
+                : undefined
+            }
+          >
             {kindLabels.size > 0 && (
-              <Select value={kindFilter} onValueChange={setKindFilter}>
-                <SelectTrigger
-                  aria-label="按凭据对象筛选"
-                  className="max-w-full min-w-28"
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    <SelectItem value="all">全部对象</SelectItem>
-                    {Array.from(kindLabels, ([kind, label]) => (
-                      <SelectItem key={kind} value={kind}>
-                        {label}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
+              <ChoiceFilter
+                label="按凭据对象筛选"
+                title="对象"
+                defaultValue="all"
+                compact
+                value={kindFilter}
+                onChange={setKindFilter}
+                options={[["all", "全部对象"], ...kindLabels]}
+              />
             )}
             {receiptStatuses.length > 0 && (
-              <Select value={statusFilter} onValueChange={setStatusFilter}>
-                <SelectTrigger
-                  aria-label="按凭据状态筛选"
-                  className="max-w-full min-w-28"
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    <SelectItem value="all">全部状态</SelectItem>
-                    {receiptStatuses.map((item) => (
-                      <SelectItem key={item} value={item}>
-                        {item}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-            )}
-            {(kindFilter !== "all" || statusFilter !== "all") && (
-              <IconAction
-                variant="outline"
-                icon={FunnelX}
-                label="重置筛选"
-                onClick={() => {
-                  setKindFilter("all");
-                  setStatusFilter("all");
-                }}
+              <ChoiceFilter
+                label="按凭据状态筛选"
+                title="状态"
+                defaultValue="all"
+                compact
+                value={statusFilter}
+                onChange={setStatusFilter}
+                options={[
+                  ["all", "全部状态"],
+                  ...receiptStatuses.map((item) => [item, item] as const),
+                ]}
               />
             )}
-          </>
+          </QueryBar>
         }
       />
 
       <ReportTable
+        primary="状态"
         paginated
         heads={["时间", "对象", "业务编号", "状态", "详细"]}
         rows={filteredRows.map((x) => [

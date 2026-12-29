@@ -52,7 +52,7 @@ import {
 import { AnnouncementDetail, GlobalAnnouncement } from "./global-announcement";
 import { TimedAnnouncementDialog } from "./timed-announcement";
 import { useNotificationCenter } from "./notification-center";
-import { beijingDateTime, beijingInstant } from "./notification-time";
+import { beijingDateTime, beijingInstant } from "@/lib/beijing-time";
 
 type Draft = Required<API.AnnouncementContent>;
 function initialDraft(): Draft {

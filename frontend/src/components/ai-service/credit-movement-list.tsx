@@ -1,29 +1,26 @@
 "use client";
 
-import { PageActionToolbar } from "@/components/layout/page-toolbar";
+import { ChoiceFilter } from "@/components/governance/query-controls";
 import { DataTable } from "@/components/layout/data-table";
 
 import { useState } from "react";
+import { ReceiptText } from "lucide-react";
+import { useIsMobile } from "@/hooks/use-mobile";
 import useSWR from "swr";
 import {
   listAdminCreditAccountMovements,
   listAdminCreditMovements,
 } from "@/api/aiGateway";
 import {
-  Collapsible,
-  CollapsibleTrigger,
-  CollapsibleContent,
-} from "@/components/ui/collapsible";
+  Popover,
+  PopoverTrigger,
+  PopoverContent,
+} from "@/components/ui/popover";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@/components/ui/native-select";
-import { Loading, Panel, ReadState } from "@/components/insights/shared";
+import { Panel, ReadState } from "@/components/insights/shared";
 import { ListPagination } from "@/components/layout/list-pagination";
 import { useCursorPage } from "@/components/layout/use-cursor-page";
-import { ContentState } from "@/components/layout/content-state";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { RequestError, getSessionGeneration } from "@/lib/request";
 
@@ -63,6 +60,7 @@ export function CreditMovementList({
   | { personalAccount: true; scopeID: string }
   | { personalAccount?: false; scopeID?: string }
 )) {
+  const mobile = useIsMobile();
   const { cursor, current, changePage, reset } = useCursorPage();
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const { data, error, mutate } = useSWR(
@@ -91,25 +89,22 @@ export function CreditMovementList({
         : listAdminCreditMovements({ ...query, scope_id: scopeID });
     },
   );
-  return (
-    <Panel title="积分流水">
-      <PageActionToolbar
-        local
-        filters={
-          <NativeSelect
-            aria-label="筛选积分阶段"
-            value={kind}
-            onChange={(e) => setKind(e.target.value)}
-          >
-            <NativeSelectOption value="">全部阶段</NativeSelectOption>
-            {Object.entries(stages).map(([key, label]) => (
-              <NativeSelectOption key={key} value={key}>
-                {label}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        }
-      />
+  const stageFilter = (
+    <ChoiceFilter
+      label="筛选积分阶段"
+      title={mobile ? "阶段" : "流转阶段"}
+      compact
+      value={kind}
+      onChange={(value) => {
+        reset();
+        setKind(value);
+      }}
+      options={[["", "全部阶段"], ...Object.entries(stages)]}
+    />
+  );
+  const content = (
+    <div className="grid min-w-0 gap-3">
+      {error ? stageFilter : null}
       {error ? (
         <ReadState
           error={
@@ -119,22 +114,32 @@ export function CreditMovementList({
           }
           retry={() => void mutate()}
         />
-      ) : !data ? (
-        <Loading />
-      ) : data.items.length === 0 ? (
-        <ContentState title="所选时段暂无匹配流水" className="min-h-32" />
       ) : (
         <DataTable
           label="积分流水"
-          data={data.items}
+          columnVisibility={{ recipient: !mobile }}
+          loading={!data}
+          data={data?.items ?? []}
+          wrapCells
+          emptyTitle="所选时段暂无匹配流水"
           getRowId={(row) => String((row.lot_id ? "lot" : "gateway") + row.id)}
           columns={[
             {
               id: "time",
               header: "北京时间",
-              meta: { cellClassName: "whitespace-nowrap" },
-              cell: ({ row: { original: row } }) =>
-                dateFormat.format(new Date(row.created_at)),
+              meta: { cellClassName: "tabular-nums wrap-normal" },
+              cell: ({ row: { original: row } }) => (
+                <>
+                  <time dateTime={row.created_at}>
+                    {dateFormat.format(new Date(row.created_at))}
+                  </time>
+                  {mobile && !personalAccount && (
+                    <div className="text-xs wrap-anywhere text-muted-foreground">
+                      {row.recipient}
+                    </div>
+                  )}
+                </>
+              ),
             },
             {
               id: "recipient",
@@ -144,9 +149,13 @@ export function CreditMovementList({
             {
               id: "stage",
               header: "流转阶段",
+              meta: { headerControl: stageFilter },
               cell: ({ row: { original: row } }) => (
                 <>
-                  <Badge variant="secondary">
+                  <Badge
+                    variant="secondary"
+                    className="max-md:whitespace-normal"
+                  >
                     {stages[row.kind as keyof typeof stages] ?? row.kind}
                   </Badge>
                 </>
@@ -156,46 +165,60 @@ export function CreditMovementList({
               id: "amount",
               header: "积分",
               meta: {
-                headClassName: "text-right",
-                cellClassName: "tabular-nums",
+                align: "right",
+                cellClassName: "tabular-nums whitespace-nowrap",
               },
               cell: ({ row: { original: row } }) => row.amount,
             },
             {
               id: "evidence",
-              header: "原始凭据",
+              header: mobile ? "凭据" : "原始凭据",
+              meta: { align: "right" },
               cell: ({ row: { original: row } }) => (
-                <>
-                  <Collapsible>
-                    <CollapsibleTrigger asChild>
-                      <Button size="sm" variant="link">
-                        {row.order_id
-                          ? "发放单"
-                          : row.request_id
-                            ? "任务"
-                            : row.lot_id
-                              ? "购买批次"
-                              : "入账记录"}
-                      </Button>
-                    </CollapsibleTrigger>
-                    <CollapsibleContent>
-                      <dl className="grid gap-1 py-2 text-xs">
-                        <dt>流水号</dt>
-                        <dd>{row.id}</dd>
-                        {(row.order_id || row.request_id || row.lot_id) && (
-                          <>
-                            <dt>关联编号</dt>
-                            <dd>
-                              {row.order_id ?? row.request_id ?? row.lot_id}
-                            </dd>
-                          </>
-                        )}
-                        <dt>空间编号</dt>
-                        <dd>{row.scope_id}</dd>
-                      </dl>
-                    </CollapsibleContent>
-                  </Collapsible>
-                </>
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <Button
+                      size={mobile ? "icon" : "sm"}
+                      variant="ghost"
+                      aria-label={mobile ? `查看原始凭据 ${row.id}` : undefined}
+                    >
+                      {mobile ? (
+                        <ReceiptText />
+                      ) : row.order_id ? (
+                        "发放单"
+                      ) : row.request_id ? (
+                        "任务"
+                      ) : row.lot_id ? (
+                        "购买批次"
+                      ) : (
+                        "入账记录"
+                      )}
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent
+                    align="end"
+                    aria-label="原始凭据"
+                    collisionPadding={8}
+                    className="max-w-[calc(100vw-2rem)]"
+                  >
+                    <dl className="grid gap-1 text-xs wrap-anywhere">
+                      <dt>受款空间</dt>
+                      <dd>{row.recipient}</dd>
+                      <dt>流水号</dt>
+                      <dd>{row.id}</dd>
+                      {(row.order_id || row.request_id || row.lot_id) && (
+                        <>
+                          <dt>关联编号</dt>
+                          <dd>
+                            {row.order_id ?? row.request_id ?? row.lot_id}
+                          </dd>
+                        </>
+                      )}
+                      <dt>空间编号</dt>
+                      <dd>{row.scope_id}</dd>
+                    </dl>
+                  </PopoverContent>
+                </Popover>
               ),
             },
           ]}
@@ -216,6 +239,7 @@ export function CreditMovementList({
           }}
         />
       )}
-    </Panel>
+    </div>
   );
+  return personalAccount ? content : <Panel title="积分流水">{content}</Panel>;
 }

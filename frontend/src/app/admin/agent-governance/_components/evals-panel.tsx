@@ -15,7 +15,12 @@ import {
   runEvalSuite,
 } from "@/api/agentGovernance";
 import { toast } from "@/components/feedback/notification";
-import { AdminHeading } from "@/components/governance/admin-layout";
+import { ChoiceFilter, QueryBar } from "@/components/governance/query-controls";
+import { ButtonGroup } from "@/components/ui/button-group";
+import { ActionMenu } from "@/components/governance/action-menu";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { IconAction } from "@/components/ui/icon-action";
+import { Plus, Pencil, Trash2 } from "lucide-react";
 import {
   type ConfirmAction,
   Confirmation,
@@ -30,13 +35,9 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@/components/ui/native-select";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { readErrorMessage } from "@/lib/read-error";
-import { QueryState } from "./common";
+import { GovernanceToolbar, QueryState } from "./common";
 import { CaptureForm, CaseForm, DatasetForm } from "./eval-dataset-forms";
 import { Results, EvalDetails } from "./eval-results";
 import { SuiteForm } from "./eval-suite-form";
@@ -124,46 +125,56 @@ export function EvalsPanel() {
     return <QueryState error={catalog.error} retry={catalog.mutate} />;
   return (
     <>
-      <AdminHeading title="动态 Evals" hideTitle>
-        <Button onClick={() => setEditor({ kind: "数据集" })}>
-          新建数据集
-        </Button>
-      </AdminHeading>
+      <GovernanceToolbar
+        filters={
+          dataset && (
+            <QueryBar label="评测范围">
+              <ChoiceFilter
+                label="评测数据集"
+                compact
+                value={dataset.id}
+                onChange={(id) => {
+                  selectDataset(id);
+                  selectSuite("");
+                }}
+                options={datasets.map((d) => [
+                  d.id,
+                  d.name + (d.active ? "" : "（已停用）"),
+                ])}
+              />
+            </QueryBar>
+          )
+        }
+      >
+        {dataset && (
+          <ActionMenu label="数据集操作">
+            <DropdownMenuItem
+              onSelect={() => setEditor({ kind: "数据集", dataset })}
+            >
+              <Pencil />
+              编辑数据集
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={() => remove("数据集", dataset.id, dataset.name)}
+            >
+              <Trash2 />
+              删除数据集
+            </DropdownMenuItem>
+          </ActionMenu>
+        )}
+        <IconAction
+          variant="outline"
+          label="新建数据集"
+          icon={Plus}
+          onClick={() => setEditor({ kind: "数据集" })}
+        />
+      </GovernanceToolbar>
       {dataset ? (
         <>
-          <div className="flex flex-wrap items-center gap-2">
-            <NativeSelect
-              aria-label="评测数据集"
-              value={dataset.id}
-              onChange={(e) => {
-                selectDataset(e.target.value);
-                selectSuite("");
-              }}
-            >
-              {datasets.map((d) => (
-                <NativeSelectOption key={d.id} value={d.id}>
-                  {d.name}
-                  {d.active ? "" : "（已停用）"}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-            <Button
-              variant="outline"
-              onClick={() => setEditor({ kind: "数据集", dataset })}
-            >
-              编辑数据集
-            </Button>
-            <Button
-              variant="ghost"
-              onClick={() => remove("数据集", dataset.id, dataset.name)}
-            >
-              删除数据集
-            </Button>
-          </div>
           <Panel
             title="评测用例"
             actions={
-              <div className="flex flex-wrap gap-2">
+              <ButtonGroup aria-label="用例操作">
                 <Button
                   variant="outline"
                   size="sm"
@@ -179,7 +190,7 @@ export function EvalsPanel() {
                 >
                   新建用例
                 </Button>
-              </div>
+              </ButtonGroup>
             }
           >
             {samples.error || !samples.data ? (
@@ -235,32 +246,30 @@ export function EvalsPanel() {
           >
             {suite ? (
               <div className="flex flex-wrap items-center gap-2">
-                <NativeSelect
-                  aria-label="评测套件"
+                <ChoiceFilter
+                  label="评测套件"
+                  compact
                   value={suite.id}
-                  onChange={(e) => selectSuite(e.target.value)}
-                >
-                  {filtered.map((item) => (
-                    <NativeSelectOption key={item.id} value={item.id}>
-                      {item.name}
-                      {item.active ? "" : "（已停用）"}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setEditor({ kind: "套件", suite })}
-                >
-                  编辑套件
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => remove("套件", suite.id, suite.name)}
-                >
-                  删除套件
-                </Button>
+                  onChange={selectSuite}
+                  options={filtered.map((item) => [
+                    item.id,
+                    item.name + (item.active ? "" : "（已停用）"),
+                  ])}
+                />
+                <ButtonGroup aria-label="套件操作">
+                  <IconAction
+                    variant="outline"
+                    label="编辑套件"
+                    icon={Pencil}
+                    onClick={() => setEditor({ kind: "套件", suite })}
+                  />
+                  <IconAction
+                    variant="outline"
+                    label="删除套件"
+                    icon={Trash2}
+                    onClick={() => remove("套件", suite.id, suite.name)}
+                  />
+                </ButtonGroup>
                 <Button
                   size="sm"
                   className="ml-auto"

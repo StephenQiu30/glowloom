@@ -3,10 +3,7 @@
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { cn } from "cn";
 import { useRef, useState, type ReactNode, type SetStateAction } from "react";
-import {
-  TableFilters,
-  type FilterField,
-} from "@/components/governance/table-filters";
+import { QueryBar, ChoiceFilter } from "@/components/governance/query-controls";
 import { SelectionBar } from "@/components/governance/admin-layout";
 import { RequestError } from "@/lib/request";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
@@ -73,16 +70,6 @@ export function AiServiceTable<Row extends AiServiceTableRow>({
   const statuses = [
     ...new Set(rows.flatMap((row) => (row.status ? [row.status] : []))),
   ];
-  const fields: FilterField[] = [{ key: "keyword", label: "关键词" }];
-  if (statuses.length)
-    fields.push({
-      key: "status",
-      label: "状态",
-      options: [
-        ["", "全部状态"],
-        ...statuses.map((status) => [status, status] as const),
-      ],
-    });
   const keyword = filter.keyword?.toLowerCase();
   const matching = rows.filter(
     (row) =>
@@ -193,20 +180,45 @@ export function AiServiceTable<Row extends AiServiceTableRow>({
       </SelectionBar>
     ) : null;
 
+  function apply(next: Record<string, string>) {
+    setFilter(
+      Object.fromEntries(Object.entries(next).filter(([, value]) => value)),
+    );
+    resetPage();
+    setSelectedIds(new Set());
+  }
+  const statusFilter =
+    externalFilterKey === undefined &&
+    (statuses.length > 0 || filter.status) ? (
+      <ChoiceFilter
+        label="状态"
+        compact
+        value={filter.status}
+        options={[
+          ["", "全部状态"],
+          ...statuses.map((status) => [status, status] as const),
+        ]}
+        onChange={(status) => apply({ ...filter, status })}
+      />
+    ) : null;
+  const statusInHeader = !renderResults && columns.includes("状态");
   return (
     <ItemGroup role="group" className="min-w-0 gap-3">
       <PageActionToolbar
         label={`${label}工具栏`}
         filters={
           externalFilterKey === undefined ? (
-            <TableFilters
-              fields={fields}
-              onApply={(next) => {
-                setFilter(next);
-                resetPage();
-                setSelectedIds(new Set());
+            <QueryBar
+              label={label + "筛选"}
+              search={{
+                label: "关键词",
+                value: filter.keyword,
+                onApply: (keyword) => apply({ ...filter, keyword }),
               }}
-            />
+              onReset={Object.keys(filter).length ? () => apply({}) : undefined}
+            >
+              {!statusInHeader && statusFilter}
+            </QueryBar>
           ) : filters ? (
             filters
           ) : null
@@ -231,6 +243,10 @@ export function AiServiceTable<Row extends AiServiceTableRow>({
           emptyTitle={Object.keys(filter).length ? "没有符合条件的记录" : empty}
           columns={columns.map((title, index) => ({
             id: title,
+            meta: {
+              headerControl: title === "状态" ? statusFilter : undefined,
+              cellClassName: title === "状态" ? "whitespace-nowrap" : undefined,
+            },
             header: () =>
               title === "操作" ? (
                 <ItemContent className="items-end">{title}</ItemContent>
@@ -250,7 +266,13 @@ export function AiServiceTable<Row extends AiServiceTableRow>({
                   )}
                 </ButtonGroup>
               ) : (
-                <ItemContent className="wrap-anywhere whitespace-normal max-md:w-max max-md:max-w-64">
+                <ItemContent
+                  className={
+                    title === "状态"
+                      ? undefined
+                      : "wrap-anywhere whitespace-normal"
+                  }
+                >
                   {row.original.cells[index]}
                 </ItemContent>
               ),

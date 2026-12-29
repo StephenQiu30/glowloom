@@ -1,13 +1,13 @@
 "use client";
 
-import { ListSearch } from "@/components/layout/list-filters";
+import { ArrowDown } from "lucide-react";
+import { useCompactTable } from "@/components/governance/use-compact-table";
+import { ChoiceFilter } from "@/components/governance/query-controls";
+import { ReportTable } from "@/components/insights/report-table";
+import { RecordPopover } from "@/components/insights/record-popover";
 import Link from "next/link";
 import { logHref } from "./log-href";
 import { Button } from "@/components/ui/button";
-import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@/components/ui/native-select";
 import {
   Table,
   TableBody,
@@ -116,70 +116,67 @@ function Events({
   const model = section === "models";
   const page = section === "pages";
   const subject = credit || model ? "model" : page ? "screen" : "endpoint";
+  const result = credit
+    ? "消耗积分"
+    : page
+      ? "事件"
+      : model
+        ? "状态"
+        : "状态码";
   return (
-    <Table aria-label={sections[section] + "明细"}>
-      <TableHeader>
-        <TableRow>
-          <TableHead>发生时间</TableHead>
-          {!q.actor && <TableHead>用户</TableHead>}
-          {!q[subject] && <TableHead>{groups[subject]}</TableHead>}
-          <TableHead>
-            {credit ? "消耗积分" : page ? "事件" : model ? "状态" : "状态码"}
-          </TableHead>
-          {model && <TableHead>尝试次数</TableHead>}
-          {!credit && <TableHead>{page ? "测量值" : "耗时"}</TableHead>}
-          {!page && <TableHead>请求编号</TableHead>}
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {rows.map((e) => (
-          <TableRow key={e.kind + ":" + e.id}>
-            <TableCell>{dateTime(e.at)}</TableCell>
-            {!q.actor && (
-              <TableCell>
-                {e.actor ? (
-                  <Link
-                    title={e.actor}
-                    href={urlFor(section, { ...q, actor: e.actor, page: 0 })}
-                  >
-                    {e.actor.slice(0, 8)}
-                  </Link>
-                ) : (
-                  "未归属"
-                )}
-              </TableCell>
-            )}
-            {!q[subject] && (
-              <TableCell className="max-w-96 wrap-anywhere whitespace-normal">
-                {page
-                  ? groupLabel("screen", e.screen ?? "unattributed")
-                  : e[subject] || "—"}
-              </TableCell>
-            )}
-            <TableCell>
-              {credit
-                ? valueText("spent", e.spent ?? "0")
-                : page
-                  ? (kinds[e.kind!] ?? e.kind)
-                  : model
-                    ? (states[e.state ?? ""] ?? e.state)
-                    : e.status}
-            </TableCell>
-            {model && <TableCell>{e.attempts ?? 0}</TableCell>}
-            {!credit && (
-              <TableCell>
-                {valueText(e.kind === "cls" ? "cls" : "p95", e.elapsed)}
-              </TableCell>
-            )}
-            {!page && (
-              <TableCell>
-                <Evidence e={e} report={report} q={q} />
-              </TableCell>
-            )}
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
+    <ReportTable
+      label={sections[section] + "明细"}
+      primary={result}
+      paginated
+      heads={[
+        "发生时间",
+        ...(!q.actor ? ["用户"] : []),
+        ...(!q[subject] ? [groups[subject]] : []),
+        result,
+        ...(model ? ["尝试次数"] : []),
+        ...(!credit ? [page ? "测量值" : "耗时"] : []),
+        ...(!page ? ["请求编号"] : []),
+      ]}
+      rows={rows.map((e) => [
+        dateTime(e.at),
+        ...(!q.actor
+          ? [
+              e.actor ? (
+                <Link
+                  key="actor"
+                  title={e.actor}
+                  href={urlFor(section, { ...q, actor: e.actor, page: 0 })}
+                >
+                  {e.actor.slice(0, 8)}
+                </Link>
+              ) : (
+                "未归属"
+              ),
+            ]
+          : []),
+        ...(!q[subject]
+          ? [
+              page
+                ? groupLabel("screen", e.screen ?? "unattributed")
+                : e[subject] || "—",
+            ]
+          : []),
+        credit
+          ? valueText("spent", e.spent ?? "0")
+          : page
+            ? (kinds[e.kind!] ?? e.kind)
+            : model
+              ? (states[e.state ?? ""] ?? e.state)
+              : e.status,
+        ...(model ? [e.attempts ?? 0] : []),
+        ...(!credit
+          ? [valueText(e.kind === "cls" ? "cls" : "p95", e.elapsed)]
+          : []),
+        ...(!page
+          ? [<Evidence key="request" e={e} report={report} q={q} />]
+          : []),
+      ])}
+    />
   );
 }
 
@@ -218,6 +215,7 @@ function drill(section: Section, q: Filters, key: string) {
 }
 
 export function MonitoringTable({ section, q, report, change }: Props) {
+  const { ref, compact } = useCompactTable(680);
   const by = q.group as Group;
   const events = by === "events";
   const spec = fields[section];
@@ -245,99 +243,94 @@ export function MonitoringTable({ section, q, report, change }: Props) {
       "p95",
     ].includes(x),
   );
-  const sort = sortable.includes(q.sort as MetricKey) ? q.sort : sortable[0];
+  const sort = sortable.find((key) => key === q.sort) ?? sortable[0];
+  const visible = compact ? [sort ?? columns[0]] : columns;
+  function measure(row: API.UsageMetrics, key: MetricKey) {
+    return report.first_sample || !["views", "requests"].includes(key)
+      ? row[key]
+      : undefined;
+  }
+  function metricCell(row: API.UsageMetrics, key: MetricKey, exact = false) {
+    const value = measure(row, key);
+    const text = exact ? valueText(key, value) : compactMetric(key, value);
+    const target =
+      by === "actor" && section === "users" ? userTargets[key] : undefined;
+    return target && row.key && value != null ? (
+      <Link
+        className="inline-flex items-center justify-end"
+        aria-label={`${row.name || row.key} · ${sections[target]} · ${text}`}
+        href={urlFor(target, { ...carry(q, target), actor: row.key })}
+      >
+        {text}
+      </Link>
+    ) : (
+      text
+    );
+  }
   return (
     <section
+      ref={ref}
       aria-label={sections[section] + "数据"}
       className="grid min-w-0 gap-3"
     >
-      <div className="flex flex-wrap items-center gap-2">
-        {spec.by.length > 1 && section !== "performance" && (
-          <NativeSelect
-            aria-label="分析维度"
-            value={by}
-            onChange={(e) =>
-              change({
-                group: e.target.value,
-                search: undefined,
-                sort: undefined,
-              })
-            }
-          >
-            {spec.by.map((key) => (
-              <NativeSelectOption key={key} value={key}>
-                {groups[key]}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        )}
-        {!events && (
-          <>
-            <form
-              className="flex min-w-0 flex-auto items-center gap-2"
-              key={by + q.search}
-              onSubmit={(e) => {
-                e.preventDefault();
-                change({
-                  search:
-                    String(
-                      new FormData(e.currentTarget).get("search") ?? "",
-                    ).trim() || undefined,
-                });
-              }}
-            >
-              <ListSearch
-                className="max-w-64"
-                aria-label={"搜索" + groups[by]}
-                name="search"
-                defaultValue={q.search}
-                maxLength={160}
-                placeholder={
-                  by === "actor" ? "搜索用户昵称或 ID" : "搜索" + groups[by]
-                }
-              />
-              <Button variant="outline">查询</Button>
-            </form>
-            {sortable.length > 1 && (
-              <NativeSelect
-                aria-label="排序依据"
-                value={sort}
-                onChange={(e) => change({ sort: e.target.value })}
-              >
-                {sortable.map((k) => (
-                  <NativeSelectOption key={k} value={k}>
-                    {metrics[k]} ↓
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
-            )}
-          </>
-        )}
-      </div>
       {(events ? !eventRows.length : !rows.length) ? (
         <ContentState title={q.search ? "没有匹配项" : "所选范围暂无记录"} />
       ) : events ? (
         <Events report={report} rows={eventRows} section={section} q={q} />
       ) : (
-        <Table>
+        <Table aria-label={sections[section] + "统计"}>
           <TableHeader>
             <TableRow>
               <TableHead>{groups[by]}</TableHead>
-              {columns.map((k) => (
-                <TableHead key={k} className="text-right">
-                  {metrics[k]}
+              {visible.map((k) => (
+                <TableHead
+                  key={k}
+                  className="text-right"
+                  aria-sort={sort === k ? "descending" : undefined}
+                >
+                  {compact && sortable.length > 1 ? (
+                    <ChoiceFilter
+                      label="按指标降序"
+                      compact
+                      title={metrics[k]}
+                      value={k}
+                      options={sortable.map((key) => [key, metrics[key]])}
+                      onChange={(sort) => change({ sort })}
+                    />
+                  ) : sortable.length > 1 && sortable.includes(k) ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      aria-label={metrics[k] + "降序"}
+                      onClick={() => {
+                        if (k !== sort) change({ sort: k });
+                      }}
+                    >
+                      {metrics[k]}
+                      {k === sort && <ArrowDown data-icon="inline-end" />}
+                    </Button>
+                  ) : (
+                    metrics[k]
+                  )}
                 </TableHead>
               ))}
+              {compact && (
+                <TableHead className="w-12 text-right">详情</TableHead>
+              )}
             </TableRow>
           </TableHeader>
           <TableBody>
             {rows.map((row) => (
               <TableRow key={row.key ?? "missing"}>
-                <TableCell className="max-w-80 min-w-28 wrap-anywhere whitespace-normal">
+                <TableCell className="max-w-80 wrap-anywhere whitespace-normal md:min-w-28">
                   {row.key ? (
-                    <Link title={row.key} href={drill(section, q, row.key)}>
+                    <Link
+                      className="inline-flex flex-col items-start justify-center"
+                      title={row.key}
+                      href={drill(section, q, row.key)}
+                    >
                       {row.name || groupLabel(by, row.key)}
-                      {row.name && (
+                      {row.name && !compact && (
                         <span className="block text-xs text-muted-foreground">
                           {row.key.slice(0, 8)}
                         </span>
@@ -347,37 +340,36 @@ export function MonitoringTable({ section, q, report, change }: Props) {
                     "未归属"
                   )}
                 </TableCell>
-                {columns.map((k) => {
-                  const target =
-                    by === "actor" && row.key && section === "users"
-                      ? userTargets[k]
-                      : undefined;
-                  const measured =
-                    report.first_sample || !["views", "requests"].includes(k);
-                  const value = measured ? row[k] : undefined;
-                  const text = compactMetric(k, value);
-                  return (
-                    <TableCell
-                      key={k}
-                      className="text-right"
-                      title={valueText(k, value)}
-                    >
-                      {target && value != null ? (
-                        <Link
-                          aria-label={`${row.name || row.key} · ${sections[target]} · ${text}`}
-                          href={urlFor(target, {
-                            ...carry(q, target),
-                            actor: row.key,
-                          })}
-                        >
-                          {text}
-                        </Link>
-                      ) : (
-                        text
-                      )}
-                    </TableCell>
-                  );
-                })}
+                {visible.map((k) => (
+                  <TableCell
+                    key={k}
+                    className="text-right whitespace-normal tabular-nums"
+                    title={valueText(k, measure(row, k))}
+                  >
+                    {metricCell(row, k)}
+                  </TableCell>
+                ))}
+                {compact && (
+                  <TableCell className="text-right">
+                    <RecordPopover
+                      label={`查看 ${row.name || (row.key ? groupLabel(by, row.key) : "未归属")} 的指标`}
+                      fields={[
+                        [
+                          groups[by],
+                          row.name ||
+                            (row.key ? groupLabel(by, row.key) : "未归属"),
+                        ],
+                        ...(row.name && row.key
+                          ? [["编号", row.key] as const]
+                          : []),
+                        ...columns.map(
+                          (k) =>
+                            [metrics[k], metricCell(row, k, true)] as const,
+                        ),
+                      ]}
+                    />
+                  </TableCell>
+                )}
               </TableRow>
             ))}
           </TableBody>

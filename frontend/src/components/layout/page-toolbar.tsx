@@ -26,11 +26,10 @@ export type PageActionsRegistration = {
   owner: symbol;
   presentation: "adjacent" | "replace-base";
 };
-type HeaderList = "compact" | "inline";
 export const PageActionsContext = createContext<
   | {
       target: HTMLElement | null;
-      headerList?: HeaderList;
+      headerList?: boolean;
       filtersTarget?: HTMLElement | null;
       setPresentation?: Dispatch<
         SetStateAction<PageActionsRegistration | null>
@@ -77,7 +76,7 @@ export function PageToolsProvider({
   onBaseHiddenChange,
 }: {
   children: ReactNode;
-  headerList?: HeaderList;
+  headerList?: boolean;
   base?: (hidden: boolean) => ReactNode;
   onBaseHiddenChange?: (hidden: boolean) => void;
 }) {
@@ -110,7 +109,7 @@ export function PageToolsProvider({
   );
 }
 
-/** Navigation mounts in the shared header. Page filters & actions mount in the unified page bar. */
+/** Keep each control in a stable host while the header reflows. */
 export function PageToolbar({
   portal,
   children,
@@ -230,10 +229,7 @@ export function PageActionToolbar({
   return (
     <>
       {queryControls && (
-        <PageToolbar
-          portal
-          slot={headerList === "inline" ? "navigation" : "filters"}
-        >
+        <PageToolbar portal slot={headerList ? "navigation" : "filters"}>
           {queryControls}
         </PageToolbar>
       )}

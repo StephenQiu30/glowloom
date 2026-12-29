@@ -7,7 +7,6 @@ import { getAdminCreditFlow } from "@/api/aiGateway";
 import { CreditMovementList } from "./credit-movement-list";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Loading,
@@ -23,39 +22,19 @@ const Trend = dynamic(
     loading: () => <Skeleton className="h-56 w-full rounded-xl" />,
   },
 );
-const dateFormat = new Intl.DateTimeFormat("zh-CN", {
-  timeZone: "Asia/Shanghai",
-  month: "2-digit",
-  day: "2-digit",
-  hour: "2-digit",
-  minute: "2-digit",
-  hourCycle: "h23",
-});
-
 export function CreditFlow({
   actorID,
-  onError,
-  revision,
+  days,
   selectedScope: scope,
 }: {
   selectedScope?: API.CreditRecipient;
   actorID: string;
-  onError: (cause: unknown) => void;
-  revision: number;
+  days: number;
 }) {
-  const [days, setDays] = useState(30);
   const [kind, setKind] = useState("");
   const { data, error, mutate } = useSWR(
-    [
-      "credit-flow",
-      actorID,
-      getSessionGeneration(),
-      revision,
-      days,
-      scope?.scope_id,
-    ],
+    ["credit-flow", actorID, getSessionGeneration(), days, scope?.scope_id],
     () => getAdminCreditFlow({ days, scope_id: scope?.scope_id }),
-    { onError },
   );
   const total = (
     key: "promotional" | "frozen" | "other" | "spent" | "released",
@@ -65,20 +44,6 @@ export function CreditFlow({
       .toLocaleString("zh-CN");
   return (
     <section className="grid min-w-0 gap-5" aria-label="积分流转">
-      <ToggleGroup
-        aria-label="积分统计时段"
-        type="single"
-        value={String(days)}
-        onValueChange={(v) => {
-          if (v) setDays(Number(v));
-        }}
-      >
-        {[7, 30, 90].map((n) => (
-          <ToggleGroupItem key={n} value={String(n)}>
-            近 {n} 天
-          </ToggleGroupItem>
-        ))}
-      </ToggleGroup>
       {error ? (
         <ReadState
           error={
@@ -93,27 +58,21 @@ export function CreditFlow({
       ) : !data.finance ? (
         <Panel
           title="发放趋势"
-          description="当前权限可查看后台发放。余额、消费及购买明细需取得所选范围的财务权限。"
+          description="余额、消费和购买明细需要财务权限。"
         >
           <p className="mb-3 font-medium">
-            期间已发放 {total("promotional")} 积分
+            近 {days} 天已发放 {total("promotional")} 积分
           </p>
           <Trend days={data.days} view="promotional" />
         </Panel>
       ) : (
         <>
-          <p className="text-xs text-muted-foreground">
-            账本截至 {dateFormat.format(new Date(data.as_of))}（北京时间）
-          </p>
           <div className="insights-metrics">
             <Metric label="当前可用积分" value={data.available} />
             <Metric label="当前占用积分" value={data.held} />
             <Metric label="期间实际消耗" value={total("spent")!} />
           </div>
-          <Panel
-            title="积分流转趋势"
-            description="按北京时间统计。任务先占用额度，结算时扣除实际消耗，剩余额度释放回可用余额。"
-          >
+          <Panel title={`近 ${days} 天积分流转`}>
             <Trend days={data.days} />
             <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-5">
               {(
@@ -132,10 +91,7 @@ export function CreditFlow({
               ))}
             </dl>
           </Panel>
-          <Panel
-            title="充值与购买积分"
-            description="已入账数量来自权益账本的购买批次。"
-          >
+          <Panel title="充值与购买积分">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <strong className="text-lg tabular-nums">

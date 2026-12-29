@@ -2,7 +2,18 @@
 
 import { useRef, useState } from "react";
 import useSWR from "swr";
-import { ClipboardCheck, Coins, RefreshCw } from "lucide-react";
+import Link from "next/link";
+import { RecordPopover } from "@/components/insights/record-popover";
+import { ActionMenu } from "@/components/governance/action-menu";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { useIsMobile } from "@/hooks/use-mobile";
+import {
+  ChartColumn,
+  ClipboardCheck,
+  Coins,
+  RefreshCw,
+  Undo2,
+} from "lucide-react";
 import { HeaderNavigation } from "@/components/layout/header-navigation";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { ContentState } from "@/components/layout/content-state";
@@ -35,6 +46,7 @@ import {
   ReconciliationForm,
   type UnknownReconciliationRow,
 } from "./admin-forms";
+import { ButtonGroup } from "@/components/ui/button-group";
 import { AiServiceTable } from "./admin-table";
 import { AiServiceAction } from "./admin-action";
 import { mutationMessage } from "./mutation-message";
@@ -45,6 +57,7 @@ import { Loading, ReadState } from "@/components/insights/shared";
 const tabs = { accounts: "用户积分", orders: "赠送单", reconcile: "对账" };
 type Action = "fund" | "reconcile";
 export function CreditManagement({ actorID }: { actorID: string }) {
+  const mobile = useIsMobile();
   const [accessLost, setAccessLost] = useState(false);
   const [tab, setTab] = useState<keyof typeof tabs>("accounts");
   const [revision, refresh] = useState(0);
@@ -52,6 +65,7 @@ export function CreditManagement({ actorID }: { actorID: string }) {
   const [attempt, setAttempt] = useState("");
   const [busy, setBusy] = useState(false);
   const [discard, setDiscard] = useState(false);
+  const menuTrigger = useRef<HTMLButtonElement>(null);
   const focusFallback = useRef<HTMLHeadingElement>(null);
   const dirty = useRef(false),
     submitting = useRef(false),
@@ -135,23 +149,57 @@ export function CreditManagement({ actorID }: { actorID: string }) {
     if (ok) close();
     return ok;
   };
+  const showAnalysis = tab === "accounts" && !accessLost && !denied;
+  const analysisUrl = "/admin/analytics?view=credits";
   const billingActions = (
-    <>
+    <ButtonGroup aria-label="账务操作">
       <AiServiceAction
         label="刷新账务"
+        variant="outline"
         icon={RefreshCw}
         disabled={busy}
         onClick={refreshBilling}
       />
+      {!mobile && showAnalysis && (
+        <AiServiceAction
+          label="积分分析"
+          variant="outline"
+          icon={ChartColumn}
+          href={analysisUrl}
+        />
+      )}
       <CreditCorrection
+        menuTrigger={menuTrigger}
         key={actorID}
         disabled={busy || accessLost || denied}
         onDenied={checkAccess}
         onCorrected={refreshBilling}
-      />
+      >
+        {mobile && showAnalysis
+          ? (openReview) => (
+              <ActionMenu
+                triggerRef={menuTrigger}
+                label="更多账务操作"
+                disabled={busy}
+              >
+                <DropdownMenuItem asChild>
+                  <Link href={analysisUrl}>
+                    <ChartColumn />
+                    积分分析
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={openReview}>
+                  <Undo2 />
+                  更正扣费
+                </DropdownMenuItem>
+              </ActionMenu>
+            )
+          : undefined}
+      </CreditCorrection>
       {tab === "reconcile" ? (
         <AiServiceAction
           label="手动对账"
+          variant="outline"
           icon={ClipboardCheck}
           disabled={busy || accessLost || !!error || !data}
           onClick={() => open("reconcile")}
@@ -159,12 +207,13 @@ export function CreditManagement({ actorID }: { actorID: string }) {
       ) : (
         <AiServiceAction
           label="赠送积分"
+          variant="outline"
           icon={Coins}
           disabled={busy || accessLost}
           onClick={() => open("fund")}
         />
       )}
-    </>
+    </ButtonGroup>
   );
   return (
     <TooltipProvider>
@@ -223,15 +272,33 @@ export function CreditManagement({ actorID }: { actorID: string }) {
                 <AiServiceTable
                   label="待对账请求"
                   toolbarActions={billingActions}
-                  columns={["原请求", "原尝试", "状态", "操作"]}
+                  columns={
+                    mobile
+                      ? ["原请求 / 原尝试", "状态", "操作"]
+                      : ["原请求", "原尝试", "状态", "操作"]
+                  }
                   empty="暂无待对账请求"
                   rows={data.unknown.map((row) => ({
                     id: row.attempt_id,
                     label: row.request_id,
                     terms: [row.attempt_id],
                     cells: [
-                      row.request_id,
-                      row.attempt_id,
+                      ...(mobile
+                        ? [
+                            <div key="ids" className="flex items-center">
+                              <span className="text-xs">
+                                {row.request_id.slice(0, 8)}
+                              </span>
+                              <RecordPopover
+                                label={`查看请求 ${row.request_id.slice(0, 8)} 的编号`}
+                                fields={[
+                                  ["原请求", row.request_id],
+                                  ["原尝试", row.attempt_id],
+                                ]}
+                              />
+                            </div>,
+                          ]
+                        : [row.request_id, row.attempt_id]),
                       "待核对",
                       <AiServiceAction
                         key="review"

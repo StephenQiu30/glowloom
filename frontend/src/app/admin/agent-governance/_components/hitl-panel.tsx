@@ -10,17 +10,31 @@ import {
   upsertHitlPolicy,
 } from "@/api/agentGovernance";
 import { AdminHeading } from "@/components/governance/admin-layout";
-import { toast } from "@/components/feedback/notification";
+import { DataTable } from "@/components/layout/data-table";
+import {
+  ChoiceFilter,
+  QueryBar,
+  TextFilter,
+} from "@/components/governance/query-controls";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { Metric, Panel } from "@/components/insights/shared";
 import { isProjectID } from "@/components/projects/project";
-import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import {
   NativeSelect,
   NativeSelectOption,
 } from "@/components/ui/native-select";
 import { TableCell, TableRow } from "@/components/ui/table";
-import { date, pct, QueryState, SaveForm, TextField, value } from "./common";
+import {
+  date,
+  pct,
+  QueryState,
+  SaveForm,
+  TextField,
+  value,
+  GovernanceToolbar,
+  ProjectFilter,
+} from "./common";
 
 const states = {
   pending: "待回复",
@@ -182,6 +196,7 @@ function Policy({ projectId }: { projectId: string }) {
 }
 
 function Records({ projectId }: { projectId: string }) {
+  const mobile = useIsMobile();
   const [status, setStatus] = useState("");
   const options = projectId ? { projectId } : {};
   const { data, error, mutate } = useSWR(
@@ -200,6 +215,16 @@ function Records({ projectId }: { projectId: string }) {
     { refreshInterval: 15000 },
   );
   const m = data?.metrics;
+  const statusFilter = (
+    <ChoiceFilter
+      label="处理状态"
+      title="状态"
+      compact
+      value={status}
+      onChange={setStatus}
+      options={[["", "全部状态"], ...Object.entries(states)]}
+    />
+  );
   return (
     <>
       {m && !error && (
@@ -214,43 +239,79 @@ function Records({ projectId }: { projectId: string }) {
           <Metric label="退回率" value={pct(m.feedbackRate)} />
         </div>
       )}
-      <Panel
-        title="人工介入记录"
-        actions={
-          <NativeSelect
-            aria-label="处理状态"
-            value={status}
-            onChange={(e) => setStatus(e.target.value)}
-          >
-            <NativeSelectOption value="">全部状态</NativeSelectOption>
-            {Object.entries(states).map(([key, label]) => (
-              <NativeSelectOption value={key} key={key}>
-                {label}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        }
-      >
-        {error || !data ? (
+      <Panel title="人工介入记录" actions={error ? statusFilter : undefined}>
+        {error ? (
           <QueryState error={error} retry={mutate} />
-        ) : data.items.length ? (
-          <SimpleTable headers={["时间", "请求", "状态", "回复", "运行 ID"]}>
-            {data.items.map((row) => (
-              <TableRow key={row.id}>
-                <TableCell>{date(row.createdAt)}</TableCell>
-                <TableCell>{row.title}</TableCell>
-                <TableCell>{states[row.status]}</TableCell>
-                <TableCell>
-                  {actions[row.resolutionAction ?? ""] ?? "—"}
-                </TableCell>
-                <TableCell className="font-mono text-xs select-all">
-                  {row.runId}
-                </TableCell>
-              </TableRow>
-            ))}
-          </SimpleTable>
         ) : (
-          <p className="text-sm text-muted-foreground">暂无介入记录</p>
+          <DataTable
+            label="人工介入记录"
+            wrapCells
+            loading={!data}
+            data={data?.items ?? []}
+            emptyTitle="暂无介入记录"
+            columnVisibility={{ time: !mobile, reply: !mobile, run: !mobile }}
+            columns={[
+              {
+                id: "time",
+                header: "时间",
+                cell: ({ row }) => (
+                  <time
+                    dateTime={row.original.createdAt}
+                    className="wrap-normal tabular-nums"
+                  >
+                    {date(row.original.createdAt)}
+                  </time>
+                ),
+              },
+              {
+                id: "request",
+                header: "请求",
+                cell: ({ row }) => (
+                  <>
+                    {row.original.title}
+                    {mobile && (
+                      <div className="text-xs text-muted-foreground">
+                        <time
+                          className="wrap-normal tabular-nums"
+                          dateTime={row.original.createdAt}
+                        >
+                          {date(row.original.createdAt)}
+                        </time>
+                        <div className="select-all">{row.original.runId}</div>
+                      </div>
+                    )}
+                  </>
+                ),
+              },
+              {
+                id: "state",
+                header: "状态",
+                meta: { headerControl: statusFilter },
+                cell: ({ row }) => (
+                  <>
+                    {states[row.original.status]}
+                    {mobile && row.original.resolutionAction && (
+                      <div className="text-xs text-muted-foreground">
+                        {actions[row.original.resolutionAction] ?? "—"}
+                      </div>
+                    )}
+                  </>
+                ),
+              },
+              {
+                id: "reply",
+                header: "回复",
+                cell: ({ row }) =>
+                  actions[row.original.resolutionAction ?? ""] ?? "—",
+              },
+              {
+                id: "run",
+                header: "运行 ID",
+                accessorKey: "runId",
+                meta: { cellClassName: "font-mono text-xs select-all" },
+              },
+            ]}
+          />
         )}
       </Panel>
     </>
@@ -264,42 +325,47 @@ export function HitlPanel() {
   });
   return (
     <>
-      <AdminHeading
-        title="HITL 与策略"
-        hideTitle
-        description="留空查看全局记录。填写项目和运行 ID 可核对本人有权访问的业务决定与费用。"
+      <GovernanceToolbar
+        filters={
+          <QueryBar
+            label="介入范围"
+            onReset={
+              scope.projectId
+                ? () => setScope({ projectId: "", runId: "" })
+                : undefined
+            }
+          >
+            <ProjectFilter
+              project={scope.projectId}
+              onApply={(projectId) => {
+                if (projectId !== scope.projectId)
+                  setScope({ projectId, runId: "" });
+              }}
+            />
+            <TextFilter
+              label="运行 ID"
+              value={scope.runId}
+              validate={(id) =>
+                id && !scope.projectId
+                  ? "请先指定项目 ID"
+                  : id && !isProjectID(id)
+                    ? "请填写有效的运行 ID"
+                    : undefined
+              }
+              onApply={(runId) =>
+                setScope({ ...scope, runId: runId.toLowerCase() })
+              }
+            />
+          </QueryBar>
+        }
       />
-      <form
-        className="grid items-end gap-3 md:grid-cols-[1fr_1fr_auto]"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const form = new FormData(event.currentTarget);
-          const projectId = value(form, "project").toLowerCase(),
-            runId = value(form, "run").toLowerCase();
-          if (
-            (projectId && !isProjectID(projectId)) ||
-            (runId && (!projectId || !isProjectID(runId)))
-          ) {
-            toast.error("请输入有效的项目和运行 ID");
-            return;
-          }
-          setScope({ projectId, runId });
-        }}
-      >
-        <TextField
-          name="project"
-          label="项目 ID"
-          placeholder="全部项目"
-          autoComplete="off"
+      {scope.projectId && (
+        <AdminHeading
+          title="HITL 与策略"
+          hideTitle
+          description={`当前项目 · ${scope.projectId}`}
         />
-        <TextField
-          name="run"
-          label="运行 ID"
-          placeholder="可选"
-          autoComplete="off"
-        />
-        <Button type="submit">查询</Button>
-      </form>
+      )}
       {scope.runId && (
         <Panel title="业务决定与费用" description={scope.runId}>
           <Review {...scope} />

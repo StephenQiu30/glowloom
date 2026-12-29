@@ -161,7 +161,7 @@ it("mounts secondary tabs alongside page actions and removes both on navigation"
   expect(target.childElementCount).toBe(0);
 });
 
-it("无页签列表与头像共用顶栏，有页签时查询和操作回到列表", () => {
+it("后台查询和操作都留在顶栏，切换导航和屏幕尺寸不丢失输入", () => {
   function ShellFixture({
     withNav,
     mobile = false,
@@ -182,9 +182,7 @@ it("无页签列表与头像共用顶栏，有页签时查询和操作回到列�
           onLogin={mockFn()}
           onLogout={mockFn()}
         />
-        <PageToolsProvider
-          headerList={withNav ? undefined : mobile ? "compact" : "inline"}
-        >
+        <PageToolsProvider headerList>
           <HeaderActionsContext.Provider value={actionsHost}>
             <PageToolbarContext.Provider value={navHost}>
               {withNav === "tabs" ? (
@@ -213,40 +211,21 @@ it("无页签列表与头像共用顶栏，有页签时查询和操作回到列�
   const header = screen.getByRole("banner");
   const search = screen.getByRole("searchbox", { name: "邮箱或显示名" });
   const refresh = screen.getByRole("button", { name: "刷新" });
-  expect(header.contains(search)).toBe(true);
-  expect(header.contains(refresh)).toBe(true);
-  rerender(<ShellFixture withNav={false} mobile />);
-  expect(header.contains(screen.getByRole("searchbox"))).toBe(false);
-  expect(header.contains(screen.getByRole("button", { name: "刷新" }))).toBe(
-    true,
-  );
-  rerender(<ShellFixture withNav />);
-  const bar = screen.getByRole("searchbox").closest(".product-page-bar");
-  expect(bar).not.toBeNull();
-  expect(
-    screen.getByRole("button", { name: "刷新" }).closest(".product-page-bar"),
-  ).toBe(bar);
-  expect(
-    header.contains(screen.getByRole("button", { name: "一级导航" })),
-  ).toBe(true);
-  expect(
-    header.contains(screen.getByRole("searchbox", { name: "邮箱或显示名" })),
-  ).toBe(false);
-  expect(
-    screen
-      .getByRole("searchbox", { name: "邮箱或显示名" })
-      .closest(".product-page-bar"),
-  ).not.toBeNull();
-
-  rerender(<ShellFixture withNav="tabs" />);
-  expect(header.contains(screen.getByText("模型与路由"))).toBe(true);
-  expect(
-    screen.getByRole("button", { name: "刷新" }).closest(".product-page-bar"),
-  ).toBe(bar);
-  expect(header.contains(screen.getByRole("searchbox"))).toBe(false);
-  rerender(<ShellFixture withNav={false} />);
-  expect(header.contains(screen.getByRole("searchbox"))).toBe(true);
-  expect(header.contains(screen.getByRole("button", { name: "刷新" }))).toBe(
-    true,
-  );
+  fireEvent.change(search, { target: { value: "陈" } });
+  for (const withNav of [false, true, "tabs"] as const) {
+    for (const mobile of [true, false]) {
+      rerender(<ShellFixture withNav={withNav} mobile={mobile} />);
+      expect(screen.getByRole("searchbox")).toBe(search);
+      expect(search).toHaveProperty("value", "陈");
+      expect(header.contains(search)).toBe(true);
+      expect(header.contains(refresh)).toBe(true);
+      expect(search.closest(".product-page-bar")).toBeNull();
+      if (withNav) {
+        const nav = screen.getByText(
+          withNav === "tabs" ? "模型与路由" : "一级导航",
+        );
+        expect(header.contains(nav)).toBe(true);
+      }
+    }
+  }
 });

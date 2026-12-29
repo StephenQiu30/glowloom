@@ -1,4 +1,4 @@
-/** Announcement inputs always use Asia/Shanghai, independently of the browser. */
+/** Beijing time inputs always use Asia/Shanghai, independently of the browser. */
 export function beijingDateTime(value: string): string {
   const instant = Date.parse(value);
   return Number.isFinite(instant)

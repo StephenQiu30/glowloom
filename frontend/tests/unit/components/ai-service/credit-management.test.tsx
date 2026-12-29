@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it, jest } from "@jest/globals";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { SWRConfig } from "swr";
-import { mockFn, resetTestMocks } from "../../../test-mocks";
+import {
+  mockFn,
+  resetTestMocks,
+  stubGlobal,
+  restoreGlobals,
+} from "../../../test-mocks";
 
 const listAdminCreditAccounts = mockFn();
 const searchAiCreditRecipients = mockFn();
@@ -72,6 +77,37 @@ describe("CreditManagement grant notifications", () => {
   afterEach(() => {
     cleanup();
     resetTestMocks();
+    restoreGlobals();
+  });
+
+  it("窄屏保留刷新和赠送，可从更多操作进入积分分析或更正扣费", async () => {
+    stubGlobal("matchMedia", () => ({
+      matches: true,
+      addEventListener: mockFn(),
+      removeEventListener: mockFn(),
+    }));
+    renderBilling();
+    await screen.findByRole("table", { name: "用户积分账户" });
+    expect(screen.getByRole("button", { name: "刷新账务" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "赠送积分" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "积分分析" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "更正扣费" })).toBeNull();
+    const more = screen.getByRole("button", { name: "更多账务操作" });
+    fireEvent.keyDown(more, {
+      key: "Enter",
+    });
+    expect(
+      (await screen.findByRole("menuitem", { name: "积分分析" })).getAttribute(
+        "href",
+      ),
+    ).toBe("/admin/analytics?view=credits");
+    fireEvent.click(screen.getByRole("menuitem", { name: "更正扣费" }));
+    expect(
+      await screen.findByRole("dialog", { name: "更正扣费" }),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(document.activeElement).toBe(more));
+    expect(issueAiCreditGrant).not.toHaveBeenCalled();
   });
 
   it("通过 Sonner 消息提示展示赠送积分到账回执，不在页面内插入内联提示框", async () => {
@@ -79,12 +115,23 @@ describe("CreditManagement grant notifications", () => {
     issueAiCreditGrant.mockResolvedValue(issuedOrder);
 
     const { container } = renderBilling();
-    await screen.findByText("用户积分账户");
+    await screen.findByRole("table", { name: "用户积分账户" });
+    expect(screen.queryByText("用户积分账户")).toBeNull();
+    expect(screen.queryByText(/全部用户 · 截至/)).toBeNull();
+    expect(
+      screen.queryByText("f8edb776-2785-4241-a728-7256f67dcb5c"),
+    ).toBeNull();
+    expect(
+      screen.getByRole("link", { name: "积分分析" }).getAttribute("href"),
+    ).toBe("/admin/analytics?view=credits");
 
     fireEvent.click(screen.getByRole("button", { name: "赠送积分" }));
-    fireEvent.click(
-      await screen.findByText("Stephen · 个人 · stephen@example.com"),
-    );
+    await screen.findByRole("option", {
+      name: "Stephen · 个人 · stephen@example.com",
+    });
+    fireEvent.change(screen.getByRole("combobox", { name: "发放对象" }), {
+      target: { value: recipient.scope_id },
+    });
     fireEvent.change(screen.getByLabelText("赠送积分", { selector: "input" }), {
       target: { value: "2" },
     });
@@ -112,12 +159,15 @@ describe("CreditManagement grant notifications", () => {
     });
 
     const { container } = renderBilling();
-    await screen.findByText("用户积分账户");
+    await screen.findByRole("table", { name: "用户积分账户" });
 
     fireEvent.click(screen.getByRole("button", { name: "赠送积分" }));
-    fireEvent.click(
-      await screen.findByText("Stephen · 个人 · stephen@example.com"),
-    );
+    await screen.findByRole("option", {
+      name: "Stephen · 个人 · stephen@example.com",
+    });
+    fireEvent.change(screen.getByRole("combobox", { name: "发放对象" }), {
+      target: { value: recipient.scope_id },
+    });
     fireEvent.change(screen.getByLabelText("赠送积分", { selector: "input" }), {
       target: { value: "2" },
     });

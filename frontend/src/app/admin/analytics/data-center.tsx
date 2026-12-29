@@ -1,29 +1,17 @@
 "use client";
-import {
-  readTaskUsageFilters,
-  TaskUsageFilterFields,
-} from "@/components/insights/task-usage";
+import { ReportFilters } from "./report-filters";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
-import { ReportDateRange } from "@/components/insights/report-date-range";
 import { useState } from "react";
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Badge } from "@/components/ui/badge";
 import { Alert, AlertTitle } from "@/components/ui/alert";
+import { ActionMenu } from "@/components/governance/action-menu";
 import { IconAction } from "@/components/ui/icon-action";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
-  DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@/components/ui/native-select";
-
 import { useRouter, useSearchParams } from "next/navigation";
-import { Download, Link2, MoreHorizontal, RefreshCw } from "lucide-react";
+import { Download, Link2, RefreshCw } from "lucide-react";
 import {
   readDataCenter,
   openDataCenterView,
@@ -35,18 +23,10 @@ import { Loading, useInsightIdentity } from "@/components/insights/shared";
 import { HeaderLinks } from "@/components/layout/header-navigation";
 import { PageLayout } from "@/components/layout/page-layout";
 import { toast } from "@/components/feedback/notification";
-import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { Input } from "@/components/ui/input";
 import { RequestError } from "@/lib/request";
-import {
-  Overview,
-  Growth,
-  Receipts,
-  labels,
-  type Report,
-  type Href,
-} from "./report-tables";
+import { Overview, Growth, Receipts, type Href } from "./report-tables";
 import { CreditsAnalyticsPanel } from "./credits-panel";
 import { ApiCallsAnalyticsPanel } from "./api-calls-panel";
 import { TasksAnalyticsPanel } from "./tasks-panel";
@@ -88,252 +68,6 @@ function issue(e: unknown) {
     return "业务数据正在建立首个快照，请稍后刷新。";
   return "读取失败，请重试。";
 }
-function Filters({
-  r,
-  href,
-  taskTab,
-  usage,
-}: {
-  r?: Report;
-  href: Href;
-  taskTab?: string;
-  usage?: {
-    search: string;
-    kind: string;
-    onApply: (filters: ReturnType<typeof readTaskUsageFilters>) => void;
-  };
-}) {
-  const router = useRouter();
-  const c = r?.criteria;
-  const metricLabel =
-    taskTab === "trend"
-      ? "趋势指标"
-      : taskTab === "groups"
-        ? "拆解指标"
-        : undefined;
-  const showWindow = taskTab === "delivery" || taskTab === "adoption";
-
-  const initialSort = useSearchParams().get("sort");
-  const [metric, setMetric] = useState(c?.metric || "failure");
-  const [sort, setSort] = useState(
-    initialSort === "count" || (initialSort === "rate" && metric === "failure")
-      ? initialSort
-      : "delta",
-  );
-  return (
-    <form
-      aria-label="数据筛选"
-      onSubmit={(e) => {
-        e.preventDefault();
-        const values = new FormData(e.currentTarget);
-        if (usage) {
-          usage.onApply(readTaskUsageFilters(values));
-          values.delete("kind");
-          values.delete("search");
-        }
-        router.push(
-          href({
-            ...Object.fromEntries(
-              Array.from(values, ([key, value]) => [
-                key,
-                String(value) || undefined,
-              ]),
-            ),
-            page: undefined,
-            day: undefined,
-            group: undefined,
-            lookup: undefined,
-            drill: undefined,
-            period: undefined,
-            record: undefined,
-            ref: undefined,
-          }),
-        );
-      }}
-    >
-      <div className="flex min-w-0 flex-col gap-3">
-        <FieldGroup className="flex-row flex-wrap items-center gap-2">
-          <ReportDateRange from={c?.from} to={c?.to} />
-          {usage ? (
-            <TaskUsageFilterFields search={usage.search} kind={usage.kind} />
-          ) : (
-            <NativeSelect
-              aria-label="对照区间"
-              name="compare"
-              defaultValue={c?.compare ?? "previous"}
-            >
-              <NativeSelectOption value="previous">
-                上一等长区间
-              </NativeSelectOption>
-              <NativeSelectOption value="weekday">相同星期</NativeSelectOption>
-            </NativeSelect>
-          )}
-          {taskTab === "trend" && (
-            <NativeSelect
-              aria-label="趋势粒度"
-              title="趋势粒度"
-              name="interval"
-              defaultValue={c?.interval ?? "day"}
-            >
-              <NativeSelectOption value="day">按日</NativeSelectOption>
-              <NativeSelectOption value="week">按周</NativeSelectOption>
-            </NativeSelect>
-          )}
-          {metricLabel && (
-            <NativeSelect
-              aria-label={metricLabel}
-              title={metricLabel}
-              name="metric"
-              value={metric}
-              onChange={(event) => {
-                const nextMetric = event.currentTarget.value;
-                setMetric(nextMetric);
-                if (nextMetric !== "failure" && sort === "rate")
-                  setSort("delta");
-              }}
-            >
-              {[
-                "failure",
-                "tasks",
-                "creators",
-                "outputs",
-                "productive",
-                "delivered",
-                "adopted",
-              ].map((value) => (
-                <NativeSelectOption key={value} value={value}>
-                  {labels[value]}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          )}
-          {taskTab === "groups" && (
-            <>
-              <NativeSelect
-                aria-label="拆解维度"
-                title="拆解维度"
-                name="dimension"
-                defaultValue={c?.dimension ?? "model"}
-              >
-                {[
-                  "model",
-                  "organization",
-                  "space_type",
-                  "scope",
-                  "project",
-                  "actor",
-                  "origin",
-                  "modality",
-                ].map((value) => (
-                  <NativeSelectOption key={value} value={value}>
-                    {labels[value]}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
-
-              <NativeSelect
-                aria-label="拆解排序"
-                title="拆解排序"
-                name="sort"
-                value={sort}
-                onChange={(event) => setSort(event.currentTarget.value)}
-              >
-                <NativeSelectOption value="delta">数量变化</NativeSelectOption>
-                <NativeSelectOption value="count">本期数量</NativeSelectOption>
-                {metric === "failure" && (
-                  <NativeSelectOption value="rate">
-                    本期失败率
-                  </NativeSelectOption>
-                )}
-              </NativeSelect>
-            </>
-          )}
-        </FieldGroup>
-
-        <FieldGroup className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-2">
-          {(
-            [
-              ["organization", "组织编号"],
-              ["scope", "空间编号"],
-              ["project", "项目编号"],
-              ["model", "模型编号"],
-              ["origin", "来源入口"],
-              ["modality", "模型能力"],
-            ] as const
-          ).map(([key, label]) => (
-            <Field key={key}>
-              <FieldLabel htmlFor={"data-" + key}>{label}</FieldLabel>
-              <Input
-                id={"data-" + key}
-                name={key}
-                defaultValue={c?.[key] ?? ""}
-              />
-            </Field>
-          ))}
-          <Field>
-            <FieldLabel htmlFor="data-space">空间类型</FieldLabel>
-            <NativeSelect
-              id="data-space"
-              name="space_type"
-              defaultValue={c?.space_type ?? ""}
-            >
-              <NativeSelectOption value="">全部空间</NativeSelectOption>
-              <NativeSelectOption value="personal">个人</NativeSelectOption>
-              <NativeSelectOption value="team">团队</NativeSelectOption>
-            </NativeSelect>
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="data-zone">业务时区</FieldLabel>
-            <NativeSelect
-              id="data-zone"
-              name="zone"
-              defaultValue={c?.zone ?? "Asia/Shanghai"}
-            >
-              {[
-                "Asia/Shanghai",
-                "UTC",
-                "America/Los_Angeles",
-                "Europe/London",
-              ].map((zone) => (
-                <NativeSelectOption key={zone}>{zone}</NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </Field>
-          {taskTab === "delivery" && (
-            <Field>
-              <FieldLabel htmlFor="data-unit">漏斗计数单位</FieldLabel>
-              <NativeSelect
-                id="data-unit"
-                name="unit"
-                defaultValue={c?.unit ?? "actor"}
-              >
-                <NativeSelectOption value="actor">按用户</NativeSelectOption>
-                <NativeSelectOption value="project">按项目</NativeSelectOption>
-              </NativeSelect>
-            </Field>
-          )}
-          {showWindow && (
-            <Field>
-              <FieldLabel htmlFor="data-window">观察窗（天）</FieldLabel>
-              <Input
-                id="data-window"
-                name="window"
-                type="number"
-                min="1"
-                max="30"
-                defaultValue={c?.window ?? 7}
-              />
-            </Field>
-          )}
-        </FieldGroup>
-        <Button type="submit" className="self-end">
-          筛选
-        </Button>
-      </div>
-    </form>
-  );
-}
-
 export function DataCenter() {
   const params = useSearchParams();
   const session = useOptionalSession();
@@ -493,57 +227,41 @@ function BusinessReport({ admin }: { admin: boolean }) {
         disabled={read.pending}
       />
       {r && (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <IconAction
-              variant="outline"
-              label="更多数据操作"
-              icon={MoreHorizontal}
-              disabled={!!action}
-            />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuGroup>
-              <DropdownMenuItem onSelect={() => void save("fixed")}>
-                <Link2 />
-                分享固定快照
+        <ActionMenu label="更多数据操作" disabled={!!action}>
+          <DropdownMenuGroup>
+            <DropdownMenuItem onSelect={() => void save("fixed")}>
+              <Link2 />
+              分享固定快照
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => void save("rolling")}>
+              保存滚动视图
+            </DropdownMenuItem>
+            {r.authority?.exportable && r.authority?.details && (
+              <DropdownMenuItem onSelect={() => void save("export")}>
+                <Download />
+                导出当前明细
               </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => void save("rolling")}>
-                保存滚动视图
-              </DropdownMenuItem>
-              {r.authority?.exportable && r.authority?.details && (
-                <DropdownMenuItem onSelect={() => void save("export")}>
-                  <Download />
-                  导出当前明细
-                </DropdownMenuItem>
-              )}
-            </DropdownMenuGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
+            )}
+          </DropdownMenuGroup>
+        </ActionMenu>
       )}
     </ButtonGroup>
   );
-  const hasTaskTabRow =
-    activeView === "tasks" &&
-    !read.pending &&
-    !!r &&
-    !r.suppressed &&
-    !(drill && r.authority?.details);
   const reportFilters = !read.pending && !r?.suppressed && (
-    <Filters
+    <ReportFilters
       key={JSON.stringify(r?.criteria)}
       r={r}
       href={href}
       usage={
         showingUsage ? { ...usageFilters, onApply: setUsageFilters } : undefined
       }
-      taskTab={activeView === "tasks" && !drill ? taskTab : undefined}
     />
   );
-  const reportToolbar =
-    needsDataCenterReport && !hasTaskTabRow ? (
-      <PageActionToolbar label="数据中心工具栏">{actions}</PageActionToolbar>
-    ) : null;
+  const reportToolbar = needsDataCenterReport ? (
+    <PageActionToolbar filters={reportFilters} label="数据中心工具栏">
+      {actions}
+    </PageActionToolbar>
+  ) : null;
   return (
     <PageLayout screen="platform/analytics" hideSearch>
       <div className="flex min-w-0 flex-col gap-4">
@@ -583,7 +301,6 @@ function BusinessReport({ admin }: { admin: boolean }) {
         />
         <h1 className="sr-only">{views[activeView]}</h1>
         {reportToolbar}
-        {reportToolbar && reportFilters}
         {activeView === "credits" ? (
           <CreditsAnalyticsPanel actorID={actorID} />
         ) : activeView === "api" ? (
@@ -629,8 +346,6 @@ function BusinessReport({ admin }: { admin: boolean }) {
                 report={r}
                 href={href}
                 tab={taskTab}
-                filters={reportFilters}
-                actions={actions}
                 onTabChange={setTaskTab}
                 usageFilters={usageFilters}
               />

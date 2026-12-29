@@ -1,6 +1,6 @@
 "use client";
 
-import { ListSearch } from "@/components/layout/list-filters";
+import { QueryBar, ChoiceFilter } from "@/components/governance/query-controls";
 import { type ReactNode, useRef, useState } from "react";
 import { ClipboardCheck, Copy } from "lucide-react";
 import {
@@ -10,16 +10,13 @@ import {
 } from "@/api/aiGateway";
 import useSWR from "swr";
 import { Badge } from "@/components/ui/badge";
-import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@/components/ui/native-select";
+
 import { DataTable } from "@/components/layout/data-table";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { SelectionBar } from "@/components/governance/admin-layout";
 import { toast } from "@/components/feedback/notification";
 import { ListPagination } from "@/components/layout/list-pagination";
-import { Loading, ReadState } from "@/components/insights/shared";
+import { ReadState } from "@/components/insights/shared";
 import { DEFAULT_PAGE_SIZE, paginationRange } from "@/lib/pagination";
 import { RequestError, getSessionGeneration } from "@/lib/request";
 import { Button } from "@/components/ui/button";
@@ -53,12 +50,12 @@ export function CreditGrants({
   run: RunMutation;
 }) {
   const [state, setState] = useState("");
-  const [draft, setDraft] = useState("");
+
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [selected, setSelected] = useState<API.CreditGrantOrder[]>([]);
-  const search = useRef<HTMLInputElement>(null);
+  const search = useRef<HTMLButtonElement>(null);
   const trigger = useRef<HTMLElement | null>(null);
   const { data, error, mutate } = useSWR(
     [
@@ -114,46 +111,42 @@ export function CreditGrants({
       setOrderID(undefined);
   }
 
+  function apply(search: string, status: string) {
+    setOrderID(undefined);
+    setSelected([]);
+    setPage(1);
+    setState(status);
+    setQuery(search);
+  }
+  const statusFilter = (
+    <ChoiceFilter
+      label="发放单状态"
+      title="状态"
+      compact
+      value={state}
+      options={[["", "全部状态"], ...Object.entries(creditOrderStates)]}
+      onChange={(value) => apply(query, value)}
+    />
+  );
   return (
     <>
       <PageActionToolbar
         label="积分管理操作"
         filters={
-          <form
-            className="flex min-w-0 flex-wrap items-center gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              setPage(1);
-              setQuery(draft.trim());
+          <QueryBar
+            label="发放单筛选"
+            triggerRef={search}
+            search={{
+              label: "搜索发放单",
+              placeholder: "受款空间、发放单号或凭据",
+              value: query,
+              maxLength: 120,
+              onApply: (value) => apply(value, state),
             }}
+            onReset={state || query ? () => apply("", "") : undefined}
           >
-            <ListSearch
-              ref={search}
-              aria-label="搜索发放单"
-              placeholder="受款空间、发放单号或凭据"
-              maxLength={120}
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-            />
-            <NativeSelect
-              aria-label="发放单状态"
-              value={state}
-              onChange={(e) => {
-                setState(e.target.value);
-                setPage(1);
-              }}
-            >
-              <NativeSelectOption value="">全部状态</NativeSelectOption>
-              {Object.entries(creditOrderStates).map(([k, label]) => (
-                <NativeSelectOption value={k} key={k}>
-                  {label}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-            <Button type="submit" variant="outline">
-              查询
-            </Button>
-          </form>
+            {error ? statusFilter : null}
+          </QueryBar>
         }
       >
         {actions}
@@ -167,8 +160,6 @@ export function CreditGrants({
           }
           retry={() => void mutate()}
         />
-      ) : !data ? (
-        <Loading />
       ) : (
         <>
           {visibleSelection.length > 0 && (
@@ -194,7 +185,9 @@ export function CreditGrants({
           )}
           <DataTable
             label="积分赠送单"
-            data={data.items}
+            loading={!data}
+            data={data?.items ?? []}
+            wrapCells
             emptyTitle="暂无匹配的积分赠送单"
             selection={{
               selected: visibleSelection,
@@ -208,12 +201,21 @@ export function CreditGrants({
               {
                 accessorKey: "credits",
                 header: "积分",
+                meta: {
+                  align: "right",
+                  cellClassName: "tabular-nums whitespace-nowrap",
+                },
                 cell: ({ row }) => row.original.credits.toLocaleString("zh-CN"),
               },
-              { accessorKey: "key", header: "业务凭据" },
+              {
+                accessorKey: "key",
+                header: "业务凭据",
+                meta: { hideOnMobile: true },
+              },
               {
                 accessorKey: "state",
                 header: "状态",
+                meta: { headerControl: statusFilter },
                 cell: ({ row }) => (
                   <Badge variant="secondary">
                     {creditOrderStates[row.original.state]}
@@ -245,7 +247,8 @@ export function CreditGrants({
             label="发放单分页"
             current={page}
             pageSize={pageSize}
-            total={data.total}
+            total={data?.total ?? 0}
+            pending={!data}
             onPageChange={setPage}
             onPageSizeChange={(value) => {
               setSize(value);

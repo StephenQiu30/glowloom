@@ -1,6 +1,14 @@
 "use client";
 
-import { ListSearch } from "@/components/layout/list-filters";
+import {
+  QueryBar,
+  ChoiceFilter,
+  TextFilter,
+} from "@/components/governance/query-controls";
+import { useCompactTable } from "@/components/governance/use-compact-table";
+import { ButtonGroup } from "@/components/ui/button-group";
+import { IconAction } from "@/components/ui/icon-action";
+import { DataTable } from "@/components/layout/data-table";
 import { useMemo, useRef, useState } from "react";
 import { DEFAULT_PAGE_SIZE, type PageSize } from "@/lib/pagination";
 import useSWR from "swr";
@@ -49,14 +57,6 @@ import {
 } from "@/components/ui/empty";
 
 import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -70,14 +70,6 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import {
   deleteAiGatewayChannel,
   getAiGatewayRequest,
@@ -142,6 +134,7 @@ export function UnifiedGatewayConsole({
   entry: "models" | "providers" | "suppliers" | "requests";
 }) {
   const gen = getSessionGeneration();
+  const { ref, compact } = useCompactTable(entry === "models" ? 720 : 640);
   const presetsQuery = useSWR(
     ["gw-presets", actorID, gen],
     async () => (await listAiGatewayPresets()).presets ?? [],
@@ -337,43 +330,72 @@ export function UnifiedGatewayConsole({
     }
   }
 
+  const capability = (
+    <ChoiceFilter
+      label="模型能力"
+      title="能力"
+      value={capFilter}
+      defaultValue="all"
+      compact
+      options={[
+        ["all", "全部能力"],
+        ["chat", "对话"],
+        ["image", "图片"],
+        ["video", "视频"],
+        ["audio", "音频"],
+        ["embedding", "向量"],
+      ]}
+      onChange={(value) => {
+        setPage(1);
+        setCapFilter(value as "all" | API.GatewayCapability);
+      }}
+    />
+  );
   const modelFilters = (
+    <QueryBar
+      label="模型筛选"
+      search={{
+        label: "搜索模型名称、统一 ID 或供应商",
+        value: search,
+        onApply: (value) => {
+          setPage(1);
+          setSearch(value);
+        },
+      }}
+      onReset={
+        search || capFilter !== "all"
+          ? () => {
+              setPage(1);
+              setSearch("");
+              setCapFilter("all");
+            }
+          : undefined
+      }
+    >
+      {compact && capability}
+    </QueryBar>
+  );
+  const channelTools = (
     <>
-      <ListSearch
-        className="max-w-xs min-w-0 grow basis-44"
-        aria-label="搜索模型名称、统一 ID 或供应商"
-        placeholder="搜索模型名称、统一 ID 或供应商"
-        value={search}
-        onChange={(e) => {
-          setPage(1);
-          setSearch(e.target.value);
-        }}
+      <IconAction
+        label="刷新"
+        variant="outline"
+        icon={RefreshCw}
+        onClick={() => void refreshAll()}
       />
-      <Select
-        value={capFilter}
-        onValueChange={(v) => {
-          setPage(1);
-          setCapFilter(v as "all" | API.GatewayCapability);
-        }}
-      >
-        <SelectTrigger aria-label="模型能力" className="w-24 shrink-0 sm:w-28">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectGroup>
-            <SelectItem value="all">全部能力</SelectItem>
-            <SelectItem value="chat">对话</SelectItem>
-            <SelectItem value="image">图片</SelectItem>
-            <SelectItem value="video">视频</SelectItem>
-            <SelectItem value="audio">音频</SelectItem>
-            <SelectItem value="embedding">向量</SelectItem>
-          </SelectGroup>
-        </SelectContent>
-      </Select>
+      <IconAction
+        label="添加供应商"
+        variant="outline"
+        icon={Plus}
+        onClick={openAddChannel}
+      />
     </>
   );
+  const requestFiltered = Boolean(
+    reqIDQuery || reqModelFilter || reqStateFilter !== "all",
+  );
   return (
-    <div className="admin-page">
+    <div ref={ref} className="admin-page">
       <h1 className="sr-only">AI 网关</h1>
 
       {/* TAB 1: PROVIDERS / CHANNELS */}
@@ -382,27 +404,18 @@ export function UnifiedGatewayConsole({
           <PageActionToolbar
             label="供应商管理工具栏"
             filters={
-              <ListSearch
-                className="max-w-xs min-w-0 grow basis-44"
-                aria-label="搜索供应商名称或接口地址"
-                placeholder="搜索供应商名称或接口地址"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
+              <QueryBar
+                label="供应商筛选"
+                search={{
+                  label: "搜索供应商名称或接口地址",
+                  value: search,
+                  onApply: setSearch,
+                }}
+                onReset={search ? () => setSearch("") : undefined}
               />
             }
           >
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => void refreshAll()}
-            >
-              <RefreshCw data-icon="inline-start" />
-              刷新
-            </Button>
-            <Button type="button" onClick={openAddChannel}>
-              <Plus data-icon="inline-start" />
-              添加供应商
-            </Button>
+            <ButtonGroup aria-label="供应商操作">{channelTools}</ButtonGroup>
           </PageActionToolbar>
 
           {channelsQuery.isLoading ? (
@@ -422,7 +435,7 @@ export function UnifiedGatewayConsole({
               </EmptyHeader>
             </Empty>
           ) : channels.length === 0 ? (
-            <Empty className="border py-12">
+            <Empty>
               <EmptyHeader>
                 <EmptyMedia variant="icon">
                   <Layers />
@@ -533,39 +546,40 @@ export function UnifiedGatewayConsole({
       {entry === "models" && (
         <>
           <PageActionToolbar label="模型与路由工具栏" filters={modelFilters}>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon"
-                  aria-label="计费基准"
-                  onClick={() => setBillingOpen(true)}
-                >
-                  <Settings2 />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>
-                计费基准 · $1=¥{billingConfigQuery.data?.usd_to_cny_rate || "8"}{" "}
-                · {billingConfigQuery.data?.default_sale_multiplier || "1.1"}x
-              </TooltipContent>
-            </Tooltip>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => void refreshAll()}
-            >
-              <RefreshCw data-icon="inline-start" />
-              刷新
-            </Button>
-            <Button type="button" onClick={openAddChannel}>
-              <Plus data-icon="inline-start" />
-              添加供应商
-            </Button>
+            <ButtonGroup aria-label="模型操作">
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    aria-label="计费基准"
+                    onClick={() => setBillingOpen(true)}
+                  >
+                    <Settings2 />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>
+                  计费基准 · $1=¥
+                  {billingConfigQuery.data?.usd_to_cny_rate || "8"} ·{" "}
+                  {billingConfigQuery.data?.default_sale_multiplier || "1.1"}x
+                </TooltipContent>
+              </Tooltip>
+              {channelTools}
+            </ButtonGroup>
           </PageActionToolbar>
 
           <ModelTable
-            key={JSON.stringify([actorID, gen])}
+            key={JSON.stringify([
+              actorID,
+              gen,
+              search,
+              capFilter,
+              currentPage,
+              pageSize,
+            ])}
+            compact={compact}
+            capabilityFilter={capability}
             models={models}
             pagination={{
               total: modelsQuery.data?.total ?? 0,
@@ -603,54 +617,34 @@ export function UnifiedGatewayConsole({
           <PageActionToolbar
             label="请求记录工具栏"
             filters={
-              <>
-                <ListSearch
-                  aria-label="按请求 ID 精确查询"
-                  value={reqIDQuery}
-                  onChange={(e) => setReqIDQuery(e.target.value)}
-                  placeholder="按请求 ID 精确查询"
-                  className="w-64 max-w-xs"
-                />
-                <ListSearch
-                  aria-label="筛选模型 ID"
-                  value={reqModelFilter}
-                  onChange={(e) => setReqModelFilter(e.target.value)}
-                  placeholder="筛选模型 ID…"
-                  className="w-44 max-w-48"
-                />
-                <Select
-                  value={reqStateFilter}
-                  onValueChange={setReqStateFilter}
-                >
-                  <SelectTrigger aria-label="请求状态" className="w-32">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectGroup>
-                      <SelectItem value="all">全部状态</SelectItem>
-                      <SelectItem value="settled">已完成</SelectItem>
-                      <SelectItem value="pending">处理中</SelectItem>
-                      <SelectItem value="received">已收到回执</SelectItem>
-                      <SelectItem value="released">已释放</SelectItem>
-                      <SelectItem value="failed">失败</SelectItem>
-                      <SelectItem value="unknown">待核对</SelectItem>
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
-              </>
+              <QueryBar
+                label="请求筛选"
+                search={{
+                  label: "按请求 ID 精确查询",
+                  value: reqIDQuery,
+                  onApply: setReqIDQuery,
+                }}
+                onReset={
+                  requestFiltered
+                    ? () => {
+                        setReqIDQuery("");
+                        setReqModelFilter("");
+                        setReqStateFilter("all");
+                      }
+                    : undefined
+                }
+              />
             }
           >
-            <Button
-              type="button"
+            <IconAction
+              label="刷新"
               variant="outline"
+              icon={RefreshCw}
               onClick={() => {
                 void requestsQuery.mutate();
                 void requestSummaryQuery.mutate();
               }}
-            >
-              <RefreshCw data-icon="inline-start" />
-              刷新
-            </Button>
+            />
           </PageActionToolbar>
 
           {requestSummaryQuery.data && (
@@ -706,112 +700,142 @@ export function UnifiedGatewayConsole({
             </div>
           )}
 
-          <div className="rounded-lg border">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>时间</TableHead>
-                  <TableHead>模型</TableHead>
-                  <TableHead>来源</TableHead>
-                  <TableHead>命中渠道</TableHead>
-                  <TableHead>尝试</TableHead>
-                  <TableHead>耗时</TableHead>
-                  <TableHead>状态</TableHead>
-                  <TableHead className="text-right">详情</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {requestsQuery.isLoading ? (
-                  <TableRow>
-                    <TableCell
-                      colSpan={8}
-                      className="py-12 text-center text-muted-foreground"
-                    >
-                      正在加载请求记录…
-                    </TableCell>
-                  </TableRow>
-                ) : requestsQuery.error || requests.length === 0 ? (
-                  <TableRow>
-                    <TableCell
-                      colSpan={8}
-                      className="py-12 text-center text-muted-foreground"
-                    >
-                      {requestsQuery.error
-                        ? "请求记录加载失败，请刷新重试"
-                        : reqIDQuery.trim() ||
-                            reqModelFilter.trim() ||
-                            reqStateFilter !== "all"
-                          ? "没有匹配的请求记录"
-                          : "暂无调用记录"}
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  requests.map((row, rIdx) => (
-                    <TableRow key={row.id || rIdx}>
-                      <TableCell className="text-xs whitespace-nowrap">
-                        {formatTime(row.created_at ?? "")}
-                      </TableCell>
-                      <TableCell>
-                        <span className="inline-flex items-center gap-2">
-                          <ProviderLogo
-                            iconOnly
-                            adapterKey={modelBrand(row.model_code)}
-                          />
-                          <code className="text-xs">{row.model_code}</code>
-                        </span>
-                      </TableCell>
-                      <TableCell className="text-xs">
-                        {row.origin
-                          ? (originLabels[row.origin] ?? row.origin)
-                          : "—"}
-                      </TableCell>
-                      <TableCell className="text-xs">
-                        {row.channels || "—"}
-                      </TableCell>
-                      <TableCell className="text-xs">
-                        {row.attempt_count}
-                      </TableCell>
-                      <TableCell className="text-xs">
-                        {row.total_latency_ms} ms
-                      </TableCell>
-                      <TableCell>
-                        <Badge
-                          variant={
-                            row.state === "settled"
-                              ? "default"
-                              : row.state === "failed" ||
-                                  row.state === "unknown"
-                                ? "destructive"
-                                : "secondary"
-                          }
-                          className="text-[11px]"
-                        >
-                          {row.state
-                            ? (stateLabels[row.state] ?? row.state)
-                            : "—"}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          disabled={detailLoading || !row.id}
-                          onClick={(event) => {
-                            requestTrigger.current = event.currentTarget;
-                            if (row.id) void openRequestDetail(row.id);
-                          }}
-                        >
-                          <Eye data-icon="inline-start" />
-                          查看链路
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </div>
+          <DataTable
+            label="请求记录"
+            wrapCells
+            data={requestsQuery.error ? [] : requests}
+            loading={requestsQuery.isLoading}
+            getRowId={(row) => row.id ?? String(requests.indexOf(row))}
+            emptyTitle={
+              requestsQuery.error
+                ? "请求记录加载失败，请刷新重试"
+                : requestFiltered
+                  ? "没有匹配的请求记录"
+                  : "暂无调用记录"
+            }
+            columnVisibility={{
+              time: !compact,
+              origin: !compact,
+              channels: !compact,
+              attempts: !compact,
+              latency: !compact,
+            }}
+            columns={[
+              {
+                id: "time",
+                header: "时间",
+                cell: ({ row }) => formatTime(row.original.created_at ?? ""),
+              },
+              {
+                id: "model",
+                header: "模型",
+                meta: {
+                  headerControl: (
+                    <TextFilter
+                      label="筛选模型 ID"
+                      title="模型"
+                      value={reqModelFilter}
+                      onApply={setReqModelFilter}
+                    />
+                  ),
+                },
+                cell: ({ row: { original: item } }) => (
+                  <div className="flex min-w-0 flex-col gap-1">
+                    <span className="inline-flex items-center gap-2">
+                      <ProviderLogo
+                        iconOnly
+                        adapterKey={modelBrand(item.model_code)}
+                      />
+                      <code className="text-xs wrap-anywhere">
+                        {item.model_code}
+                      </code>
+                    </span>
+                    {compact && (
+                      <span className="text-xs text-muted-foreground">
+                        {formatTime(item.created_at ?? "")} ·{" "}
+                        {item.total_latency_ms ?? "—"} ms
+                      </span>
+                    )}
+                  </div>
+                ),
+              },
+              {
+                id: "origin",
+                header: "来源",
+                cell: ({ row }) =>
+                  row.original.origin
+                    ? (originLabels[row.original.origin] ?? row.original.origin)
+                    : "—",
+              },
+              {
+                accessorKey: "channels",
+                header: "命中渠道",
+                cell: ({ row }) => row.original.channels || "—",
+              },
+              { accessorKey: "attempt_count", id: "attempts", header: "尝试" },
+              {
+                id: "latency",
+                header: "耗时",
+                cell: ({ row }) => `${row.original.total_latency_ms ?? "—"} ms`,
+              },
+              {
+                id: "state",
+                header: "状态",
+                meta: {
+                  headerControl: (
+                    <ChoiceFilter
+                      label="请求状态"
+                      title="状态"
+                      compact
+                      value={reqStateFilter}
+                      defaultValue="all"
+                      options={[
+                        ["all", "全部状态"],
+                        ...[
+                          "settled",
+                          "pending",
+                          "received",
+                          "released",
+                          "failed",
+                          "unknown",
+                        ].map((key) => [key, stateLabels[key]] as const),
+                      ]}
+                      onChange={setReqStateFilter}
+                    />
+                  ),
+                },
+                cell: ({ row: { original: item } }) => (
+                  <Badge
+                    variant={
+                      item.state === "settled"
+                        ? "default"
+                        : item.state === "failed" || item.state === "unknown"
+                          ? "destructive"
+                          : "secondary"
+                    }
+                  >
+                    {item.state ? (stateLabels[item.state] ?? item.state) : "—"}
+                  </Badge>
+                ),
+              },
+              {
+                id: "actions",
+                header: "详情",
+                meta: { align: "right" },
+                cell: ({ row: { original: item } }) => (
+                  <IconAction
+                    label="查看链路"
+                    icon={Eye}
+                    disabled={detailLoading || !item.id}
+                    onClick={(event) => {
+                      requestTrigger.current = event.currentTarget;
+                      if (item.id) void openRequestDetail(item.id);
+                    }}
+                  />
+                ),
+              },
+            ]}
+          />
         </>
       )}
 

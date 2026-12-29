@@ -73,6 +73,5 @@ export const states: Record<string, string> = {
   stale: "采集状态待核查",
   lagging: "索引积压",
 };
-export const formatTime = (value: string) =>
-  new Date(value).toLocaleString("zh-CN", { hour12: false });
+export { timestamp as formatTime } from "@/components/insights/contracts";
 export const displayStage = (value: string) => stages[value] ?? value;

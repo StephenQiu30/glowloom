@@ -109,7 +109,7 @@ export const fields: Record<
     keys: ["p95", "p50", "p99"],
     by: ["endpoint", "screen"],
     sort: "p95",
-    columns: ["requests", "p50", "p95", "p99", "timeouts", "affected"],
+    columns: ["p95", "requests", "p50", "p99", "timeouts", "affected"],
   },
 };
 export const filterLabels = {

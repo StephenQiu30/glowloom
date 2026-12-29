@@ -51,10 +51,14 @@ it("server filters and pagination use platform contract without temporary-passwo
   expect(screen.queryByText("创建用户")).toBeNull();
   fireEvent.click(screen.getByRole("checkbox", { name: "选择当前页全部用户" }));
   expect(screen.getByText("已选 1 / 1 项")).toBeTruthy();
-  fireEvent.change(screen.getByLabelText("搜索用户邮箱或显示名"), {
-    target: { value: "creator" },
-  });
-  fireEvent.click(screen.getByRole("button", { name: "查询" }));
+  fireEvent.click(screen.getByRole("button", { name: "搜索用户邮箱或显示名" }));
+  fireEvent.change(
+    screen.getByRole("searchbox", { name: "搜索用户邮箱或显示名" }),
+    {
+      target: { value: "creator" },
+    },
+  );
+  fireEvent.keyDown(screen.getByRole("searchbox"), { key: "Enter" });
   await waitFor(() =>
     expect(request).toHaveBeenCalledWith(
       "/api/platform/users",
@@ -109,48 +113,71 @@ it("empty platform directory reports no invented users", async () => {
   expect(await screen.findByText("没有匹配的用户")).toBeTruthy();
 });
 
-it("Select 角色和状态的选择进入查询，全部值不会发送给服务端", async () => {
+async function chooseField(label: string, option: string) {
+  const button = screen.getByRole("button", { name: label });
+  await waitFor(() => expect(button).toHaveProperty("disabled", false));
+  fireEvent.keyDown(button, { key: "ArrowDown" });
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: option }));
+  await screen.findByText("没有匹配的用户");
+}
+
+it("表头条件在空结果中仍然可用，选择即查询一次，全部不进入参数", async () => {
   mockedFunction(request).mockResolvedValue({ items: [], next_cursor: null });
   render(<UserDirectory />);
   await screen.findByText("没有匹配的用户");
-  fireEvent.keyDown(screen.getByRole("combobox", { name: "平台角色筛选" }), {
+  expect(screen.queryByRole("searchbox")).toBeNull();
+  expect(screen.queryByRole("button", { name: "重置筛选" })).toBeNull();
+  expect(
+    within(screen.getByRole("table")).getByRole("button", { name: "邮箱验证" }),
+  ).toBeTruthy();
+  await chooseField("平台角色筛选", "创作者");
+  await chooseField("用户状态筛选", "禁用");
+  await chooseField("邮箱验证", "邮箱未验证");
+  expect(request).toHaveBeenCalledTimes(4);
+  expect(mockedFunction(request).mock.lastCall?.[1]?.params).toMatchObject({
+    platform_role: "creator",
+    status: "disabled",
+    verified: false,
+  });
+  await chooseField("平台角色筛选", "全部角色");
+  await chooseField("用户状态筛选", "全部状态");
+  expect(mockedFunction(request).mock.lastCall?.[1]?.params).toMatchObject({
+    platform_role: "",
+    status: "",
+    verified: false,
+  });
+});
+
+it("隐藏列后筛选和排序保留唯一入口，清空条件保留升序", async () => {
+  mockedFunction(request).mockResolvedValue({ items: [], next_cursor: null });
+  render(<UserDirectory />);
+  await screen.findByText("没有匹配的用户");
+  await chooseField("平台角色筛选", "创作者");
+  fireEvent.keyDown(screen.getByRole("button", { name: "更多用户操作" }), {
     key: "ArrowDown",
   });
-  fireEvent.click(await screen.findByRole("option", { name: "创作者" }));
-  fireEvent.keyDown(screen.getByRole("combobox", { name: "用户状态筛选" }), {
-    key: "ArrowDown",
-  });
-  fireEvent.click(await screen.findByRole("option", { name: "禁用" }));
-  fireEvent.click(screen.getByRole("button", { name: "查询" }));
-  await waitFor(() =>
-    expect(request).toHaveBeenLastCalledWith(
-      "/api/platform/users",
-      expect.objectContaining({
-        params: expect.objectContaining({
-          platform_role: "creator",
-          status: "disabled",
-        }),
-      }),
-    ),
-  );
-  for (const [label, option] of [
-    ["平台角色筛选", "全部角色"],
-    ["用户状态筛选", "全部状态"],
-  ]) {
-    fireEvent.keyDown(screen.getByRole("combobox", { name: label }), {
-      key: "ArrowDown",
-    });
-    fireEvent.click(await screen.findByRole("option", { name: option }));
+  for (const name of ["平台角色", "注册日期"]) {
+    fireEvent.click(await screen.findByRole("menuitemcheckbox", { name }));
   }
-  fireEvent.click(screen.getByRole("button", { name: "查询" }));
-  await waitFor(() =>
-    expect(request).toHaveBeenLastCalledWith(
-      "/api/platform/users",
-      expect.objectContaining({
-        params: expect.objectContaining({ platform_role: "", status: "" }),
-      }),
-    ),
-  );
+  fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  expect(
+    screen.getByRole("button", { name: "平台角色筛选" }).closest("th"),
+  ).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "注册时间排序" }));
+  await screen.findByText("没有匹配的用户");
+  expect(
+    screen
+      .getByRole("button", { name: "注册时间排序" })
+      .closest("th")
+      ?.getAttribute("aria-sort"),
+  ).toBe("ascending");
+  fireEvent.click(screen.getByRole("button", { name: "重置筛选" }));
+  await screen.findByText("没有匹配的用户");
+  expect(mockedFunction(request).mock.lastCall?.[1]?.params).toMatchObject({
+    order: "created_asc",
+    platform_role: "",
+  });
 });
 
 it("筛选条件直接展示并可查询，重置清除条件并返回第一页", async () => {
@@ -159,12 +186,13 @@ it("筛选条件直接展示并可查询，重置清除条件并返回第一页"
   await screen.findByText("没有匹配的用户");
 
   const from = "2026-10-01T09:30";
+  fireEvent.click(screen.getByRole("button", { name: "注册时间" }));
   fireEvent.change(screen.getByLabelText("注册时间起"), {
     target: { value: from },
   });
 
   expect(screen.getByLabelText("注册时间起")).toHaveProperty("value", from);
-  fireEvent.click(screen.getByRole("button", { name: "查询" }));
+  fireEvent.click(screen.getByRole("button", { name: "应用" }));
   expect(screen.queryByRole("button", { name: /更多筛选/ })).toBeNull();
   expect(request).toHaveBeenLastCalledWith(
     "/api/platform/users",
@@ -196,6 +224,8 @@ it("筛选条件直接展示并可查询，重置清除条件并返回第一页"
     expect(options?.params).not.toHaveProperty("from");
   });
 
+  await screen.findByText("没有匹配的用户");
+  fireEvent.click(screen.getByRole("button", { name: "注册时间" }));
   expect(screen.getByLabelText("注册时间起")).toHaveProperty("value", "");
 });
 

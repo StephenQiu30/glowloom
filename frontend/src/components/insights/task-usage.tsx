@@ -7,10 +7,7 @@ import { readPlatformTaskUsage, readTeamTaskUsage } from "@/api/dataCenter";
 import { RequestError } from "@/lib/request";
 import { useOptionalSession } from "@/components/auth/session";
 import { ContentState } from "@/components/layout/content-state";
-import {
-  DataTable,
-  type DataTableColumn,
-} from "@/components/layout/data-table";
+import { ReportTable } from "./report-table";
 import { ListPagination } from "@/components/layout/list-pagination";
 import { ReportDateRange } from "./report-date-range";
 import { Button } from "@/components/ui/button";
@@ -27,6 +24,14 @@ import "./insights.css";
 const TrendChart = dynamic(() =>
   import("./report-charts").then((module) => module.OutputTrendChart),
 );
+const usageStatus: Record<string, string> = {
+  sending: "提交中",
+  pending: "处理中",
+  received: "登记中",
+  released: "已结束",
+  waiting_approval: "待审批",
+  ...statusName,
+};
 const categories = ["image", "video", "text"] as const;
 const series = {
   image: { label: "生图", color: "var(--chart-1)" },
@@ -34,6 +39,9 @@ const series = {
   text: { label: "文本对话", color: "var(--chart-3)" },
 } satisfies ChartConfig;
 
+export const taskUsageKinds = categories.map(
+  (key) => [key, series[key].label] as const,
+);
 type Category = (typeof categories)[number];
 type PlatformSelection = API.readPlatformTaskUsageParams;
 type Selection =
@@ -90,9 +98,9 @@ export function TaskUsageFilterFields({
         defaultValue={kind || "all"}
       >
         <NativeSelectOption value="all">全部类型</NativeSelectOption>
-        {categories.map((value) => (
+        {taskUsageKinds.map(([value, label]) => (
           <NativeSelectOption value={value} key={value}>
-            {series[value].label}
+            {label}
           </NativeSelectOption>
         ))}
       </NativeSelect>
@@ -167,72 +175,15 @@ export function TaskUsage(selection: Selection) {
   );
   const report = read.data?.report;
   const zone = report?.zone ?? "Asia/Shanghai";
-  const columns = useMemo<DataTableColumn<API.TaskUsageRow>[]>(() => {
-    const time = new Intl.DateTimeFormat("zh-CN", {
-      timeZone: zone,
-      dateStyle: "medium",
-      timeStyle: "short",
-    });
-    return [
-      {
-        id: "at",
-        header: "提交时间",
-        cell: ({ row }) => {
-          const at = row.original.at;
-          return at ? (
-            <time dateTime={at} className="whitespace-nowrap">
-              {time.format(new Date(at))}
-            </time>
-          ) : (
-            "—"
-          );
-        },
-      },
-      {
-        id: "kind",
-        header: "类型",
-        cell: ({ row }) => {
-          const kind = row.original.kind;
-          return isCategory(kind) ? series[kind].label : "—";
-        },
-      },
-      {
-        id: "actor",
-        header: "执行人",
-        cell: ({ row: { original: item } }) =>
-          reference(item.actor_name, item.actor_id),
-      },
-      {
-        id: "project",
-        header: "项目",
-        cell: ({ row: { original: item } }) =>
-          reference(item.project_name, item.project_id),
-      },
-      {
-        id: "canvas",
-        header: "画布",
-        cell: ({ row: { original: item } }) =>
-          reference(item.canvas_name, item.canvas_id),
-      },
-      {
-        id: "status",
-        header: "状态",
-        cell: ({ row }) => {
-          const status = row.original.status ?? "";
-          return (
-            {
-              sending: "提交中",
-              pending: "处理中",
-              received: "登记中",
-              released: "已结束",
-              waiting_approval: "待审批",
-              ...statusName,
-            }[status] ?? "—"
-          );
-        },
-      },
-    ];
-  }, [zone]);
+  const time = useMemo(
+    () =>
+      new Intl.DateTimeFormat("zh-CN", {
+        timeZone: zone,
+        dateStyle: "medium",
+        timeStyle: "short",
+      }),
+    [zone],
+  );
 
   function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -299,12 +250,26 @@ export function TaskUsage(selection: Selection) {
           {Boolean(report.total) && (
             <TrendChart points={chart.points} series={series} />
           )}
-          <DataTable
+          <ReportTable
             label="任务明细"
-            getRowId={(task) => task.key ?? ""}
-            columns={columns}
-            data={report.rows ?? []}
-            emptyTitle="所选范围暂无任务"
+            empty="所选范围暂无任务"
+            paginated
+            primary="状态"
+            heads={["提交时间", "类型", "执行人", "项目", "画布", "状态"]}
+            rows={(report.rows ?? []).map((item) => [
+              item.at ? (
+                <time key="time" dateTime={item.at}>
+                  {time.format(new Date(item.at))}
+                </time>
+              ) : (
+                "—"
+              ),
+              isCategory(item.kind) ? series[item.kind].label : "—",
+              reference(item.actor_name, item.actor_id),
+              reference(item.project_name, item.project_id),
+              reference(item.canvas_name, item.canvas_id),
+              usageStatus[item.status ?? ""] ?? "—",
+            ])}
           />
           {Boolean(report.total) && (
             <ListPagination

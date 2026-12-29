@@ -1,4 +1,6 @@
 "use client";
+import { EventList } from "@/app/admin/logs/event-list";
+import { useCompactTable } from "@/components/governance/use-compact-table";
 import { DataTable } from "@/components/layout/data-table";
 import { ListPagination } from "@/components/layout/list-pagination";
 import { useCursorPage } from "@/components/layout/use-cursor-page";
@@ -9,7 +11,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useState } from "react";
 import useSWR from "swr";
-import { ArrowRight, RefreshCw } from "lucide-react";
+import { ArrowRight, FileSearch, RefreshCw } from "lucide-react";
 import { getLogCenterAnalytics, readLogCenter } from "@/api/logCenter";
 import {
   displayStage,
@@ -33,15 +35,10 @@ import {
   ChartTooltipContent,
   type ChartConfig,
 } from "@/components/ui/chart";
-import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { IconAction } from "@/components/ui/icon-action";
-import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { ChoiceFilter, QueryBar } from "@/components/governance/query-controls";
 import { RequestError, getSessionGeneration } from "@/lib/request";
 import {
   Bar,
@@ -249,16 +246,22 @@ function EndpointRanking({
   endpoints: API.CenterCallEndpointStat[];
 }) {
   const page = useListPage(endpoints);
-  return endpoints.length === 0 ? (
-    <Empty className="py-10">
-      <EmptyHeader>
-        <EmptyTitle>当前筛选下暂无接口调用明细</EmptyTitle>
-      </EmptyHeader>
-    </Empty>
-  ) : (
-    <div className="grid min-w-0 gap-3 [&_a]:wrap-anywhere [&_code]:wrap-anywhere">
+  const { ref, compact } = useCompactTable(880);
+  return (
+    <div ref={ref} className="grid min-w-0 gap-3">
       <DataTable
+        wrapCells
         label="接口调用排行"
+        emptyTitle="当前筛选下暂无接口调用明细"
+        columnVisibility={{
+          operation: !compact,
+          route: !compact,
+          success: !compact,
+          failures: !compact,
+          average: !compact,
+          p95: !compact,
+          last: !compact,
+        }}
         data={page.rows}
         getRowId={(ep) =>
           String(JSON.stringify([ep.service, ep.operation, ep.location]))
@@ -266,12 +269,27 @@ function EndpointRanking({
         columns={[
           {
             id: "service",
-            header: "服务",
-            cell: ({ row: { original: ep } }) => (
-              <Badge variant="outline">
-                {sources[ep.service] ?? ep.service}
-              </Badge>
-            ),
+            header: compact ? "接口" : "服务",
+            cell: ({ row: { original: ep } }) =>
+              compact ? (
+                <>
+                  <div>{ep.location || displayStage(ep.operation)}</div>
+                  <div className="text-xs text-muted-foreground">
+                    {sources[ep.service] ?? ep.service}
+                    {ep.location && " · " + displayStage(ep.operation)}
+                  </div>
+                  <time
+                    dateTime={ep.last_seen_at}
+                    className="text-xs text-muted-foreground tabular-nums"
+                  >
+                    {formatTime(ep.last_seen_at)}
+                  </time>
+                </>
+              ) : (
+                <Badge variant="outline">
+                  {sources[ep.service] ?? ep.service}
+                </Badge>
+              ),
           },
           {
             id: "operation",
@@ -288,8 +306,23 @@ function EndpointRanking({
             id: "calls",
             header: "调用量",
             meta: { align: "right" },
-            cell: ({ row: { original: ep } }) =>
-              ep.calls.toLocaleString("zh-CN"),
+            cell: ({ row: { original: ep } }) => (
+              <>
+                {ep.calls.toLocaleString("zh-CN")}
+                {compact && (
+                  <div className="text-xs text-muted-foreground tabular-nums">
+                    <div>成功 {formatRate(ep.ok_calls, ep.calls)}</div>
+                    {ep.error_calls + ep.timeout_calls > 0 && (
+                      <div className="text-destructive">
+                        失败 {ep.error_calls} · 超时 {ep.timeout_calls}
+                      </div>
+                    )}
+                    <div>均值 {formatMs(ep.avg_duration_ms)}</div>
+                    <div>P95 {formatMs(ep.p95_duration_ms)}</div>
+                  </div>
+                )}
+              </>
+            ),
           },
           {
             id: "success",
@@ -334,11 +367,11 @@ function EndpointRanking({
             header: "操作",
             meta: { align: "right" },
             cell: ({ row: { original: ep } }) => (
-              <Link
+              <IconAction
+                icon={FileSearch}
+                label={`查看 ${ep.location || displayStage(ep.operation)} 的日志`}
                 href={`/admin/logs?tab=events&service=${encodeURIComponent(ep.service)}&q=${encodeURIComponent(ep.location || ep.operation)}`}
-              >
-                查现场
-              </Link>
+              />
             ),
           },
         ]}
@@ -359,6 +392,7 @@ function RequestHistory({
   actorID: string;
   active: boolean;
 }) {
+  const { ref, compact } = useCompactTable();
   const { cursor, current, changePage } = useCursorPage();
   const { data, error, isLoading, mutate } = useSWR(
     active
@@ -381,7 +415,7 @@ function RequestHistory({
     coverage.length > 0 &&
     coverage.every((source) => source.status === "disabled");
   return (
-    <div className="grid min-w-0 gap-3">
+    <div ref={ref} className="grid min-w-0 gap-3">
       {disabled && (
         <Alert role="status">
           <AlertTitle>
@@ -401,77 +435,13 @@ function RequestHistory({
         />
       ) : isLoading ? (
         <Loading variant="table" />
-      ) : !data?.events.length ? (
-        <Empty>
-          <EmptyHeader>
-            <EmptyTitle>所选范围内暂无流水</EmptyTitle>
-          </EmptyHeader>
-        </Empty>
       ) : (
-        <DataTable
-          label="请求流水"
-          data={data.events}
-          getRowId={(event) => String(event.seq)}
-          columns={[
-            {
-              id: "time",
-              header: "时间",
-              meta: { cellClassName: "text-muted-foreground" },
-              cell: ({ row: { original: event } }) =>
-                formatTime(event.occurred_at),
-            },
-            {
-              id: "service",
-              header: "服务",
-              cell: ({ row: { original: event } }) =>
-                sources[event.service] ?? event.service,
-            },
-            {
-              id: "route",
-              header: "路由 / 操作",
-              meta: { cellClassName: "max-w-xs break-all whitespace-normal" },
-              cell: ({ row: { original: event } }) =>
-                event.location || displayStage(event.operation),
-            },
-            {
-              id: "status",
-              header: "状态码",
-              meta: {
-                align: "right",
-              },
-              cell: ({ row: { original: event } }) => event.status_code ?? "—",
-            },
-            {
-              id: "outcome",
-              header: "结果",
-              cell: ({ row: { original: event } }) => (
-                <Badge
-                  variant={
-                    event.outcome === "error" || event.outcome === "timeout"
-                      ? "destructive"
-                      : "secondary"
-                  }
-                >
-                  {outcomes[event.outcome] ?? event.outcome}
-                </Badge>
-              ),
-            },
-            {
-              id: "duration",
-              header: "耗时",
-              meta: {
-                align: "right",
-              },
-              cell: ({ row: { original: event } }) =>
-                formatMs(event.duration_ms),
-            },
-            {
-              id: "request",
-              header: "请求 ID",
-              meta: { cellClassName: "font-mono text-xs" },
-              cell: ({ row: { original: event } }) => event.request_id || "—",
-            },
-          ]}
+        <EventList
+          key={current}
+          view="requests"
+          compact={compact}
+          events={data?.events ?? []}
+          emptyTitle="所选范围内暂无流水"
         />
       )}
       {data && !error && (
@@ -530,55 +500,55 @@ export function ApiCallsAnalyticsPanel({ actorID }: { actorID: string }) {
     <PageActionToolbar
       label="服务事件工具栏"
       filters={
-        <>
-          <ToggleGroup
-            type="single"
-            aria-label="接口统计时段"
-            className="max-w-full flex-wrap"
-            value={windowKey}
-            onValueChange={(v) => {
-              if (v && Object.hasOwn(windows, v)) {
-                setWindowKey(v as WindowKey);
-              }
-            }}
-          >
-            {Object.entries(windows).map(([k, item]) => (
-              <ToggleGroupItem key={k} value={k}>
-                {item.label}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-          <NativeSelect
-            id="dc-api-service"
-            aria-label="按服务筛选"
+        <QueryBar
+          label="服务事件查询"
+          calendar={
+            <ChoiceFilter
+              calendar
+              label="接口统计时段"
+              value={windowKey}
+              defaultValue="24h"
+              options={Object.entries(windows).map(([key, item]) => [
+                key,
+                item.label,
+              ])}
+              onChange={(key) => {
+                if (Object.hasOwn(windows, key)) setWindowKey(key as WindowKey);
+              }}
+            />
+          }
+          onReset={
+            windowKey !== "24h" || service || outcome
+              ? () => {
+                  setWindowKey("24h");
+                  setService("");
+                  setOutcome("");
+                }
+              : undefined
+          }
+        >
+          <ChoiceFilter
+            label="按服务筛选"
+            title="服务"
+            compact
             value={service}
-            onChange={(e) => setService(e.currentTarget.value)}
-          >
-            <NativeSelectOption value="">全部服务</NativeSelectOption>
-            {Object.entries(sources)
-              .filter(([k]) =>
+            onChange={setService}
+            options={[
+              ["", "全部服务"],
+              ...Object.entries(sources).filter(([k]) =>
                 data?.role === "auditor" ? k === "audit" : k !== "audit",
-              )
-              .map(([k, label]) => (
-                <NativeSelectOption key={k} value={k}>
-                  {label}
-                </NativeSelectOption>
-              ))}
-          </NativeSelect>
-          <NativeSelect
-            id="dc-api-outcome"
-            aria-label="按结果筛选"
+              ),
+            ]}
+          />
+          <ChoiceFilter
+            label="按结果筛选"
+            title="结果"
+            compact
             value={outcome}
-            onChange={(e) => setOutcome(e.currentTarget.value)}
-          >
-            <NativeSelectOption value="">全部结果</NativeSelectOption>
-            {Object.entries(outcomes).map(([k, label]) => (
-              <NativeSelectOption key={k} value={k}>
-                {label}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        </>
+            onChange={setOutcome}
+            options={[["", "全部结果"], ...Object.entries(outcomes)]}
+          />
+        </QueryBar>
       }
     >
       <ButtonGroup aria-label="接口数据操作">
@@ -672,7 +642,7 @@ export function ApiCallsAnalyticsPanel({ actorID }: { actorID: string }) {
     <div className="grid min-w-0 gap-4">
       {toolbar}
 
-      <div className="grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="grid min-w-0 grid-cols-2 gap-3 md:gap-4 xl:grid-cols-4">
         <Metric
           label="服务事件"
           value={summary.total_calls.toLocaleString("zh-CN")}
@@ -689,14 +659,9 @@ export function ApiCallsAnalyticsPanel({ actorID }: { actorID: string }) {
           hint={`失败 ${summary.error_calls} · 超时 ${summary.timeout_calls}`}
         />
         <Metric
-          label="平均响应耗时"
-          value={formatMs(summary.avg_duration_ms)}
-          hint="含带耗时打点事件"
-        />
-        <Metric
           label="P95 响应耗时"
           value={formatMs(summary.p95_duration_ms)}
-          hint="全窗口 95 分位延迟"
+          hint={`平均 ${formatMs(summary.avg_duration_ms)}`}
         />
       </div>
 

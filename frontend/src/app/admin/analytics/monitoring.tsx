@@ -11,7 +11,7 @@ import { ContentState } from "@/components/layout/content-state";
 import { HeaderLinks } from "@/components/layout/header-navigation";
 import { PageLayout } from "@/components/layout/page-layout";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
-import { StatusFilter } from "@/components/layout/status-filter";
+import { ChoiceFilter, QueryBar } from "@/components/governance/query-controls";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { IconAction } from "@/components/ui/icon-action";
@@ -25,6 +25,8 @@ import {
   filterLabels,
   sections,
   groupLabel,
+  groups,
+  type Group,
   metrics,
   readFilters,
   urlFor,
@@ -120,6 +122,14 @@ export function Monitoring({ section }: { section: Section }) {
   ).filter((k) => q[k] != null);
   const calendar = q.group === "calendar";
   const date = q.to;
+  const by = q.group as Group;
+  const dimensions = fields[section].by;
+  const canReadTable = section !== "credits" || report?.finance;
+  const periodOptions = [
+    ["1", "今天"],
+    ["7", "近 7 天"],
+    ["30", "近 30 天"],
+  ] as const;
   const links = (Object.keys(sections) as Section[]).map((id) => ({
     id,
     label: sections[id],
@@ -144,66 +154,115 @@ export function Monitoring({ section }: { section: Section }) {
       <PageActionToolbar
         label="数据中心操作"
         filters={
-          calendar ? undefined : date ? (
-            <Button variant="ghost" asChild>
-              <Link
-                aria-label={
-                  date +
-                  (section === "credits" ? "，返回积分年历" : "，返回近期数据")
-                }
-                href={
-                  section === "credits"
-                    ? urlFor("credits", {
-                        ...carry(q, "credits"),
-                        year: Number(date.slice(0, 4)),
-                      })
-                    : urlFor(section)
-                }
-              >
-                <ArrowLeft data-icon="inline-start" />
-                {date}
-              </Link>
-            </Button>
-          ) : (
-            <StatusFilter
-              label="统计范围"
-              value={String(q.days)}
-              options={[
-                ["1", "今天"],
-                ["7", "近 7 天"],
-                ["30", "近 30 天"],
-              ]}
-              onChange={(v) => change({ days: Number(v) })}
-            />
+          !calendar && (
+            <QueryBar
+              key={by}
+              label="监测查询"
+              search={
+                canReadTable && by !== "events"
+                  ? {
+                      label: "搜索" + groups[by],
+                      value: q.search,
+                      maxLength: 160,
+                      placeholder:
+                        by === "actor"
+                          ? "搜索用户昵称或 ID"
+                          : "搜索" + groups[by],
+                      onApply: (search) =>
+                        change({ search: search || undefined }),
+                    }
+                  : undefined
+              }
+              calendar={
+                !date && (
+                  <ChoiceFilter
+                    calendar
+                    label="统计范围"
+                    defaultValue="7"
+                    value={String(q.days)}
+                    options={periodOptions}
+                    onChange={(v) => change({ days: Number(v) })}
+                  />
+                )
+              }
+              onReset={
+                q.search || (!date && q.days !== 7)
+                  ? () => change({ days: 7, search: undefined })
+                  : undefined
+              }
+            >
+              {date ? (
+                <Button variant="ghost" asChild>
+                  <Link
+                    aria-label={
+                      date +
+                      (section === "credits"
+                        ? "，返回积分年历"
+                        : "，返回近期数据")
+                    }
+                    href={
+                      section === "credits"
+                        ? urlFor("credits", {
+                            ...carry(q, "credits"),
+                            year: Number(date.slice(0, 4)),
+                          })
+                        : urlFor(section)
+                    }
+                  >
+                    <ArrowLeft data-icon="inline-start" />
+                    {date}
+                  </Link>
+                </Button>
+              ) : (
+                <span className="text-sm text-muted-foreground">
+                  {periodOptions.find(([days]) => days === String(q.days))?.[1]}
+                </span>
+              )}
+              {section === "performance" ? (
+                <ChoiceFilter
+                  label="性能类型"
+                  compact
+                  value={by}
+                  options={[
+                    ["endpoint", "接口耗时"],
+                    ["screen", "页面体验"],
+                  ]}
+                  onChange={(group) =>
+                    change({
+                      group,
+                      sort: undefined,
+                      search: undefined,
+                      endpoint: undefined,
+                    })
+                  }
+                />
+              ) : (
+                canReadTable &&
+                dimensions.length > 1 && (
+                  <ChoiceFilter
+                    label="分析维度"
+                    compact
+                    value={by}
+                    options={dimensions.map((key) => [key, groups[key]])}
+                    onChange={(group) =>
+                      change({ group, search: undefined, sort: undefined })
+                    }
+                  />
+                )
+              )}
+            </QueryBar>
           )
         }
       >
         <IconAction
           label="刷新数据"
+          variant="outline"
           icon={RefreshCw}
           onClick={read.refresh}
           disabled={read.pending}
         />
       </PageActionToolbar>
       <div className="flex min-w-0 flex-col gap-4">
-        {section === "performance" && (
-          <StatusFilter
-            label="性能类型"
-            value={q.group!}
-            options={[
-              ["endpoint", "接口耗时"],
-              ["screen", "页面体验"],
-            ]}
-            onChange={(group) =>
-              change({
-                group,
-                sort: undefined,
-                search: undefined,
-                endpoint: undefined,
-              })
-            }
-          />
-        )}
         {filters.length > 0 && (
           <div className="flex flex-wrap items-center gap-2">
             {filters.map((k) => (

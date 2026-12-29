@@ -1,6 +1,8 @@
 "use client";
 
-import { SimpleTable } from "@/components/layout/simple-table";
+import { DataTable } from "@/components/layout/data-table";
+import { QueryBar } from "@/components/governance/query-controls";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { useState } from "react";
 import useSWR from "swr";
 import {
@@ -8,12 +10,8 @@ import {
   getProjectParsingQuality,
 } from "@/api/agentGovernance";
 import { AdminHeading } from "@/components/governance/admin-layout";
-import { toast } from "@/components/feedback/notification";
 import { Metric, Panel } from "@/components/insights/shared";
-import { isProjectID } from "@/components/projects/project";
-import { Button } from "@/components/ui/button";
-import { TableCell, TableRow } from "@/components/ui/table";
-import { date, QueryState, TextField, value } from "./common";
+import { date, QueryState, GovernanceToolbar, ProjectFilter } from "./common";
 
 const failures: Record<string, string> = {
   import_actor_forbidden: "权限失效",
@@ -32,36 +30,29 @@ export function QualityPanel() {
   );
   return (
     <>
-      <AdminHeading
-        title="解析质量"
-        hideTitle
-        description="查看有权访问的项目。集数按当前草稿计算，导入按每个任务的最新状态计算。"
+      <GovernanceToolbar
+        filters={
+          <QueryBar
+            label="解析质量筛选"
+            onReset={pid ? () => setProject("") : undefined}
+          >
+            <ProjectFilter
+              project={pid}
+              onApply={(next) => {
+                if (next && next === pid) void mutate();
+                setProject(next);
+              }}
+            />
+          </QueryBar>
+        }
       />
-      <form
-        className="flex max-w-xl items-end gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const next = value(new FormData(event.currentTarget), "project");
-          if (!isProjectID(next)) {
-            toast.error("请填写有效的项目 ID");
-            setProject("");
-            return;
-          }
-          if (next === pid) void mutate();
-          setProject(next);
-        }}
-      >
-        <TextField
-          label="项目 ID"
-          name="project"
-          autoComplete="off"
-          required
-          onChange={() => {
-            setProject("");
-          }}
+      {!pid && (
+        <AdminHeading
+          title="解析质量"
+          hideTitle
+          description="输入项目 ID 查看解析质量。"
         />
-        <Button type="submit">查看项目</Button>
-      </form>
+      )}
       {pid &&
         (error ||
         !data ||
@@ -102,17 +93,14 @@ export function QualityPanel() {
   );
 }
 export function MemoryPanel() {
+  const mobile = useIsMobile();
   const { data, error, mutate } = useSWR("memory", () =>
     getMemoryHealthOverview({}),
   );
   if (error || !data) return <QueryState error={error} retry={mutate} />;
   return (
     <>
-      <AdminHeading
-        title="记忆与上下文"
-        hideTitle
-        description="仅显示摘要、显式偏好和最近的上下文用量。"
-      />
+      <GovernanceToolbar />
       <div className="insights-metrics">
         <Metric
           label="有效摘要"
@@ -131,25 +119,80 @@ export function MemoryPanel() {
         />
       </div>
       <Panel title="最近的上下文用量">
-        {data.recentManifestSamples.length ? (
-          <SimpleTable
-            headers={["时间", "模型", "预估输入 Token", "证据引用", "建议压缩"]}
-          >
-            {data.recentManifestSamples.map((sample, index) => (
-              <TableRow key={index}>
-                <TableCell>{date(sample.createdAt)}</TableCell>
-                <TableCell>{sample.modelKey}</TableCell>
-                <TableCell>{sample.estimatedInputTokens}</TableCell>
-                <TableCell>{sample.evidenceCitations}</TableCell>
-                <TableCell>
-                  {sample.compactionRecommended ? "是" : "否"}
-                </TableCell>
-              </TableRow>
-            ))}
-          </SimpleTable>
-        ) : (
-          <p className="text-sm text-muted-foreground">暂无记录</p>
-        )}
+        <DataTable
+          label="最近的上下文用量"
+          wrapCells
+          data={data.recentManifestSamples.map((sample, id) => ({
+            ...sample,
+            id,
+          }))}
+          columnVisibility={{
+            time: !mobile,
+            evidence: !mobile,
+            recommendation: !mobile,
+          }}
+          columns={[
+            {
+              id: "time",
+              header: "时间",
+              cell: ({ row }) => (
+                <time
+                  dateTime={row.original.createdAt}
+                  className="wrap-normal tabular-nums"
+                >
+                  {date(row.original.createdAt)}
+                </time>
+              ),
+            },
+            {
+              id: "model",
+              header: "模型",
+              cell: ({ row }) => (
+                <>
+                  {row.original.modelKey}
+                  {mobile && (
+                    <time
+                      className="block text-xs wrap-normal text-muted-foreground tabular-nums"
+                      dateTime={row.original.createdAt}
+                    >
+                      {date(row.original.createdAt)}
+                    </time>
+                  )}
+                </>
+              ),
+            },
+            {
+              id: "tokens",
+              header: "预估输入 Token",
+              meta: { align: "right" },
+              cell: ({ row }) => (
+                <>
+                  {row.original.estimatedInputTokens}
+                  {mobile && (
+                    <div className="text-xs text-muted-foreground">
+                      引用 {row.original.evidenceCitations} ·{" "}
+                      {row.original.compactionRecommended
+                        ? "建议压缩"
+                        : "无需压缩"}
+                    </div>
+                  )}
+                </>
+              ),
+            },
+            {
+              id: "evidence",
+              header: "证据引用",
+              accessorKey: "evidenceCitations",
+              meta: { align: "right" },
+            },
+            {
+              id: "recommendation",
+              header: "建议压缩",
+              cell: ({ row }) =>
+                row.original.compactionRecommended ? "是" : "否",
+            },
+          ]}
+        />
       </Panel>
     </>
   );

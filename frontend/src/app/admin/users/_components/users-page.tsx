@@ -1,10 +1,11 @@
 "use client";
 import {
-  ListSearch,
-  ListFilterActions,
-  ListFilterSelect,
-} from "@/components/layout/list-filters";
-import { Toolbar } from "@/components/ui/toolbar";
+  ChoiceFilter,
+  DateRangeFilter,
+  QueryBar,
+} from "@/components/governance/query-controls";
+import { useCompactTable } from "@/components/governance/use-compact-table";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { PageToolPanel } from "@/components/layout/page-tool-panel";
 import { requiresPlatformAdmin } from "@/components/layout/routes";
@@ -18,6 +19,8 @@ import {
   RefreshCw,
   Eye,
   ChartColumn,
+  ArrowUp,
+  ArrowDown,
   UserPlus,
   CircleCheck,
   LogOut,
@@ -27,13 +30,11 @@ import {
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { ContentState } from "@/components/layout/content-state";
 import { DirectoryTools } from "@/components/directory/directory-tools";
-import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { AccountGovernanceLists } from "./account-governance-lists";
 import {
   Confirmation,
   type ConfirmAction,
 } from "@/components/governance/confirmation";
-import { PageLoading } from "@/components/layout/loading-state";
 import {
   DataTable,
   type DataTableColumn,
@@ -47,18 +48,7 @@ import { Badge } from "@/components/ui/badge";
 
 import { ColumnMenu } from "@/components/governance/column-menu";
 
-import { useIsMobile } from "@/hooks/use-mobile";
-
-import {
-  Select,
-  SelectGroup,
-  SelectValue,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-} from "@/components/ui/select";
-
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PageLayout } from "@/components/layout/page-layout";
 import { listPlatformUsers, getPlatformUser } from "@/api/identity";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -67,8 +57,13 @@ import { RequestError } from "@/lib/request";
 import { authErrorMessage } from "@/components/auth/contracts";
 import { useSession } from "@/components/auth/session";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Field, FieldLabel } from "@/components/ui/field";
+function localMinute(iso?: string) {
+  if (!iso) return "";
+  const time = new Date(iso);
+  return new Date(time.getTime() - time.getTimezoneOffset() * 60000)
+    .toISOString()
+    .slice(0, 16);
+}
 
 const defaultFilters = {
   search: "",
@@ -97,18 +92,11 @@ function UserAdministration() {
   const [toolsOpen, setToolsOpen] = useState(false);
   const [action, setAction] = useState<ConfirmAction | null>(null);
   const [page, setPage] = useState<API.PlatformUserPageView | null>(null);
-  const [query, setQuery] = useState("");
-  const [status, setStatus] = useState("");
-  const [role, setRole] = useState("");
+  const [panelOpen, setPanelOpen] = useState(false);
   const [filters, setFilters] =
     useState<API.DirectoryExportFilter>(defaultFilters);
-  const [verified, setVerified] = useState("");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
-  const [order, setOrder] = useState<string>(defaultFilters.order);
   const [pending, setPending] = useState(true);
   const [error, setError] = useState("");
-  const [filterError, setFilterError] = useState("");
   const [retry, setRetry] = useState(0);
   const [detail, setDetail] = useState<API.PlatformUserDetailView | null>(null);
   const [forbidden, setForbidden] = useState(false);
@@ -118,9 +106,7 @@ function UserAdministration() {
   const [cursors, setCursors] = useState<string[]>([""]);
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
 
-  const filterId = useId();
-
-  const mobile = useIsMobile();
+  const { ref, compact: mobile } = useCompactTable();
   const [visibility, setVisibility] = useState<Record<string, boolean>>({});
   const visibleColumns = {
     role: visibility.role ?? !mobile,
@@ -149,10 +135,8 @@ function UserAdministration() {
   }
   function applyFilters(next: API.DirectoryExportFilter) {
     resetPage();
-    setFilterError("");
     setError("");
     setPending(true);
-    setPage(null);
     setDetail(null);
     setFilters(next);
   }
@@ -178,9 +162,9 @@ function UserAdministration() {
           ) {
             setForbidden(true);
             setSelectedUsers([]);
-            setPage(null);
             setDetail(null);
           }
+          setPage(null);
           setError(authErrorMessage(reason));
         }
       })
@@ -220,16 +204,96 @@ function UserAdministration() {
       if (!controller.signal.aborted) setPending(false);
     }
   }
+  const filtered = Boolean(
+    filters.search ||
+    filters.status ||
+    filters.platform_role ||
+    filters.verified !== undefined ||
+    filters.from ||
+    filters.to,
+  );
+  const ascending = filters.order === "created_asc";
+  const sort = ascending ? "ascending" : "descending";
+  const sortButton = (
+    <Button
+      type="button"
+      variant="ghost"
+      className="gap-1 px-1"
+      disabled={locked}
+      aria-label="注册时间排序"
+      title={ascending ? "最早注册优先" : "最新注册优先"}
+      onClick={() =>
+        applyFilters({
+          ...filters,
+          order: ascending ? "created_desc" : "created_asc",
+        })
+      }
+    >
+      {visibleColumns.created ? "注册日期" : "注册"}
+      {ascending ? <ArrowUp /> : <ArrowDown />}
+    </Button>
+  );
+  const role = (
+    <ChoiceFilter
+      title={mobile ? "角色" : "平台角色"}
+      label="平台角色筛选"
+      value={filters.platform_role}
+      options={[
+        ["", "全部角色"],
+        ["creator", "创作者"],
+        [PLATFORM_ADMIN_ROLE, mobile ? "管理员" : "平台管理员"],
+      ]}
+      compact
+      disabled={locked}
+      onChange={(platform_role) => applyFilters({ ...filters, platform_role })}
+    />
+  );
+  const verified = (
+    <ChoiceFilter
+      title={mobile ? "验证" : "邮箱验证"}
+      label="邮箱验证"
+      value={filters.verified?.toString()}
+      options={[
+        ["", "全部验证状态"],
+        ["true", mobile ? "已验证" : "邮箱已验证"],
+        ["false", mobile ? "未验证" : "邮箱未验证"],
+      ]}
+      compact
+      disabled={locked}
+      onChange={(value) => {
+        const next = { ...filters };
+        if (value) next.verified = value === "true";
+        else delete next.verified;
+        applyFilters(next);
+      }}
+    />
+  );
   const columns: DataTableColumn<API.PlatformUserView>[] = [
     {
       id: "identity",
       header: "用户",
+      meta: {
+        cellClassName:
+          mobile && (visibleColumns.created || visibleColumns.role)
+            ? "min-w-36"
+            : undefined,
+        sort: visibleColumns.created ? undefined : sort,
+        headerControl: (
+          <div className="flex min-w-0 items-center gap-1">
+            用户{!mobile && verified}
+            {!visibleColumns.created && sortButton}
+          </div>
+        ),
+      },
       cell: ({ row }) => {
         const user = row.original;
         const avatarLabel = user.display_name.trim() || user.email || "头像";
         return (
-          <div className="flex min-w-0 items-center gap-3 text-left max-md:min-w-28">
-            <Avatar className="size-9" aria-hidden="true">
+          <div className="flex min-w-0 items-center gap-3 text-left max-md:gap-2">
+            <Avatar
+              className="size-9 max-[360px]:hidden max-md:size-7"
+              aria-hidden="true"
+            >
               <AvatarImage
                 src={user.avatar_url || undefined}
                 alt={avatarLabel}
@@ -239,17 +303,18 @@ function UserAdministration() {
               </AvatarFallback>
             </Avatar>
             <div className="flex min-w-0 flex-col gap-1">
-              <span className="break-words whitespace-normal">
+              <span className="wrap-anywhere whitespace-normal">
                 {user.display_name}
-                {user.id === session.actor.id ? " · 当前账号" : ""}
+                {user.id === session.actor.id &&
+                  (mobile ? " · 我" : " · 当前账号")}
               </span>
               <span
-                className="text-xs break-all whitespace-normal text-muted-foreground max-md:max-w-24 max-md:truncate"
+                className="text-xs break-all whitespace-normal text-muted-foreground max-md:truncate"
                 title={user.email}
               >
                 {user.email}
               </span>
-              {mobile && (
+              {!visibleColumns.role && (
                 <span className="text-xs text-muted-foreground">
                   {isPlatformAdmin(user.platform_role)
                     ? "平台管理员"
@@ -264,12 +329,32 @@ function UserAdministration() {
     {
       id: "role",
       header: "平台角色",
+      meta: { headerControl: role, headClassName: "w-32 xl:w-1/5" },
       cell: ({ row }) =>
         isPlatformAdmin(row.original.platform_role) ? "平台管理员" : "创作者",
     },
     {
       id: "status",
       header: "状态",
+      meta: {
+        headClassName: "w-24 max-md:w-20 xl:w-1/6",
+        headerControl: (
+          <ChoiceFilter
+            title="状态"
+            label="用户状态筛选"
+            value={filters.status}
+            disabled={locked}
+            compact
+            options={[
+              ["", "全部状态"],
+              ["active", "启用"],
+              ["disabled", "禁用"],
+              ["deleted", "已注销"],
+            ]}
+            onChange={(status) => applyFilters({ ...filters, status })}
+          />
+        ),
+      },
       cell: ({ row }) => (
         <Badge variant="secondary">
           {(
@@ -284,6 +369,7 @@ function UserAdministration() {
     {
       id: "created",
       header: "注册日期",
+      meta: { sort, headerControl: sortButton, headClassName: "w-28 xl:w-1/5" },
       cell: ({ row }) =>
         row.original.create_time
           ? new Date(row.original.create_time).toLocaleDateString()
@@ -292,6 +378,7 @@ function UserAdministration() {
     {
       id: "actions",
       header: "操作",
+      meta: { align: "right", headClassName: "w-14" },
       cell: ({ row }) => (
         <IconAction
           variant="ghost"
@@ -312,201 +399,99 @@ function UserAdministration() {
       />
     );
   return (
-    <div className="admin-page user-directory">
+    <div ref={ref} className="admin-page">
       <h1 className="sr-only">用户管理</h1>
       <PageActionToolbar
         label="用户目录操作"
         filters={
-          <form
-            id={`${filterId}-form`}
-            ref={registerFallbackTrigger}
-            tabIndex={-1}
-            aria-label="用户筛选"
-            className="flex min-w-0 flex-col gap-3"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (locked) return;
-              if (from && to && new Date(from) >= new Date(to)) {
-                setFilterError("结束时间必须晚于开始时间。");
-                return;
-              }
-              applyFilters({
-                search: query.trim(),
-                status,
-                platform_role: role,
-                order,
-                ...(verified ? { verified: verified === "true" } : {}),
-                ...(from ? { from: new Date(from).toISOString() } : {}),
-                ...(to ? { to: new Date(to).toISOString() } : {}),
-              });
+          <QueryBar
+            label="用户筛选"
+            disabled={locked}
+            triggerRef={registerFallbackTrigger}
+            search={{
+              label: "搜索用户邮箱或显示名",
+              placeholder: "邮箱或显示名",
+              value: filters.search,
+              maxLength: 100,
+              onApply: (search) => applyFilters({ ...filters, search }),
             }}
-          >
-            <Toolbar className="flex-wrap items-end">
-              <ListSearch
-                className="grow basis-44 sm:max-w-52"
+            calendar={
+              <DateRangeFilter
+                label="注册时间"
+                fromLabel="注册时间起"
+                toLabel="注册时间止（不含）"
                 disabled={locked}
-                aria-label="搜索用户邮箱或显示名"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="邮箱或显示名"
-                maxLength={100}
-              />
-              <ListFilterSelect
-                label="用户状态筛选"
-                disabled={locked}
-                value={status || "all"}
-                onValueChange={(value) =>
-                  setStatus(value === "all" ? "" : value)
-                }
-              >
-                <SelectItem value="all">全部状态</SelectItem>
-                <SelectItem value="active">启用</SelectItem>
-                <SelectItem value="disabled">禁用</SelectItem>
-                <SelectItem value="deleted">已注销</SelectItem>
-              </ListFilterSelect>
-              <ListFilterSelect
-                label="平台角色筛选"
-                disabled={locked}
-                value={role || "all"}
-                onValueChange={(value) => setRole(value === "all" ? "" : value)}
-              >
-                <SelectItem value="all">全部角色</SelectItem>
-                <SelectItem value="creator">创作者</SelectItem>
-                <SelectItem value={PLATFORM_ADMIN_ROLE}>平台管理员</SelectItem>
-              </ListFilterSelect>
-              <Field className="w-auto max-w-full">
-                <FieldLabel
-                  className="sr-only"
-                  htmlFor={`${filterId}-verified`}
-                >
-                  邮箱验证
-                </FieldLabel>
-                <Select
-                  disabled={locked}
-                  value={verified || "all"}
-                  onValueChange={(value) =>
-                    setVerified(value === "all" ? "" : value)
-                  }
-                >
-                  <SelectTrigger id={`${filterId}-verified`} className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectGroup>
-                      <SelectItem value="all">全部验证状态</SelectItem>
-                      <SelectItem value="true">邮箱已验证</SelectItem>
-                      <SelectItem value="false">邮箱未验证</SelectItem>
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
-              </Field>
-              <Field className="w-auto max-w-full gap-1">
-                <FieldLabel
-                  htmlFor={`${filterId}-from`}
-                  className="text-xs text-muted-foreground"
-                >
-                  注册时间起
-                </FieldLabel>
-                <Input
-                  id={`${filterId}-from`}
-                  disabled={locked}
-                  className="max-w-full min-w-0"
-                  type="datetime-local"
-                  value={from}
-                  onChange={(e) => setFrom(e.target.value)}
-                />
-              </Field>
-              <Field className="w-auto max-w-full gap-1">
-                <FieldLabel
-                  htmlFor={`${filterId}-to`}
-                  className="text-xs text-muted-foreground"
-                >
-                  注册时间止（不含）
-                </FieldLabel>
-                <Input
-                  id={`${filterId}-to`}
-                  disabled={locked}
-                  className="max-w-full min-w-0"
-                  type="datetime-local"
-                  value={to}
-                  onChange={(e) => setTo(e.target.value)}
-                />
-              </Field>
-              <Field className="w-auto max-w-full">
-                <FieldLabel className="sr-only" htmlFor={`${filterId}-order`}>
-                  注册时间排序
-                </FieldLabel>
-                <Select
-                  disabled={locked}
-                  value={order}
-                  onValueChange={setOrder}
-                >
-                  <SelectTrigger id={`${filterId}-order`} className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectGroup>
-                      <SelectItem value="created_desc">最新注册优先</SelectItem>
-                      <SelectItem value="created_asc">最早注册优先</SelectItem>
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
-              </Field>
-              <ListFilterActions
-                disabled={locked}
-                onReset={() => {
-                  setQuery(defaultFilters.search);
-                  setStatus(defaultFilters.status);
-                  setRole(defaultFilters.platform_role);
-                  setVerified("");
-                  setFrom("");
-                  setTo("");
-                  setOrder(defaultFilters.order);
-                  applyFilters({ ...defaultFilters });
+                from={localMinute(filters.from)}
+                to={localMinute(filters.to)}
+                onApply={({ from, to }) => {
+                  const next = { ...filters };
+                  if (from) next.from = new Date(from).toISOString();
+                  else delete next.from;
+                  if (to) next.to = new Date(to).toISOString();
+                  else delete next.to;
+                  applyFilters(next);
                 }}
               />
-            </Toolbar>
-            {filterError && (
-              <FeedbackToast
-                message={filterError}
-                onDismiss={() => setFilterError("")}
-              />
-            )}
-          </form>
+            }
+            onReset={
+              filtered
+                ? () =>
+                    applyFilters({ ...defaultFilters, order: filters.order })
+                : undefined
+            }
+          >
+            {!visibleColumns.role && role}
+            {mobile && verified}
+          </QueryBar>
         }
       >
         <SelectionToolbar>
-          <ColumnMenu
-            columns={[
-              { id: "role", label: "平台角色" },
-              { id: "created", label: "注册日期" },
-            ]}
-            visibility={visibleColumns}
-            onChange={setVisibility}
-          />
           <IconAction
-            type="button"
             variant="outline"
             disabled={refreshDisabled}
             onClick={refresh}
             icon={RefreshCw}
             label="刷新"
           />
-
-          <IconAction
-            type="button"
-            variant="outline"
-            disabled={forbidden}
-            aria-expanded={toolsOpen}
-            onClick={() => setToolsOpen((v) => !v)}
-            icon={ChartColumn}
-            label="统计与导出"
-          />
           {!forbidden && (
-            <PageToolPanel icon={UserPlus} label="账号邀请与平台授权">
+            <PageToolPanel
+              icon={UserPlus}
+              label="账号邀请与平台授权"
+              open={panelOpen}
+              onOpenChange={setPanelOpen}
+              triggerClassName="max-[360px]:hidden"
+            >
               <AccountGovernanceLists reload={retry} onAction={setAction} />
             </PageToolPanel>
           )}
+          <ColumnMenu
+            label="更多用户操作"
+            columns={[
+              { id: "role", label: "平台角色" },
+              { id: "created", label: "注册日期" },
+            ]}
+            visibility={visibleColumns}
+            onChange={(id, visible) =>
+              setVisibility((current) => ({ ...current, [id]: visible }))
+            }
+          >
+            {!forbidden && (
+              <DropdownMenuItem
+                className="min-[360px]:hidden"
+                onSelect={() => setPanelOpen(true)}
+              >
+                <UserPlus />
+                账号邀请与平台授权
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuItem
+              disabled={forbidden}
+              onSelect={() => setToolsOpen((v) => !v)}
+            >
+              <ChartColumn />
+              {toolsOpen ? "收起统计与导出" : "统计与导出"}
+            </DropdownMenuItem>
+          </ColumnMenu>
         </SelectionToolbar>
       </PageActionToolbar>
       {error ? (
@@ -529,21 +514,18 @@ function UserAdministration() {
           }
         />
       ) : null}
-      {pending && !page ? (
-        <PageLoading message="正在读取用户…" layout="table" />
-      ) : null}
       {toolsOpen && !forbidden ? (
         <DirectoryTools
           key={`${session.actor.id}:${JSON.stringify(filters)}`}
           filter={filters}
         />
       ) : null}
-      {page && !forbidden ? (
+      {!forbidden ? (
         <>
           {selectedInPage.length ? (
             <SelectionBar
               count={selectedInPage.length}
-              total={page.items.length}
+              total={page?.items.length}
               disabled={locked || batch.unresolved}
               onClear={() => setSelectedUsers([])}
             >
@@ -590,17 +572,20 @@ function UserAdministration() {
               ))}
             </SelectionBar>
           ) : !pending &&
-            page.items.length &&
+            page &&
+            page.items.length > 0 &&
             !page.items.some(canSelectUser) ? (
-            <p role="status" className="text-sm text-muted-foreground">
+            <p role="status" className="sr-only">
               本页没有可批量操作的账号。已注销账号和当前登录账号不可选。
             </p>
           ) : null}
           <DataTable
             columns={columns}
-            data={page.items}
+            fixed={!mobile || (!visibleColumns.role && !visibleColumns.created)}
+            loading={pending && !page}
+            data={page?.items ?? []}
             label="用户目录"
-            emptyTitle="没有匹配的用户"
+            emptyTitle={error ? null : "没有匹配的用户"}
             columnVisibility={visibleColumns}
             selection={{
               selected: selectedInPage,
@@ -611,31 +596,33 @@ function UserAdministration() {
               disabled: locked || batch.unresolved,
             }}
           />
-          <ListPagination
-            mode="cursor"
-            label="用户分页"
-            current={cursors.length}
-            pageSize={pageSize}
+          {!error && (
+            <ListPagination
+              mode="cursor"
+              label="用户分页"
+              current={cursors.length}
+              pageSize={pageSize}
 
-            itemCount={page.items.length}
-            hasNextPage={!!page.next_cursor}
-            disabled={locked || batch.unresolved}
-            onPageChange={(next) => {
-              setSelectedUsers([]);
-              setPending(true);
-              setDetail(null);
-              setCursors((current) =>
-                next < current.length
-                  ? current.slice(0, -1)
-                  : [...current, page.next_cursor],
-              );
-            }}
-            onPageSizeChange={(size) => {
-              setPageSize(size);
-              resetPage();
-              setPending(true);
-            }}
-          />
+              itemCount={page?.items.length}
+              hasNextPage={!!page?.next_cursor}
+              disabled={locked || batch.unresolved}
+              onPageChange={(next) => {
+                setSelectedUsers([]);
+                setPending(true);
+                setDetail(null);
+                setCursors((current) =>
+                  next < current.length
+                    ? current.slice(0, -1)
+                    : [...current, page?.next_cursor ?? ""],
+                );
+              }}
+              onPageSizeChange={(size) => {
+                setPageSize(size);
+                resetPage();
+                setPending(true);
+              }}
+            />
+          )}
         </>
       ) : null}
       {batch.showResult && !batch.open ? (

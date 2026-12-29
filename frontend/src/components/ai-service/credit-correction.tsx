@@ -1,6 +1,14 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { Undo2 } from "lucide-react";
 import {
   correctAdminCreditSettlement,
@@ -30,18 +38,42 @@ type Props = {
   onDenied: (error: unknown) => void;
 };
 
-export function CreditCorrection({ disabled, ...props }: Props) {
+export function CreditCorrection({
+  disabled,
+  children,
+  menuTrigger,
+  ...props
+}: Props & {
+  children?: (open: () => void) => ReactNode;
+  menuTrigger?: RefObject<HTMLButtonElement | null>;
+}) {
   const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
   return (
     <>
-      <AiServiceAction
-        icon={Undo2}
-        label="更正扣费"
-        disabled={disabled}
-        onClick={() => setOpen(true)}
-      />
+      {children ? (
+        children(() => setOpen(true))
+      ) : (
+        <AiServiceAction
+          ref={button}
+          icon={Undo2}
+          label="更正扣费"
+          variant="outline"
+          disabled={disabled}
+          onClick={() => setOpen(true)}
+        />
+      )}
       <Dialog open={open && !disabled} onOpenChange={setOpen}>
-        <DialogContent className="max-h-[90dvh] overflow-y-auto">
+        <DialogContent
+          className="max-h-[90dvh] overflow-y-auto"
+          onCloseAutoFocus={(event) => {
+            const trigger = button.current ?? menuTrigger?.current;
+            if (trigger?.isConnected && !trigger.disabled) {
+              event.preventDefault();
+              trigger.focus();
+            }
+          }}
+        >
           <DialogHeader>
             <DialogTitle>更正扣费</DialogTitle>
             <DialogDescription>

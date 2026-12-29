@@ -1,48 +1,42 @@
 "use client";
-import { IconAction } from "@/components/ui/icon-action";
-import { Columns3 } from "lucide-react";
+import { ActionMenu } from "./action-menu";
+import type { ReactNode } from "react";
 import {
-  DropdownMenu,
-  DropdownMenuTrigger,
-  DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuCheckboxItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 export function ColumnMenu({
+  children,
+  label,
   columns,
   visibility,
   onChange,
 }: {
+  children: ReactNode;
+  label: string;
   columns: { id: string; label: string }[];
   visibility: Record<string, boolean>;
-  onChange: (next: Record<string, boolean>) => void;
+  onChange: (id: string, visible: boolean) => void;
 }) {
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <IconAction
-          type="button"
-          variant="outline"
-          icon={Columns3}
-          label="显示列"
-        />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuGroup>
-          {columns.map((c) => (
-            <DropdownMenuCheckboxItem
-              key={c.id}
-              checked={visibility[c.id] !== false}
-              onCheckedChange={(checked) =>
-                onChange({ ...visibility, [c.id]: checked })
-              }
-              onSelect={(e) => e.preventDefault()}
-            >
-              {c.label}
-            </DropdownMenuCheckboxItem>
-          ))}
-        </DropdownMenuGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <ActionMenu label={label}>
+      <DropdownMenuGroup>{children}</DropdownMenuGroup>
+      <DropdownMenuSeparator />
+      <DropdownMenuGroup>
+        <DropdownMenuLabel>显示列</DropdownMenuLabel>
+        {columns.map((c) => (
+          <DropdownMenuCheckboxItem
+            key={c.id}
+            checked={visibility[c.id] !== false}
+            onCheckedChange={(checked) => onChange(c.id, checked)}
+            onSelect={(e) => e.preventDefault()}
+          >
+            {c.label}
+          </DropdownMenuCheckboxItem>
+        ))}
+      </DropdownMenuGroup>
+    </ActionMenu>
   );
 }

@@ -253,10 +253,7 @@ export function OutputTrendChart({
   series?: ChartConfig;
 }) {
   return (
-    <ChartContainer
-      config={series}
-      className="aspect-[16/5] max-h-64 min-h-44 w-full"
-    >
+    <ChartContainer config={series} className="aspect-auto h-56 w-full">
       <LineChart accessibilityLayer data={points}>
         <CartesianGrid vertical={false} />
         <XAxis

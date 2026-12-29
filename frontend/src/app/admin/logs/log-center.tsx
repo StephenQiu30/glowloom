@@ -1,15 +1,25 @@
 "use client";
-import { ListSearch } from "@/components/layout/list-filters";
+import {
+  ChoiceFilter,
+  TextFilter,
+  QueryBar,
+} from "@/components/governance/query-controls";
+import { TimeFilter, withFilter } from "@/components/governance/time-filter";
+import { ButtonGroup } from "@/components/ui/button-group";
+import { useCompactTable } from "@/components/governance/use-compact-table";
 import { ListPagination } from "@/components/layout/list-pagination";
+import { ActionMenu } from "@/components/governance/action-menu";
 import { IconAction } from "@/components/ui/icon-action";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   Link2,
+  Undo2,
+  Pause,
+  Play,
   Download,
   RefreshCw,
-  MoreHorizontal,
   ArrowUpRight,
 } from "lucide-react";
 import { readLogCenter, exportLogCenter } from "@/api/logCenter";
@@ -22,11 +32,8 @@ import { PageLayout } from "@/components/layout/page-layout";
 import { HeaderNavigation } from "@/components/layout/header-navigation";
 import { Button } from "@/components/ui/button";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
-  DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
@@ -37,13 +44,8 @@ import {
   ReadState,
   useInsightIdentity,
 } from "@/components/insights/shared";
-import {
-  TableFilters,
-  dateFields,
-} from "@/components/governance/table-filters";
 import { useInsightRead } from "@/components/insights/use-insight-read";
 import { displayStage, formatTime, outcomes, sources, states } from "./labels";
-import { ContentState } from "@/components/layout/content-state";
 import {
   Item,
   ItemActions,
@@ -74,27 +76,6 @@ const AuditEvents = dynamic(() =>
 );
 
 type Q = Record<string, string>;
-const fields = [
-  ...dateFields,
-  {
-    key: "service",
-    label: "来源",
-    options: [["", "所有可见来源"], ...Object.entries(sources)] as [
-      string,
-      string,
-    ][],
-  },
-  {
-    key: "outcome",
-    label: "结果",
-    options: [["", "所有结果"], ...Object.entries(outcomes)] as [
-      string,
-      string,
-    ][],
-  },
-  { key: "min_ms", label: "最小耗时（毫秒）", type: "number" },
-  { key: "q", label: "操作名、服务或路由模板" },
-];
 function queryAt(q: Q, page: API.CenterPage): Q {
   return { ...q, environment: page.environment, from: page.from, to: page.to };
 }
@@ -163,8 +144,8 @@ function Workspace({
 }) {
   const session = useOptionalSession();
   const isAdmin = !!session && isPlatformAdmin(session.actor.platform_role);
-  const [q, setQ] = useState<Q>(initial),
-    [lookup, setLookup] = useState(initial.lookup ?? "");
+  const [q, setQ] = useState<Q>(initial);
+  const { ref, compact } = useCompactTable();
   const [tab, setTab] = useState<string>(
     initialTab ?? (initial.lookup ? "events" : "issues"),
   );
@@ -189,7 +170,6 @@ function Workspace({
     setPages([]);
     setQ(query);
     setPausedAt(null);
-    setLookup(query.lookup ?? "");
     setTab(query.lookup ? "events" : "issues");
   }
   function open(query: Q) {
@@ -272,6 +252,50 @@ function Workspace({
       : tab;
   const showingLogData = activeTab !== "diagnostics" && activeTab !== "audit";
   const showLogTabs = Boolean(data) || isAdmin;
+  const fullAccess = data ? data.role !== "support" : isAdmin && !read.error;
+  const sourcesOnly = activeTab === "sources";
+  const inHeader = fullAccess && activeTab === "events" && !read.error;
+  const filtered = Object.keys(q).some(
+    (key) => !["environment", "cursor"].includes(key) && q[key],
+  );
+  function changeFilters(query: Q) {
+    const next = { ...query };
+    delete next.cursor;
+    reset(next);
+    setTab(activeTab);
+  }
+  const source = (
+    <ChoiceFilter
+      label="来源"
+      value={q.service}
+      compact
+      options={[["", "所有可见来源"], ...Object.entries(sources)]}
+      onChange={(value) => changeFilters(withFilter(q, "service", value))}
+    />
+  );
+  const result = (
+    <ChoiceFilter
+      label="结果"
+      value={q.outcome}
+      compact
+      options={[["", "所有结果"], ...Object.entries(outcomes)]}
+      onChange={(value) => changeFilters(withFilter(q, "outcome", value))}
+    />
+  );
+  const duration = (
+    <TextFilter
+      label="最小耗时（毫秒）"
+      title="耗时"
+      type="number"
+      value={q.min_ms}
+      validate={(v) =>
+        v && (!Number.isSafeInteger(Number(v)) || Number(v) < 0)
+          ? "请填写非负整数"
+          : undefined
+      }
+      onApply={(value) => changeFilters(withFilter(q, "min_ms", value))}
+    />
+  );
   function selectTab(value: string) {
     setTab(value);
     if (value !== "events") setFollow(false);
@@ -281,108 +305,152 @@ function Workspace({
   }
   return (
     <PageLayout screen="platform/logs" hideSearch>
-      <section className="grid w-full min-w-0 gap-4">
+      <section ref={ref} className="grid w-full min-w-0 gap-4">
         <h1 className="sr-only">日志与诊断</h1>
         {showingLogData && (
           <PageActionToolbar
             label="日志服务工具栏"
             filters={
-              <>
-                <form
-                  className="min-w-0"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const id = lookup.trim();
-                    if (
+              sourcesOnly ? (
+                <QueryBar
+                  label="采集来源筛选"
+                  onReset={
+                    q.service
+                      ? () => changeFilters(withFilter(q, "service", ""))
+                      : undefined
+                  }
+                >
+                  {source}
+                </QueryBar>
+              ) : (
+                <QueryBar
+                  label="日志检索"
+                  search={
+                    fullAccess
+                      ? {
+                          label: "操作名、服务或路由模板",
+                          value: q.q,
+                          onApply: (value) =>
+                            changeFilters(withFilter(q, "q", value)),
+                        }
+                      : undefined
+                  }
+                  calendar={
+                    fullAccess && (
+                      <TimeFilter
+                        query={q}
+                        maxDays={7}
+                        onApply={changeFilters}
+                      />
+                    )
+                  }
+                  onReset={filtered ? () => changeFilters({}) : undefined}
+                >
+                  <TextFilter
+                    label="任务、请求、运行、尝试或追踪编号"
+                    title="编号"
+                    value={q.lookup}
+                    validate={(id) =>
                       id &&
                       !/^(?:[\da-f]{32}|[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})$/i.test(
                         id,
                       )
-                    ) {
-                      toast.error("请输入有效的业务 UUID 或追踪 ID");
-                      return;
+                        ? "请输入有效的业务 UUID 或追踪 ID"
+                        : undefined
                     }
-                    const range: Q = {};
-                    if (q.from && q.to) {
-                      range.from = q.from;
-                      range.to = q.to;
-                    }
-                    open(id ? { ...range, lookup: id } : range);
-                  }}
-                >
-                  <ListSearch
-                    className="w-44 sm:w-72"
-                    aria-label="任务、请求、运行、尝试或追踪编号"
-                    placeholder="输入任务、请求、运行、尝试或追踪编号"
-                    value={lookup}
-                    onChange={(e) => setLookup(e.target.value)}
-                    submitLabel="定位"
+                    onApply={(id) => {
+                      const range: Q = {};
+                      if (q.from && q.to) {
+                        range.from = q.from;
+                        range.to = q.to;
+                      }
+                      open(id ? { ...range, lookup: id } : range);
+                    }}
                   />
-                </form>
-                {data?.role !== "support" && (
-                  <TableFilters
-                    fields={fields}
-                    maxDays={7}
-                    onApply={(vals) =>
-                      open({
-                        ...(q.lookup ? { lookup: q.lookup } : {}),
-                        ...vals,
-                      })
-                    }
-                  />
-                )}
-              </>
+                  {fullAccess && !inHeader && (
+                    <>
+                      {source}
+                      {result}
+                    </>
+                  )}
+                  {fullAccess && (!inHeader || compact) && duration}
+                </QueryBar>
+              )
             }
           >
-            <IconAction
-              label="刷新"
-              icon={RefreshCw}
-              variant="outline"
-              onClick={() => setRevision((n) => n + 1)}
-            />
-
-            {history.length > 0 && (
-              <Button
+            <ButtonGroup aria-label="日志操作">
+              <IconAction
+                label="刷新"
+                icon={RefreshCw}
                 variant="outline"
-                onClick={() => {
-                  reset(history[history.length - 1]);
-                  setHistory((h) => h.slice(0, -1));
-                }}
-              >
-                返回上次调查
-              </Button>
-            )}
-            {data && (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <IconAction
-                    variant="outline"
-                    label="更多日志操作"
-                    icon={MoreHorizontal}
-                  />
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
+                onClick={() => setRevision((n) => n + 1)}
+              />
+
+              {data && activeTab === "events" && data.role !== "support" && (
+                <IconAction
+                  variant="outline"
+                  label={follow ? "暂停跟随" : "跟随最新"}
+                  icon={follow ? Pause : Play}
+                  aria-pressed={follow}
+                  onClick={() => {
+                    if (follow) {
+                      setQ({
+                        ...queryAt(q, data),
+                        ...(data.anchor ? { cursor: data.anchor } : {}),
+                      });
+                      setPausedAt(
+                        Math.max(0, ...data.events.map((e) => e.seq)),
+                      );
+                      setFollow(false);
+                    } else {
+                      const live = { ...q };
+                      delete live.from;
+                      delete live.to;
+                      delete live.cursor;
+                      setPages([]);
+                      setPausedAt(null);
+                      setQ(live);
+                      setFollow(true);
+                    }
+                  }}
+                />
+              )}
+              {(data || history.length > 0) && (
+                <ActionMenu label="更多日志操作">
                   <DropdownMenuGroup>
+                    {history.length > 0 && (
+                      <DropdownMenuItem
+                        onSelect={() => {
+                          reset(history[history.length - 1]);
+                          setHistory((h) => h.slice(0, -1));
+                        }}
+                      >
+                        <Undo2 />
+                        返回上次调查
+                      </DropdownMenuItem>
+                    )}
                     <DropdownMenuItem asChild>
                       <Link href="/admin/analytics?view=api">
                         <ArrowUpRight />
                         接口调用分析
                       </Link>
                     </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={share}>
+                    <DropdownMenuItem disabled={!data} onSelect={share}>
                       <Link2 />
                       复制复查链接
                     </DropdownMenuItem>
-                    {["platform", "oncall"].includes(data.role) && (
-                      <DropdownMenuItem onSelect={download}>
-                        <Download />
-                        导出本页
-                      </DropdownMenuItem>
-                    )}
+                    {!sourcesOnly &&
+                      data &&
+                      ["platform", "oncall"].includes(data.role) && (
+                        <DropdownMenuItem onSelect={download}>
+                          <Download />
+                          导出本页
+                        </DropdownMenuItem>
+                      )}
                   </DropdownMenuGroup>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )}
+                </ActionMenu>
+              )}
+            </ButtonGroup>
           </PageActionToolbar>
         )}
         <Tabs value={activeTab} onValueChange={selectTab} className="min-w-0">
@@ -424,16 +492,21 @@ function Workspace({
               <Loading />
             ) : (
               <>
-                <p className="text-sm wrap-anywhere text-muted-foreground">
-                  {data.environment} · {formatTime(data.from)} 至{" "}
-                  {formatTime(data.to)}
-                  {expired && " · 部分时段已超过保留期"}
-                </p>
+                {!sourcesOnly && (
+                  <p className="text-sm wrap-normal text-muted-foreground">
+                    {data.environment} ·{" "}
+                    {fixed
+                      ? `${formatTime(data.from)} 至 ${formatTime(data.to)}`
+                      : "最近 24 小时"}
+                    {follow && " · 每 5 秒更新"}
+                    {expired && " · 部分时段已超过保留期"}
+                  </p>
+                )}
                 {data.role === "support" && !q.lookup ? (
                   <p>输入业务编号查看可反馈给用户的处理进度。</p>
                 ) : (
                   <>
-                    {q.lookup && (
+                    {q.lookup && activeTab === "events" && (
                       <Panel title="执行时间线" description={q.lookup}>
                         {tasks.length > 1 ? (
                           <div className="flex flex-wrap items-center gap-2">
@@ -605,65 +678,29 @@ function Workspace({
                           onCoverage={() => setTab("sources")}
                         />
                       )}
-                      <PageActionToolbar label="实时日志操作" local>
-                        {data.role !== "support" && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => {
-                              if (follow) {
-                                setQ({
-                                  ...queryAt(q, data),
-                                  ...(data.anchor
-                                    ? { cursor: data.anchor }
-                                    : {}),
-                                });
-                                setPausedAt(
-                                  Math.max(0, ...data.events.map((e) => e.seq)),
-                                );
-                                setFollow(false);
-                              } else {
-                                const live = { ...q };
-                                delete live.from;
-                                delete live.to;
-                                delete live.cursor;
-                                setPages([]);
-                                setPausedAt(null);
-                                setQ(live);
-                                setFollow(true);
-                              }
-                            }}
-                          >
-                            {follow ? "暂停跟随" : "跟随最新"}
-                          </Button>
-                        )}
-                        {pausedAt !== null && (
-                          <PausedUpdates
-                            query={q}
-                            since={pausedAt}
-                            onForbidden={read.invalidate}
-                          />
-                        )}
-                      </PageActionToolbar>
-                      <small>
-                        {follow
-                          ? "每 5 秒更新"
-                          : fixed
-                            ? "已固定查询时段"
-                            : "最近 24 小时"}
-                      </small>
-                      {events.length ? (
-                        <EventList
-                          events={events}
-                          timeline={!!q.lookup}
-                          inspect={inspect}
-                        />
-                      ) : (
-                        <ContentState
-                          icon={null}
-                          title={coverageMessage ?? "没有匹配的可见事件。"}
+                      {pausedAt !== null && (
+                        <PausedUpdates
+                          query={q}
+                          since={pausedAt}
+                          onForbidden={read.invalidate}
                         />
                       )}
+                      <EventList
+                        compact={compact}
+                        events={events}
+                        view={q.lookup ? "timeline" : "events"}
+                        inspect={inspect}
+                        emptyTitle={coverageMessage ?? "没有匹配的可见事件。"}
+                        filters={
+                          inHeader
+                            ? {
+                                source,
+                                result,
+                                duration: compact ? undefined : duration,
+                              }
+                            : undefined
+                        }
+                      />
                       <ListPagination
                         label="日志事件分页"
                         mode="cursor"

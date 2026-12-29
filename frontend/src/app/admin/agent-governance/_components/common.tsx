@@ -1,6 +1,13 @@
 "use client";
 
 import { type ReactNode, useId, useRef, useState } from "react";
+import { useSWRConfig } from "swr";
+import { RefreshCw } from "lucide-react";
+import { PageActionToolbar } from "@/components/layout/page-toolbar";
+import { ButtonGroup } from "@/components/ui/button-group";
+import { IconAction } from "@/components/ui/icon-action";
+import { TextFilter } from "@/components/governance/query-controls";
+import { isProjectID } from "@/components/projects/project";
 import { ContentState } from "@/components/layout/content-state";
 import { toast } from "@/components/feedback/notification";
 import { Button } from "@/components/ui/button";
@@ -9,6 +16,53 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { RequestError } from "@/lib/request";
 import { readErrorMessage } from "@/lib/read-error";
+
+export function GovernanceToolbar({
+  filters,
+  children,
+}: {
+  filters?: ReactNode;
+  children?: ReactNode;
+}) {
+  const { mutate } = useSWRConfig();
+  const [busy, setBusy] = useState(false);
+  return (
+    <PageActionToolbar label="Agent 治理操作" filters={filters}>
+      <ButtonGroup aria-label="治理工具">
+        <IconAction
+          label="刷新数据"
+          variant="outline"
+          icon={RefreshCw}
+          disabled={busy}
+          onClick={() => {
+            setBusy(true);
+            void mutate(() => true).finally(() => setBusy(false));
+          }}
+        />
+        {children}
+      </ButtonGroup>
+    </PageActionToolbar>
+  );
+}
+
+export function ProjectFilter({
+  project,
+  onApply,
+}: {
+  project: string;
+  onApply: (id: string) => void;
+}) {
+  return (
+    <TextFilter
+      label="项目 ID"
+      value={project}
+      validate={(id) =>
+        id && !isProjectID(id) ? "请填写有效的项目 ID" : undefined
+      }
+      onApply={(id) => onApply(id.toLowerCase())}
+    />
+  );
+}
 
 export function QueryState({
   error,

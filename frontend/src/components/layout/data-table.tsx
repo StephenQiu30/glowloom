@@ -8,7 +8,12 @@ import {
   type ColumnDef,
   type RowData,
 } from "@tanstack/react-table";
-import type { Dispatch, SetStateAction } from "react";
+import type {
+  ComponentProps,
+  Dispatch,
+  SetStateAction,
+  ReactNode,
+} from "react";
 import { cn } from "cn";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -29,6 +34,8 @@ const features = tableFeatures({
   rowSelectionFeature,
 });
 type ColumnLayout = {
+  headerControl?: ReactNode;
+  sort?: "ascending" | "descending";
   align?: "right";
   hideOnMobile?: boolean;
   headClassName?: string;
@@ -46,8 +53,9 @@ type Props<TData extends RowData> = {
   getRowId?: (row: TData) => string;
   loading?: boolean;
   wrapCells?: boolean;
+  fixed?: boolean;
   columnVisibility?: Record<string, boolean>;
-  emptyTitle?: string;
+  emptyTitle?: string | null;
   selection?: {
     selected: TData[];
     onChange: Dispatch<SetStateAction<TData[]>>;
@@ -67,6 +75,19 @@ function columnClass(meta: unknown, part: "head" | "cell") {
   );
 }
 
+export const selectionColumnLayout = {
+  headClassName: "w-10 max-md:w-11 pointer-coarse:w-11 pr-0",
+  cellClassName: "pr-0",
+};
+
+export function TableSelectionCheckbox(props: ComponentProps<typeof Checkbox>) {
+  return (
+    <Label className="flex size-8 items-center justify-center max-md:size-11 pointer-coarse:size-11">
+      <Checkbox {...props} />
+    </Label>
+  );
+}
+
 export function DataTable<TData extends RowData>({
   columns,
   data,
@@ -74,6 +95,7 @@ export function DataTable<TData extends RowData>({
   getRowId = (row) => String((row as { id: string | number }).id),
   loading = false,
   wrapCells = false,
+  fixed = false,
   columnVisibility,
   emptyTitle = "暂无记录",
   selection,
@@ -84,35 +106,32 @@ export function DataTable<TData extends RowData>({
         {
           id: "selection",
           enableHiding: false,
+          meta: selectionColumnLayout,
           header: ({ table }) => (
-            <Label className="flex size-8 items-center justify-center max-md:size-11">
-              <Checkbox
-                aria-label={selection.pageLabel}
-                disabled={
-                  selectionDisabled ||
-                  !table.getRowModel().rows.some((row) => row.getCanSelect())
-                }
-                checked={
-                  table.getIsAllPageRowsSelected() ||
-                  (table.getIsSomePageRowsSelected() && "indeterminate")
-                }
-                onCheckedChange={(checked) =>
-                  table.toggleAllPageRowsSelected(checked === true)
-                }
-              />
-            </Label>
+            <TableSelectionCheckbox
+              aria-label={selection.pageLabel}
+              disabled={
+                selectionDisabled ||
+                !table.getRowModel().rows.some((row) => row.getCanSelect())
+              }
+              checked={
+                table.getIsAllPageRowsSelected() ||
+                (table.getIsSomePageRowsSelected() && "indeterminate")
+              }
+              onCheckedChange={(checked) =>
+                table.toggleAllPageRowsSelected(checked === true)
+              }
+            />
           ),
           cell: ({ row }) => (
-            <Label className="flex size-8 items-center justify-center max-md:size-11">
-              <Checkbox
-                aria-label={`选择 ${selection.getLabel(row.original)}`}
-                checked={row.getIsSelected()}
-                disabled={!row.getCanSelect()}
-                onCheckedChange={(checked) =>
-                  row.toggleSelected(checked === true)
-                }
-              />
-            </Label>
+            <TableSelectionCheckbox
+              aria-label={`选择 ${selection.getLabel(row.original)}`}
+              checked={row.getIsSelected()}
+              disabled={!row.getCanSelect()}
+              onCheckedChange={(checked) =>
+                row.toggleSelected(checked === true)
+              }
+            />
           ),
         },
         ...columns,
@@ -156,7 +175,7 @@ export function DataTable<TData extends RowData>({
       className="w-full max-w-full min-w-0 [contain:inline-size]"
       aria-busy={loading}
     >
-      <Table aria-label={label}>
+      <Table aria-label={label} className={fixed ? "table-fixed" : undefined}>
         <TableHeader>
           {table.getHeaderGroups().map((headerGroup) => (
             <TableRow key={headerGroup.id}>
@@ -164,14 +183,20 @@ export function DataTable<TData extends RowData>({
                 <TableHead
                   key={header.id}
                   scope="col"
+                  aria-sort={
+                    (header.column.columnDef.meta as ColumnLayout | undefined)
+                      ?.sort
+                  }
                   className={cn(
                     "first:pl-0 last:pr-0",
                     columnClass(header.column.columnDef.meta, "head"),
                   )}
                 >
-                  {header.isPlaceholder ? null : (
-                    <table.FlexRender header={header} />
-                  )}
+                  {header.isPlaceholder
+                    ? null
+                    : ((
+                        header.column.columnDef.meta as ColumnLayout | undefined
+                      )?.headerControl ?? <table.FlexRender header={header} />)}
                 </TableHead>
               ))}
             </TableRow>
@@ -239,7 +264,7 @@ export function DataTable<TData extends RowData>({
               ))}
         </TableBody>
       </Table>
-      {!loading && rows.length === 0 ? (
+      {!loading && emptyTitle && rows.length === 0 ? (
         <ContentState title={emptyTitle} icon={null} className="min-h-0" />
       ) : null}
     </div>

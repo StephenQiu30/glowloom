@@ -1,7 +1,7 @@
 "use client";
 import { ListPagination } from "@/components/layout/list-pagination";
 import type { PageSize } from "@/lib/pagination";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Power, PowerOff, SlidersHorizontal, Trash2 } from "lucide-react";
 import {
   DataTable,
@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
+import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -80,6 +81,8 @@ const effects = {
     "删除后会归档所选模型并停用其路由，不影响历史调用记录与已结算积分账单。",
 };
 export function ModelTable({
+  capabilityFilter,
+  compact,
   models,
   loading,
   failed,
@@ -89,6 +92,8 @@ export function ModelTable({
   onToggle,
 }: {
   models: Model[];
+  capabilityFilter?: ReactNode;
+  compact?: boolean;
   failed: boolean;
   pagination: {
     total: number;
@@ -144,38 +149,89 @@ export function ModelTable({
       setSaving(false);
     }
   }
+  function renderStatus({
+    m,
+    status,
+    statusVariant,
+    canToggle,
+    switchBlockedHint,
+  }: Row) {
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        {canToggle ? (
+          <Label className="justify-center max-md:size-11 pointer-coarse:size-11">
+            <Switch
+              disabled={locked || !m.id}
+              checked={m.enabled}
+              onCheckedChange={(v) => void onToggle(m, v)}
+              aria-label={`启用模型 ${m.name}`}
+            />
+          </Label>
+        ) : (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span className="inline-flex">
+                <Switch
+                  checked={false}
+                  disabled
+                  aria-label={`启用模型 ${m.name}（${switchBlockedHint}）`}
+                />
+              </span>
+            </TooltipTrigger>
+            <TooltipContent>{switchBlockedHint}</TooltipContent>
+          </Tooltip>
+        )}
+        <Badge variant={statusVariant}>
+          {status ? modelStatusLabels[status] : "—"}
+        </Badge>
+      </div>
+    );
+  }
+
   const columns: DataTableColumn<Row>[] = [
     {
       id: "model",
       header: "模型",
-      cell: ({
-        row: {
-          original: { m, activeRoutes },
-        },
-      }) => (
-        <div className="min-w-0">
-          <div className="flex items-center gap-2 font-medium">
-            <ProviderLogo
-              iconOnly
-              adapterKey={modelBrand(
-                m.code,
-                m.icon || activeRoutes[0]?.channel_preset_id,
-              )}
-            />
-            <span>{m.name}</span>
+      cell: ({ row: { original } }) => {
+        const { m, activeRoutes } = original;
+        return (
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 font-medium">
+              <ProviderLogo
+                iconOnly
+                adapterKey={modelBrand(
+                  m.code,
+                  m.icon || activeRoutes[0]?.channel_preset_id,
+                )}
+              />
+              <span
+                className="line-clamp-2 wrap-anywhere whitespace-normal"
+                title={m.name}
+              >
+                {m.name}
+              </span>
+            </div>
+            <code
+              className="block max-w-sm truncate text-xs text-muted-foreground"
+              title={m.code}
+            >
+              {m.code}
+            </code>
+            {compact && m.capability && (
+              <div className="text-xs whitespace-normal text-muted-foreground">
+                {capabilityLabels[m.capability] ?? m.capability} ·{" "}
+                {activeRoutes.length} 条路由
+              </div>
+            )}
+            {compact && renderStatus(original)}
           </div>
-          <code
-            className="block max-w-sm truncate text-xs text-muted-foreground"
-            title={m.code}
-          >
-            {m.code}
-          </code>
-        </div>
-      ),
+        );
+      },
     },
     {
       id: "capability",
       header: "能力",
+      meta: { headClassName: "w-20", headerControl: capabilityFilter },
       cell: ({
         row: {
           original: { m },
@@ -191,6 +247,7 @@ export function ModelTable({
     {
       id: "routes",
       header: "路由渠道",
+      meta: { headClassName: "w-36" },
       cell: ({
         row: {
           original: { activeRoutes },
@@ -203,6 +260,7 @@ export function ModelTable({
             activeRoutes.map((rt) => (
               <Badge
                 key={rt.id}
+                className="max-w-full"
                 variant={rt.priority === 0 ? "secondary" : "outline"}
               >
                 <ProviderLogo
@@ -210,7 +268,9 @@ export function ModelTable({
                   className="size-3.5 shrink-0"
                   adapterKey={rt.channel_preset_id}
                 />
-                <span>{rt.channel_name || "渠道"}</span>
+                <span className="truncate" title={rt.channel_name}>
+                  {rt.channel_name || "渠道"}
+                </span>
                 <span className="text-muted-foreground tabular-nums">
                   P{rt.priority ?? 0}
                 </span>
@@ -223,6 +283,7 @@ export function ModelTable({
     {
       id: "price",
       header: "原价 × 倍率",
+      meta: { cellClassName: "wrap-anywhere whitespace-normal" },
       cell: ({
         row: {
           original: { m },
@@ -245,49 +306,19 @@ export function ModelTable({
     {
       id: "status",
       header: "状态",
-      cell: ({
-        row: {
-          original: { m, status, statusVariant, canToggle, switchBlockedHint },
-        },
-      }) => (
-        <div className="flex items-center gap-2">
-          {canToggle ? (
-            <Switch
-              disabled={locked || !m.id}
-              checked={m.enabled}
-              onCheckedChange={(v) => void onToggle(m, v)}
-              aria-label={`启用模型 ${m.name}`}
-            />
-          ) : (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span className="inline-flex">
-                  <Switch
-                    checked={false}
-                    disabled
-                    aria-label={`启用模型 ${m.name}（${switchBlockedHint}）`}
-                  />
-                </span>
-              </TooltipTrigger>
-              <TooltipContent>{switchBlockedHint}</TooltipContent>
-            </Tooltip>
-          )}
-          <Badge variant={statusVariant}>
-            {status ? modelStatusLabels[status] : "—"}
-          </Badge>
-        </div>
-      ),
+      meta: { headClassName: "w-28" },
+      cell: ({ row }) => renderStatus(row.original),
     },
     {
       id: "actions",
       header: "操作",
-      meta: { align: "right" },
+      meta: { align: "right", headClassName: "w-24 pointer-coarse:w-28" },
       cell: ({
         row: {
           original: { m },
         },
       }) => (
-        <div className="inline-flex items-center justify-end gap-1">
+        <div className="inline-flex items-center justify-end gap-1 max-md:gap-0">
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
@@ -312,7 +343,6 @@ export function ModelTable({
                 type="button"
                 variant="ghost"
                 size="icon"
-
                 aria-label={`删除模型 · ${m.name}`}
                 onClick={() =>
                   setPending({ kind: "remove", targets: [modelRow(m)] })
@@ -371,6 +401,13 @@ export function ModelTable({
       </SelectionBar>
       <DataTable
         label="模型与路由"
+        fixed
+        columnVisibility={{
+          status: !compact,
+          capability: !compact,
+          routes: !compact,
+          price: !compact,
+        }}
         data={rows}
         columns={columns}
         loading={loading}

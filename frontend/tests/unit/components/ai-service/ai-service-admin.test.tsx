@@ -7,6 +7,7 @@ import {
   jest,
 } from "@jest/globals";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -15,7 +16,13 @@ import {
 } from "@testing-library/react";
 import { SWRConfig } from "swr";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { mockFn, mockedFunction, resetTestMocks } from "../../../test-mocks";
+import {
+  mockFn,
+  mockedFunction,
+  resetTestMocks,
+  stubGlobal,
+  restoreGlobals,
+} from "../../../test-mocks";
 
 jest.doMock("@/lib/request", () => ({
   ...jest.requireActual<typeof import("@/lib/request")>("@/lib/request"),
@@ -48,6 +55,7 @@ describe("Unified AI Gateway Console", () => {
 
   afterEach(() => {
     cleanup();
+    restoreGlobals();
     resetTestMocks();
   });
 
@@ -144,9 +152,13 @@ describe("Unified AI Gateway Console", () => {
     fireEvent.click(screen.getByRole("button", { name: "下一页" }));
     await screen.findByRole("checkbox", { name: "选择 page-2" });
     expect(screen.queryByRole("button", { name: "删除" })).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", { name: "搜索模型名称、统一 ID 或供应商" }),
+    );
     fireEvent.change(screen.getByRole("searchbox"), {
       target: { value: "needle" },
     });
+    fireEvent.keyDown(screen.getByRole("searchbox"), { key: "Enter" });
     await screen.findByRole("checkbox", { name: "选择 needle" });
     expect(
       calls.filter((c) => c.url.endsWith("/models")).map((c) => c.body),
@@ -187,9 +199,13 @@ describe("Unified AI Gateway Console", () => {
         .getByRole("checkbox", { name: "全选当前页" })
         .getAttribute("aria-checked"),
     ).toBe("mixed");
+    fireEvent.click(
+      screen.getByRole("button", { name: "搜索模型名称、统一 ID 或供应商" }),
+    );
     fireEvent.change(screen.getByRole("searchbox"), {
       target: { value: "match" },
     });
+    fireEvent.keyDown(screen.getByRole("searchbox"), { key: "Enter" });
     await screen.findByRole("checkbox", { name: "选择 match/1" });
     expect(screen.queryByRole("button", { name: "删除" })).toBeNull();
     fireEvent.click(screen.getByRole("checkbox", { name: "全选当前页" }));
@@ -306,6 +322,64 @@ describe("Unified AI Gateway Console", () => {
       }),
     );
   });
+  it("模型表按容器宽度调整列，保留唯一能力筛选入口和已选行", async () => {
+    let resize!: (width: number) => void;
+    stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(
+          private readonly receive: (
+            entries: { contentRect: { width: number } }[],
+          ) => void,
+        ) {}
+        observe(el: Element) {
+          if (el.classList.contains("admin-page")) {
+            resize = (width) => this.receive([{ contentRect: { width } }]);
+          }
+        }
+        disconnect() {}
+        unobserve() {}
+      },
+    );
+    stubRequests((url) =>
+      url.endsWith("/models")
+        ? {
+            models: [
+              {
+                id: "a",
+                name: "模型甲",
+                code: "image/a",
+                capability: "image",
+                status: "no_route",
+              },
+            ],
+          }
+        : {},
+    );
+    renderWithSWR(<UnifiedGatewayConsole actorID="admin-1" entry="models" />);
+    const selected = () =>
+      screen.getByRole("checkbox", { name: "选择 image/a" });
+    const filter = () => screen.getByRole("button", { name: "模型能力" });
+    await screen.findByText("模型甲");
+    fireEvent.click(selected());
+    act(() => resize(680));
+    expect(filter().closest("table")).toBeNull();
+    expect(
+      screen.queryByRole("columnheader", { name: "原价 × 倍率" }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "路由与定价 · 模型甲" }),
+    ).toBeTruthy();
+    act(() => resize(740));
+    expect(filter().closest("table")).toBe(
+      screen.getByRole("table", { name: "模型与路由" }),
+    );
+    expect(
+      screen.getByRole("columnheader", { name: "原价 × 倍率" }),
+    ).toBeTruthy();
+    expect(selected().getAttribute("aria-checked")).toBe("true");
+  });
+
   it("cancels bulk deletion and retries the entire selection in one request", async () => {
     const { RequestError } =
       jest.requireActual<typeof import("@/lib/request")>("@/lib/request");
@@ -450,14 +524,12 @@ describe("Unified AI Gateway Console", () => {
 
     // Global benchmark button is compact icon-only without verbose toolbar text
     const bar = screen
-      .getByRole("searchbox", { name: "搜索模型名称、统一 ID 或供应商" })
+      .getByRole("button", { name: "搜索模型名称、统一 ID 或供应商" })
       .closest(".product-page-bar");
     expect(bar).not.toBeNull();
     expect(
-      screen
-        .getByRole("combobox", { name: "模型能力" })
-        .closest(".product-page-bar"),
-    ).toBe(bar);
+      screen.getByRole("button", { name: "模型能力" }).closest("table"),
+    ).toBe(screen.getByRole("table", { name: "模型与路由" }));
     expect(
       screen
         .getByRole("button", { name: "计费基准" })

@@ -2,7 +2,11 @@
 
 import { useState } from "react";
 import { Copy } from "lucide-react";
-import { Checkbox } from "@/components/ui/checkbox";
+import {
+  type DataTableColumn,
+  selectionColumnLayout,
+  TableSelectionCheckbox,
+} from "@/components/layout/data-table";
 import { IconAction } from "@/components/ui/icon-action";
 import { toast } from "@/components/feedback/notification";
 import { SelectionBar } from "./admin-layout";
@@ -32,7 +36,7 @@ export function usePageSelection<T extends { id: string }>(
     });
   }
   const selectAll = (
-    <Checkbox
+    <TableSelectionCheckbox
       aria-label={`全选本页${label}`}
       disabled={!rows.length}
       checked={
@@ -47,7 +51,7 @@ export function usePageSelection<T extends { id: string }>(
   );
   function selectRow(row: T) {
     return (
-      <Checkbox
+      <TableSelectionCheckbox
         aria-label={`选择 ${getReference(row)}`}
         checked={selected.has(row.id)}
         onCheckedChange={(checked) => toggle([row], checked === true)}
@@ -72,5 +76,11 @@ export function usePageSelection<T extends { id: string }>(
       <IconAction label="复制所选条目" icon={Copy} onClick={copy} />
     </SelectionBar>
   );
-  return { selectAll, selectRow, actions };
+  const column: DataTableColumn<T> = {
+    id: "selection",
+    header: () => selectAll,
+    meta: selectionColumnLayout,
+    cell: ({ row }) => selectRow(row.original),
+  };
+  return { column, actions };
 }

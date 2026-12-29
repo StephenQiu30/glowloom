@@ -1,10 +1,10 @@
 "use client";
 import {
-  ListSearch,
-  ListFilterActions,
-  ListFilterSelect,
-} from "@/components/layout/list-filters";
-import { Toolbar } from "@/components/ui/toolbar";
+  ChoiceFilter,
+  QueryBar,
+  TextFilter,
+} from "@/components/governance/query-controls";
+import { useCompactTable } from "@/components/governance/use-compact-table";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
 
 import { requiresPlatformAdmin } from "@/components/layout/routes";
@@ -44,7 +44,7 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { Badge } from "@/components/ui/badge";
-import { useIsMobile } from "@/hooks/use-mobile";
+
 import { useSession } from "@/components/auth/session";
 import { useBatchOperation } from "@/components/governance/use-batch-operation";
 import { BatchDialog } from "@/components/governance/batch-dialog";
@@ -135,7 +135,7 @@ function TeamCreationPolicy({
     );
   }
   return (
-    <FieldLabel className="w-auto shrink-0 gap-2 whitespace-nowrap">
+    <FieldLabel className="w-auto shrink-0 gap-2 whitespace-nowrap max-md:min-h-11 pointer-coarse:min-h-11">
       自助建队
       <Switch
         aria-label="自助建队"
@@ -168,14 +168,12 @@ function TeamCreationPolicy({
 }
 
 function TeamAdministration() {
-  const mobile = useIsMobile();
+  const { ref, compact: mobile } = useCompactTable();
   const [selected, setSelected] = useState<API.PlatformTeam[]>([]);
   const [cursors, setCursors] = useState<string[]>([""]);
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [loading, setLoading] = useState(true);
 
-  const [filterStatus, setFilterStatus] = useState("all");
-  const [filterGovernance, setFilterGovernance] = useState("all");
   const filterId = useId();
   const [reload, setReload] = useState(0);
   const { registerResultTrigger, ...batch } =
@@ -191,11 +189,9 @@ function TeamAdministration() {
   const [page, setPage] = useState<API.PlatformTeamPage | null>(null);
   const [teamView, setTeamView] = useState<"detail" | "edit">("detail");
   const editTriggerID = useRef("");
-  const searchInput = useRef<HTMLInputElement>(null);
+  const searchTrigger = useRef<HTMLButtonElement>(null);
   const [team, setTeam] = useState<API.PlatformTeam | null>(null);
-  const [filters, setFilters] = useState<API.platformTeamsParams>({
-    limit: 20,
-  });
+  const [filters, setFilters] = useState<API.platformTeamsParams>({});
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [action, setAction] = useState<ConfirmAction | null>(null);
@@ -213,7 +209,6 @@ function TeamAdministration() {
   }, [setAction, setTeam, setSelection]);
 
   function applyFilters(next: API.platformTeamsParams) {
-    setPage(null);
     setError("");
     clearDetail();
     setSelected([]);
@@ -292,15 +287,48 @@ function TeamAdministration() {
     suspended: "已停用",
     archived: "已归档",
   };
+  function changeField(
+    key: "search" | "status" | "administrator_id" | "id" | "governance_blocked",
+    value: string,
+  ) {
+    const next = { ...filters };
+    if (!value) delete next[key];
+    else if (key === "governance_blocked") next[key] = value === "true";
+    else next[key] = value;
+    applyFilters(next);
+  }
+  const administrator = (
+    <TextFilter
+      label="团队管理员 ID"
+      title="管理员"
+      value={filters.administrator_id}
+      disabled={locked}
+      onApply={(value) => changeField("administrator_id", value)}
+    />
+  );
   const columns: DataTableColumn<API.PlatformTeam>[] = [
     {
       id: "name",
       header: "团队",
+      meta: {
+        headerControl: (
+          <TextFilter
+            label="团队 ID"
+            title="团队"
+            value={filters.id}
+            disabled={locked}
+            onApply={(value) => changeField("id", value)}
+          />
+        ),
+      },
       cell: ({ row }) => {
         const teamName = row.original.name?.trim() || "团队";
         return (
-          <div className="flex min-w-0 items-center gap-3 text-left">
-            <Avatar className="size-9" aria-hidden="true">
+          <div className="flex min-w-0 items-center gap-3 text-left max-md:gap-1">
+            <Avatar
+              className="size-9 max-[400px]:hidden max-md:size-7"
+              aria-hidden="true"
+            >
               <AvatarImage
                 src={row.original.avatar_url || undefined}
                 alt={teamName}
@@ -310,7 +338,7 @@ function TeamAdministration() {
               </AvatarFallback>
             </Avatar>
             <div className="flex min-w-0 flex-col gap-1">
-              <span className="break-words whitespace-normal">
+              <span className="wrap-anywhere whitespace-normal">
                 {row.original.name}
               </span>
               {mobile ? (
@@ -326,16 +354,32 @@ function TeamAdministration() {
     {
       id: "admins",
       header: "管理员",
+      meta: { headerControl: administrator, headClassName: "w-28 xl:w-1/5" },
       cell: ({ row }) => `${row.original.administrator_count ?? 0} 位管理员`,
     },
     {
       id: "members",
       header: "成员数",
+      meta: { headClassName: "w-20 xl:w-1/6" },
       cell: ({ row }) => `${row.original.member_count ?? 0} 人`,
     },
     {
       id: "status",
       header: "状态",
+      meta: {
+        headClassName: "w-24 max-md:w-20 xl:w-1/6",
+        headerControl: (
+          <ChoiceFilter
+            title="状态"
+            label="团队状态"
+            value={filters.status}
+            disabled={locked}
+            compact
+            options={[["", "全部状态"], ...Object.entries(statusLabels)]}
+            onChange={(value) => changeField("status", value)}
+          />
+        ),
+      },
       cell: ({ row }) => (
         <div className="flex flex-wrap gap-1">
           <Badge variant="secondary">
@@ -350,6 +394,7 @@ function TeamAdministration() {
     {
       id: "created",
       header: "创建日期",
+      meta: { headClassName: "w-28 xl:w-1/6" },
       cell: ({ row }) =>
         row.original.created_at
           ? new Date(row.original.created_at).toLocaleDateString()
@@ -358,8 +403,9 @@ function TeamAdministration() {
     {
       id: "actions",
       header: "操作",
+      meta: { align: "right", headClassName: "w-20 max-md:w-24" },
       cell: ({ row }) => (
-        <div className="flex items-center gap-1">
+        <div className="flex items-center justify-end gap-1 max-md:gap-0">
           <IconAction
             id={`${filterId}-edit-${row.original.id}`}
             disabled={locked}
@@ -483,110 +529,40 @@ function TeamAdministration() {
     </>
   ) : null;
   return (
-    <div className="admin-page">
+    <div ref={ref} className="admin-page">
       <h1 className="sr-only">平台团队</h1>
       <PageActionToolbar
         label="团队管理工具栏"
         filters={
-          <form
-            aria-label="团队筛选"
-            className="flex min-w-0 flex-col gap-3"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (locked) return;
-              const data = new FormData(event.currentTarget);
-              const next: Record<string, string | boolean> = {};
-              for (const [key, value] of data) {
-                if (
-                  typeof value === "string" &&
-                  value.trim() &&
-                  !(
-                    ["status", "governance_blocked"].includes(key) &&
-                    value === "all"
-                  )
-                ) {
-                  next[key] =
-                    key === "governance_blocked"
-                      ? value === "true"
-                      : value.trim();
-                }
-              }
-              applyFilters(next);
+          <QueryBar
+            label="团队筛选"
+            disabled={locked}
+            triggerRef={searchTrigger}
+            search={{
+              label: "搜索团队名称",
+              placeholder: "团队名称",
+              value: filters.search,
+              onApply: (value) => changeField("search", value),
             }}
-            onReset={() => {
-              setFilterStatus("all");
-              setFilterGovernance("all");
-              applyFilters({});
-            }}
+            onReset={
+              Object.keys(filters).length ? () => applyFilters({}) : undefined
+            }
           >
-            <Toolbar className="flex-wrap">
-              <ListSearch
-                name="search"
-                defaultValue={filters.search}
-                ref={searchInput}
-                aria-label="搜索团队名称"
-                placeholder="团队名称"
-                className="grow basis-44 sm:max-w-52"
-                disabled={locked}
-              />
-              <ListFilterSelect
-                label="团队状态"
-                name="status"
-                disabled={locked}
-                value={filterStatus}
-                onValueChange={setFilterStatus}
-              >
-                <SelectItem value="all">全部状态</SelectItem>
-                {Object.entries(statusLabels).map(([k, v]) => (
-                  <SelectItem key={k} value={k}>
-                    {v}
-                  </SelectItem>
-                ))}
-              </ListFilterSelect>
-
-              <Input
-                className="w-35 max-w-full"
-                aria-label="团队管理员 ID"
-                placeholder="团队管理员 ID"
-                id={`${filterId}-administrator`}
-                name="administrator_id"
-                defaultValue={filters.administrator_id}
-                disabled={locked}
-              />
-
-              <Input
-                className="w-35 max-w-full"
-                aria-label="团队 ID"
-                placeholder="团队 ID"
-                id={`${filterId}-team`}
-                name="id"
-                defaultValue={filters.id}
-                disabled={locked}
-              />
-
-              <Select
-                name="governance_blocked"
-                disabled={locked}
-                value={filterGovernance}
-                onValueChange={setFilterGovernance}
-              >
-                <SelectTrigger
-                  id={`${filterId}-governance`}
-                  aria-label="治理状态"
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    <SelectItem value="all">全部治理状态</SelectItem>
-                    <SelectItem value="true">待接管</SelectItem>
-                    <SelectItem value="false">正常</SelectItem>
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-              <ListFilterActions disabled={locked} />
-            </Toolbar>
-          </form>
+            <ChoiceFilter
+              title="治理"
+              label="治理状态"
+              disabled={locked}
+              compact={mobile}
+              options={[
+                ["", "全部治理状态"],
+                ["true", "待接管"],
+                ["false", "正常"],
+              ]}
+              value={filters.governance_blocked?.toString()}
+              onChange={(value) => changeField("governance_blocked", value)}
+            />
+            {mobile && administrator}
+          </QueryBar>
         }
       >
         <TeamCreationPolicy
@@ -624,92 +600,87 @@ function TeamAdministration() {
           }
         />
       ) : null}
-      {loading && !page ? (
-        <ContentState
-          state="loading"
-          loadingLayout="table"
-          title="正在读取团队…"
-        />
-      ) : null}
-      {page ? (
-        <>
-          <SelectionBar
-            count={selected.length}
-            total={page.items?.length ?? 0}
+      <SelectionBar
+        count={selected.length}
+        total={page?.items?.length ?? 0}
+        disabled={locked}
+        onClear={() => setSelected([])}
+      >
+        {(["restore", "suspend"] as const).map((kind) => (
+          <IconAction
+            icon={kind === "restore" ? CircleCheck : Ban}
+            key={kind}
+            variant="outline"
             disabled={locked}
-            onClear={() => setSelected([])}
-          >
-            {(["restore", "suspend"] as const).map((kind) => (
-              <IconAction
-                icon={kind === "restore" ? CircleCheck : Ban}
-                key={kind}
-                variant="outline"
-                disabled={locked}
-                onClick={() =>
-                  void batch.prepare(
-                    selected,
-                    teamBatchAction(kind, {
-                      params: {
-                        ...filters,
-                        limit: pageSize,
-                        cursor: cursors.at(-1) || undefined,
-                      },
-                      apply: (updated) => {
-                        setPage(updated ?? null);
-                        setError(updated ? "" : "操作已完成，请刷新列表。");
-                      },
-                    }),
-                  )
-                }
-                label={kind === "restore" ? "恢复团队" : "停用团队"}
-              />
-            ))}
-          </SelectionBar>
-          <DataTable
-            label="团队目录"
-            columns={columns}
-            data={page.items ?? []}
-            emptyTitle="没有符合条件的团队"
-            columnVisibility={{
-              admins: !mobile,
-              members: !mobile,
-              created: !mobile,
-            }}
-            selection={{
-              selected,
-              onChange: setSelected,
-              getLabel: (r) => r.name ?? "团队",
-              pageLabel: "选择当前页全部团队",
-              disabled: locked,
-            }}
+            onClick={() =>
+              void batch.prepare(
+                selected,
+                teamBatchAction(kind, {
+                  params: {
+                    ...filters,
+                    limit: pageSize,
+                    cursor: cursors.at(-1) || undefined,
+                  },
+                  apply: (updated) => {
+                    setPage(updated ?? null);
+                    setError(updated ? "" : "操作已完成，请刷新列表。");
+                  },
+                }),
+              )
+            }
+            label={kind === "restore" ? "恢复团队" : "停用团队"}
           />
-          <ListPagination
-            mode="cursor"
-            label="团队分页"
-            current={cursors.length}
-            pageSize={pageSize}
+        ))}
+      </SelectionBar>
+      <DataTable
+        label="团队目录"
+        columns={columns}
+        fixed
+        loading={loading && !page}
+        data={page?.items ?? []}
+        emptyTitle={error ? null : "没有符合条件的团队"}
+        columnVisibility={{
+          admins: !mobile,
+          members: !mobile,
+          created: !mobile,
+        }}
+        selection={{
+          selected,
+          onChange: setSelected,
+          getLabel: (r) => r.name ?? "团队",
+          pageLabel: "选择当前页全部团队",
+          disabled: locked,
+        }}
+      />
+      {!error && (
+        <ListPagination
+          mode="cursor"
+          label="团队分页"
+          current={cursors.length}
+          pageSize={pageSize}
 
-            itemCount={page.items?.length ?? 0}
-            hasNextPage={!!page.next_cursor}
-            disabled={locked}
-            onPageChange={(next) => {
-              setSelected([]);
-              clearDetail();
-              setLoading(true);
-              setCursors((v) =>
-                next < v.length ? v.slice(0, -1) : [...v, page.next_cursor!],
-              );
-            }}
-            onPageSizeChange={(size) => {
-              setSelected([]);
-              clearDetail();
-              setLoading(true);
-              setPageSize(size);
-              setCursors([""]);
-            }}
-          />
-        </>
-      ) : null}
+          itemCount={page?.items?.length ?? 0}
+          hasNextPage={!!page?.next_cursor}
+          disabled={locked}
+          onPageChange={(next) => {
+            setSelected([]);
+            clearDetail();
+            setLoading(true);
+            setCursors((v) =>
+              next < v.length
+                ? v.slice(0, -1)
+                : [...v, page?.next_cursor ?? ""],
+            );
+          }}
+          onPageSizeChange={(size) => {
+            setSelected([]);
+            clearDetail();
+            setLoading(true);
+            setPageSize(size);
+            setCursors([""]);
+          }}
+        />
+      )}
       {batch.showResult && !batch.open ? (
         <Button
           ref={registerResultTrigger}
@@ -734,7 +705,7 @@ function TeamAdministration() {
             event.preventDefault();
             (
               document.getElementById(editTriggerID.current) ??
-              searchInput.current
+              searchTrigger.current
             )?.focus();
           }}
         >

@@ -8,8 +8,15 @@ import {
   within,
 } from "@testing-library/react";
 import { SWRConfig } from "swr";
+import { PageToolbarContext } from "@/components/layout/page-toolbar";
 import { creditCalendar } from "@/components/insights/credit-calendar";
-import { mockFn, mockedFunction, resetTestMocks } from "../../../test-mocks";
+import {
+  mockFn,
+  mockedFunction,
+  resetTestMocks,
+  restoreGlobals,
+  stubGlobal,
+} from "../../../test-mocks";
 
 jest.doMock("next/navigation", () => ({
   useRouter: () => ({ push: mockFn() }),
@@ -36,6 +43,8 @@ jest.doMock("@/components/ai-service/credit-flow-chart", () => ({
   CreditOrderChart: () => <div role="img" aria-label="赠送单状态图" />,
 }));
 
+const { ReportTable } =
+  require("@/components/insights/report-table") as typeof import("@/components/insights/report-table");
 const { Adoption, Finance, Funnel, Growth } =
   require("@/app/admin/analytics/report-tables") as typeof import("@/app/admin/analytics/report-tables");
 const { CreditsAnalyticsPanel, platformCreditActivity } =
@@ -44,11 +53,14 @@ const { ApiCallsAnalyticsPanel } =
   require("@/app/admin/analytics/api-calls-panel") as typeof import("@/app/admin/analytics/api-calls-panel");
 const { TasksAnalyticsPanel } =
   require("@/app/admin/analytics/tasks-panel") as typeof import("@/app/admin/analytics/tasks-panel");
+const { EventList } =
+  require("@/app/admin/logs/event-list") as typeof import("@/app/admin/logs/event-list");
 const { request, RequestError } =
   require("@/lib/request") as typeof import("@/lib/request");
 
 afterEach(() => {
   cleanup();
+  restoreGlobals();
   resetTestMocks();
 });
 
@@ -148,23 +160,21 @@ it("任务执行默认展示有效产出，Skill 使用单表查询，撤销财�
     models: [{ key: "model-a", label: "示例模型" }],
     costs: [{ currency: "USD", micros: "3000000", verified: 1, outputs: 2 }],
   };
-  const toolbar = (
-    <div role="group" aria-label="数据中心工具栏">
-      <button>刷新数据</button>
-    </div>
-  );
-  const view = render(
-    <TasksAnalyticsPanel report={report} href={href} actions={toolbar} />,
-  );
+  const header = document.createElement("div");
+  const view = render(<TasksAnalyticsPanel report={report} href={href} />, {
+    wrapper: ({ children }) => (
+      <PageToolbarContext.Provider value={header}>
+        {children}
+      </PageToolbarContext.Provider>
+    ),
+  });
+  expect(header.childElementCount).toBe(0);
   const tabs = screen.getByRole("tablist", { name: "任务执行分析" });
   expect(tabs.getAttribute("data-variant")).toBe("line");
-  const row = tabs.closest(".product-page-bar");
-  expect(row).toBeTruthy();
   expect(
-    screen
-      .getByRole("group", { name: "数据中心工具栏" })
-      .closest(".product-page-bar"),
-  ).toBe(row);
+    screen.getByRole("navigation", { name: "任务执行分析" }).contains(tabs),
+  ).toBe(true);
+  expect(tabs.closest("[data-table-filters]")).toBeNull();
   const select = (name: string) => {
     fireEvent.mouseDown(within(tabs).getByRole("tab", { name }), { button: 0 });
     expect(
@@ -445,11 +455,24 @@ it("接口调用分析面板展示指标、排行榜并优雅处理无权限状�
   await screen.findByText("服务事件与异常趋势");
   expect(screen.getByText("120")).toBeTruthy();
   expect(screen.getByText("95.0%")).toBeTruthy();
-  expect(screen.getByLabelText("按服务筛选")).toHaveProperty("value", "");
-  expect(screen.getByLabelText("按结果筛选")).toHaveProperty("value", "");
+  expect(
+    screen
+      .getByRole("button", { name: "按服务筛选" })
+      .getAttribute("aria-description"),
+  ).toBe("全部服务");
+  expect(
+    screen
+      .getByRole("button", { name: "按结果筛选" })
+      .getAttribute("aria-description"),
+  ).toBe("全部结果");
   expect(screen.queryByRole("button", { name: "筛选条件" })).toBeNull();
   const ranking = screen.getByRole("table", { name: "接口调用排行" });
   expect(within(ranking).getByText("GET /api/projects")).toBeTruthy();
+  expect(
+    within(ranking)
+      .getByRole("link", { name: "查看 GET /api/projects 的日志" })
+      .getAttribute("href"),
+  ).toBe("/admin/logs?tab=events&service=backend&q=GET%20%2Fapi%2Fprojects");
   expect(screen.getByRole("heading", { name: "响应耗时趋势" })).toBeTruthy();
   expect(screen.queryByRole("table", { name: "请求流水" })).toBeNull();
   expect(request).toHaveBeenCalledTimes(1);
@@ -484,6 +507,30 @@ it("接口调用分析面板展示指标、排行榜并优雅处理无权限状�
   );
 });
 
+it("窄屏请求流水保留路由、结果和耗时，详情可读取完整请求号", async () => {
+  const event = {
+    seq: 14,
+    occurred_at: "2026-12-04T14:50:00Z",
+    service: "backend",
+    operation: "http.request",
+    location: "GET /api/projects",
+    outcome: "ok",
+    status_code: 200,
+    duration_ms: 28,
+    request_id: "request-identifier-with-a-long-suffix",
+  } satisfies API.CenterEvent;
+  render(<EventList events={[event]} compact view="requests" />);
+  const table = within(screen.getByRole("table", { name: "请求流水" }));
+  expect(table.getAllByRole("columnheader")).toHaveLength(3);
+  expect(table.getByText(event.location)).toBeTruthy();
+  expect(table.getByText("200")).toBeTruthy();
+  expect(table.getByText("28 ms")).toBeTruthy();
+  expect(table.queryByText(event.request_id)).toBeNull();
+  fireEvent.click(table.getByRole("button", { name: "查看请求 14" }));
+  const detail = await screen.findByRole("dialog", { name: "请求详情" });
+  expect(within(detail).getByText(event.request_id)).toBeTruthy();
+});
+
 it("服务事件缺少汇总时只展示可重试的错误", async () => {
   mockedFunction(request).mockResolvedValueOnce({ items: [] });
   render(
@@ -493,4 +540,47 @@ it("服务事件缺少汇总时只展示可重试的错误", async () => {
   );
   expect(await screen.findByText("服务事件暂不可用")).toBeTruthy();
   expect(screen.getByRole("button", { name: "重试" })).toBeTruthy();
+});
+
+it("专题表格在窄屏优先展示指定指标，详情保留完整字段", async () => {
+  stubGlobal("matchMedia", () => ({
+    matches: true,
+    addEventListener: mockFn(),
+    removeEventListener: mockFn(),
+  }));
+  render(
+    <ReportTable
+      heads={["模型", "本期次数", "本期 P95", "上期 P95"]}
+      primary="本期 P95"
+      rows={[["模型甲", "170 次", "320 ms", "420 ms"]]}
+    />,
+  );
+  const table = within(screen.getByRole("table"));
+  expect(table.getAllByRole("columnheader").map((e) => e.textContent)).toEqual([
+    "模型",
+    "本期 P95",
+    "详情",
+  ]);
+  expect(table.getByText("320 ms")).toBeTruthy();
+  expect(table.queryByText("420 ms")).toBeNull();
+  const name = "查看第 1 行明细";
+  fireEvent.click(table.getByRole("button", { name }));
+  const details = within(await screen.findByRole("dialog", { name }));
+  for (const value of ["模型甲", "170 次", "320 ms", "420 ms"]) {
+    expect(details.getByText(value)).toBeTruthy();
+  }
+});
+
+it("窄屏创作产出按日期同时展示四类数量", () => {
+  stubGlobal("matchMedia", () => ({
+    matches: true,
+    addEventListener: mockFn(),
+    removeEventListener: mockFn(),
+  }));
+  const headers = ["日期", "图片", "视频", "文本", "音频"];
+  render(<ReportTable heads={headers} rows={[["2026-01-01", 2, 3, 4, 5]]} />);
+  expect(screen.getAllByRole("columnheader").map((e) => e.textContent)).toEqual(
+    headers,
+  );
+  expect(screen.queryByRole("button", { name: "查看第 1 行明细" })).toBeNull();
 });

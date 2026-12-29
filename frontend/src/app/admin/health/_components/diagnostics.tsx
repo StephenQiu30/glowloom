@@ -44,10 +44,11 @@ import {
   RecordFields,
 } from "@/components/insights/shared";
 import {
-  TableFilters,
-  dateFields,
-  type FilterField,
-} from "@/components/governance/table-filters";
+  QueryBar,
+  ChoiceFilter,
+  TextFilter,
+} from "@/components/governance/query-controls";
+import { TimeFilter, withFilter } from "@/components/governance/time-filter";
 import {
   numberValue,
   rateValue,
@@ -57,29 +58,6 @@ import {
 const ReportBars = dynamic(() =>
   import("@/components/insights/report-charts").then((m) => m.ReportBars),
 );
-const fields: FilterField[] = [
-  ...dateFields,
-  {
-    key: "service",
-    label: "服务",
-    options: [
-      ["", "已接入服务"],
-      ["backend", "业务后端"],
-    ],
-  },
-  {
-    key: "level",
-    label: "级别",
-    options: [
-      ["", "全部级别"],
-      ["info", "信息"],
-      ["warn", "警告"],
-      ["error", "错误"],
-    ],
-  },
-  { key: "request_id", label: "请求 UUID" },
-  { key: "trace_id", label: "追踪 ID（小写）" },
-];
 function Overview({
   query,
   revision,
@@ -308,13 +286,7 @@ function Logs({
                   data={d.items}
                   getRowId={(item) => String(item.id)}
                   columns={[
-                    {
-                      id: "selection",
-                      header: () => checks.selectAll,
-                      meta: { headClassName: "w-10" },
-                      cell: ({ row: { original: item } }) =>
-                        checks.selectRow(item),
-                    },
+                    checks.column,
                     {
                       id: "time",
                       header: "时间 / 级别",
@@ -423,13 +395,56 @@ export function DiagnosticsPanel({
   const [query, setQuery] = useState<Record<string, string>>({});
   const [tab, setTab] = useState("overview");
   const [revision, setRevision] = useState(0);
+  function change(key: string, value: string) {
+    setQuery(withFilter(query, key, value));
+  }
   const filters = (
-    <TableFilters fields={fields} maxDays={7} onApply={setQuery} />
+    <QueryBar
+      label="运行诊断筛选"
+      calendar={<TimeFilter maxDays={7} query={query} onApply={setQuery} />}
+      onReset={Object.keys(query).length ? () => setQuery({}) : undefined}
+    >
+      <ChoiceFilter
+        label="服务"
+        compact
+        options={[
+          ["", "已接入服务"],
+          ["backend", "业务后端"],
+        ]}
+        value={query.service}
+        onChange={(value) => change("service", value)}
+      />
+      <ChoiceFilter
+        label="级别"
+        compact
+        options={[
+          ["", "全部级别"],
+          ["info", "信息"],
+          ["warn", "警告"],
+          ["error", "错误"],
+        ]}
+        value={query.level}
+        onChange={(value) => change("level", value)}
+      />
+      <TextFilter
+        label="请求 UUID"
+        title="请求"
+        value={query.request_id}
+        onApply={(value) => change("request_id", value)}
+      />
+      <TextFilter
+        label="追踪 ID（小写）"
+        title="追踪"
+        value={query.trace_id}
+        onApply={(value) => change("trace_id", value)}
+      />
+    </QueryBar>
   );
   const controls = (
     <SelectionToolbar>
       <IconAction
         label="刷新"
+        variant="outline"
         icon={RefreshCw}
         onClick={() => setRevision((n) => n + 1)}
       />
@@ -437,35 +452,21 @@ export function DiagnosticsPanel({
   );
   return (
     <Tabs value={tab} onValueChange={setTab} className="admin-page">
-      {showHeaderNavigation ? (
-        <>
-          <HeaderNavigation label="运行诊断视图" active={tab}>
-            <TabsList variant="line" aria-label="运行诊断视图">
-              <TabsTrigger value="overview">概览</TabsTrigger>
-              <TabsTrigger value="logs">日志</TabsTrigger>
-            </TabsList>
-          </HeaderNavigation>
-          <PageActionToolbar label="运行诊断工具栏" filters={filters}>
-            {controls}
-          </PageActionToolbar>
-        </>
-      ) : (
-        <PageActionToolbar
-          local
-          label="运行诊断工具栏"
-          filters={
-            <>
-              <TabsList variant="line" aria-label="运行诊断视图">
-                <TabsTrigger value="overview">概览</TabsTrigger>
-                <TabsTrigger value="logs">诊断日志</TabsTrigger>
-              </TabsList>
-              {filters}
-            </>
-          }
-        >
-          {controls}
-        </PageActionToolbar>
-      )}
+      <HeaderNavigation
+        label="运行诊断视图"
+        active={tab}
+        local={!showHeaderNavigation}
+      >
+        <TabsList variant="line" aria-label="运行诊断视图">
+          <TabsTrigger value="overview">概览</TabsTrigger>
+          <TabsTrigger value="logs">
+            {showHeaderNavigation ? "日志" : "诊断日志"}
+          </TabsTrigger>
+        </TabsList>
+      </HeaderNavigation>
+      <PageActionToolbar label="运行诊断工具栏" filters={filters}>
+        {controls}
+      </PageActionToolbar>
       <TabsContent value="overview">
         <div className="flex flex-col gap-5">
           <Overview query={query} revision={revision} />

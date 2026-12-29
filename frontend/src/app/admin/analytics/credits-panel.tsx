@@ -9,6 +9,10 @@ import useSWR from "swr";
 import { ArrowRight, RefreshCw } from "lucide-react";
 import { getAdminCreditHeatmap, listAdminCreditOrders } from "@/api/aiGateway";
 import { creditOrderStates } from "@/components/ai-service/credit-order-states";
+import {
+  CreditPeriod,
+  DEFAULT_CREDIT_DAYS,
+} from "@/components/ai-service/credit-period";
 import { CreditScopeFilter } from "@/components/ai-service/credit-recipient-picker";
 import { CreditActivityCalendar } from "@/components/insights/credit-activity-calendar";
 import { Loading, Metric, Panel } from "@/components/insights/shared";
@@ -43,7 +47,7 @@ function CreditOrderAnalysis({ actorID }: { actorID: string }) {
     { shouldRetryOnError: false },
   );
   return (
-    <Panel title="赠送单状态" description="按平台全部赠送单统计。">
+    <Panel title="平台赠送单状态">
       {error ? (
         <ContentState
           state="error"
@@ -112,6 +116,7 @@ export function platformCreditActivity(
 export function CreditsAnalyticsPanel({ actorID }: { actorID: string }) {
   const [scope, setScope] = useState<API.CreditRecipient>();
   const [tab, setTab] = useState("calendar");
+  const [days, setDays] = useState(DEFAULT_CREDIT_DAYS);
   return (
     <Tabs value={tab} onValueChange={setTab}>
       <PageActionToolbar
@@ -125,6 +130,9 @@ export function CreditsAnalyticsPanel({ actorID }: { actorID: string }) {
           </TabsList>
         }
       >
+        {tab === "flow" && (
+          <CreditPeriod label="积分统计时段" days={days} onChange={setDays} />
+        )}
         {tab !== "orders" && (
           <CreditScopeFilter value={scope} onSelect={setScope} />
         )}
@@ -133,12 +141,7 @@ export function CreditsAnalyticsPanel({ actorID }: { actorID: string }) {
         <CreditBalanceCalendar actorID={actorID} scope={scope} />
       </TabsContent>
       <TabsContent value="flow">
-        <CreditFlow
-          selectedScope={scope}
-          actorID={actorID}
-          revision={0}
-          onError={() => {}}
-        />
+        <CreditFlow selectedScope={scope} actorID={actorID} days={days} />
       </TabsContent>
       <TabsContent value="orders">
         <CreditOrderAnalysis actorID={actorID} />
@@ -230,18 +233,16 @@ function CreditBalanceCalendar({
     <div className="grid min-w-0 gap-4">
       {toolbar}
 
-      <div className="grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid min-w-0 grid-cols-2 gap-3 md:gap-4 xl:grid-cols-4">
         <Metric
           label={`${data.year} 年充值`}
           value={formatPurchasedCredits(
             purchasedCreditUnits(data.total_purchased),
           )}
-          hint={scope?.label || "全平台累计购入"}
         />
         <Metric
           label={`${data.year} 年发放`}
           value={BigInt(data.total_granted).toLocaleString("zh-CN")}
-          hint="后台发放额度"
         />
         <Metric
           label={`${data.year} 年消耗`}

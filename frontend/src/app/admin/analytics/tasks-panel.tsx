@@ -1,9 +1,10 @@
 "use client";
 
-import { PageActionToolbar } from "@/components/layout/page-toolbar";
+import { HeaderNavigation } from "@/components/layout/header-navigation";
 import { TaskUsage } from "@/components/insights/task-usage";
 import dynamic from "next/dynamic";
-import { useState, type ReactNode } from "react";
+import { ReportTable } from "@/components/insights/report-table";
+import { useState } from "react";
 import { outputKindName } from "@/components/insights/contracts";
 import { Metric, Panel } from "@/components/insights/shared";
 import { ContentState } from "@/components/layout/content-state";
@@ -17,7 +18,6 @@ import {
   Outcomes,
   Overview,
   Performance,
-  ReportTable,
   Trend,
   fmt,
   type Href,
@@ -82,18 +82,10 @@ function OutputAnalysis({ stats }: { stats: API.DataCenterExecutionStats }) {
 function SkillAnalysis({ stats }: { stats: API.DataCenterExecutionStats }) {
   const skills = stats.skill_calls ?? [];
   if (skills.length === 0) {
-    return (
-      <ContentState
-        title="所选范围暂无 Skill 调用回执"
-        description="历史统计仅覆盖已保存的调用回执。"
-      />
-    );
+    return <ContentState title="所选范围暂无 Skill 调用回执" />;
   }
   return (
-    <Panel
-      title={`Skill 调用 ${fmt(stats.skill_total?.current)} 次`}
-      description="按实际加载、显式使用与完成的工作流节点统计。"
-    >
+    <Panel title={`Skill 调用 ${fmt(stats.skill_total?.current)} 次`}>
       <div className="grid min-w-0 gap-3">
         <TrendChart
           isRate={false}
@@ -122,16 +114,12 @@ export function TasksAnalyticsPanel({
   report,
   href,
   tab,
-  filters,
-  actions,
   onTabChange,
   usageFilters,
 }: {
   report: Report;
   href: Href;
   tab?: string;
-  filters?: ReactNode;
-  actions?: ReactNode;
   onTabChange?: (tab: string) => void;
   usageFilters?: { search: string; kind: string };
 }) {
@@ -156,32 +144,22 @@ export function TasksAnalyticsPanel({
           onValueChange={onTabChange ?? setSelectedTab}
           className="min-w-0"
         >
-          <PageActionToolbar
-            local
-            label="任务分析操作"
-            filters={
-              <TabsList variant="line" aria-label="任务执行分析">
-                {report.authority?.details && (
-                  <TabsTrigger value="usage">任务用量</TabsTrigger>
-                )}
-                <TabsTrigger value="outputs">创作产出</TabsTrigger>
-                <TabsTrigger value="skills">Skill 调用</TabsTrigger>
-                <TabsTrigger value="status">任务状态</TabsTrigger>
-                <TabsTrigger value="models">模型表现</TabsTrigger>
-                <TabsTrigger value="groups">变化拆解</TabsTrigger>
-                <TabsTrigger value="trend">任务趋势</TabsTrigger>
-                <TabsTrigger value="delivery">创作到交付</TabsTrigger>
-                <TabsTrigger value="adoption">产物采用</TabsTrigger>
-                {canViewCosts && (
-                  <TabsTrigger value="cost">采购成本</TabsTrigger>
-                )}
-              </TabsList>
-            }
-          >
-            {actions}
-          </PageActionToolbar>
-          {filters}
-
+          <HeaderNavigation label="任务执行分析" active={activeTab} local>
+            <TabsList variant="line" aria-label="任务执行分析">
+              {report.authority?.details && (
+                <TabsTrigger value="usage">任务用量</TabsTrigger>
+              )}
+              <TabsTrigger value="outputs">创作产出</TabsTrigger>
+              <TabsTrigger value="skills">Skill 调用</TabsTrigger>
+              <TabsTrigger value="status">任务状态</TabsTrigger>
+              <TabsTrigger value="models">模型表现</TabsTrigger>
+              <TabsTrigger value="groups">变化拆解</TabsTrigger>
+              <TabsTrigger value="trend">任务趋势</TabsTrigger>
+              <TabsTrigger value="delivery">创作到交付</TabsTrigger>
+              <TabsTrigger value="adoption">产物采用</TabsTrigger>
+              {canViewCosts && <TabsTrigger value="cost">采购成本</TabsTrigger>}
+            </TabsList>
+          </HeaderNavigation>
           {report.authority?.details && (
             <TabsContent value="usage">
               <TaskUsage
@@ -211,10 +189,7 @@ export function TasksAnalyticsPanel({
             {report.execution ? (
               <OutputAnalysis stats={report.execution} />
             ) : (
-              <ContentState
-                title="此快照暂无有效产出统计"
-                description="刷新后查看最新数据。"
-              />
+              <ContentState title="此快照暂无有效产出统计" />
             )}
           </TabsContent>
           <TabsContent value="skills">
@@ -226,10 +201,7 @@ export function TasksAnalyticsPanel({
             ) : report.execution ? (
               <SkillAnalysis stats={report.execution} />
             ) : (
-              <ContentState
-                title="此快照暂无 Skill 调用统计"
-                description="刷新后查看最新回执。"
-              />
+              <ContentState title="此快照暂无 Skill 调用统计" />
             )}
           </TabsContent>
           <TabsContent value="status">
