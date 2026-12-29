@@ -307,7 +307,6 @@ GRANT SELECT,INSERT ON ai.gateway_consumer TO glowloom_app,glowloom_execution;
 
 -- Admin-only Go projections. Keep origin, actor, declared destination and
 -- response model distinct. Legacy gaps are NULL; no reconstruction from logs.
-CREATE INDEX gateway_request_timeline ON ai.request(created_at DESC,id DESC);
 CREATE INDEX gateway_request_updates ON ai.request(updated_at DESC,id DESC);
 CREATE INDEX gateway_legacy_updates ON ai.gateway_request(updated_at DESC,id DESC);
 CREATE INDEX gateway_attempt_route ON ai.attempt(route_id,request_id);
