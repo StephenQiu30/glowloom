@@ -17,7 +17,7 @@ export function RunInputQueue({
     <Collapsible defaultOpen className="min-w-0 rounded-xl border bg-muted/40">
       <CollapsibleTrigger
         aria-label={`等待处理 · ${items.length}`}
-        className="flex min-h-10 w-full items-center justify-between gap-2 rounded-xl px-3 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 [&[data-state=open]>svg]:rotate-180"
+        className="flex min-h-10 w-full items-center justify-between gap-2 rounded-xl px-3 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:min-h-11 [&[data-state=open]>svg]:rotate-180"
       >
         <span role="status">等待处理 · {items.length}</span>
         <ChevronDown aria-hidden className="size-4" />

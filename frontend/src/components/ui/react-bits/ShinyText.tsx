@@ -67,8 +67,8 @@ const blend = (from: string, to: string, amount: number) =>
 const ShinyText = ({
   text,
   children,
-  color = "#b5b5b5",
-  shineColor = "#ffffff",
+  color = "var(--muted-foreground)",
+  shineColor = "var(--foreground)",
   speed = 2,
   delay = 0,
   angle = 120,

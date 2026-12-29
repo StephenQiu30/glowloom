@@ -249,8 +249,8 @@ const RefineFrame: React.FC<RefineFrameProps> = ({
   aspectRatio = "4 / 3",
   width = 320,
   radius = 16,
-  background = "#1c1c1e",
-  color = "#f5f5f5",
+  background = "var(--card)",
+  color = "var(--foreground)",
   stageDuration = 400,
   sweep = true,
   showStatus = true,
@@ -464,7 +464,7 @@ const RefineFrame: React.FC<RefineFrameProps> = ({
           aria-hidden="true"
         >
           <span
-            className="inline-flex [color:color-mix(in_srgb,var(--rf-ink)_80%,transparent)] data-[kind=complete]:[color:color-mix(in_srgb,#31bf79_70%,var(--rf-ink))] data-[kind=error]:text-[#ef4444] data-[kind=spin]:[animation:refine-frame-spin_1.1s_linear_infinite] motion-reduce:data-[kind=spin]:[animation:none]"
+            className="inline-flex [color:color-mix(in_srgb,var(--rf-ink)_80%,transparent)] data-[kind=complete]:[color:color-mix(in_srgb,var(--brand-accent)_70%,var(--rf-ink))] data-[kind=error]:text-destructive data-[kind=spin]:[animation:refine-frame-spin_1.1s_linear_infinite] motion-reduce:data-[kind=spin]:[animation:none]"
             data-kind={active ? "spin" : displayStatus}
           >
             {displayStatus === "complete" ? (

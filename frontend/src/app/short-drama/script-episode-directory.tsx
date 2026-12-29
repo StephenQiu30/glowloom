@@ -76,7 +76,7 @@ export function ScriptEpisodeDirectory({
       <SidebarMenuItem>
         <CollapsibleTrigger asChild>
           <SidebarMenuButton>
-            <CircleCheck className="fill-sky-500 text-white" />
+            <CircleCheck className="fill-primary text-primary-foreground" />
             <span>剧本正文</span>
             <ChevronRight className="ml-auto group-data-[state=open]/menu-button:rotate-90" />
           </SidebarMenuButton>

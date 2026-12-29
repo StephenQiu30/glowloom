@@ -209,7 +209,7 @@ export function ScriptWorkflow({
                     <li key={e.id}>
                       <Button
                         variant="ghost"
-                        className="block h-auto w-full cursor-pointer rounded-lg px-2 py-4 text-left whitespace-normal hover:bg-muted focus-visible:ring-2"
+                        className="block h-auto w-full cursor-pointer rounded-lg px-2 py-4 text-left whitespace-normal hover:bg-muted"
                         onClick={() => open(i)}
                       >
                         <span className="flex items-center gap-3">
