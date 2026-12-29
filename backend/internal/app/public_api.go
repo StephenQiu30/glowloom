@@ -274,13 +274,13 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 		return urls
 	}
 	identityProtected := protected.Group("")
-	gatewayRuntime, err := registerAIGateway(router, api, identityProtected, database, cfg, resolveProviderLogoURLs, sessions.RedisClient)
+	protected.Use(workspacehttp.RequireCreationScope(scopewire.ProvideRequestScopeAccess(database)))
+	gatewayRuntime, err := registerAIGateway(router, api, identityProtected, protected, database, cfg, resolveProviderLogoURLs, sessions.RedisClient)
 	if err != nil {
 		return nil, err
 	}
 	gatewayRuntime.CanvasInputs = generationInputs
 	gatewayRuntime.Objects = subjectObjects.Registry()
-	protected.Use(workspacehttp.RequireCreationScope(scopewire.ProvideRequestScopeAccess(database)))
 	protected.Use(workspacehttp.RequireProjectAccess(workspaceStore))
 	billinghttp.NewWalletHandler(gatewayRuntime.Wallet, gatewayRuntime.PersonalCreditActivity, creditLimiter).Register(protected)
 	workspacehttp.NewHandler(workspaceapp.NewListProjectsQuery(workspaceStore), workspaceapp.NewCreateProjectCommand(workspaceStore, time.Now), workspaceapp.NewListStylePresetsQuery(workspaceStore)).Register(protected)

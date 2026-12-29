@@ -680,7 +680,7 @@ func TestTextReleaseAdminHTTP(t *testing.T) {
 	f := newRelease(t)
 	engine := gin.New()
 	session := engine.Group("/api", func(c *gin.Context) { identityhttp.SetPrincipal(c, f.actor); c.Next() })
-	gatewayhttp.New(f.db, f.auth, nil, nil).RegisterWalletAndBilling(session)
+	gatewayhttp.New(f.db, f.auth, nil, nil).RegisterWalletAndBilling(session, session)
 	publish := func(body string) *httptest.ResponseRecorder {
 		return sdkRequest(t.Context(), engine, "admin/text-releases", "", body, "")
 	}

@@ -1,6 +1,12 @@
 "use client";
 
-import { useId, useRef, useState, type FormEvent } from "react";
+import {
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+} from "react";
 import {
   Ban,
   ChevronLeft,
@@ -10,13 +16,13 @@ import {
   Plus,
   RefreshCw,
 } from "lucide-react";
-import useSWR from "swr";
+import useSWR, { SWRConfig } from "swr";
 import {
   listGatewayConsumers,
   registerGatewayConsumer,
   revokeGatewayConsumer,
 } from "@/api/aiGateway";
-import { getSessionGeneration } from "@/lib/request";
+import { getRequestContext, subscribeContextChange } from "@/lib/request";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { ChoiceFilter, QueryBar } from "@/components/governance/query-controls";
 import {
@@ -302,28 +308,45 @@ function IssueCredential({
   );
 }
 
-export function GatewayConsumers({
-  actorID,
-  services,
-  service,
-  loadError,
-  retry,
-}: {
+type ConsumersProps = {
   actorID: string;
   services: API.GatewayService[];
   service?: string;
   loadError: boolean;
   retry: () => void;
-}) {
+};
+
+export function GatewayConsumers(props: ConsumersProps) {
+  const context = useSyncExternalStore(
+    subscribeContextChange,
+    getRequestContext,
+    () => null,
+  );
+  if (!context?.scopeID)
+    return <p role="status">请选择创作空间后管理调用方。</p>;
+  // Retire the list, open credentials and protection editor together on a space change.
+  return (
+    <SWRConfig key={context.key} value={{ provider: () => new Map() }}>
+      <ScopedConsumers {...props} />
+    </SWRConfig>
+  );
+}
+
+function ScopedConsumers({
+  actorID,
+  services,
+  service,
+  loadError,
+  retry,
+}: ConsumersProps) {
   const { ref, compact } = useCompactTable(900);
-  const gen = getSessionGeneration();
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("");
   const [create, setCreate] = useState(false);
   const [selected, setSelected] = useState<API.GatewayConsumer>();
   const [action, setAction] = useState<ConfirmAction | null>(null);
   const grants = useSWR(
-    ["gateway-consumers", actorID, gen, service],
+    ["gateway-consumers", actorID, service],
     () => listGatewayConsumers({ model_id: service }),
     { refreshInterval: 15000 },
   );

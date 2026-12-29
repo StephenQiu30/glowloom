@@ -26,16 +26,22 @@ func (h *Handler) WithGatewayConsole(console GatewayConsole) *Handler {
 	return h
 }
 
-func (h *Handler) registerGatewayConsole(g *gin.RouterGroup) {
-	g.Use(func(c *gin.Context) {
+func (h *Handler) registerGatewayConsole(session, scoped *gin.RouterGroup) {
+	const prefix = "/ai/admin/gateway"
+	private := func(c *gin.Context) {
 		c.Header("Cache-Control", "private, no-store")
 		c.Next()
-	})
-	g.GET("/consumers", h.listGatewayConsumers)
-	g.POST("/consumers", h.createGatewayConsumer)
-	g.DELETE("/consumers/:id", h.revokeGatewayConsumer)
-	g.GET("/protection/:id", h.getGatewayProtection)
-	g.PUT("/protection", h.saveGatewayProtection)
+	}
+	// Applications and their traffic limits belong to the selected creation
+	// space. The service directory and operational data are platform-wide.
+	apps := scoped.Group(prefix, private)
+	apps.GET("/consumers", h.listGatewayConsumers)
+	apps.POST("/consumers", h.createGatewayConsumer)
+	apps.DELETE("/consumers/:id", h.revokeGatewayConsumer)
+	apps.GET("/protection/:id", h.getGatewayProtection)
+	apps.PUT("/protection", h.saveGatewayProtection)
+
+	g := session.Group(prefix, private)
 	g.GET("/services", h.gatewayServices)
 	g.GET("/services/:id", h.gatewayDirectory)
 	g.POST("/members/review", h.reviewGatewayMember)

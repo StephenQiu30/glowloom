@@ -73,8 +73,8 @@ func (h *Handler) store(a identity.Principal) *pg.Store {
 
 // RegisterWalletAndBilling mounts session-authorized grants, billing,
 // reconciliation and publication. Native SDK calls use RegisterText.
-func (h *Handler) RegisterWalletAndBilling(session *gin.RouterGroup) {
-	h.registerGatewayConsole(session.Group("/ai/admin/gateway"))
+func (h *Handler) RegisterWalletAndBilling(session, scoped *gin.RouterGroup) {
+	h.registerGatewayConsole(session, scoped)
 	session.POST("/ai/grants", h.grant)
 	session.DELETE("/ai/grants/:id", h.revokeGrant)
 	session.GET("/ai/wallet", h.wallet)
@@ -119,7 +119,7 @@ func (h *Handler) RegisterText(api *gin.RouterGroup) {
 // Register also installs the pre-existing isolated management test routes.
 func (h *Handler) Register(api, session *gin.RouterGroup) {
 	h.RegisterText(api)
-	h.RegisterWalletAndBilling(session)
+	h.RegisterWalletAndBilling(session, session)
 	session.GET("/ai/admin/requests", h.requestLog)
 	session.POST("/ai/admin/models", h.model)
 	session.POST("/ai/admin/models/:id/price/preview", h.previewModelSale)

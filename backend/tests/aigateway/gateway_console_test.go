@@ -49,7 +49,7 @@ func TestGatewayConsoleAdmin(t *testing.T) {
 	gatewayhttp.New(f.db, f.auth, nil, nil, gatewayhttp.KeyVerification{MACKey: testProviderKeyMAC(t), Channel: func(_ context.Context, r domain.Route) ([]string, error) {
 		checks++
 		return []string{r.UpstreamModel}, nil
-	}}).WithGatewayConsole(inspector).RegisterWalletAndBilling(session)
+	}}).WithGatewayConsole(inspector).RegisterWalletAndBilling(session, session)
 	send := func(path string, in any, status int, out any) string {
 		t.Helper()
 		data := ""

@@ -7,6 +7,7 @@ import {
   jest,
 } from "@jest/globals";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -59,7 +60,8 @@ const { GatewayWorkspace } =
   require("@/components/ai-service/gateway/workspace") as typeof import("@/components/ai-service/gateway/workspace");
 const { configuration, recentOutcome } =
   require("@/components/ai-service/gateway/services") as typeof import("@/components/ai-service/gateway/services");
-const { request } = require("@/lib/request") as typeof import("@/lib/request");
+const { request, setCreationScope, getCreationScope } =
+  require("@/lib/request") as typeof import("@/lib/request");
 
 type RequestCall = { url: string; method: string; body?: unknown };
 
@@ -83,6 +85,7 @@ describe("独立 AI 网关控制台", () => {
 
   afterEach(() => {
     cleanup();
+    setCreationScope(null);
     restoreGlobals();
     resetTestMocks();
   });
@@ -205,7 +208,52 @@ describe("独立 AI 网关控制台", () => {
       }),
     ).toBe("上游限流");
   });
+  it("waits for a space and retires the previous application's editor and data on switch", async () => {
+    stubRequests((url) => {
+      if (url.endsWith("/services")) return [service];
+      if (url.endsWith("/consumers"))
+        return getCreationScope() === release
+          ? [
+              {
+                name: "studio",
+                grant_id: requestID,
+                application_id: secondary,
+                state: "active",
+              },
+            ]
+          : [];
+      if (url.endsWith("/protection/" + secondary))
+        return {
+          impact: { name: "studio", rpm_limit: 40 },
+          caller_limit: 80,
+          capacity: { total: 4, reserved: 1 },
+          available: true,
+        };
+      throw Error(url);
+    });
+    renderWithSWR(
+      <GatewayWorkspace
+        actorID="admin"
+        view="services"
+        query={{ ...query, panel: "consumers" }}
+      />,
+    );
+    expect(screen.getByText(/请选择创作空间/)).toBeTruthy();
+    expect(calls.some((c) => c.url.endsWith("/consumers"))).toBe(false);
+    act(() => setCreationScope(release));
+    fireEvent.click(await screen.findByLabelText("配置 studio 的流量保护"));
+    expect(await screen.findByLabelText("每分钟请求数")).toBeTruthy();
+    act(() => setCreationScope(secondary));
+    expect(screen.queryByLabelText("每分钟请求数")).toBeNull();
+    expect(screen.queryByText("studio")).toBeNull();
+    await waitFor(() =>
+      expect(calls.filter((c) => c.url.endsWith("/consumers"))).toHaveLength(2),
+    );
+    expect(calls.every((c) => c.method === "GET")).toBe(true);
+  });
+
   it("shows the shared limit and saves only current application settings", async () => {
+    setCreationScope(release);
     let saved = false;
     stubRequests((url, method) => {
       if (url.endsWith("/services")) return [service];

@@ -25,6 +25,8 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/runtimeclient"
 	agentapp "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
+	scopewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/scope"
+	workspacehttp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/http"
 	gatewayhttp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/http"
 	pg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	identityhttp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/http"
@@ -248,18 +250,35 @@ func TestGatewayConsumerCrossProcess(t *testing.T) {
 	handler, origin, rt := startSDKGateway(t, f, local.URL)
 	engine := gin.New()
 	handler.RegisterText(engine.Group("/api"))
-	handler.RegisterWalletAndBilling(engine.Group("/api", func(c *gin.Context) { identityhttp.SetPrincipal(c, f.actor); c.Next() }))
+	// A login session carries identity only. The requested space must be
+	// resolved from membership before it can own an application.
+	actor := f.actor
+	actor.ScopeID = uuid.Nil
+	session := engine.Group("/api", func(c *gin.Context) { identityhttp.SetPrincipal(c, actor); c.Next() })
+	scoped := session.Group("", workspacehttp.RequireCreationScope(scopewire.ProvideRequestScopeAccess(f.db)))
+	handler.RegisterWalletAndBilling(session, scoped)
+	inScope := func(id uuid.UUID) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			r.Header.Set("X-Creation-Scope", id.String())
+			engine.ServeHTTP(w, r)
+		})
+	}
+	workspace := inScope(f.actor.ScopeID)
 	cmd := pg.RegisterConsumer{Name: "studio-app", OperationKey: uuid.New(), ModelID: f.cmd.ModelID, ProjectID: &project, Budget: 50, Seconds: 600}
 	raw, err := json.Marshal(cmd)
 	require.NoError(t, err)
 	const path = "admin/gateway/consumers"
-	created := sdkRequest(ctx, engine, path, "", string(raw), "")
+	require.Equal(t, 200, sdkRequest(ctx, engine, "admin/gateway/services", "", "", "").Code)
+	require.Equal(t, 422, sdkRequest(ctx, engine, path, "", string(raw), "").Code)
+	_, _, other := accountFixture(t)
+	require.Equal(t, 404, sdkRequest(ctx, inScope(other.ScopeID), path, "", string(raw), "").Code)
+	created := sdkRequest(ctx, workspace, path, "", string(raw), "")
 	require.Equal(t, 200, created.Code, created.Body.String())
 	var issued pg.IssuedConsumer
 	require.NoError(t, json.Unmarshal(created.Body.Bytes(), &issued))
 	require.NotEmpty(t, issued.Token)
 	require.Contains(t, created.Header().Get("Cache-Control"), "no-store")
-	require.Equal(t, 409, sdkRequest(ctx, engine, path, "", string(raw), "").Code)
+	require.Equal(t, 409, sdkRequest(ctx, workspace, path, "", string(raw), "").Code)
 	require.Equal(t, 401, sdkRequest(ctx, engine, "models", "", "", issued.Token).Code)
 	invoke := func(suffix, token, key, body string, status int) (http.Header, string) {
 		t.Helper()
@@ -370,12 +389,14 @@ func TestGatewayConsumerCrossProcess(t *testing.T) {
 	require.NotEqual(t, firstPage.Items[0].ID, lastPage.Items[0].ID)
 	require.False(t, lastPage.HasMore)
 	require.Equal(t, firstPage.Summary, lastPage.Summary)
-	listed := sdkRequest(ctx, engine, path+"?model_id="+f.cmd.ModelID.String(), "", "", "")
+	require.Equal(t, 404, sdkRequest(ctx, inScope(other.ScopeID), path, "", "", "").Code)
+	listed := sdkRequest(ctx, workspace, path+"?model_id="+f.cmd.ModelID.String(), "", "", "")
 	require.Equal(t, 200, listed.Code)
 	require.NotContains(t, listed.Body.String(), issued.Token)
 	var consumers []pg.GatewayConsumer
 	require.NoError(t, json.Unmarshal(listed.Body.Bytes(), &consumers))
 	require.Len(t, consumers, 1)
+	require.Equal(t, f.actor.ScopeID, consumers[0].ScopeID)
 	require.EqualValues(t, 4, consumers[0].Spent)
 	require.Zero(t, consumers[0].Held)
 	// Decreasing a limit or rotating credentials must not reset the counter.
@@ -383,7 +404,7 @@ func TestGatewayConsumerCrossProcess(t *testing.T) {
 	app := consumers[0].ApplicationID
 	require.NotEqual(t, uuid.Nil, app)
 	getImpact := func() gatewayhttp.ConsumerProtection {
-		reply := sdkRequest(ctx, engine, planPath+"/"+app.String(), "", "", "")
+		reply := sdkRequest(ctx, workspace, planPath+"/"+app.String(), "", "", "")
 		require.Equal(t, 200, reply.Code, reply.Body.String())
 		var view gatewayhttp.ConsumerProtection
 		require.NoError(t, json.Unmarshal(reply.Body.Bytes(), &view))
@@ -398,7 +419,7 @@ func TestGatewayConsumerCrossProcess(t *testing.T) {
 		req := httptest.NewRequestWithContext(ctx, http.MethodPut, "/api/ai/"+planPath, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
-		engine.ServeHTTP(w, req)
+		workspace.ServeHTTP(w, req)
 		require.Equal(t, code, w.Code, w.Body.String())
 	}
 	save := func(code int) {
@@ -465,7 +486,7 @@ func TestGatewayConsumerCrossProcess(t *testing.T) {
 	require.NoError(t, f.store.RevokeConsumer(ctx, replacement.GrantID))
 	req := httptest.NewRequestWithContext(ctx, http.MethodDelete, "/api/ai/"+path+"/"+issued.GrantID.String(), nil)
 	w := httptest.NewRecorder()
-	engine.ServeHTTP(w, req)
+	workspace.ServeHTTP(w, req)
 	require.Equal(t, 204, w.Code)
 	invoke("/v1/models", issued.Token, "", "", 401)
 	invoke(endpoint, issued.Token, uuid.NewString(), f.body("revoked", false), 401)

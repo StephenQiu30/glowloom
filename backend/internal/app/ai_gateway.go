@@ -23,7 +23,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/config"
 )
 
-func registerAIGateway(router *gin.Engine, api, session *gin.RouterGroup, database *gorm.DB, cfg config.Config, resolveLogoURLs func(context.Context, []uuid.UUID) map[uuid.UUID]string, redisClients ...*redisclient.Client) (*aigateway.Runtime, error) {
+func registerAIGateway(router *gin.Engine, api, session, scoped *gin.RouterGroup, database *gorm.DB, cfg config.Config, resolveLogoURLs func(context.Context, []uuid.UUID) map[uuid.UUID]string, redisClients ...*redisclient.Client) (*aigateway.Runtime, error) {
 	runtime, err := aigateway.New(database, cfg)
 	if err != nil {
 		return nil, err
@@ -89,7 +89,7 @@ func registerAIGateway(router *gin.Engine, api, session *gin.RouterGroup, databa
 		execution.WithApprovedSDK().WithConsumerCapacity(cfg.AIGatewayConsumerSlots, cfg.AIGatewayInteractiveReserved).RegisterConsumerAccess(router, cfg.AIGatewayBusinessToken)
 	}
 	execution.RegisterText(api)
-	execution.RegisterWalletAndBilling(session)
+	execution.RegisterWalletAndBilling(session, scoped)
 
 	return runtime, nil
 }
