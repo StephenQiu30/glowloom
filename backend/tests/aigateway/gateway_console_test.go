@@ -196,7 +196,7 @@ func TestGatewayConsoleAdmin(t *testing.T) {
 	require.Equal(t, 1, inspector.inspections)
 }
 
-func (o *observedConsole) SetExecutionLimit(_ context.Context, cmd contract.GatewayExecutionLimit) error {
+func (o *observedConsole) SetExecutionLimit(_ context.Context, _ contract.GatewayExecutionLimit) error {
 	return nil
 }
 

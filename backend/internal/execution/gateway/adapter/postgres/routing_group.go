@@ -7,26 +7,31 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
-	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 	"math"
 	"regexp"
 	"sort"
 	"strings"
 	"time"
 
-	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+
+	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
+// RoutingTarget assigns one authorized model its priority and relative weight.
 type RoutingTarget struct {
 	ModelID  uuid.UUID `json:"model_id"`
 	Weight   int       `json:"weight"`
 	Priority int       `json:"priority"`
 }
+
+// RoutingTargets stores a group’s manual model selection as JSONB.
 type RoutingTargets []RoutingTarget
 
+// Value encodes an empty selection as a JSON array.
 func (m RoutingTargets) Value() (driver.Value, error) {
 	if m == nil {
 		return "[]", nil
@@ -37,6 +42,8 @@ func (m RoutingTargets) Value() (driver.Value, error) {
 	}
 	return platformdb.JSONB(raw).Value()
 }
+
+// Scan reads the persisted model selection.
 func (m *RoutingTargets) Scan(src any) error {
 	var raw platformdb.JSONB
 	if err := raw.Scan(src); err != nil {
@@ -45,6 +52,7 @@ func (m *RoutingTargets) Scan(src any) error {
 	return json.Unmarshal(raw, m)
 }
 
+// RoutingGroup defines an SDK alias backed by manual or matching models.
 type RoutingGroup struct {
 	Code      string         `json:"code" gorm:"column:code;primaryKey"`
 	Name      string         `json:"name" gorm:"column:name"`
@@ -56,10 +64,12 @@ type RoutingGroup struct {
 	UpdatedAt time.Time      `json:"-" gorm:"column:updated_at"`
 }
 
+// TableName identifies the routing configuration table.
 func (RoutingGroup) TableName() string { return "ai.routing_group" }
 
 var groupCode = regexp.MustCompile(`^group/[a-z0-9][a-z0-9_-]{0,47}$`)
 
+// RoutingGroups lists platform aliases for administrators.
 func (s *Store) RoutingGroups(ctx context.Context) ([]RoutingGroup, error) {
 	rows := []RoutingGroup{}
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -70,6 +80,8 @@ func (s *Store) RoutingGroups(ctx context.Context) ([]RoutingGroup, error) {
 	})
 	return rows, err
 }
+
+// SaveRoutingGroup validates and creates or updates a single alias.
 func (s *Store) SaveRoutingGroup(ctx context.Context, g RoutingGroup, create bool) (RoutingGroup, error) {
 	g.Name = strings.TrimSpace(g.Name)
 	g.Pattern = strings.TrimSpace(g.Pattern)

@@ -10,6 +10,11 @@ import {AgentError} from '@/common/errors/agent.errors.js';
 import type {GatewayAdmission} from '@/common/guards/service-auth.guard.js';
 import type {GatewayIngressRepository} from '@/modules/gateway/gateway-ingress.repository.js';
 
+import {
+  agentPaths,
+  executionPaths,
+} from '@/modules/gateway/gateway-paths.helper.js';
+
 type Caller = 'agent' | 'backend' | 'integration';
 type Profile = 'execution' | 'management' | 'recovery' | 'policy';
 type Arrival = {
@@ -82,16 +87,6 @@ const piRequest = z.object({
   request_id: z.uuid(),
   idempotency_key: z.string().min(1).max(160),
 });
-const agentPaths = new Set([
-  '/internal/gateway/text',
-  '/internal/gateway/text/stream',
-]);
-export const executionPaths = [
-  ...agentPaths,
-  '/internal/gateway/media',
-  '/internal/gateway/embeddings',
-  '/v1/chat/completions',
-];
 const directFields = [
   'approval',
   'candidates',

@@ -1,4 +1,4 @@
-import {executionPaths} from '@/modules/gateway/gateway-admission.service.js';
+import {executionPaths} from '@/modules/gateway/gateway-paths.helper.js';
 import {z} from 'zod';
 import type {Prisma, PrismaClient} from '@/generated/prisma/client.js';
 
