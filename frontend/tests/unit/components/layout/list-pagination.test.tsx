@@ -37,6 +37,9 @@ it("空列表保留数量选择器，同时禁止前后翻页", () => {
       onPageSizeChange={mockFn()}
     />,
   );
+  expect(screen.getByRole("navigation").hasAttribute("data-single-page")).toBe(
+    true,
+  );
   expect(screen.getByRole("status").textContent).toContain("0 项");
   expect(
     screen.getByRole("combobox", { name: "素材分页每页数量" }),
@@ -62,6 +65,9 @@ it("根据总数处理最后一页，并在未决操作期间禁用所有分页�
     onPageSizeChange: mockFn(),
   };
   const view = render(<ListPagination {...props} />);
+  expect(screen.getByRole("navigation").hasAttribute("data-single-page")).toBe(
+    false,
+  );
   expect(screen.getByRole("button", { name: "下一页" })).toHaveProperty(
     "disabled",
     true,

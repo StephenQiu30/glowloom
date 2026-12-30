@@ -10,6 +10,7 @@ import {
   type Ref,
 } from "react";
 import {
+  type LucideIcon,
   CalendarCheck2,
   CalendarDays,
   ChevronDown,
@@ -302,7 +303,7 @@ export function ChoiceFilter({
             <span className="truncate">
               {active ? (compact ? selected : `${title} · ${selected}`) : title}
             </span>
-            <ChevronDown className="@max-2xl/query:hidden" />
+            <ChevronDown className="max-md:size-3.5 @max-2xl/query:hidden" />
           </Button>
         )}
       </DropdownMenuTrigger>
@@ -335,6 +336,7 @@ export function ChoiceFilter({
 export function TextFilter({
   label,
   title = label,
+  icon: Icon,
   value = "",
   onApply,
   disabled,
@@ -344,6 +346,7 @@ export function TextFilter({
   validate,
 }: SearchField & {
   title?: string;
+  icon?: LucideIcon;
   disabled?: boolean;
   type?: string;
   validate?: (value: string) => string | undefined;
@@ -363,13 +366,18 @@ export function TextFilter({
         <Button
           type="button"
           variant={value ? "secondary" : "ghost"}
+          size={Icon ? "icon" : "default"}
           disabled={disabled}
           aria-label={label}
           className="max-w-full gap-1 px-1.5 max-md:px-0"
           aria-description={value}
           title={value || label}
         >
-          <span className="truncate">{title}</span>
+          {Icon ? (
+            <Icon aria-hidden="true" />
+          ) : (
+            <span className="truncate">{title}</span>
+          )}
         </Button>
       </PopoverTrigger>
       <PopoverContent

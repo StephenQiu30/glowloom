@@ -65,6 +65,7 @@ export function ListPagination(props: NumberedProps | CursorProps) {
   return (
     <Pagination
       aria-label={label}
+      data-single-page={(page === 1 && !canNext && !!summary) || undefined}
       className={cn(
         "workspace-pagination flex-wrap items-center gap-3",
         compact ? "mt-3 justify-end" : "justify-between",

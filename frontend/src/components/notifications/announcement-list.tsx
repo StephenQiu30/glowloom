@@ -195,7 +195,7 @@ export function AnnouncementList() {
               <IconAction
                 label="新建通知"
                 icon={Plus}
-                variant="default"
+                variant={compact ? "ghost" : "default"}
                 aria-haspopup="dialog"
                 onClick={(event) => {
                   editorTrigger.current = event.currentTarget;

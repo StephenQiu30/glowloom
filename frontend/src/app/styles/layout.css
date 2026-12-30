@@ -908,10 +908,18 @@
   .product-header[data-inline-navigation] .product-header-toolbar:not(:empty) {
     grid-area: 1 / 2;
     padding-inline: 0;
-    @media (width < 36rem) {
-      .product-content:has(.admin-workspace) & {
+  }
+  @media (width < 36rem) {
+    .product-content:has(.admin-workspace)
+      .product-header[data-inline-navigation] {
+      &:has(.product-page-action-group button ~ button) .product-header-toolbar,
+      .product-header-toolbar:has([data-query-bar] > :nth-child(3)),
+      .product-header-toolbar:not(:has(> [data-table-filters]:only-child)) {
         grid-area: 2 / 1 / 3 / -1;
         padding-inline: var(--mobile-navigation-padding);
+        [data-query-bar] {
+          justify-content: flex-start;
+        }
       }
     }
   }
@@ -925,6 +933,17 @@
   .product-header-actions {
     grid-area: 1 / 3;
     gap: 2px;
+  }
+  @media (width < 22rem) {
+    .product-content:has(.admin-workspace) .product-header {
+      padding-inline: 0;
+      --product-header-mobile-inset: 0px;
+      column-gap: 0;
+      .product-header-actions,
+      [data-query-bar] {
+        gap: 0;
+      }
+    }
   }
   .product-header .brand-mark {
     --brand-size: --spacing(6);
@@ -1079,10 +1098,31 @@
   }
 }
 @media (width < 768px) {
+  .product-content:has(.admin-workspace) {
+    --product-toolbar-icon-size: --spacing(3.5);
+    :is(.product-header, .workspace-pagination)
+      [data-size="icon"][data-variant="outline"]:not(
+        :hover,
+        :focus-visible,
+        [aria-expanded="true"]
+      ) {
+      border-color: transparent;
+      background: transparent;
+    }
+    :is(.product-header, .admin-workspace) [data-size="icon"] > svg {
+      width: var(--product-toolbar-icon-size);
+      height: var(--product-toolbar-icon-size);
+    }
+  }
   .admin-page {
     gap: calc(var(--spacing) * 4);
   }
-  .admin-workspace .workspace-pagination > div {
+  .admin-workspace
+    .workspace-pagination[data-single-page]
+    [data-slot="pagination-content"] {
+    @apply sr-only;
+  }
+  .admin-workspace .workspace-pagination:not([data-single-page]) > div {
     width: 100%;
     justify-content: space-between;
     gap: var(--spacing);

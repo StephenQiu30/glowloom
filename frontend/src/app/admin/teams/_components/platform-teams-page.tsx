@@ -10,7 +10,15 @@ import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { requiresPlatformAdmin } from "@/components/layout/routes";
 import { isPlatformAdmin } from "@/components/auth/platform-role";
 import { IconAction } from "@/components/ui/icon-action";
-import { Eye, Pencil, RefreshCw, CircleCheck, Ban } from "lucide-react";
+import {
+  ChevronRight,
+  UserRoundSearch,
+  Eye,
+  Pencil,
+  RefreshCw,
+  CircleCheck,
+  Ban,
+} from "lucide-react";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { ContentState } from "@/components/layout/content-state";
 import { readErrorMessage } from "@/lib/read-error";
@@ -239,6 +247,7 @@ function TeamAdministration() {
     <TextFilter
       label="团队管理员 ID"
       title="管理员"
+      icon={mobile ? UserRoundSearch : undefined}
       value={filters.administrator_id}
       disabled={locked}
       onApply={(value) => changeField("administrator_id", value)}
@@ -276,7 +285,10 @@ function TeamAdministration() {
               </AvatarFallback>
             </Avatar>
             <div className="flex min-w-0 flex-col gap-1">
-              <span className="wrap-anywhere whitespace-normal">
+              <span
+                className="wrap-anywhere whitespace-normal max-md:line-clamp-2"
+                title={teamName}
+              >
                 {row.original.name}
               </span>
               {mobile ? (
@@ -347,24 +359,26 @@ function TeamAdministration() {
     {
       id: "actions",
       header: "操作",
-      meta: { align: "right", headClassName: "w-20 max-md:w-24" },
+      meta: { align: "right", headClassName: mobile ? "w-12" : "w-20" },
       cell: ({ row }) => (
         <div className="flex items-center justify-end gap-1 max-md:gap-0">
-          <IconAction
-            id={`${filterId}-edit-${row.original.id}`}
-            disabled={locked}
-            label={`编辑 ${row.original.name}`}
-            icon={Pencil}
-            aria-haspopup="dialog"
-            onClick={(event) => {
-              editTriggerID.current = event.currentTarget.id;
-              void inspect(row.original, "edit");
-            }}
-          />
+          {!mobile && (
+            <IconAction
+              id={`${filterId}-edit-${row.original.id}`}
+              disabled={locked}
+              label={`编辑 ${row.original.name}`}
+              icon={Pencil}
+              aria-haspopup="dialog"
+              onClick={(event) => {
+                editTriggerID.current = event.currentTarget.id;
+                void inspect(row.original, "edit");
+              }}
+            />
+          )}
           <IconAction
             disabled={locked}
             onClick={() => void inspect(row.original)}
-            icon={Eye}
+            icon={mobile ? ChevronRight : Eye}
             label={`查看 ${row.original.name}`}
           />
         </div>

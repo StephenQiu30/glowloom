@@ -419,3 +419,34 @@ it("团队目录加载和刷新只请求团队列表，不读取或修改平台�
     ]),
   );
 });
+
+it("手机上管理员筛选保留可访问名称，详情中仍可编辑团队", async () => {
+  const original = window.matchMedia;
+  window.matchMedia = (query) => ({
+    ...original(query),
+    matches: query === "(max-width: 767px)",
+  });
+  try {
+    const team = { id: "a", name: "Alpha", status: "active", revision: "7" };
+    mockedFunction(request).mockImplementation(async (url) =>
+      url === "/api/platform/teams/a" ? team : { items: [team] },
+    );
+    render(<PlatformTeamsPage />);
+    const view = await screen.findByRole("button", { name: "查看 Alpha" });
+    expect(screen.queryByRole("button", { name: "编辑 Alpha" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "团队管理员 ID" }));
+    expect(
+      await screen.findByRole("textbox", { name: "团队管理员 ID" }),
+    ).toBeTruthy();
+    fireEvent.keyDown(document, { key: "Escape" });
+    fireEvent.click(view);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "编辑团队资料" }),
+    );
+    expect(
+      await screen.findByRole("textbox", { name: "团队名称" }),
+    ).toHaveProperty("value", "Alpha");
+  } finally {
+    window.matchMedia = original;
+  }
+});
