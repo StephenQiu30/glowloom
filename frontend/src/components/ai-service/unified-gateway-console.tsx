@@ -371,19 +371,26 @@ export function UnifiedGatewayConsole({
       {compact && capability}
     </QueryBar>
   );
-  const channelTools = (
-    <>
-      <IconAction
-        label="刷新"
-        variant="outline"
-        icon={RefreshCw}
-        onClick={() => void refreshAll()}
-      />
-      <Button size="sm" aria-label="添加供应商" onClick={openAddChannel}>
-        <Plus />
-        <span className="hidden sm:inline">添加供应商</span>
-      </Button>
-    </>
+  const refreshButton = (
+    <IconAction
+      label="刷新"
+      variant="outline"
+      icon={RefreshCw}
+      onClick={() => void refreshAll()}
+    />
+  );
+  const addProviderButton = compact ? (
+    <IconAction
+      label="添加供应商"
+      icon={Plus}
+      variant="default"
+      onClick={openAddChannel}
+    />
+  ) : (
+    <Button type="button" onClick={openAddChannel}>
+      <Plus data-icon="inline-start" />
+      添加供应商
+    </Button>
   );
   const requestFiltered = Boolean(
     reqIDQuery || reqModelFilter || reqStateFilter !== "all",
@@ -409,7 +416,8 @@ export function UnifiedGatewayConsole({
               />
             }
           >
-            <ButtonGroup aria-label="供应商操作">{channelTools}</ButtonGroup>
+            {refreshButton}
+            {addProviderButton}
           </PageActionToolbar>
 
           {channelsQuery.isLoading ? (
@@ -485,8 +493,9 @@ export function UnifiedGatewayConsole({
                   {billingConfigQuery.data?.default_sale_multiplier || "1.1"}x
                 </TooltipContent>
               </Tooltip>
-              {channelTools}
+              {refreshButton}
             </ButtonGroup>
+            {addProviderButton}
           </PageActionToolbar>
 
           {models.length > 0 && !modelsQuery.error && (
