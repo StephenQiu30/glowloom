@@ -1,0 +1,217 @@
+"use client";
+import { useState } from "react";
+import {
+  ChevronDown,
+  Ellipsis,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Settings2,
+  Trash2,
+} from "lucide-react";
+import { ProviderLogo } from "@/components/providers/provider-logo";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Switch } from "@/components/ui/switch";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+} from "@/components/ui/dropdown-menu";
+
+type Props = {
+  channels: API.Channel[];
+  presets: API.ProviderPreset[];
+  searching: boolean;
+  edit: (channel: API.Channel) => void;
+  keys: (channel: API.Channel) => void;
+  remove: (channel: API.Channel) => void;
+  toggle: (channel: API.Channel, enabled: boolean) => Promise<void>;
+};
+export function providerHost(url?: string) {
+  try {
+    return new URL(url ?? "").host || "地址未配置";
+  } catch {
+    return "地址未配置";
+  }
+}
+function ProviderRow({
+  channel: ch,
+  category,
+  masked,
+  edit,
+  keys,
+  remove,
+  toggle,
+}: Pick<Props, "edit" | "keys" | "remove" | "toggle"> & {
+  channel: API.Channel;
+  category?: string;
+  masked: boolean;
+}) {
+  const [pending, setPending] = useState(false);
+  const credentials = ch.credentials?.filter((c) => c.state === "active");
+  const type =
+    category === "aggregator"
+      ? "中转"
+      : category === "vendor"
+        ? "厂商"
+        : category === "custom"
+          ? "自定义"
+          : null;
+  const suffix = credentials?.find((c) => c.key_last4)?.key_last4?.slice(-4);
+  return (
+    <li className="flex min-w-0 items-center gap-1 px-2 py-2 sm:gap-4 sm:px-4">
+      <Button
+        variant="ghost"
+        className="h-auto min-w-0 flex-1 justify-start gap-2 px-1 py-1 text-left sm:gap-3"
+        aria-label={"配置 " + ch.name}
+        onClick={() => edit(ch)}
+      >
+        <ProviderLogo
+          adapterKey={ch.preset_id}
+          logoAssetID={ch.logo_asset_id}
+          logoUrl={ch.logo_url}
+          iconOnly
+          className="size-6 shrink-0"
+        />
+        <span className="min-w-0">
+          <span className="flex items-center gap-2">
+            <span className="truncate">{ch.name}</span>
+            {type && (
+              <Badge className="hidden sm:inline-flex" variant="secondary">
+                {type}
+              </Badge>
+            )}
+          </span>
+          <span className="mt-0.5 flex gap-1 text-xs font-normal text-muted-foreground">
+            <span className="truncate" title={providerHost(ch.base_url)}>
+              {providerHost(ch.base_url)}
+            </span>
+            <span className="shrink-0">· {ch.model_count ?? "—"} 个模型</span>
+          </span>
+        </span>
+      </Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        aria-label={"管理 " + ch.name + " 的密钥"}
+        onClick={() => keys(ch)}
+        className="px-1 text-muted-foreground"
+      >
+        <KeyRound />
+        {!masked && suffix
+          ? "••••" +
+            suffix +
+            ((credentials?.length ?? 0) > 1
+              ? " +" + (credentials!.length - 1)
+              : "")
+          : credentials
+            ? "密钥 " + credentials.length
+            : "密钥"}
+      </Button>
+      <Switch
+        checked={!!ch.enabled}
+        disabled={pending || !ch.id}
+        aria-label={"切换 " + ch.name + " 启停状态"}
+        onCheckedChange={async (enabled) => {
+          setPending(true);
+          try {
+            await toggle(ch, enabled);
+          } finally {
+            setPending(false);
+          }
+        }}
+      />
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={"更多操作 " + ch.name}
+          >
+            <Ellipsis />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem onSelect={() => edit(ch)}>
+            <Settings2 />
+            配置模型
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => keys(ch)}>
+            <KeyRound />
+            管理密钥
+          </DropdownMenuItem>
+          <DropdownMenuItem variant="destructive" onSelect={() => remove(ch)}>
+            <Trash2 />
+            删除供应商
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </li>
+  );
+}
+export function ProviderList({
+  channels,
+  presets,
+  searching,
+  ...actions
+}: Props) {
+  const [masked, setMasked] = useState(true);
+  const [open, setOpen] = useState(false);
+  const enabled = channels.filter((ch) => ch.enabled),
+    disabled = channels.filter((ch) => !ch.enabled);
+  const list = (items: API.Channel[], name: string) => (
+    <ul aria-label={name} className="divide-y rounded-xl border bg-card">
+      {items.map((ch) => (
+        <ProviderRow
+          key={ch.id}
+          channel={ch}
+          category={presets.find((p) => p.id === ch.preset_id)?.category}
+          masked={masked}
+          {...actions}
+        />
+      ))}
+    </ul>
+  );
+  const expanded = searching || enabled.length === 0;
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between">
+        <h2 className="text-sm font-medium">
+          已启用 <span className="text-muted-foreground">{enabled.length}</span>
+        </h2>
+        <Button size="sm" variant="ghost" onClick={() => setMasked((v) => !v)}>
+          {masked ? <Eye /> : <EyeOff />}
+          {masked ? "显示密钥尾号" : "隐藏密钥尾号"}
+        </Button>
+      </div>
+      {enabled.length > 0 && list(enabled, "已启用供应商")}
+      {disabled.length > 0 && (
+        <Collapsible
+          open={expanded || open}
+          onOpenChange={setOpen}
+          className="space-y-2"
+        >
+          <CollapsibleTrigger
+            disabled={expanded}
+            className="group flex items-center gap-2 py-2 text-sm text-muted-foreground"
+          >
+            已停用 {disabled.length}
+            {!expanded && (
+              <ChevronDown className="size-4 group-data-[state=open]:rotate-180" />
+            )}
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            {list(disabled, "已停用供应商")}
+          </CollapsibleContent>
+        </Collapsible>
+      )}
+    </div>
+  );
+}

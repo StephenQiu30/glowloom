@@ -296,7 +296,13 @@ export function GatewayTraffic({
               刷新失败，当前显示上次成功读取的记录。
             </p>
           ) : null}
-          {!usage && top ? <RequestTrail item={top} /> : null}
+          {!usage && top ? (
+            <RequestTrail
+              item={top}
+              live={live && !error}
+              open={() => setSelected(top)}
+            />
+          ) : null}
           {data?.summary ? <Totals data={data.summary} usage={usage} /> : null}
           <DataTable
             fixed={compact}

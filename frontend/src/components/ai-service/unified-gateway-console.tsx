@@ -15,12 +15,10 @@ import useSWR from "swr";
 import {
   AlertCircleIcon,
   Eye,
-  KeyRound,
   Layers,
   Plus,
   RefreshCw,
   Settings2,
-  Trash2,
 } from "lucide-react";
 import { toast } from "@/components/feedback/notification";
 import { modelBrand, ProviderLogo } from "@/components/providers/provider-logo";
@@ -43,7 +41,6 @@ import {
   CardAction,
   CardContent,
   CardDescription,
-  CardFooter,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -64,7 +61,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
-import { Switch } from "@/components/ui/switch";
+import { ProviderList, providerHost } from "./gateway/provider-list";
 import {
   Tooltip,
   TooltipContent,
@@ -251,7 +248,7 @@ export function UnifiedGatewayConsole({
       (c) =>
         (c.name ?? "").toLowerCase().includes(q) ||
         (c.preset_id ?? "").toLowerCase().includes(q) ||
-        (c.base_url ?? "").toLowerCase().includes(q),
+        providerHost(c.base_url).toLowerCase().includes(q),
     );
   }, [channels, search]);
 
@@ -383,12 +380,10 @@ export function UnifiedGatewayConsole({
         icon={RefreshCw}
         onClick={() => void refreshAll()}
       />
-      <IconAction
-        label="添加供应商"
-        variant="outline"
-        icon={Plus}
-        onClick={openAddChannel}
-      />
+      <Button size="sm" aria-label="添加供应商" onClick={openAddChannel}>
+        <Plus />
+        <span className="hidden sm:inline">添加供应商</span>
+      </Button>
     </>
   );
   const requestFiltered = Boolean(
@@ -455,89 +450,15 @@ export function UnifiedGatewayConsole({
               </EmptyContent>
             </Empty>
           ) : (
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              {filteredChannels.map((ch) => {
-                const activeCreds = (ch.credentials ?? []).filter(
-                  (c) => c.state === "active",
-                );
-                return (
-                  <Card key={ch.id} className="justify-between">
-                    <CardHeader>
-                      <div className="flex min-w-0 items-center gap-3">
-                        <ProviderLogo
-                          adapterKey={ch.preset_id}
-                          logoAssetID={ch.logo_asset_id}
-                          logoUrl={ch.logo_url}
-                          iconOnly
-                          className="size-7 shrink-0"
-                        />
-                        <div className="min-w-0">
-                          <CardTitle className="truncate">{ch.name}</CardTitle>
-                          <CardDescription className="truncate text-xs">
-                            {ch.base_url}
-                          </CardDescription>
-                        </div>
-                      </div>
-                      <CardAction>
-                        <Switch
-                          checked={ch.enabled}
-                          onCheckedChange={(v) =>
-                            void toggleChannelEnabled(ch, v)
-                          }
-                          aria-label={`切换 ${ch.name} 启停状态`}
-                        />
-                      </CardAction>
-                    </CardHeader>
-                    <CardContent className="flex flex-wrap items-center gap-1.5">
-                      <Badge variant="secondary">
-                        已启用 {ch.model_count} 个模型
-                      </Badge>
-                      <Badge variant="outline">
-                        {activeCreds.length} 把可用 Key
-                      </Badge>
-                      {activeCreds.slice(0, 2).map((cr) => (
-                        <code
-                          key={cr.id}
-                          className="rounded bg-muted px-1.5 py-0.5 text-xs"
-                        >
-                          ••••{cr.key_last4 || "****"}
-                        </code>
-                      ))}
-                    </CardContent>
-                    <CardFooter className="flex-wrap gap-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => openEditChannel(ch)}
-                      >
-                        <Settings2 data-icon="inline-start" />
-                        配置模型
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setCredChannel(ch)}
-                      >
-                        <KeyRound data-icon="inline-start" />
-                        管理密钥
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        className="ml-auto text-destructive hover:text-destructive"
-                        onClick={() => setDeletingChannel(ch)}
-                      >
-                        <Trash2 data-icon="inline-start" />
-                        删除
-                      </Button>
-                    </CardFooter>
-                  </Card>
-                );
-              })}
-            </div>
+            <ProviderList
+              channels={filteredChannels}
+              presets={presets}
+              searching={Boolean(search.trim())}
+              edit={openEditChannel}
+              keys={setCredChannel}
+              remove={setDeletingChannel}
+              toggle={toggleChannelEnabled}
+            />
           )}
         </>
       )}

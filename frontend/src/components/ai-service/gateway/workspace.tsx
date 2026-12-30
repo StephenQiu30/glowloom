@@ -1,6 +1,7 @@
 "use client";
 
 import { UnifiedGatewayConsole } from "../unified-gateway-console";
+import { ServiceRouting } from "./service-routing";
 import { GatewayServices } from "./services";
 import { GatewayTraffic } from "./traffic";
 import type { GatewaySearch, GatewayView } from "./navigation";
@@ -32,13 +33,19 @@ export function GatewayWorkspace({
           query={query}
         />
       );
-    case "health":
     case "services":
+      if (query.service && !query.panel)
+        return (
+          <ServiceRouting
+            key={query.service}
+            actorID={actorID}
+            id={query.service}
+          />
+        );
       return (
         <GatewayServices
           key={[view, query.panel, query.service].join("/")}
           actorID={actorID}
-          health={view === "health"}
           query={query}
         />
       );

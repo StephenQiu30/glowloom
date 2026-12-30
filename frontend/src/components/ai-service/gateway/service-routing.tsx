@@ -36,18 +36,7 @@ import {
 } from "./presentation";
 import { currentSettings, validatePolicy, commandFor } from "./route-settings";
 import { trafficHref } from "./navigation";
-import { RequestDetails, reason } from "./request-trail";
-
-function change(row: API.GatewayTrafficRow) {
-  const attempts = row.attempts ?? [];
-  const channels = new Set(attempts.map((a) => a.channel_id).filter(Boolean));
-  const credentials = new Set(
-    attempts.map((a) => a.credential_id).filter(Boolean),
-  );
-  if (channels.size > 1) return "跨线路切换";
-  if (credentials.size > 1) return "切换账号";
-  return "多次尝试";
-}
+import { RequestDetails, reason, attemptLabel } from "./request-trail";
 
 type PoolMember = API.GatewayMember &
   API.GatewayReviewedMember & {
@@ -95,7 +84,7 @@ function Line({
         </span>
         {open > 0 && <Badge variant="destructive">{open} 个成员熔断中</Badge>}
         <span className="ml-auto text-xs">
-          样本出站{" "}
+          出站{" "}
           {count(
             first.channel_id
               ? attempts?.filter((a) => a.channel_id === first.channel_id)
@@ -170,9 +159,7 @@ function Line({
                   )}
                 </div>
                 <div className="lg:text-right">
-                  <small className="block text-muted-foreground">
-                    样本出站
-                  </small>
+                  <small className="block text-muted-foreground">出站</small>
                   {count(
                     attempts?.filter((a) => a.member_release_id === m.member_id)
                       .length,
@@ -278,7 +265,7 @@ export function ServiceRouting({
               ["负载均衡", strategy(service.strategy)],
               ["最大尝试", count(service.max_attempts)],
               ["近 1 小时请求", count(summary?.requests)],
-              ["改道", count(summary?.rerouted)],
+              ["多次尝试", count(summary?.rerouted)],
               ["待核对", count(summary?.uncertain)],
             ]}
           />
@@ -303,7 +290,7 @@ export function ServiceRouting({
                         stamp(decision.observedAt) +
                         " · 同组共用额度"
                       : "暂无分配试算")}{" "}
-              · 近 1 小时最近 {count(rows?.length)} 条请求的出站样本，含重试
+              · 近 1 小时取最近 {count(rows?.length)} 条请求，出站含重试
             </p>
             {Array.from(lines, ([key, members]) => (
               <Line key={key} members={members} attempts={attempts} />
@@ -335,7 +322,7 @@ export function ServiceRouting({
             </div>
             {!switches?.length && (
               <p className="py-4 text-muted-foreground">
-                {rows ? "样本内没有多次尝试的请求" : "暂无请求样本"}
+                {rows ? "样本内无多次尝试" : "暂无请求样本"}
               </p>
             )}
             {switches?.slice(0, 5).map((r) => (
@@ -349,7 +336,7 @@ export function ServiceRouting({
                 <span className="text-muted-foreground">
                   {stamp(r.created_at)} · {short(r.id)}
                 </span>
-                <Badge variant="outline">{change(r)}</Badge>
+                <Badge variant="outline">{attemptLabel(r)}</Badge>
                 <span className="min-w-0 flex-1 wrap-anywhere">
                   {r.attempts
                     ?.map((a) =>

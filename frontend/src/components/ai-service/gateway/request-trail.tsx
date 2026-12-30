@@ -1,5 +1,13 @@
 "use client";
-import { ArrowRight, Network, Route, Server, UserRound } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  ChevronRight,
+  ArrowRight,
+  Network,
+  Route,
+  Server,
+  UserRound,
+} from "lucide-react";
 import useSWR, { type SWRResponse } from "swr";
 import { inspectGateway, listGatewayTraffic } from "@/api/aiGateway";
 import { getSessionGeneration } from "@/lib/request";
@@ -69,35 +77,67 @@ function finalState(r: API.GatewayTrafficRow) {
   if (r.attempts?.some((a) => a.delivery_failed)) return "交付失败";
   return label(r.state);
 }
-function trailTitle(r: API.GatewayTrafficRow) {
-  const attempts = r.attempts ?? [];
-  const first = attempts[0],
-    last = attempts.at(-1);
-  if (!last) return finalState(r) + " · 暂无上游尝试记录";
-  const previous =
-    attempts.length > 1
-      ? (first.channel_name ?? "首条线路") + " " + reason(first) + "，改由"
-      : "";
-  return (
-    finalState(r) +
-    " · " +
-    previous +
-    (last.channel_name ?? "未知线路") +
-    (r.state === "settled" && !last.delivery_failed ? "应答" : "（最后尝试）")
+export function attemptLabel(row: API.GatewayTrafficRow) {
+  const attempts = row.attempts ?? [];
+  const channels = new Set(attempts.map((a) => a.channel_id).filter(Boolean));
+  const credentials = new Set(
+    attempts.map((a) => a.credential_id).filter(Boolean),
   );
+  if (channels.size > 1) return "跨线路切换";
+  if (credentials.size > 1) return "切换账号";
+  return credentials.size === 1 && attempts.every((a) => a.credential_id)
+    ? "同账号重试"
+    : "多次尝试";
 }
 
-export function RequestTrail({ item: r }: { item: API.GatewayTrafficRow }) {
+function trailTitle(r: API.GatewayTrafficRow) {
+  const attempts = r.attempts ?? [];
+  const last = attempts.at(-1);
+  if (!last) return finalState(r) + " · 无出站记录";
+  return [
+    finalState(r),
+    attempts.length > 1 ? attemptLabel(r) : null,
+    last.channel_name ?? "未知线路",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+export function RequestTrail({
+  item: r,
+  live,
+  open,
+}: {
+  item: API.GatewayTrafficRow;
+  live: boolean;
+  open: () => void;
+}) {
   const last = r.attempts?.at(-1);
   return (
-    <section aria-label="当前请求路径" className="space-y-3 border-b py-4">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-sm font-medium wrap-anywhere">{trailTitle(r)}</h2>
-        <span className="text-xs text-muted-foreground tabular-nums">
-          {stamp(r.updated_at, true)} · {short(r.id)}
-        </span>
+    <section
+      aria-label="当前请求路径"
+      className="space-y-4 rounded-xl border bg-card p-4"
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="mr-auto flex items-center gap-2 text-sm font-medium">
+          {live && <span className="size-2 rounded-full bg-primary" />}
+          {live ? "实时路由" : "请求路径"}
+          {(r.attempts?.length ?? 0) > 1 && (
+            <span className="text-xs text-muted-foreground">
+              {attemptLabel(r)} · {r.attempts?.length} 次尝试
+            </span>
+          )}
+        </h2>
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={open}
+          aria-label={"展开路由 " + short(r.id)}
+        >
+          {stamp(r.updated_at, true)} · {short(r.id)} <ChevronRight />
+        </Button>
       </div>
-      <ol className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <ol className="grid min-w-0 gap-2 lg:grid-cols-4">
         {[
           {
             name: "调用方",
@@ -119,14 +159,16 @@ export function RequestTrail({ item: r }: { item: API.GatewayTrafficRow }) {
               : (r.protocol ?? "未记录选择规则"),
           },
           {
-            name: "实际连接",
+            name: "上游线路",
             icon: Server,
             title: r.attempts?.length
               ? r.attempts.map((a) => a.channel_name ?? "未知线路").join(" → ")
               : "暂无记录",
             desc: last?.target_model
               ? "发送 " + last.target_model
-              : "未记录发送型号",
+              : last
+                ? reason(last)
+                : "无出站记录",
           },
           {
             name: "结果",
@@ -134,11 +176,13 @@ export function RequestTrail({ item: r }: { item: API.GatewayTrafficRow }) {
             title: finalState(r),
             desc: last?.response_model
               ? "服务声明 " + last.response_model
-              : "未披露应答型号",
+              : last
+                ? "未披露应答型号"
+                : "—",
           },
         ].map(({ name, icon: Icon, title, desc }, i) => (
           <li key={name} className="flex min-w-0 items-center gap-2">
-            <div className="min-w-0 flex-1 space-y-1">
+            <div className="min-w-0 flex-1 space-y-1 rounded-lg border bg-background p-3">
               <p className="flex items-center gap-1 text-xs text-muted-foreground">
                 <Icon aria-hidden="true" className="size-4" />
                 {name}

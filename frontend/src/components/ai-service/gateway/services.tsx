@@ -2,14 +2,7 @@
 import { useState } from "react";
 import useSWR from "swr";
 import Link from "next/link";
-import {
-  Activity,
-  ArrowUpRight,
-  ListTree,
-  RefreshCw,
-  Route,
-  Users,
-} from "lucide-react";
+import { Activity, ArrowUpRight, RefreshCw, Route, Users } from "lucide-react";
 import { inspectGateway, listGatewayServices } from "@/api/aiGateway";
 import { getSessionGeneration } from "@/lib/request";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
@@ -29,7 +22,6 @@ import {
   SheetContent,
   SheetDescription,
 } from "@/components/ui/sheet";
-import { ServiceRouting } from "./service-routing";
 import { GatewayConsumers } from "./consumers";
 import { reason } from "./request-trail";
 import { GatewayPolicyEditor } from "./policy";
@@ -94,9 +86,6 @@ function policy(s: API.GatewayService) {
       : "默认单路"
     : "—";
 }
-function shortcut(s: API.GatewayService) {
-  return "/admin/ai-gateway/services?panel=policies&service=" + s.model_id;
-}
 function ServiceDetails({
   service: s,
   runtime,
@@ -111,11 +100,9 @@ function ServiceDetails({
     unknown: "请检查当前成员配置和核验记录。",
     empty: "核对凭据、可用模型、核价有效期和额度组。检查通过前不分配新请求。",
     partial: "部分成员的核验已失效，检查变更的凭据和额度配置，并预览剩余线路。",
-    backup:
-      "首选优先级没有有效成员。新请求仅能尝试已批准的备用线路，请核对首选账号的状态与核验有效期。",
-    ready:
-      "配置核验通过。实时额度、冷却和入口保护仍可能影响请求，请试算分配或查看实际请求。",
-    external: "查看任务及用量记录。此能力未接入文本号池策略。",
+    backup: "请检查首选账号和核验有效期。",
+    ready: "查看实际请求或试算当前分配。",
+    external: "此服务独立执行，不参与对话号池分配。",
   };
   return (
     <div className="space-y-5">
@@ -151,8 +138,7 @@ function ServiceDetails({
           ]}
         />
         <p className="text-xs text-muted-foreground">
-          样本取自当前服务最近一次已记录的结果，超过 5
-          分钟标为过期。目录核验只确认接入范围。
+          最近一次结果超过 5 分钟标为过期。
         </p>
         {s.sample_request ? (
           <Button asChild variant="link" className="h-auto p-0">
@@ -169,7 +155,7 @@ function ServiceDetails({
           items={[
             ["当前实例", runtime ? readyState(runtime) : "采样不可用"],
             ["未过期授权", count(s.active_grants)],
-            ["有效成员 / 总数", lines(s)],
+            ["有效 / 总数", lines(s)],
             ["配置并发上限", count(s.slots)],
             ["配置每分钟请求", count(s.rpm)],
             ["策略", policy(s)],
@@ -193,7 +179,14 @@ function ServiceDetails({
         </Button>
         {s.primary_member_id && s.capability === "chat" ? (
           <Button asChild>
-            <Link href={shortcut(s)}>查看策略</Link>
+            <Link
+              href={
+                "/admin/ai-gateway/services?panel=consumers&service=" +
+                s.model_id
+              }
+            >
+              管理调用方
+            </Link>
           </Button>
         ) : (
           <Button asChild>
@@ -207,28 +200,27 @@ function ServiceDetails({
 
 export function GatewayServices({
   actorID,
-  health,
   query,
 }: {
   actorID: string;
-  health: boolean;
   query: GatewaySearch;
 }) {
+  const catalog = query.panel !== "consumers";
   const gen = getSessionGeneration();
   const services = useSWR(
     ["gateway-services", actorID, gen],
     () => listGatewayServices(),
-    { refreshInterval: health ? 10000 : 0 },
+    { refreshInterval: catalog ? 10000 : 0 },
   );
   const inspection = useSWR(
-    health ? ["gateway-inspect", actorID, gen] : null,
+    catalog ? ["gateway-inspect", actorID, gen] : null,
     () => inspectGateway({}),
     { refreshInterval: 10000 },
   );
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
   const [selected, setSelected] = useState<string | undefined>(
-    !health && query.panel === "policies" ? query.service : undefined,
+    query.panel === "policies" ? query.service : undefined,
   );
   const { ref, compact } = useCompactTable(850);
   const all = services.data ?? [];
@@ -240,12 +232,13 @@ export function GatewayServices({
       ),
   );
   const { rows, pagination, resetPage } = useListPage(filtered);
-  const focused = all.find((s) => s.model_id === selected);
+  const [diagnosis, setDiagnosis] = useState<string>();
+  const focused = all.find((s) => s.model_id === (diagnosis ?? selected));
   const refresh = () => {
     void services.mutate();
-    if (health) void inspection.mutate();
+    if (catalog) void inspection.mutate();
   };
-  if (!health && query.panel === "consumers")
+  if (query.panel === "consumers")
     return (
       <GatewayConsumers
         actorID={actorID}
@@ -255,17 +248,10 @@ export function GatewayServices({
         retry={refresh}
       />
     );
-  if (!health && query.service && !query.panel)
-    return (
-      <ServiceRouting
-        key={query.service}
-        actorID={actorID}
-        id={query.service}
-      />
-    );
+  const unavailable = services.error && !services.data;
   return (
     <div className="admin-page" ref={ref}>
-      <h1 className="sr-only">{health ? "运行与诊断" : "服务与调用方"}</h1>
+      <h1 className="sr-only">服务</h1>
       <PageActionToolbar
         label="AI 服务工具栏"
         filters={
@@ -291,6 +277,8 @@ export function GatewayServices({
           >
             <ChoiceFilter
               label="配置状态"
+              title="状态"
+              compact
               options={[
                 ["", "全部配置"],
                 ...(Object.entries(states) as [string, string][]),
@@ -305,15 +293,13 @@ export function GatewayServices({
         }
       >
         <ButtonGroup aria-label="服务操作">
-          {!health ? (
-            <IconAction
-              label="管理调用方"
-              href="/admin/ai-gateway/services?panel=consumers"
-              variant="outline"
-              icon={Users}
-            />
-          ) : null}
-          {health && inspection.data ? (
+          <IconAction
+            label="管理调用方"
+            href="/admin/ai-gateway/services?panel=consumers"
+            variant="outline"
+            icon={Users}
+          />
+          {inspection.data ? (
             <DiagnosticsPanel actorID={actorID} data={inspection.data} />
           ) : null}
           <IconAction
@@ -325,19 +311,25 @@ export function GatewayServices({
           />
         </ButtonGroup>
       </PageActionToolbar>
-      {health && inspection.data ? (
+      {inspection.data ? (
         <RuntimeSummary
           data={inspection.data}
           stale={Boolean(inspection.error)}
         />
-      ) : health && inspection.error ? (
+      ) : inspection.error && !unavailable ? (
+        <p role="alert" className="text-sm text-destructive">
+          无法读取网关实时状态，请刷新重试。
+        </p>
+      ) : null}
+      {unavailable ? (
         <Retry
-          title="无法读取网关实时状态，仍可查看服务目录"
+          title={
+            inspection.error && !inspection.data
+              ? "服务目录和实时状态均不可用"
+              : "服务目录加载失败"
+          }
           action={refresh}
         />
-      ) : null}
-      {services.error && !services.data ? (
-        <Retry title="服务目录加载失败" action={refresh} />
       ) : (
         <>
           {services.error ? (
@@ -345,14 +337,14 @@ export function GatewayServices({
               服务目录更新失败，当前显示上次的记录。
             </p>
           ) : null}
-          {selected && !focused && services.data ? (
+          {(selected || diagnosis) && !focused && services.data ? (
             <p className="text-sm text-muted-foreground" role="status">
               所选服务已不在目录中。
             </p>
           ) : null}
           <DataTable
             fixed={compact}
-            label={health ? "服务运行情况" : "已配置的服务"}
+            label="服务运行情况"
             data={rows}
             loading={services.isLoading}
             emptyTitle={
@@ -363,7 +355,7 @@ export function GatewayServices({
               members: !compact,
               traffic: !compact,
               detail: !compact,
-              outcome: health && !compact,
+              outcome: !compact,
               extra: !compact,
             }}
             columns={[
@@ -376,10 +368,7 @@ export function GatewayServices({
                       code={s.code}
                       caption={
                         compact
-                          ? [
-                              states[configuration(s)],
-                              health ? recentOutcome(s) : null,
-                            ]
+                          ? [states[configuration(s)], recentOutcome(s)]
                               .filter(Boolean)
                               .join(" · ")
                           : [
@@ -423,84 +412,55 @@ export function GatewayServices({
               },
               {
                 id: "members",
-                header: "有效成员 / 总数",
+                header: "有效 / 总数",
                 cell: ({ row: { original: s } }) => lines(s),
               },
               {
                 id: "traffic",
-                header: health ? "新单 · 5 分钟" : "生效策略",
-                cell: ({ row: { original: s } }) =>
-                  health ? count(s.recent_requests) : policy(s),
+                header: "策略",
+                cell: ({ row: { original: s } }) => policy(s),
               },
               {
                 id: "extra",
-                header: health ? "进行中" : "并发上限",
-                cell: ({ row: { original: s } }) =>
-                  count(health ? s.active : s.slots),
+                header: "新单 · 5 分钟",
+                cell: ({ row: { original: s } }) => count(s.recent_requests),
               },
               {
                 id: "active",
-                header: health ? "待核对" : "授权数",
+                header: "待核对",
                 meta: {
                   align: "right",
                   headClassName: compact ? "w-16" : undefined,
                 },
-                cell: ({ row: { original: s } }) =>
-                  count(health ? s.uncertain : s.active_grants),
+                cell: ({ row: { original: s } }) => count(s.uncertain),
               },
               {
                 id: "actions",
                 header: "操作",
                 meta: {
                   align: "right",
-                  headClassName: compact
-                    ? health
-                      ? "w-14"
-                      : "w-24"
-                    : undefined,
+                  headClassName: compact ? "w-24" : undefined,
                 },
                 cell: ({ row: { original: s } }) => (
                   <div className="flex justify-end">
-                    {health ? (
+                    <IconAction
+                      icon={Activity}
+                      label={"诊断 " + s.code}
+                      onClick={() => setDiagnosis(s.model_id)}
+                    />
+                    {s.primary_member_id && s.capability === "chat" ? (
                       <IconAction
-                        icon={Activity}
-                        label={"诊断 " + s.code}
+                        label={"配置 " + s.code + " 的路由策略"}
+                        icon={Route}
                         onClick={() => setSelected(s.model_id)}
                       />
                     ) : (
-                      <>
-                        {s.primary_member_id && s.capability === "chat" ? (
-                          <>
-                            <IconAction
-                              label={"管理 " + s.code + " 的调用方"}
-                              href={
-                                "/admin/ai-gateway/services?panel=consumers&service=" +
-                                s.model_id
-                              }
-                              icon={Users}
-                            />
-                            <IconAction
-                              label={"配置 " + s.code + " 的路由策略"}
-                              icon={Route}
-                              onClick={() => setSelected(s.model_id)}
-                            />
-                          </>
-                        ) : (
-                          <IconAction
-                            label="前往模型管理"
-                            href="/admin/ai-gateway/models"
-                            icon={ArrowUpRight}
-                          />
-                        )}
-                      </>
-                    )}
-                    {!compact ? (
                       <IconAction
-                        icon={ListTree}
-                        label={"查看 " + s.code + " 的请求"}
-                        href={trafficHref({ model: s.code })}
+                        label="前往模型管理"
+                        href="/admin/ai-gateway/models"
+                        icon={ArrowUpRight}
                       />
-                    ) : null}
+                    )}
                   </div>
                 ),
               },
@@ -509,22 +469,27 @@ export function GatewayServices({
           <ListPagination label="服务分页" {...pagination} compact={compact} />
         </>
       )}
-      {selected && focused ? (
+      {(selected || diagnosis) && focused ? (
         <Sheet
           open
           onOpenChange={(v) => {
-            if (!v) setSelected(undefined);
+            if (!v) {
+              setSelected(undefined);
+              setDiagnosis(undefined);
+            }
           }}
         >
           <SheetContent className="overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-xl">
             <SheetHeader>
-              <SheetTitle>{health ? "服务诊断" : "号池与路由策略"}</SheetTitle>
+              <SheetTitle>
+                {diagnosis ? "服务诊断" : "号池与路由策略"}
+              </SheetTitle>
               <SheetDescription className="wrap-anywhere">
                 {focused.code} · {short(focused.model_id)}
               </SheetDescription>
             </SheetHeader>
             <div className="min-w-0 px-4 pb-6">
-              {health ? (
+              {diagnosis ? (
                 <ServiceDetails
                   service={focused}
                   runtime={inspection.error ? undefined : inspection.data}
@@ -533,7 +498,7 @@ export function GatewayServices({
                 <GatewayPolicyEditor
                   key={focused.model_id}
                   actorID={actorID}
-                  serviceID={selected}
+                  serviceID={focused.model_id!}
                   onSave={() => void services.mutate()}
                 />
               )}

@@ -101,6 +101,37 @@ describe("独立 AI 网关控制台", () => {
     });
   }
 
+  it("hides provider secrets and separates disabled providers without writing", async () => {
+    stubRequests((url) =>
+      url.endsWith("/channels")
+        ? {
+            channels: [
+              {
+                id: "one",
+                name: "Alpha",
+                enabled: true,
+                base_url:
+                  "https://user:private@example.test/path?secret=unsafe",
+                credentials: [{ state: "active", key_last4: "8765" }],
+              },
+              { id: "two", name: "Beta", enabled: false },
+            ],
+          }
+        : { presets: [] },
+    );
+    renderWithSWR(
+      <GatewayWorkspace actorID="admin" view="channels" query={query} />,
+    );
+    expect(await screen.findByText("example.test")).toBeTruthy();
+    expect(screen.queryByText(/8765|private|unsafe|Beta/)).toBeNull();
+    fireEvent.click(screen.getByText("显示密钥尾号"));
+    expect(screen.getByText(/••••8765/)).toBeTruthy();
+    fireEvent.click(screen.getByText("隐藏密钥尾号"));
+    fireEvent.click(screen.getByText(/已停用 1/));
+    expect(screen.getByText("Beta")).toBeTruthy();
+    expect(screen.queryByText(/8765/)).toBeNull();
+    expect(calls.every((c) => c.method === "GET")).toBe(true);
+  });
   it("maps old filters without echoing arbitrary link parameters or credentials", () => {
     const s = gatewaySearch({
       request: requestID,
@@ -125,7 +156,8 @@ describe("独立 AI 网关控制台", () => {
         "&channel_id=" +
         secondary,
     );
-    expect(gatewayView(undefined)).toBe("health");
+    expect(gatewayView(undefined)).toBe("services");
+    expect(gatewayView(["health"])).toBe("services");
     expect(gatewayView(["__proto__"])).toBeUndefined();
     expect(gatewayView(["services", "another"])).toBeUndefined();
     expect(dayRange("2026-12-31")).toEqual({
@@ -167,13 +199,23 @@ describe("独立 AI 网关控制台", () => {
     settings.members.push({ ...settings.members[0], member_id: secondary });
     expect(validatePolicy(settings, items)).toMatch(/凭据/);
   });
+  it("combines unavailable runtime and catalog in one retry", async () => {
+    stubRequests(() => {
+      throw Error("offline");
+    });
+    renderWithSWR(
+      <GatewayWorkspace actorID="admin" view="services" query={query} />,
+    );
+    expect(await screen.findByText("服务目录和实时状态均不可用")).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "重试" })).toHaveLength(1);
+  });
   it("continues displaying the catalog on a diagnostic failure without marking readiness green", async () => {
     stubRequests((url) => {
       if (url.endsWith("/services")) return [service];
       throw new Error("unreachable");
     });
     renderWithSWR(
-      <GatewayWorkspace actorID="admin" view="health" query={query} />,
+      <GatewayWorkspace actorID="admin" view="services" query={query} />,
     );
     expect(await screen.findByText("text-pro")).toBeTruthy();
     expect(await screen.findByText(/无法读取网关实时状态/)).toBeTruthy();
@@ -349,7 +391,7 @@ describe("独立 AI 网关控制台", () => {
       };
     });
     renderWithSWR(
-      <GatewayWorkspace actorID="admin" view="health" query={query} />,
+      <GatewayWorkspace actorID="admin" view="services" query={query} />,
     );
     expect(
       (await screen.findByText("入口限流")).nextElementSibling?.textContent,
@@ -420,7 +462,7 @@ describe("独立 AI 网关控制台", () => {
   });
   it("groups current accounts by channel and separates sampled retries from switches", async () => {
     const attempts = [
-      { channel_id: "a", member_release_id: release },
+      { channel_id: "a", credential_id: release, member_release_id: release },
       { channel_id: "b", member_release_id: secondary },
     ];
     stubRequests((url) => {
@@ -478,7 +520,7 @@ describe("独立 AI 网关控制台", () => {
     expect(await screen.findByText("1 个成员熔断中")).toBeTruthy();
     expect(screen.getAllByText("同一线路")).toHaveLength(1);
     expect(screen.getAllByText("跨线路切换")).toHaveLength(1);
-    expect(screen.getByText("多次尝试")).toBeTruthy();
+    expect(screen.getByText("同账号重试")).toBeTruthy();
   });
 
   it("keeps the simulation optional and saves edited settings without a second preview", async () => {

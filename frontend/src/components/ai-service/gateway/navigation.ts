@@ -1,11 +1,10 @@
 import { beijingInstant } from "@/lib/beijing-time";
 export const gatewayLabels = {
-  health: "运行与诊断",
-  services: "服务与调用方",
-  requests: "路由与请求",
-  channels: "渠道与号池",
-  models: "模型与路由",
-  usage: "用量与对账",
+  services: "服务",
+  requests: "请求",
+  channels: "供应商",
+  models: "模型",
+  usage: "用量",
 } as const;
 export type GatewayView = keyof typeof gatewayLabels;
 export const gatewayLinks = Object.entries(gatewayLabels).map(
@@ -14,7 +13,8 @@ export const gatewayLinks = Object.entries(gatewayLabels).map(
 export function gatewayView(
   route: string[] | undefined,
 ): GatewayView | undefined {
-  if (!route?.length) return "health";
+  if (!route?.length || (route.length === 1 && route[0] === "health"))
+    return "services";
   return route.length === 1 && Object.hasOwn(gatewayLabels, route[0])
     ? (route[0] as GatewayView)
     : undefined;

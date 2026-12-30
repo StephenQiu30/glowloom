@@ -219,7 +219,7 @@ export function errorMessage(error: unknown, fallback: string) {
       case 429:
         return "请求过于频繁，请稍后再试。";
       case 503:
-        return "网关或依赖暂不可用，请查看运行与诊断。";
+        return "网关或依赖暂不可用，请查看服务状态。";
     }
   }
   return fallback;

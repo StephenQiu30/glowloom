@@ -42,7 +42,12 @@ export function AiServiceAdmin({
     entry === "suppliers" || entry === "providers" ? "channels" : entry;
   return (
     <>
-      <HeaderLinks label="AI 网关" active={view} links={gatewayLinks} />
+      <HeaderLinks
+        className="max-md:gap-0 max-md:[&>a]:px-1.5"
+        label="AI 网关"
+        active={view}
+        links={gatewayLinks}
+      />
       <GatewayWorkspace
         key={session.session_id + ":" + view}
         actorID={session.actor.id}
