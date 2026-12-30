@@ -1,4 +1,6 @@
 "use client";
+import { Overview, bars } from "./overview";
+import { Layers, ChartColumn, Network } from "lucide-react";
 import { useState } from "react";
 import Link from "next/link";
 import useSWR from "swr";
@@ -42,6 +44,11 @@ export function RoutingGroups({ actorID }: { actorID: string }) {
   const groups = matches.filter((s) => s.configured);
   const defaults = matches.filter((s) => !s.configured);
   const open = !!term || (expanded ?? groups.length === 0);
+  const enabled = visible.filter((g) => g.enabled);
+  const valid = matches.filter(
+    (s) => s.enabled && (s.eligible_members ?? 0) > 0,
+  );
+  const automatic = visible.filter((g) => g.pattern).length;
   function rows(items: typeof matches) {
     return (
       <ul className="divide-y rounded-xl border bg-card">
@@ -99,21 +106,76 @@ export function RoutingGroups({ actorID }: { actorID: string }) {
     );
   }
   return (
-    <div className="admin-page space-y-4">
-      <div className="flex flex-wrap items-center gap-3">
+    <div className="admin-page @container">
+      {aliases.data &&
+        data &&
+        !error &&
+        !aliases.error &&
+        (visible.length > 0 || matches.length > 0) && (
+          <Overview
+            label="路由组概览"
+            panels={[
+              [
+                Layers,
+                "路由组",
+                visible.length,
+                bars(
+                  [
+                    ["手动", visible.length - automatic, "bg-chart-2"],
+                    ["自动", automatic, "bg-chart-1"],
+                  ],
+                  visible.length,
+                ),
+              ],
+              [
+                Network,
+                "启用组",
+                enabled.length,
+                bars(
+                  [
+                    [
+                      "资源优先",
+                      enabled.filter((g) => g.strategy === "capacity").length,
+                      "bg-chart-2",
+                    ],
+                    [
+                      "加权分配",
+                      enabled.filter((g) => g.strategy === "weighted").length,
+                      "bg-chart-1",
+                    ],
+                    [
+                      "顺序",
+                      enabled.filter((g) => g.strategy === "priority").length,
+                      "bg-chart-4",
+                    ],
+                  ],
+                  enabled.length,
+                ),
+              ],
+              [
+                ChartColumn,
+                "有效模型 / 匹配",
+                valid.length + " / " + matches.length,
+                bars(
+                  [
+                    ["已配策略", groups.length, "bg-chart-2"],
+                    ["默认单路", defaults.length, "bg-chart-4"],
+                  ],
+                  matches.length,
+                ),
+              ],
+            ]}
+          />
+        )}
+      <div className="flex items-center gap-3">
         <Input
           type="search"
-          className="max-w-sm"
+          className="max-w-sm min-w-0"
           aria-label="搜索路由组和模型"
           placeholder="搜索路由组和模型"
           value={search}
           onChange={(event) => setSearch(event.target.value)}
         />
-        {data && (
-          <span className="text-sm text-muted-foreground">
-            {visible.length} 个路由组 · {matches.length} 个模型
-          </span>
-        )}
         <Button className="ml-auto" onClick={() => edit({})}>
           新建路由组
         </Button>

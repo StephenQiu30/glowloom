@@ -250,7 +250,7 @@ export function GatewayServices({
     );
   const unavailable = services.error && !services.data;
   return (
-    <div className="admin-page" ref={ref}>
+    <div className="admin-page @container" ref={ref}>
       <h1 className="sr-only">服务</h1>
       <PageActionToolbar
         label="AI 服务工具栏"

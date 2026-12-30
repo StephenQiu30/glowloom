@@ -1,4 +1,6 @@
 "use client";
+import { Overview, bars } from "./overview";
+import { Layers, ChartColumn, Network } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import {
   Activity,
@@ -283,13 +285,62 @@ export function ProviderList({
       ))}
     </ul>
   );
+  const credentials = enabled.flatMap((ch) => ch.credentials ?? []);
+  const active = credentials.filter((c) => c.state === "active").length;
+  const vendorCount = (type: string) =>
+    channels.filter(
+      (ch) => presets.find((p) => p.id === ch.preset_id)?.category === type,
+    ).length;
+  const vendors = vendorCount("vendor"),
+    relays = vendorCount("aggregator");
   const expanded = searching || enabled.length === 0;
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
+      {channels.length > 0 && (
+        <Overview
+          label="供应商概览"
+          panels={[
+            [
+              Network,
+              "供应商",
+              channels.length,
+              bars(
+                [
+                  ["已启用", enabled.length, "bg-chart-2"],
+                  ["已停用", disabled.length, "bg-chart-4"],
+                ],
+                channels.length,
+              ),
+            ],
+            [
+              Layers,
+              "厂商直连",
+              vendors,
+              bars(
+                [
+                  ["中转", relays, "bg-chart-1"],
+                  ["其他", channels.length - vendors - relays, "bg-chart-4"],
+                ],
+                channels.length,
+              ),
+            ],
+            [
+              ChartColumn,
+              "启用渠道密钥",
+              credentials.length,
+              bars(
+                [
+                  ["活跃", active, "bg-chart-2"],
+                  ["非活跃", credentials.length - active, "bg-chart-4"],
+                ],
+                credentials.length,
+              ),
+            ],
+          ]}
+        />
+      )}
       <div className="flex items-center justify-between">
-        <h2 className="text-sm font-medium">
-          已启用 <span className="text-muted-foreground">{enabled.length}</span>
-        </h2>
+        <h2 className="text-sm font-medium">供应商列表</h2>
         <Button size="sm" variant="ghost" onClick={() => setMasked((v) => !v)}>
           {masked ? <Eye /> : <EyeOff />}
           {masked ? "显示密钥尾号" : "隐藏密钥尾号"}

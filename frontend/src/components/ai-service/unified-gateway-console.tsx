@@ -1,5 +1,7 @@
 "use client";
 
+import { Overview, bars } from "./gateway/overview";
+import { Layers, ChartColumn, Network } from "lucide-react";
 import {
   QueryBar,
   ChoiceFilter,
@@ -12,14 +14,7 @@ import { DataTable } from "@/components/layout/data-table";
 import { useMemo, useRef, useState } from "react";
 import { DEFAULT_PAGE_SIZE, type PageSize } from "@/lib/pagination";
 import useSWR from "swr";
-import {
-  AlertCircleIcon,
-  Eye,
-  Layers,
-  Plus,
-  RefreshCw,
-  Settings2,
-} from "lucide-react";
+import { AlertCircleIcon, Eye, Plus, RefreshCw, Settings2 } from "lucide-react";
 import { toast } from "@/components/feedback/notification";
 import { modelBrand, ProviderLogo } from "@/components/providers/provider-logo";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -239,6 +234,10 @@ export function UnifiedGatewayConsole({
     [channelsQuery.data],
   );
   const models = (modelsQuery.data?.models ?? []) as GatewayLogicalModel[];
+  const modelCount = (cap: string) =>
+    models.filter((m) => m.capability === cap).length;
+  const on = models.filter((m) => m.enabled).length;
+  const routed = models.filter((m) => m.active_routes?.length).length;
   const requests = requestsQuery.data ?? [];
 
   const filteredChannels = useMemo(() => {
@@ -390,7 +389,7 @@ export function UnifiedGatewayConsole({
     reqIDQuery || reqModelFilter || reqStateFilter !== "all",
   );
   return (
-    <div ref={ref} className="admin-page">
+    <div ref={ref} className="admin-page @container">
       <h1 className="sr-only">AI 网关</h1>
 
       {/* TAB 1: PROVIDERS / CHANNELS */}
@@ -490,6 +489,60 @@ export function UnifiedGatewayConsole({
             </ButtonGroup>
           </PageActionToolbar>
 
+          {models.length > 0 && !modelsQuery.error && (
+            <Overview
+              label="本页模型概览"
+              panels={[
+                [
+                  Layers,
+                  "本页模型",
+                  models.length,
+                  bars(
+                    [
+                      ["已启用", on, "bg-chart-2"],
+                      ["已停用", models.length - on, "bg-chart-4"],
+                    ],
+                    models.length,
+                  ),
+                ],
+                [
+                  ChartColumn,
+                  "本页对话模型",
+                  modelCount("chat"),
+                  bars(
+                    [
+                      ["图像", modelCount("image"), "bg-chart-2"],
+                      ["视频", modelCount("video"), "bg-chart-1"],
+                      ["音频", modelCount("audio"), "bg-chart-4"],
+                    ],
+                    models.length,
+                  ),
+                ],
+                [
+                  Network,
+                  "本页有活跃线路",
+                  routed,
+                  bars(
+                    [
+                      [
+                        "已配线路",
+                        models.filter((m) => m.configured_routes?.length)
+                          .length,
+                        "bg-chart-2",
+                      ],
+                      [
+                        "待定价",
+                        models.filter((m) => m.status === "pending_pricing")
+                          .length,
+                        "bg-chart-4",
+                      ],
+                    ],
+                    models.length,
+                  ),
+                ],
+              ]}
+            />
+          )}
           <ModelTable
             key={JSON.stringify([
               actorID,

@@ -1,17 +1,12 @@
 "use client";
+import { Overview, bars } from "./overview";
+import { Layers, ChartColumn, Network } from "lucide-react";
 import { ExecutionLimit } from "./execution-limit";
 import { Arrivals } from "./arrivals";
 import { Activity } from "lucide-react";
 import { PageToolPanel } from "@/components/layout/page-tool-panel";
 import { type ReactNode } from "react";
-import {
-  ValueList,
-  Status,
-  stamp,
-  count,
-  duration,
-  Facts,
-} from "./presentation";
+import { ValueList, Status, stamp, count, duration } from "./presentation";
 
 const dependency: Record<string, string> = {
   redis: "共享额度 Redis",
@@ -77,24 +72,59 @@ export function RuntimeSummary({
   );
   const evidence = (n?: number | null) =>
     data.journalAvailable === false ? "未采集" : count(n);
+  const measured = (n?: number) =>
+    data.journalAvailable === false ? undefined : n;
+  const circuits = data.circuits ?? [];
   const isolated = data.circuits?.filter((c) => c.state === "open").length;
   return (
     <div>
-      <Facts
-        items={[
-          ["当前实例", stale ? "采样已中断" : readyState(data)],
-          ["5 分钟入口事件", evidence(arrivals)],
-          ["HTTP 错误", evidence(errors(data))],
-          ["入口限流", evidence(limited)],
-          ["近 60 秒准入执行", evidence(data.admittedMinute)],
+      <Overview
+        label="服务概览"
+        panels={[
           [
-            "5 分钟 HTTP 2xx",
-            data.journalAvailable === false || !total || success == null
-              ? "—"
-              : ((100 * success) / total).toFixed(1) + "%",
+            Network,
+            "当前实例",
+            stale ? "采样已中断" : readyState(data),
+            bars(
+              [
+                ["熔断中", isolated, "bg-destructive"],
+                [
+                  "半开",
+                  data.circuits?.filter((c) => c.state === "half_open").length,
+                  "bg-chart-4",
+                ],
+              ],
+              circuits.length,
+            ),
           ],
-          ["待确认结算", evidence(data.pending)],
-          ["本机熔断中", count(isolated)],
+          [
+            Layers,
+            "入口事件 · 5 分钟",
+            evidence(arrivals),
+            bars(
+              [
+                ["入口限流", measured(limited), "bg-chart-4"],
+                ["HTTP 错误", measured(errors(data)), "bg-destructive"],
+              ],
+              arrivals ?? 0,
+            ),
+          ],
+          [
+            ChartColumn,
+            "HTTP 2xx · 5 分钟",
+            !total || measured(success) == null
+              ? "—"
+              : ((100 * (success ?? 0)) / total).toFixed(1) + "%",
+            <dl
+              key="admission"
+              className="mt-4 grid grid-cols-[1fr_auto] gap-y-3 text-xs"
+            >
+              <dt className="text-muted-foreground">近 60 秒准入</dt>
+              <dd>{evidence(data.admittedMinute)}</dd>
+              <dt className="text-muted-foreground">待确认结算</dt>
+              <dd>{evidence(data.pending)}</dd>
+            </dl>,
+          ],
         ]}
       />
       <div className="flex flex-wrap items-center justify-between gap-x-4 border-b py-1">

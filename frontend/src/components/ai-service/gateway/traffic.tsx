@@ -1,8 +1,12 @@
 "use client";
 
+import { Overview, bars } from "./overview";
 import { useState } from "react";
 import useSWR from "swr";
 import {
+  Activity,
+  Clock3,
+  Waypoints,
   ArrowRightLeft,
   ChevronRight,
   Pause,
@@ -34,7 +38,6 @@ import {
 import { after, defaultWindow, queryFor, type Position } from "./traffic-data";
 import { activeFilters, AdvancedFilters } from "./traffic-filter";
 import {
-  Facts,
   ModelName,
   Retry,
   Status,
@@ -61,40 +64,106 @@ function Totals({
   data: API.GatewayTrafficSummary;
   usage: boolean;
 }) {
-  return (
-    <div>
-      <Facts
-        items={
-          usage
-            ? [
-                ["已结算 / 总单", count(s.settled) + " / " + count(s.requests)],
-                ["已扣积分", count(s.charged_credits)],
-                ["已结算销售", money(s.sale_micros)],
-                ["已记录采购", money(s.purchase_micros)],
-                ["估算或缺少成本", count(s.provisional)],
-                ["平均完单耗时", duration(s.avg_ms)],
-              ]
-            : [
-                ["请求", count(s.requests)],
-                [
-                  "首内容 P50 / P95",
-                  duration(s.p50_ms) + " / " + duration(s.p95_ms),
-                ],
-                ["账本样本", count(s.ttft_samples)],
-                ["上游限流次数", count(s.limited_attempts)],
-                [
-                  "切换后交付 / 切换",
-                  count(s.recovered) + " / " + count(s.switched),
-                ],
-                ["多次尝试", count(s.rerouted)],
-                ["已结算", count(s.settled)],
-                ["已释放", count(s.released)],
-                ["记录失败", count(s.failed)],
-                ["待核对", count(s.uncertain)],
-              ]
-        }
+  const total = s.requests ?? 0;
+  if (usage)
+    return (
+      <Overview
+        label="用量概览"
+        panels={[
+          [
+            Activity,
+            "已结算 / 总单",
+            count(s.settled) + " / " + count(total),
+            bars(
+              [
+                ["已结算", s.settled, "bg-chart-2"],
+                ["待核对", s.uncertain, "bg-destructive"],
+              ],
+              total,
+            ),
+          ],
+          [
+            Waypoints,
+            "已扣积分",
+            count(s.charged_credits),
+            bars(
+              [
+                ["结算销售", s.sale_micros, "bg-chart-2"],
+                ["记录采购", s.purchase_micros, "bg-chart-1"],
+              ],
+              Math.max(s.sale_micros ?? 0, s.purchase_micros ?? 0),
+              money,
+            ),
+          ],
+          [
+            Clock3,
+            "平均完单耗时",
+            duration(s.avg_ms),
+            bars(
+              [
+                ["已释放", s.released, "bg-chart-4"],
+                ["成本待定", s.provisional, "bg-destructive"],
+              ],
+              total,
+            ),
+          ],
+        ]}
       />
-    </div>
+    );
+  return (
+    <Overview
+      label="请求概览"
+      panels={[
+        [
+          Activity,
+          "请求总量",
+          count(s.requests),
+          bars(
+            [
+              ["已结算", s.settled, "bg-chart-2"],
+              ["已释放", s.released, "bg-chart-4"],
+              ["待核对", s.uncertain, "bg-destructive"],
+            ],
+            total,
+          ),
+        ],
+        [
+          Clock3,
+          "首内容耗时 · P50",
+          duration(s.p50_ms),
+          <>
+            {bars(
+              [
+                ["P50", s.p50_ms, "bg-chart-2"],
+                ["P95", s.p95_ms, "bg-chart-1"],
+              ],
+              s.p95_ms ?? 0,
+              true,
+            )}
+            <p className="mt-3 text-xs text-muted-foreground">
+              首内容样本 {count(s.ttft_samples)} 条
+            </p>
+          </>,
+        ],
+        [
+          Waypoints,
+          "切换后交付 / 切换",
+          count(s.recovered) + " / " + count(s.switched),
+          <>
+            {bars(
+              [
+                ["多次尝试", s.rerouted, "bg-chart-4"],
+                ["记录失败", s.failed, "bg-destructive"],
+              ],
+              total,
+            )}
+            <p className="mt-3 text-xs text-muted-foreground">
+              上游限流 {count(s.limited_attempts)} 次
+            </p>
+          </>,
+        ],
+      ]}
+    />
   );
 }
 export function GatewayTraffic({
@@ -158,7 +227,7 @@ export function GatewayTraffic({
   const reset = () => apply({});
   const activity = usage ? "用量与对账" : "路由与请求";
   return (
-    <div ref={ref} className="admin-page">
+    <div ref={ref} className="admin-page @container">
       <h1 className="sr-only">{activity}</h1>
       <PageActionToolbar
         label={activity + "工具栏"}
@@ -306,172 +375,232 @@ export function GatewayTraffic({
               刷新失败，当前显示上次成功读取的记录。
             </p>
           ) : null}
-          {!usage && top ? (
-            <RequestTrail
-              actorID={actorID}
-              item={top}
-              live={live && !error}
-              open={() => setSelected(top)}
-            />
-          ) : null}
-          {data?.summary ? <Totals data={data.summary} usage={usage} /> : null}
-          <DataTable
-            fixed={compact}
-            label={activity}
-            getRowId={(r) => r.id ?? ""}
-            data={rows}
-            loading={isLoading}
-            emptyTitle={
-              Object.keys(filters).length
-                ? "没有符合条件的请求"
-                : "当前时间窗暂无请求"
-            }
-            columnVisibility={{
-              time: !compact,
-              source: !compact,
-              attempts: !usage && !compact,
-              duration: !usage && !compact,
-              credits: usage,
-              tokens: usage && !compact,
-              sale: usage && !compact,
-            }}
-            columns={[
-              {
-                id: "time",
-                header: "更新（北京时间）",
-                cell: ({ row: { original: r } }) => (
-                  <div className="space-y-1 tabular-nums">
-                    <p>{stamp(r.updated_at, true)}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {short(r.id)}
-                    </p>
-                  </div>
-                ),
-              },
-              {
-                id: "source",
-                header: "来源 / 主体",
-                cell: ({ row: { original: r } }) => (
-                  <div className="max-w-40">
-                    <p className="truncate" title={caller(r)}>
-                      {caller(r)}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {short(r.actor_id)}
-                    </p>
-                  </div>
-                ),
-              },
-              {
-                id: "model",
-                header: "请求模型",
-                cell: ({ row: { original: r } }) => (
-                  <div className="max-w-56">
-                    <ModelName
-                      code={r.model_code}
-                      caption={
-                        compact
-                          ? caller(r) + " · " + stamp(r.updated_at)
-                          : [
-                              r.routing_group,
-                              r.stream ? "流式" : "非流式",
-                              r.strategy ? strategy(r.strategy) : null,
-                            ]
-                              .filter(Boolean)
-                              .join(" · ")
-                      }
-                    />
-                  </div>
-                ),
-              },
-              {
-                id: "attempts",
-                header: "最后尝试",
-                cell: ({ row: { original: r } }) => {
-                  const a = r.attempts?.at(-1);
-                  return (
-                    <div className="max-w-44">
-                      <p className="truncate">{a?.channel_name ?? "—"}</p>
-                      <p className="truncate text-xs text-muted-foreground">
-                        {r.attempts?.length ?? 0} 次 · {reason(a)}
-                      </p>
-                    </div>
-                  );
-                },
-              },
-              {
-                id: "tokens",
-                header: "输入 / 输出",
-                cell: ({ row: { original: r } }) => {
-                  const a = r.attempts?.at(-1);
-                  return (
-                    count(a?.input_tokens) + " / " + count(a?.output_tokens)
-                  );
-                },
-              },
-              {
-                id: "duration",
-                header: "完单耗时",
-                cell: ({ row: { original: r } }) =>
-                  ["settled", "released", "failed"].includes(r.state ?? "")
-                    ? elapsed(r.created_at, r.updated_at)
-                    : "—",
-              },
-              {
-                id: "sale",
-                header: "销售 / 末次采购",
-                cell: ({ row: { original: r } }) =>
-                  money(r.sale_micros) +
-                  " / " +
-                  money(r.attempts?.at(-1)?.purchase_micros),
-              },
-              {
-                id: "credits",
-                header: "扣除积分",
-                meta: {
-                  align: "right",
-                  headClassName: compact ? "w-20" : undefined,
-                },
-                cell: ({ row: { original: r } }) => count(r.charged_credits),
-              },
-              {
-                id: "state",
-                header: "状态",
-                meta: { headClassName: compact ? "w-20" : undefined },
-                cell: ({ row: { original: r } }) => <Status value={r.state} />,
-              },
-              {
-                id: "actions",
-                header: "详情",
-                meta: {
-                  align: "right",
-                  headClassName: compact ? "w-14" : undefined,
-                },
-                cell: ({ row: { original: r } }) => (
-                  <IconAction
-                    label={"查看请求 " + short(r.id)}
-                    icon={ChevronRight}
-                    onClick={() => setSelected(r)}
-                  />
-                ),
-              },
-            ]}
-          />
-          <ListPagination
-            label="请求分页"
-            mode="cursor"
-            current={positions.length}
-            itemCount={rows.length}
-            pageSize={pageSize}
-            pending={isLoading}
-            hasNextPage={!!after(data)}
-            compact={compact}
-            onPageChange={turn}
-            onPageSizeChange={(size) => {
-              setPositions([{}]);
-              setPageSize(size);
-            }}
-          />
+          {data && first && !rows.length && !error ? (
+            <section className="flex min-h-72 flex-col items-center justify-center gap-3 rounded-xl border bg-card p-6 text-center">
+              <div
+                className="flex items-center gap-2 text-muted-foreground"
+                aria-hidden
+              >
+                <span className="h-px w-12 bg-border" />
+                <Activity className="size-8" />
+                <span className="h-px w-12 bg-border" />
+              </div>
+              <h2 className="font-medium">
+                {extra.length
+                  ? "没有符合条件的请求"
+                  : (filters.day ??
+                      {
+                        "5m": "近 5 分钟",
+                        "1h": "近 1 小时",
+                        "24h": "近 24 小时",
+                        all: "",
+                      }[defaultWindow(filters, usage)] ??
+                      "") + "暂无请求"}
+              </h2>
+              {live && (
+                <p className="text-sm text-muted-foreground">
+                  正在自动刷新，新请求会显示在这里
+                </p>
+              )}
+              <div className="flex gap-2">
+                {!filters.day &&
+                  ["5m", "1h"].includes(defaultWindow(filters, usage)) && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => apply({ ...filters, window: "24h" })}
+                    >
+                      查看近 24 小时
+                    </Button>
+                  )}
+                {(filters.day || defaultWindow(filters, usage) !== "all") && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      apply({ ...filters, day: undefined, window: "all" })
+                    }
+                  >
+                    查看全部历史
+                  </Button>
+                )}
+              </div>
+            </section>
+          ) : (
+            <>
+              {data?.summary ? (
+                <Totals data={data.summary} usage={usage} />
+              ) : null}
+              {!usage && top ? (
+                <RequestTrail
+                  actorID={actorID}
+                  item={top}
+                  live={live && !error}
+                  open={() => setSelected(top)}
+                />
+              ) : null}
+              <DataTable
+                fixed={compact}
+                label={activity}
+                getRowId={(r) => r.id ?? ""}
+                data={rows}
+                loading={isLoading}
+                emptyTitle={
+                  Object.keys(filters).length
+                    ? "没有符合条件的请求"
+                    : "当前时间窗暂无请求"
+                }
+                columnVisibility={{
+                  time: !compact,
+                  source: !compact,
+                  attempts: !usage && !compact,
+                  duration: !usage && !compact,
+                  credits: usage,
+                  tokens: usage && !compact,
+                  sale: usage && !compact,
+                }}
+                columns={[
+                  {
+                    id: "time",
+                    header: "更新（北京时间）",
+                    cell: ({ row: { original: r } }) => (
+                      <div className="space-y-1 tabular-nums">
+                        <p>{stamp(r.updated_at, true)}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {short(r.id)}
+                        </p>
+                      </div>
+                    ),
+                  },
+                  {
+                    id: "source",
+                    header: "来源 / 主体",
+                    cell: ({ row: { original: r } }) => (
+                      <div className="max-w-40">
+                        <p className="truncate" title={caller(r)}>
+                          {caller(r)}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {short(r.actor_id)}
+                        </p>
+                      </div>
+                    ),
+                  },
+                  {
+                    id: "model",
+                    header: "请求模型",
+                    cell: ({ row: { original: r } }) => (
+                      <div className="max-w-56">
+                        <ModelName
+                          code={r.model_code}
+                          caption={
+                            compact
+                              ? caller(r) + " · " + stamp(r.updated_at)
+                              : [
+                                  r.routing_group,
+                                  r.stream ? "流式" : "非流式",
+                                  r.strategy ? strategy(r.strategy) : null,
+                                ]
+                                  .filter(Boolean)
+                                  .join(" · ")
+                          }
+                        />
+                      </div>
+                    ),
+                  },
+                  {
+                    id: "attempts",
+                    header: "最后尝试",
+                    cell: ({ row: { original: r } }) => {
+                      const a = r.attempts?.at(-1);
+                      return (
+                        <div className="max-w-44">
+                          <p className="truncate">{a?.channel_name ?? "—"}</p>
+                          <p className="truncate text-xs text-muted-foreground">
+                            {r.attempts?.length ?? 0} 次 · {reason(a)}
+                          </p>
+                        </div>
+                      );
+                    },
+                  },
+                  {
+                    id: "tokens",
+                    header: "输入 / 输出",
+                    cell: ({ row: { original: r } }) => {
+                      const a = r.attempts?.at(-1);
+                      return (
+                        count(a?.input_tokens) + " / " + count(a?.output_tokens)
+                      );
+                    },
+                  },
+                  {
+                    id: "duration",
+                    header: "完单耗时",
+                    cell: ({ row: { original: r } }) =>
+                      ["settled", "released", "failed"].includes(r.state ?? "")
+                        ? elapsed(r.created_at, r.updated_at)
+                        : "—",
+                  },
+                  {
+                    id: "sale",
+                    header: "销售 / 末次采购",
+                    cell: ({ row: { original: r } }) =>
+                      money(r.sale_micros) +
+                      " / " +
+                      money(r.attempts?.at(-1)?.purchase_micros),
+                  },
+                  {
+                    id: "credits",
+                    header: "扣除积分",
+                    meta: {
+                      align: "right",
+                      headClassName: compact ? "w-20" : undefined,
+                    },
+                    cell: ({ row: { original: r } }) =>
+                      count(r.charged_credits),
+                  },
+                  {
+                    id: "state",
+                    header: "状态",
+                    meta: { headClassName: compact ? "w-20" : undefined },
+                    cell: ({ row: { original: r } }) => (
+                      <Status value={r.state} />
+                    ),
+                  },
+                  {
+                    id: "actions",
+                    header: "详情",
+                    meta: {
+                      align: "right",
+                      headClassName: compact ? "w-14" : undefined,
+                    },
+                    cell: ({ row: { original: r } }) => (
+                      <IconAction
+                        label={"查看请求 " + short(r.id)}
+                        icon={ChevronRight}
+                        onClick={() => setSelected(r)}
+                      />
+                    ),
+                  },
+                ]}
+              />
+              <ListPagination
+                label="请求分页"
+                mode="cursor"
+                current={positions.length}
+                itemCount={rows.length}
+                pageSize={pageSize}
+                pending={isLoading}
+                hasNextPage={!!after(data)}
+                compact={compact}
+                onPageChange={turn}
+                onPageSizeChange={(size) => {
+                  setPositions([{}]);
+                  setPageSize(size);
+                }}
+              />
+            </>
+          )}
         </>
       )}
       {selected ? (
