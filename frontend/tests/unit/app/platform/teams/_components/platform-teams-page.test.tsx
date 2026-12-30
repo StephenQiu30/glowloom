@@ -30,8 +30,7 @@ const { render } =
   require("../../../../../feedback") as typeof import("../../../../../feedback");
 const { PlatformTeamsPage } =
   require("@/app/admin/teams/_components/platform-teams-page") as typeof import("@/app/admin/teams/_components/platform-teams-page");
-const { request, RequestError } =
-  require("@/lib/request") as typeof import("@/lib/request");
+const { request } = require("@/lib/request") as typeof import("@/lib/request");
 
 afterEach(() => {
   cleanup();
@@ -147,12 +146,18 @@ async function chooseField(name: string, option: string) {
     ),
   );
 }
-it("状态和治理分别生效，移除全部条件保留名称 all", async () => {
+it("团队状态统一筛选，切换待接管和正常不残留条件", async () => {
   mockedFunction(request).mockResolvedValue({ items: [] });
   render(<PlatformTeamsPage />);
   await screen.findByText("没有符合条件的团队");
+  expect(screen.queryByRole("button", { name: "治理状态" })).toBeNull();
+  await chooseField("团队状态", "已停用");
+  await chooseField("团队状态", "待接管");
+  const pending = mockedFunction(request).mock.lastCall?.[1]?.params;
+  expect(pending).toHaveProperty("governance_blocked", true);
+  expect(pending).not.toHaveProperty("status");
   await chooseField("团队状态", "正常");
-  await chooseField("治理状态", "正常");
+
   expect(request).toHaveBeenLastCalledWith(
     "/api/platform/teams",
     expect.objectContaining({
@@ -167,7 +172,7 @@ it("状态和治理分别生效，移除全部条件保留名称 all", async () 
   fireEvent.change(screen.getByRole("searchbox"), { target: { value: "all" } });
   fireEvent.click(trigger);
   await chooseField("团队状态", "全部状态");
-  await chooseField("治理状态", "全部治理状态");
+
   const params = mockedFunction(request).mock.calls.at(-1)?.[1]?.params;
   expect(params).toHaveProperty("search", "all");
   expect(params).not.toHaveProperty("status");
@@ -196,11 +201,11 @@ it("团队和管理员 ID 可以组合精确查询，清除不残留", async () 
       ),
     );
   }
-  await chooseField("治理状态", "正常");
+  await chooseField("团队状态", "待接管");
   expect(mockedFunction(request).mock.lastCall?.[1]?.params).toMatchObject({
     id: teamId,
     administrator_id: adminId,
-    governance_blocked: false,
+    governance_blocked: true,
   });
   fireEvent.click(screen.getByRole("button", { name: "重置筛选" }));
   await waitFor(() => {
@@ -388,6 +393,8 @@ it("其他平台管理员不能撤销他人发起的接管提议", async () => {
     };
   });
   render(<PlatformTeamsPage />);
+  expect(await screen.findByText("待接管")).toBeTruthy();
+  expect(screen.queryByText("正常")).toBeNull();
   fireEvent.click(
     await screen.findByRole("button", { name: "查看 待接管团队" }),
   );
@@ -397,122 +404,18 @@ it("其他平台管理员不能撤销他人发起的接管提议", async () => {
   expect(screen.queryByRole("button", { name: "发起接管提议" })).toBeNull();
 });
 
-it("平台团队页复核密码后仅更新自助建队策略，保留注册设置", async () => {
-  let settings = {
-    revision: "8",
-    registration_enabled: false,
-    team_creation_enabled: true,
-  };
-  mockedFunction(request).mockImplementation(async (url, options) => {
-    if (url === "/api/platform/settings") {
-      if (options?.method === "PATCH")
-        settings = { ...settings, team_creation_enabled: false, revision: "9" };
-      return settings;
-    }
-    return { items: [] };
-  });
+it("团队目录加载和刷新只请求团队列表，不读取或修改平台设置", async () => {
+  const api = mockedFunction(request);
+  api.mockResolvedValue({ items: [] });
   render(<PlatformTeamsPage />);
-  const toggle = await screen.findByRole("switch", {
-    name: "自助建队",
-    checked: true,
-  });
-  fireEvent.click(toggle);
-  const confirm = within(
-    await screen.findByRole("dialog", { name: "关闭自助建队" }),
-  );
-  expect(
-    confirm.getByRole("button", { name: "确认操作" }).hasAttribute("disabled"),
-  ).toBe(true);
-  fireEvent.change(confirm.getByLabelText("操作原因"), {
-    target: { value: "暂时停止自助建队" },
-  });
-  fireEvent.change(confirm.getByLabelText("当前密码"), {
-    target: { value: "test password" },
-  });
-  fireEvent.click(confirm.getByRole("button", { name: "确认操作" }));
-  await screen.findByRole("switch", { name: "自助建队", checked: false });
-  const writes = mockedFunction(request).mock.calls.filter(
-    ([, opts]) => opts?.method === "POST" || opts?.method === "PATCH",
-  );
-  expect(writes.map(([path]) => path)).toEqual([
-    "/api/me/reauthentication",
-    "/api/platform/settings",
-  ]);
-  expect(writes[1]?.[1]?.data).toEqual({
-    team_creation_enabled: false,
-    expected_revision: "8",
-    reason: "暂时停止自助建队",
-  });
-});
-
-it("建队策略读取失败时可以重试，取消开放不提交", async () => {
-  let reads = 0;
-  mockedFunction(request).mockImplementation(async (url) => {
-    if (url === "/api/platform/settings") {
-      if (!reads++) throw new Error("failed");
-      return { revision: "12", team_creation_enabled: false };
-    }
-    return { items: [] };
-  });
-  render(<PlatformTeamsPage />);
-  fireEvent.click(
-    await screen.findByRole("button", { name: "重试读取自助建队设置" }),
-  );
-  fireEvent.click(
-    await screen.findByRole("switch", { name: "自助建队", checked: false }),
-  );
-  const dialog = await screen.findByRole("dialog", { name: "开放自助建队" });
-  fireEvent.click(within(dialog).getByRole("button", { name: "取消" }));
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(
-    mockedFunction(request).mock.calls.some(
-      ([, opts]) => opts?.method === "PATCH",
-    ),
-  ).toBe(false);
-  expect(
-    screen.getByRole("switch", { name: "自助建队", checked: false }),
-  ).toBeDefined();
-});
-
-it("建队策略版本冲突时回读实际状态，旧复核不可重复提交", async () => {
-  let revision = "7";
-  let attempts = 0;
-  mockedFunction(request).mockImplementation(async (url, opts) => {
-    if (url !== "/api/platform/settings") return { items: [] };
-    if (opts?.method === "PATCH") {
-      attempts++;
-      revision = "8";
-      throw new RequestError("revision_conflict", 409);
-    }
-    return { revision, team_creation_enabled: revision === "7" };
-  });
-  render(<PlatformTeamsPage />);
-  fireEvent.click(
-    await screen.findByRole("switch", { name: "自助建队", checked: true }),
-  );
-  const dialog = within(
-    await screen.findByRole("dialog", { name: "关闭自助建队" }),
-  );
-  fireEvent.change(dialog.getByLabelText("操作原因"), {
-    target: { value: "复核停止建队" },
-  });
-  fireEvent.change(dialog.getByLabelText("当前密码"), {
-    target: { value: "test password" },
-  });
-  fireEvent.click(dialog.getByRole("button", { name: "确认操作" }));
+  await screen.findByText("没有符合条件的团队");
+  expect(screen.queryByRole("switch", { name: "自助建队" })).toBeNull();
+  expect(screen.getByRole("button", { name: "搜索团队名称" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "刷新" }));
   await waitFor(() =>
-    expect(
-      mockedFunction(request).mock.calls.filter(
-        ([url, options]) =>
-          url === "/api/platform/settings" && options?.method === "GET",
-      ),
-    ).toHaveLength(2),
+    expect(api.mock.calls.map(([url]) => url)).toEqual([
+      "/api/platform/teams",
+      "/api/platform/teams",
+    ]),
   );
-  expect(dialog.getByRole("button", { name: "确认操作" })).toHaveProperty(
-    "disabled",
-    true,
-  );
-  fireEvent.click(dialog.getByRole("button", { name: "取消" }));
-  await screen.findByRole("switch", { name: "自助建队", checked: false });
-  expect(attempts).toBe(1);
 });

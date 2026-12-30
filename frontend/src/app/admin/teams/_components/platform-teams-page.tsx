@@ -50,8 +50,6 @@ import { useBatchOperation } from "@/components/governance/use-batch-operation";
 import { BatchDialog } from "@/components/governance/batch-dialog";
 import { teamBatchAction } from "./team-batch-actions";
 import {
-  platformSettings,
-  updatePlatformSettings,
   platformTeams,
   platformTeam,
   updatePlatformTeam,
@@ -69,9 +67,6 @@ import {
 } from "@/components/governance/confirmation";
 import { authErrorMessage } from "@/components/auth/contracts";
 import { Button } from "@/components/ui/button";
-import { Switch } from "@/components/ui/switch";
-import { useInsightRead } from "@/components/insights/use-insight-read";
-import { refreshSpacePermissions } from "@/components/spaces/space-context";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -96,75 +91,6 @@ export function PlatformTeamsPage() {
       />
     );
   return <TeamAdministration key={session.actor.id} />;
-}
-
-function TeamCreationPolicy({
-  reload,
-  locked,
-  onAction,
-}: {
-  reload: number;
-  locked: boolean;
-  onAction: (action: ConfirmAction) => void;
-}) {
-  const settings = useInsightRead(
-    "team-creation",
-    (signal) => platformSettings({ signal }),
-    reload,
-  );
-  const enabled = settings.data?.team_creation_enabled;
-  const revision = settings.data?.revision;
-  if (settings.pending && !settings.data)
-    return (
-      <span role="status" className="text-sm text-muted-foreground">
-        正在读取建队设置
-      </span>
-    );
-  if (settings.error || !revision || typeof enabled !== "boolean") {
-    return (
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        aria-label="重试读取自助建队设置"
-        disabled={locked || settings.pending}
-        onClick={settings.refresh}
-      >
-        <RefreshCw /> 重试建队设置
-      </Button>
-    );
-  }
-  return (
-    <FieldLabel className="w-auto shrink-0 gap-2 whitespace-nowrap max-md:min-h-11 pointer-coarse:min-h-11">
-      自助建队
-      <Switch
-        aria-label="自助建队"
-        checked={enabled}
-        disabled={locked || settings.pending}
-        onCheckedChange={(next) =>
-          onAction({
-            title: next ? "开放自助建队" : "关闭自助建队",
-            effect: next
-              ? "允许用户从个人空间创建团队。"
-              : "暂停用户自行创建团队，已有团队不受影响。",
-            reason: true,
-            successMessage: next ? "已开放自助建队" : "已关闭自助建队",
-            run: async (reason, signal) => {
-              await updatePlatformSettings(
-                {
-                  team_creation_enabled: next,
-                  expected_revision: revision,
-                  reason,
-                },
-                { signal },
-              );
-              if (!signal.aborted) await refreshSpacePermissions();
-            },
-          })
-        }
-      />
-    </FieldLabel>
-  );
 }
 
 function TeamAdministration() {
@@ -287,14 +213,26 @@ function TeamAdministration() {
     suspended: "已停用",
     archived: "已归档",
   };
+  function teamStatuses(team: API.PlatformTeam) {
+    const status = statusLabels[team.status ?? ""] ?? "未知";
+    if (!team.governance_blocked) return [status];
+    return team.status === "active" ? ["待接管"] : [status, "待接管"];
+  }
   function changeField(
-    key: "search" | "status" | "administrator_id" | "id" | "governance_blocked",
+    key: "search" | "status" | "administrator_id" | "id",
     value: string,
   ) {
     const next = { ...filters };
-    if (!value) delete next[key];
-    else if (key === "governance_blocked") next[key] = value === "true";
-    else next[key] = value;
+    if (key === "status") {
+      delete next.status;
+      delete next.governance_blocked;
+      if (value === "pending") next.governance_blocked = true;
+      else if (value) {
+        next.status = value;
+        if (value === "active") next.governance_blocked = false;
+      }
+    } else if (value) next[key] = value;
+    else delete next[key];
     applyFilters(next);
   }
   const administrator = (
@@ -372,22 +310,28 @@ function TeamAdministration() {
           <ChoiceFilter
             title="状态"
             label="团队状态"
-            value={filters.status}
+            value={filters.governance_blocked ? "pending" : filters.status}
             disabled={locked}
             compact
-            options={[["", "全部状态"], ...Object.entries(statusLabels)]}
+            options={[
+              ["", "全部状态"],
+              ...Object.entries(statusLabels),
+              ["pending", "待接管"],
+            ]}
             onChange={(value) => changeField("status", value)}
           />
         ),
       },
       cell: ({ row }) => (
         <div className="flex flex-wrap gap-1">
-          <Badge variant="secondary">
-            {statusLabels[row.original.status ?? ""] ?? "未知"}
-          </Badge>
-          {row.original.governance_blocked ? (
-            <Badge variant="outline">待接管</Badge>
-          ) : null}
+          {teamStatuses(row.original).map((status) => (
+            <Badge
+              key={status}
+              variant={status === "待接管" ? "outline" : "secondary"}
+            >
+              {status}
+            </Badge>
+          ))}
         </div>
       ),
     },
@@ -548,28 +492,10 @@ function TeamAdministration() {
               Object.keys(filters).length ? () => applyFilters({}) : undefined
             }
           >
-            <ChoiceFilter
-              title="治理"
-              label="治理状态"
-              disabled={locked}
-              compact={mobile}
-              options={[
-                ["", "全部治理状态"],
-                ["true", "待接管"],
-                ["false", "正常"],
-              ]}
-              value={filters.governance_blocked?.toString()}
-              onChange={(value) => changeField("governance_blocked", value)}
-            />
             {mobile && administrator}
           </QueryBar>
         }
       >
-        <TeamCreationPolicy
-          reload={reload}
-          locked={locked}
-          onAction={setAction}
-        />
         <IconAction
           type="button"
           variant="outline"
@@ -733,8 +659,7 @@ function TeamAdministration() {
             <section className="flex min-w-0 flex-col gap-4">
               <h2 className="text-xl font-medium">{team.name}</h2>
               <p className="break-all">
-                {team.id} · {statusLabels[team.status ?? ""] ?? team.status}
-                {team.governance_blocked ? " · 治理冻结" : ""}
+                {team.id} · {teamStatuses(team).join(" · ")}
               </p>
               <Collapsible>
                 <CollapsibleTrigger asChild>
@@ -754,7 +679,7 @@ function TeamAdministration() {
                         : "平台停用团队",
                     effect:
                       team.status === "suspended"
-                        ? "恢复到停用前的启用或归档状态；治理冻结独立保留。"
+                        ? "恢复到停用前的启用或归档状态；待接管的团队仍需完成接管。"
                         : "团队访问和创作将被停用；资料与作品保留。",
                     reason: true,
                     run: (reason, signal) =>
