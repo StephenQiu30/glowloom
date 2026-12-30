@@ -646,7 +646,7 @@ export function CanvasLayerEditor({
                           {i.name}
                         </Button>
                         <Button
-                          size="icon-sm"
+                          size="icon"
                           variant="ghost"
                           disabled={!writable}
                           aria-label={

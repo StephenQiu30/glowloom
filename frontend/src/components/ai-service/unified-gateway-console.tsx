@@ -379,18 +379,15 @@ export function UnifiedGatewayConsole({
       onClick={() => void refreshAll()}
     />
   );
-  const addProviderButton = compact ? (
+  const addProviderButton = (
     <IconAction
       label="添加供应商"
+      text="添加供应商"
+      compact={compact}
       icon={Plus}
       variant="default"
       onClick={openAddChannel}
     />
-  ) : (
-    <Button type="button" onClick={openAddChannel}>
-      <Plus data-icon="inline-start" />
-      添加供应商
-    </Button>
   );
   const requestFiltered = Boolean(
     reqIDQuery || reqModelFilter || reqStateFilter !== "all",
@@ -458,6 +455,7 @@ export function UnifiedGatewayConsole({
             </Empty>
           ) : (
             <ProviderList
+              compact={compact}
               channels={filteredChannels}
               presets={presets}
               searching={Boolean(search.trim())}

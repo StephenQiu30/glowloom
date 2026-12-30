@@ -145,10 +145,6 @@
   .global-announcement {
     padding-inline: 16px;
   }
-  .global-announcement button {
-    min-width: var(--ui-control-size-touch);
-    min-height: var(--ui-control-size-touch);
-  }
   .notification-surface
     :is(
       [data-slot="button"],

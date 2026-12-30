@@ -288,20 +288,22 @@ export function ProjectMemoryDialog({
             <div className="flex flex-wrap gap-2">
               {validKey && (
                 <Button
+                  touch
                   type="button"
                   variant="ghost"
-                  size="sm"
+
                   disabled={saving}
                   onClick={() => setHistoryKey(key)}
                 >
                   查看修订
                 </Button>
               )}
-              <Button type="submit" disabled={!canSubmit || saving}>
+              <Button touch type="submit" disabled={!canSubmit || saving}>
                 {draft.revision ? "确认更正" : "确认发布"}
               </Button>
               {draft.revision > 0 && items.some((item) => item.key === key) && (
                 <Button
+                  touch
                   type="button"
                   variant="outline"
                   disabled={saving}
@@ -312,6 +314,7 @@ export function ProjectMemoryDialog({
               )}
               {draft.revision > 0 && (
                 <Button
+                  touch
                   type="button"
                   variant="ghost"
                   disabled={saving}

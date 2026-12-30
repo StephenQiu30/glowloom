@@ -635,7 +635,7 @@ it.each(["重开", "切换镜头后重开", "重新进入导演台"])(
         .getAttribute("aria-checked"),
     ).toBe("true");
     await act(async () => second.resolve(saved));
-    expect(screen.getByText("已添加 1 项素材到画布")).toBeTruthy();
+    expect(await screen.findByText("已添加 1 项素材到画布")).toBeTruthy();
     expect(client.change).toHaveBeenCalledTimes(1);
     expect(client.getSnapshot().document.nodes.map((node) => node.id)).toEqual(
       accepted,

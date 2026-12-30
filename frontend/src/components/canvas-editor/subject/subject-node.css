@@ -160,27 +160,10 @@
   object-fit: contain;
   cursor: pointer;
 }
-.canvas-subject-video-controls {
-  position: absolute;
-  inset: auto 12px 12px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
 .canvas-subject-video-controls button {
-  width: 36px;
-  height: 36px;
   border-radius: 999px;
   color: inherit;
   background: color-mix(in srgb, var(--color-black) 40%, transparent);
-}
-.canvas-subject-video-controls button:first-child {
-  margin-right: auto;
-  width: auto;
-  height: 32px;
-  padding: 0 12px;
-  font: 400 12px/20px var(--canvas-ui-font);
-  font-variant-numeric: tabular-nums;
 }
 .canvas-subject-video-controls button:is(:hover, :focus-visible) {
   background: color-mix(in srgb, var(--color-black) 70%, transparent);
@@ -226,16 +209,6 @@
     .canvas-subject-video-controls
     > :not(:first-child) {
     opacity: 0;
-  }
-}
-@container (max-width: 248px) {
-  .canvas-subject-video-controls {
-    gap: 4px;
-    inset-inline: 4px;
-  }
-  .canvas-subject-video-controls button:first-child {
-    font-size: 0;
-    gap: 0;
   }
 }
 .canvas-subject-empty[data-slot="empty"] {

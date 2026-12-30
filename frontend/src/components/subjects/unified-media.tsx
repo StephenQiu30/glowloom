@@ -1,4 +1,5 @@
 "use client";
+import { Toolbar } from "@/components/ui/toolbar";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { useProjectPreview } from "@/components/media/use-project-preview";
 import Image from "next/image";
@@ -203,7 +204,7 @@ export function SubjectVideo({
   return (
     <div
       ref={container}
-      className="canvas-subject-video"
+      className="canvas-subject-video @container/video"
       data-canvas-no-zoom
       data-canvas-shortcuts-ignore
       onPointerEnter={(e) => {
@@ -240,21 +241,28 @@ export function SubjectVideo({
         }}
         onError={playback?.onError ?? onError}
       />
-      <div className="canvas-subject-video-controls">
+      <Toolbar
+        role="group"
+        aria-label="视频控制"
+        className="canvas-subject-video-controls absolute inset-x-3 bottom-3 @max-[249px]/video:gap-1"
+      >
         <Button
           type="button"
           variant="ghost"
-          size="sm"
+          size="lg"
+          className="mr-auto text-xs tabular-nums"
           aria-label={playing ? "暂停主视频" : "播放主视频"}
           onClick={toggle}
         >
-          {playing ? <Pause /> : <Play />} {mediaTime(time)} /{" "}
-          {mediaTime(duration)}
+          {playing ? <Pause /> : <Play />}{" "}
+          <span className="@max-[249px]/video:hidden">
+            {mediaTime(time)} / {mediaTime(duration)}
+          </span>
         </Button>
         <Button
           type="button"
           variant="ghost"
-          size="icon"
+          size="icon-lg"
           aria-label={muted ? "打开主视频声音" : "静音主视频"}
           onClick={() => {
             hovering.current = false;
@@ -266,7 +274,7 @@ export function SubjectVideo({
         <Button
           type="button"
           variant="ghost"
-          size="icon"
+          size="icon-lg"
           aria-label={fullscreen ? "退出主视频全屏" : "全屏播放主视频"}
           onClick={() => void toggleScreen()}
         >
@@ -286,7 +294,7 @@ export function SubjectVideo({
             }
           }}
         />
-      </div>
+      </Toolbar>
     </div>
   );
 }

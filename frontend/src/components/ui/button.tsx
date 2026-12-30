@@ -50,10 +50,12 @@ function Button({
   className,
   variant = "default",
   size = "default",
+  touch = false,
   asChild = false,
   ...props
 }: React.ComponentProps<"button"> &
   VariantProps<typeof buttonVariants> & {
+    touch?: boolean;
     asChild?: boolean;
   }) {
   const Comp = asChild ? Slot.Root : "button";
@@ -63,7 +65,12 @@ function Button({
       data-slot="button"
       data-variant={variant}
       data-size={size}
-      className={cn(buttonVariants({ variant, size, className }))}
+      className={cn(
+        buttonVariants({ variant, size }),
+        touch &&
+          "max-md:min-h-(--ui-control-size-touch) max-md:min-w-(--ui-control-size-touch)",
+        className,
+      )}
       {...props}
     />
   );

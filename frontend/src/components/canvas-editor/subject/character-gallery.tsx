@@ -328,7 +328,7 @@ export function CharacterDetail({
           {own && (
             <Button
               variant="ghost"
-              size="icon-sm"
+              size="icon"
               disabled={disabled || submitted}
               aria-label="重命名"
               onClick={() => onAction(role, "rename")}

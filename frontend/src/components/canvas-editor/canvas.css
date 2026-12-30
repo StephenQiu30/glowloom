@@ -651,10 +651,7 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
     width: 100%;
   }
   .rich-text-toolbar {
-    display: flex;
     flex-shrink: 0;
-    flex-wrap: wrap;
-    align-items: center;
     gap: 0.125rem;
     padding: 0.25rem;
     border-bottom: 1px solid var(--border);
@@ -1718,6 +1715,8 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
     border: 0;
     border-radius: 12px;
     background: var(--popover);
+  }
+  .canvas-document-toolbar .rich-text-toolbar {
     flex-wrap: nowrap;
     overflow-y: hidden;
     scrollbar-width: none;
@@ -1755,7 +1754,7 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
     border-radius: 0;
     padding: 0 24px 72px;
     gap: 12px;
-    grid-template-rows: 64px 44px minmax(0, 1fr);
+    grid-template-rows: 64px auto minmax(0, 1fr);
     background: var(--background);
   }
   .canvas-document-header {
@@ -1767,10 +1766,7 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
   .canvas-document-fullscreen > .rich-text-toolbar {
     justify-self: center;
     max-width: 100%;
-    overflow-x: auto;
-  }
-  .canvas-document-fullscreen > .rich-text-toolbar > * {
-    flex-shrink: 0;
+    justify-content: center;
   }
   .canvas-expanded-body {
     display: flex;
@@ -1860,7 +1856,7 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
     .canvas-document-fullscreen {
       padding: 0 12px 12px;
       gap: 8px;
-      grid-template-rows: 48px 44px minmax(0, 1fr);
+      grid-template-rows: 48px auto minmax(0, 1fr);
     }
     .canvas-document-fullscreen .rich-text-surface {
       padding: 20px;
@@ -1892,8 +1888,7 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
 }
 
 @layer utilities {
-  .canvas-document-toolbar .rich-text-toolbar::-webkit-scrollbar,
-  .canvas-document-fullscreen > .rich-text-toolbar::-webkit-scrollbar {
+  .canvas-document-toolbar .rich-text-toolbar::-webkit-scrollbar {
     display: none;
   }
 }
@@ -2060,9 +2055,7 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
       sans-serif;
   }
   .canvas-text-actions button {
-    min-height: 32px;
     color: inherit;
-    flex-shrink: 0;
   }
   .canvas-text-actions button:hover {
     background: color-mix(
@@ -2070,16 +2063,6 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
       var(--canvas-reference-foreground) 8%,
       transparent
     );
-  }
-  .canvas-text-actions .canvas-text-background-trigger {
-    width: 79px;
-    gap: 6px;
-    font-size: 13px;
-    font-weight: 400;
-  }
-  .canvas-text-actions svg {
-    width: 16px;
-    height: 16px;
   }
   .canvas-text-background-chip {
     width: 14px;
@@ -2138,7 +2121,7 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
   .canvas-document-fullscreen[data-document-export="markdown"] {
     gap: 0;
     padding: 0 24px 24px;
-    grid-template-rows: 84px 40px minmax(0, 1fr);
+    grid-template-rows: 84px auto minmax(0, 1fr);
     background: var(--canvas-text-fullscreen);
     color: var(--canvas-reference-foreground);
   }

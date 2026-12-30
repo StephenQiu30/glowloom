@@ -37,11 +37,12 @@ export function GlobalAnnouncement({
     <Alert role="status" className="global-announcement" aria-label="全局公告">
       <AlertTitle className="min-w-0 truncate">{announcement.title}</AlertTitle>
       <div className="flex shrink-0 items-center gap-1">
-        <Button variant="ghost" size="sm" onClick={onView}>
+        <Button touch variant="ghost" onClick={onView}>
           查看
         </Button>
         <Button
           variant="ghost"
+          touch
           size="icon"
           aria-label="关闭公告"
           onClick={onDismiss}

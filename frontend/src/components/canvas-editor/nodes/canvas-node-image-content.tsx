@@ -414,7 +414,7 @@ function BatchImageFailureActions({
       <Button
         variant="outline"
         type="button"
-        className="flex h-8 items-center gap-1.5 border px-2.5 transition motion-safe:hover:scale-[1.02]"
+        className="transition motion-safe:hover:scale-[1.02]"
         onClick={(event) => (event.stopPropagation(), onRetry())}
       >
         <RefreshCw />
@@ -422,9 +422,9 @@ function BatchImageFailureActions({
       </Button>
       <Button
         variant="destructive"
-        size="icon-sm"
+        size="icon"
         type="button"
-        className="grid size-8 place-items-center border transition motion-safe:hover:scale-[1.02]"
+        className="transition motion-safe:hover:scale-[1.02]"
         onClick={(event) => (event.stopPropagation(), onDelete())}
         aria-label={"删除"}
         title={"删除"}

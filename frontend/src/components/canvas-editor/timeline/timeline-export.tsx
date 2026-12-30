@@ -982,7 +982,7 @@ function TimelineExportSession({
             )}
             {!running && !busy && delivery !== "working" && (
               <Button
-                size="icon-xs"
+                size="icon-sm"
                 variant="ghost"
                 aria-label="关闭导出通知"
                 onClick={() => setEditing(true)}

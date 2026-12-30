@@ -118,14 +118,7 @@ export function CanvasTextActions({
       >
         <DropdownMenu open={paletteOpen} onOpenChange={setPaletteOpen}>
           <DropdownMenuTrigger asChild>
-            <Button
-              size="sm"
-              data-size="toolbar"
-              variant="ghost"
-              className="canvas-text-background-trigger"
-              aria-label="背景色"
-              disabled={readOnly}
-            >
+            <Button variant="ghost" aria-label="背景色" disabled={readOnly}>
               <span
                 aria-hidden="true"
                 className="canvas-text-background-chip"

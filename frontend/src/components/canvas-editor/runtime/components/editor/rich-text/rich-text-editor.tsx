@@ -1115,7 +1115,7 @@ function EditorToolbar({
   ];
   return (
     <Toolbar
-      className="rich-text-toolbar"
+      className="rich-text-toolbar flex-wrap"
       role="toolbar"
       aria-label="文档格式"
       onMouseDown={(event) => event.preventDefault()}
@@ -1123,10 +1123,7 @@ function EditorToolbar({
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
           <Button
-            size="sm"
-            data-size="toolbar"
             variant="ghost"
-            className="rich-text-style-trigger"
             disabled={disabled}
             aria-label="文本样式"
             title="文本样式"
@@ -1200,7 +1197,6 @@ function EditorToolbar({
           <Fragment key={label}>
             <Toggle
               type="button"
-              size="sm"
               pressed={active}
               disabled={disabled}
               aria-label={label}

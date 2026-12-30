@@ -1,4 +1,6 @@
 "use client";
+import { IconAction } from "@/components/ui/icon-action";
+
 import { Overview, bars } from "./overview";
 import { Layers, ChartColumn, Network } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
@@ -31,6 +33,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 
 type Props = {
+  compact: boolean;
   channels: API.Channel[];
   presets: API.ProviderPreset[];
   searching: boolean;
@@ -46,7 +49,15 @@ export function providerHost(url?: string) {
     return "地址未配置";
   }
 }
-function CatalogProbe({ channel, name }: { channel: string; name?: string }) {
+function CatalogProbe({
+  channel,
+  name,
+  compact,
+}: {
+  compact: boolean;
+  channel: string;
+  name?: string;
+}) {
   const [pending, setPending] = useState(false);
   const [result, setResult] = useState<{
     label: string;
@@ -126,17 +137,15 @@ function CatalogProbe({ channel, name }: { channel: string; name?: string }) {
           </Button>
         )}
       </span>
-      <Button
-        size="sm"
-        variant="ghost"
-        aria-label={"探测供应商目录 " + (name ?? channel)}
+      <IconAction
+        compact={compact}
+        text="探活"
+        label={"探测供应商目录 " + (name ?? channel)}
         title="读取供应商目录，不发起生成"
+        icon={Activity}
         onClick={probe}
         disabled={pending}
-      >
-        <Activity />
-        <span className="hidden md:inline">探活</span>
-      </Button>
+      />
     </div>
   );
 }
@@ -144,11 +153,12 @@ function ProviderRow({
   channel: ch,
   category,
   masked,
+  compact,
   edit,
   keys,
   remove,
   toggle,
-}: Pick<Props, "edit" | "keys" | "remove" | "toggle"> & {
+}: Pick<Props, "compact" | "edit" | "keys" | "remove" | "toggle"> & {
   channel: API.Channel;
   category?: string;
   masked: boolean;
@@ -198,6 +208,7 @@ function ProviderRow({
       </Button>
       {ch.enabled && ch.id && (
         <CatalogProbe
+          compact={compact}
           key={ch.id + (ch.updated_at ?? "")}
           channel={ch.id}
           name={ch.name}
@@ -205,7 +216,6 @@ function ProviderRow({
       )}
       <Button
         variant="ghost"
-        size="sm"
         aria-label={"管理 " + ch.name + " 的密钥"}
         onClick={() => keys(ch)}
         className="px-1 text-muted-foreground"
@@ -237,7 +247,7 @@ function ProviderRow({
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
-            size="icon-sm"
+            size="icon"
             variant="ghost"
             aria-label={"更多操作 " + ch.name}
           >

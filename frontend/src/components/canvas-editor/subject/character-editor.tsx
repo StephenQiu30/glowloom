@@ -562,7 +562,7 @@ function ImageEditor({
           ) : (
             <Button
               variant="ghost"
-              size="icon-sm"
+              size="icon"
               disabled={frozen}
               ref={renameButton}
               aria-label="编辑角色名称"
