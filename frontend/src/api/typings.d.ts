@@ -3523,6 +3523,10 @@ declare namespace API {
     ttft_ms?: number;
   };
 
+  type GatewayExecutionLimit = {
+    rpm: number;
+  };
+
   type GatewayFetchModelsRequest = {
     access_key_id?: string;
     allow_private_network?: boolean;
@@ -3536,6 +3540,7 @@ declare namespace API {
   };
 
   type GatewayInspection = {
+    admittedMinute?: number;
     circuits?: GatewayCircuitState[];
     counts?: GatewayArrivalCount[];
     dispatches?: GatewayDispatchObservation[];
@@ -3612,6 +3617,7 @@ declare namespace API {
     breakerVersion?: string;
     callerLimit?: number;
     errorPercent?: number;
+    executionLimit?: number;
     limiterVersion?: string;
     minimumSamples?: number;
     probeVersion?: string;
@@ -3780,6 +3786,7 @@ declare namespace API {
     release_id?: string;
     released_credits?: number;
     reserved_credits?: number;
+    routing_group?: string;
     run_id?: string;
     sale_micros?: number;
     scope_id?: string;
@@ -3794,14 +3801,20 @@ declare namespace API {
     avg_ms?: number;
     charged_credits?: number;
     failed?: number;
+    limited_attempts?: number;
+    p50_ms?: number;
+    p95_ms?: number;
     provisional?: number;
     purchase_micros?: number;
+    recovered?: number;
     released?: number;
     requests?: number;
     rerouted?: number;
     sale_micros?: number;
     settled?: number;
     since?: string;
+    switched?: number;
+    ttft_samples?: number;
     uncertain?: number;
     until?: string;
   };
@@ -8014,6 +8027,7 @@ declare namespace API {
 
   type RegisterConsumer = {
     budget?: number;
+    group_code?: string;
     model_id?: string;
     name?: string;
     operation_key?: string;
@@ -8439,6 +8453,21 @@ declare namespace API {
     priority?: number;
     purchase_price?: PriceSpec;
     variants?: ChannelModelVariant[];
+    weight?: number;
+  };
+
+  type RoutingGroup = {
+    code?: string;
+    enabled?: boolean;
+    members?: RoutingTarget[];
+    name?: string;
+    pattern?: string;
+    strategy?: string;
+  };
+
+  type RoutingTarget = {
+    model_id?: string;
+    priority?: number;
     weight?: number;
   };
 

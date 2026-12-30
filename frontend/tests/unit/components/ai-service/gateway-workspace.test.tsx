@@ -28,6 +28,7 @@ import {
   trafficHref,
   dayRange,
   gatewayView,
+  gatewayLinks,
 } from "@/components/ai-service/gateway/navigation";
 import { after, queryFor } from "@/components/ai-service/gateway/traffic-data";
 import {
@@ -101,6 +102,92 @@ describe("独立 AI 网关控制台", () => {
     });
   }
 
+  it("edits the execution group limit and confirms it with a new sample", async () => {
+    let rpm = 240;
+    stubRequests((url, method, body) => {
+      if (url.endsWith("/services")) return [service];
+      if (url.endsWith("/execution-limit") && method === "PUT") {
+        rpm = (body as { rpm: number }).rpm;
+        return { rpm };
+      }
+      if (url.endsWith("/diagnostics"))
+        return {
+          admittedMinute: 104,
+          protection: { callerLimit: 600, executionLimit: rpm, resetMs: 30000 },
+          circuits: [
+            {
+              target: "test",
+              state: "open",
+              lastChange: "2026-12-30T00:00:00Z",
+            },
+          ],
+        };
+      throw Error(url);
+    });
+    renderWithSWR(
+      <GatewayWorkspace actorID="admin" view="services" query={query} />,
+    );
+    fireEvent.click(await screen.findByText(/调整执行限流/));
+    expect(screen.getByText(/预计可试探/)).toBeTruthy();
+    const input = screen.getByLabelText("每分钟请求数");
+    fireEvent.change(input, { target: { value: "601" } });
+    expect((screen.getByText("保存限额") as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    fireEvent.change(input, { target: { value: "180" } });
+    fireEvent.click(screen.getByText("保存限额"));
+    expect(await screen.findByText(/每组 180 次/)).toBeTruthy();
+    expect(calls.filter((c) => c.method === "PUT").map((c) => c.body)).toEqual([
+      { rpm: 180 },
+    ]);
+  });
+  it("stops recurring catalog checks when the supplier is unmounted", async () => {
+    stubRequests((url) =>
+      url.endsWith("/channels")
+        ? { channels: [{ id: "one", name: "Alpha", enabled: true }] }
+        : url.endsWith("/fetch-models")
+          ? { source: "live", verified: true }
+          : { presets: [] },
+    );
+    const view = renderWithSWR(
+      <GatewayWorkspace actorID="admin" view="channels" query={query} />,
+    );
+    fireEvent.click(await screen.findByLabelText("探测供应商目录 Alpha"));
+    const auto = await screen.findByLabelText("自动探活 Alpha");
+    const runs = () => calls.filter((c) => c.method === "POST").length;
+    jest.useFakeTimers();
+    try {
+      fireEvent.click(auto);
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(300000);
+      });
+      expect(runs()).toBe(2);
+      view.unmount();
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(300000);
+      });
+      expect(runs()).toBe(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+  it("probes the stored supplier without sending credentials or treating auth-only as live", async () => {
+    stubRequests((url) =>
+      url.endsWith("/channels")
+        ? { channels: [{ id: "one", name: "Alpha", enabled: true }] }
+        : url.endsWith("/fetch-models")
+          ? { source: "auth_only" }
+          : { presets: [] },
+    );
+    renderWithSWR(
+      <GatewayWorkspace actorID="admin" view="channels" query={query} />,
+    );
+    fireEvent.click(await screen.findByLabelText("探测供应商目录 Alpha"));
+    expect(await screen.findByText("不支持目录")).toBeTruthy();
+    expect(calls.filter((c) => c.method === "POST").map((c) => c.body)).toEqual(
+      [{ channel_id: "one" }],
+    );
+  });
   it("hides provider secrets and separates disabled providers without writing", async () => {
     stubRequests((url) =>
       url.endsWith("/channels")
@@ -156,7 +243,15 @@ describe("独立 AI 网关控制台", () => {
         "&channel_id=" +
         secondary,
     );
-    expect(gatewayView(undefined)).toBe("services");
+    expect(gatewayLinks.map((x) => x.id)).toEqual([
+      "requests",
+      "services",
+      "groups",
+      "channels",
+      "models",
+      "usage",
+    ]);
+    expect(gatewayView(undefined)).toBe("requests");
     expect(gatewayView(["health"])).toBe("services");
     expect(gatewayView(["__proto__"])).toBeUndefined();
     expect(gatewayView(["services", "another"])).toBeUndefined();
@@ -415,6 +510,7 @@ describe("独立 AI 网关控制台", () => {
       id: requestID,
       origin: "sdk",
       consumer_name: "Studio app",
+      stream: true,
       state: "unknown",
       model_code: "text-pro",
       release_id: release,
@@ -431,6 +527,7 @@ describe("独立 AI 网关控制台", () => {
           id: release,
           channel_name: "B",
           state: "unknown",
+
           target_model: "vendor-text",
           response_model: "vendor-snapshot",
         },
@@ -442,12 +539,23 @@ describe("独立 AI 网关控制台", () => {
             items: [row],
             summary: { requests: 1, settled: 0, uncertain: 1, rerouted: 1 },
           }
-        : { dispatches: [] },
+        : {
+            dispatches: [
+              {
+                freezeId: requestID,
+                attempts: [{ id: release, firstContentMs: 215 }],
+              },
+            ],
+          },
     );
     renderWithSWR(
       <GatewayWorkspace actorID="admin" view="requests" query={query} />,
     );
     expect(await screen.findByText(/发送 vendor-text/)).toBeTruthy();
+    await screen.findByText(/首内容 215 ms/);
+    expect(screen.getByLabelText("当前请求路径").textContent).toMatch(
+      /A.*上游限流.*B.*首内容 215 ms/,
+    );
     expect(screen.getByText(/服务声明 vendor-snapshot/)).toBeTruthy();
     fireEvent.click(screen.getByLabelText("查看请求 " + requestID.slice(0, 8)));
     expect(await screen.findByText(/请按原单和实际回执对账/)).toBeTruthy();
@@ -523,6 +631,78 @@ describe("独立 AI 网关控制台", () => {
     expect(screen.getByText("同账号重试")).toBeTruthy();
   });
 
+  it("creates a group with two provider models and edits it into an automatic group", async () => {
+    let groups: API.RoutingGroup[] = [];
+    stubRequests((url, method, body) => {
+      if (url.endsWith("/services"))
+        return [
+          service,
+          { ...service, model_id: secondary, code: "other/chat" },
+        ];
+      if (method === "POST" || method === "PUT") {
+        groups = [body as API.RoutingGroup];
+        return body;
+      }
+      return groups;
+    });
+    renderWithSWR(
+      <GatewayWorkspace actorID="admin" view="groups" query={query} />,
+    );
+    fireEvent.click(await screen.findByText("新建路由组"));
+    fireEvent.change(screen.getByLabelText("名称"), {
+      target: { value: "编剧" },
+    });
+    fireEvent.change(screen.getByLabelText("组标识"), {
+      target: { value: "group/script" },
+    });
+    for (const code of ["text-pro", "other/chat"])
+      fireEvent.click(await screen.findByLabelText("选择 " + code));
+    fireEvent.submit(screen.getByText("保存路由组").closest("form")!);
+    fireEvent.click(await screen.findByText("编辑路由组"));
+    expect(groups[0].members?.map((m) => m.model_id)).toEqual([
+      requestID,
+      secondary,
+    ]);
+    fireEvent.click(screen.getByLabelText("自动成组"));
+    fireEvent.change(screen.getByLabelText("模型标识包含"), {
+      target: { value: "chat" },
+    });
+    fireEvent.submit(screen.getByText("保存路由组").closest("form")!);
+    await waitFor(() =>
+      expect(groups[0]).toMatchObject({
+        code: "group/script",
+        members: [],
+        pattern: "chat",
+      }),
+    );
+  });
+  it("separates saved groups from default routes and excludes media", async () => {
+    stubRequests((url) =>
+      url.endsWith("/groups")
+        ? []
+        : [
+            service,
+            {
+              ...service,
+              model_id: secondary,
+              code: "default-chat",
+              configured: false,
+            },
+            { ...service, code: "image-only", capability: "image" },
+          ],
+    );
+    renderWithSWR(
+      <GatewayWorkspace actorID="admin" view="groups" query={query} />,
+    );
+    expect(await screen.findByText("text-pro")).toBeTruthy();
+    expect(screen.queryByText("default-chat")).toBeNull();
+    expect(screen.queryByText("image-only")).toBeNull();
+    fireEvent.change(screen.getByLabelText("搜索路由组和模型"), {
+      target: { value: "default" },
+    });
+    expect(screen.getByText("default-chat")).toBeTruthy();
+    expect(screen.queryByText("text-pro")).toBeNull();
+  });
   it("keeps the simulation optional and saves edited settings without a second preview", async () => {
     const directory: API.GatewayDirectory = {
       service,

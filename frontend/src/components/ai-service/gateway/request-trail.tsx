@@ -103,15 +103,39 @@ function trailTitle(r: API.GatewayTrafficRow) {
     .join(" · ");
 }
 
+function useEvidence(
+  r: API.GatewayTrafficRow,
+  actorID: string,
+  enabled: boolean,
+) {
+  const evidence = useSWR(
+    enabled && r.id && r.source !== "legacy"
+      ? ["gateway-evidence", actorID, getSessionGeneration(), r.id]
+      : null,
+    () => inspectGateway({ request_id: r.id }),
+    { revalidateOnFocus: false, refreshInterval: active(r) ? 4000 : 0 },
+  );
+  const observations = evidence.data?.dispatches?.find(
+    (d) => d.freezeId === r.id,
+  )?.attempts;
+  return { evidence, observations };
+}
 export function RequestTrail({
+  actorID,
   item: r,
   live,
   open,
 }: {
   item: API.GatewayTrafficRow;
+  actorID: string;
   live: boolean;
   open: () => void;
 }) {
+  const { observations } = useEvidence(
+    r,
+    actorID,
+    Boolean(r.stream && r.attempts?.some((a) => a.id && a.ttft_ms == null)),
+  );
   const last = r.attempts?.at(-1);
   return (
     <section
@@ -153,7 +177,9 @@ export function RequestTrail({
           {
             name: "AI 网关",
             icon: Route,
-            title: r.model_code ?? "未记录逻辑模型",
+            title:
+              [r.routing_group, r.model_code].filter(Boolean).join(" → ") ||
+              "未记录逻辑模型",
             desc: r.strategy
               ? strategy(r.strategy)
               : (r.protocol ?? "未记录选择规则"),
@@ -162,13 +188,41 @@ export function RequestTrail({
             name: "上游线路",
             icon: Server,
             title: r.attempts?.length
-              ? r.attempts.map((a) => a.channel_name ?? "未知线路").join(" → ")
-              : "暂无记录",
-            desc: last?.target_model
-              ? "发送 " + last.target_model
-              : last
-                ? reason(last)
-                : "无出站记录",
+              ? r.attempts.map((a, index) => {
+                  const first =
+                    a.ttft_ms ??
+                    (a.id
+                      ? observations?.find((o) => o.id === a.id)?.firstContentMs
+                      : undefined);
+                  return (
+                    <span key={a.id ?? index} className="block py-0.5">
+                      {a.attempt_no ?? index + 1} ·{" "}
+                      {a.channel_name ?? "未知线路"}
+                      {a.credential_id && " · 账号 " + short(a.credential_id)}
+                      <span
+                        className={
+                          "block text-xs font-normal " +
+                          (a.failure_code || a.delivery_failed
+                            ? "text-destructive"
+                            : "text-muted-foreground")
+                        }
+                      >
+                        {[
+                          reason(a),
+                          a.target_model && "发送 " + a.target_model,
+                          first != null && "首内容 " + duration(first),
+                          a.started_at &&
+                            a.finished_at &&
+                            "耗时 " + elapsed(a.started_at, a.finished_at),
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
+                    </span>
+                  );
+                })
+              : "无出站记录",
+            desc: null,
           },
           {
             name: "结果",
@@ -181,21 +235,26 @@ export function RequestTrail({
                 : "—",
           },
         ].map(({ name, icon: Icon, title, desc }, i) => (
-          <li key={name} className="flex min-w-0 items-center gap-2">
-            <div className="min-w-0 flex-1 space-y-1 rounded-lg border bg-background p-3">
+          <li
+            key={name}
+            className="flex min-w-0 flex-col items-center gap-2 lg:flex-row"
+          >
+            <div className="w-full min-w-0 flex-1 space-y-1 rounded-lg border bg-background p-3">
               <p className="flex items-center gap-1 text-xs text-muted-foreground">
                 <Icon aria-hidden="true" className="size-4" />
                 {name}
               </p>
               <p className="text-sm font-medium wrap-anywhere">{title}</p>
-              <p className="text-xs wrap-anywhere text-muted-foreground">
-                {desc}
-              </p>
+              {desc && (
+                <p className="text-xs wrap-anywhere text-muted-foreground">
+                  {desc}
+                </p>
+              )}
             </div>
             {i < 3 ? (
               <ArrowRight
                 aria-hidden="true"
-                className="hidden size-4 shrink-0 text-muted-foreground lg:block"
+                className="size-4 shrink-0 rotate-90 text-muted-foreground lg:rotate-0"
               />
             ) : null}
           </li>
@@ -345,16 +404,7 @@ export function RequestDetails({
     { refreshInterval: (d) => (active(d?.items?.[0] ?? item) ? 4000 : 0) },
   );
   const r = data?.items?.[0] ?? item;
-  const evidence = useSWR(
-    r.id && r.source !== "legacy"
-      ? ["gateway-evidence", actorID, getSessionGeneration(), r.id]
-      : null,
-    () => inspectGateway({ request_id: r.id }),
-    { revalidateOnFocus: false, refreshInterval: active(r) ? 4000 : 0 },
-  );
-  const observations = evidence.data?.dispatches?.find(
-    (d) => d.freezeId === r.id,
-  )?.attempts;
+  const { evidence, observations } = useEvidence(r, actorID, true);
   return (
     <Sheet
       open
@@ -388,6 +438,7 @@ export function RequestDetails({
               ["空间", r.scope_id],
               ["项目", r.project_id],
               ["运行", r.run_id],
+              ["路由组", r.routing_group],
               ["请求模型", r.model_code],
 
               [

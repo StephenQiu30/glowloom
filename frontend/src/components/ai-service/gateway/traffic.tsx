@@ -76,6 +76,16 @@ function Totals({
               ]
             : [
                 ["请求", count(s.requests)],
+                [
+                  "首内容 P50 / P95",
+                  duration(s.p50_ms) + " / " + duration(s.p95_ms),
+                ],
+                ["账本样本", count(s.ttft_samples)],
+                ["上游限流次数", count(s.limited_attempts)],
+                [
+                  "切换后交付 / 切换",
+                  count(s.recovered) + " / " + count(s.switched),
+                ],
                 ["多次尝试", count(s.rerouted)],
                 ["已结算", count(s.settled)],
                 ["已释放", count(s.released)],
@@ -298,6 +308,7 @@ export function GatewayTraffic({
           ) : null}
           {!usage && top ? (
             <RequestTrail
+              actorID={actorID}
               item={top}
               live={live && !error}
               open={() => setSelected(top)}
@@ -362,6 +373,7 @@ export function GatewayTraffic({
                         compact
                           ? caller(r) + " · " + stamp(r.updated_at)
                           : [
+                              r.routing_group,
                               r.stream ? "流式" : "非流式",
                               r.strategy ? strategy(r.strategy) : null,
                             ]

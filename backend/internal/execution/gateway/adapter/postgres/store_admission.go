@@ -23,6 +23,7 @@ func (s *Store) Admit(ctx context.Context, call domain.Call) (application.Dispat
 		return result, domain.ErrInvalid
 	}
 	validated, validateErr := application.Prepare(call.Model, call.Actor, call.Scope, call.Project, call.Run, call.Key, call.Origin, call.Raw)
+	validated.BindRoutingGroup(call.RoutingGroup)
 	if validateErr != nil || validated.Hash != call.Hash || validated.TextQuote != call.TextQuote || validated.Limit != call.Limit || validated.Stream != call.Stream || validated.EstimatedVideoTokens != call.EstimatedVideoTokens {
 		return result, domain.ErrInvalid
 	}
@@ -164,7 +165,10 @@ func (s *Store) reserveDispatch(ctx context.Context, call domain.Call, deferredA
 		if !verification && account.Available < reservation {
 			return domain.ErrFunds
 		}
-		contract, err := json.Marshal(call.Model)
+		contract, err := json.Marshal(struct {
+			domain.Model
+			RoutingGroup string `json:"routing_group,omitempty"`
+		}{call.Model, call.RoutingGroup})
 		if err != nil {
 			return err
 		}

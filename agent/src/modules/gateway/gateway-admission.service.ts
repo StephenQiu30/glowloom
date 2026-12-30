@@ -11,7 +11,7 @@ import type {GatewayAdmission} from '@/common/guards/service-auth.guard.js';
 import type {GatewayIngressRepository} from '@/modules/gateway/gateway-ingress.repository.js';
 
 type Caller = 'agent' | 'backend' | 'integration';
-type Profile = 'execution' | 'management' | 'recovery';
+type Profile = 'execution' | 'management' | 'recovery' | 'policy';
 type Arrival = {
   id: string;
   caller: Caller;
@@ -86,6 +86,12 @@ const agentPaths = new Set([
   '/internal/gateway/text',
   '/internal/gateway/text/stream',
 ]);
+export const executionPaths = [
+  ...agentPaths,
+  '/internal/gateway/media',
+  '/internal/gateway/embeddings',
+  '/v1/chat/completions',
+];
 const directFields = [
   'approval',
   'candidates',
@@ -99,18 +105,14 @@ const directFields = [
 ];
 
 function profileFor(path: string): Profile {
+  if (path === '/internal/gateway/v2/execution-limit') return 'policy';
   if (
     path.includes('/settlements/') ||
     path.includes('/tasks/') ||
     path.includes('/receipts/')
   )
     return 'recovery';
-  if (
-    agentPaths.has(path) ||
-    path.endsWith('/media') ||
-    path.endsWith('/embeddings')
-  )
-    return 'execution';
+  if (executionPaths.includes(path)) return 'execution';
   return 'management';
 }
 
@@ -127,6 +129,28 @@ export function gatewayAdmission(
     serviceToken === options.agentToken
   )
     throw new Error('Separate gateway credentials are required');
+  const policyKey = 'glowloom:gateway:policy:execution-rpm';
+  const limits = {
+    ceiling: options.maxPerMinute,
+    async read() {
+      const [raw] = await options.redis.mget(policyKey);
+      if (raw === null) return options.maxPerMinute;
+      const rpm = Number(raw);
+      if (!Number.isSafeInteger(rpm) || rpm < 1)
+        throw new Error('Invalid gateway limit');
+      return Math.min(rpm, options.maxPerMinute);
+    },
+    async save(rpm: number) {
+      if (rpm > options.maxPerMinute)
+        throw new AgentError('invalid_request', 'Above deployment limit', 400);
+      if (
+        (await options.redis.set(policyKey, String(rpm)).catch(() => null)) !==
+        'OK'
+      )
+        throw new AgentError('unavailable', 'Limit store unavailable', 503);
+      return {rpm};
+    },
+  };
   const arrivals = new WeakMap<FastifyRequest, Arrival>();
   const token = (value: string) => Buffer.from(`Bearer ${value}`);
   const backend = token(serviceToken);
@@ -154,7 +178,16 @@ export function gatewayAdmission(
     });
     check = server.createRateLimit({
       // A credential rotation or limit adjustment does not create a new key.
-      max: req => arrivals.get(req)?.effectiveRpm ?? options.maxPerMinute,
+      max: async req => {
+        const entry = arrivals.get(req);
+        if (!entry) throw new Error('Missing verified service');
+        if (entry.profile === 'execution')
+          entry.effectiveRpm = Math.min(
+            await limits.read(),
+            entry.effectiveRpm ?? options.maxPerMinute,
+          );
+        return entry.effectiveRpm ?? options.maxPerMinute;
+      },
     });
     // Bound pre-auth work to Go independently of every verified subject.
     beforeAuth = server.createRateLimit({
@@ -221,7 +254,9 @@ export function gatewayAdmission(
           id,
           instance: gatewayInstance,
           retryAfterSeconds: retryAfterSeconds ?? null,
-          effectiveRpm: arrivals.has(req) ? options.maxPerMinute : null,
+          effectiveRpm:
+            arrivals.get(req)?.effectiveRpm ??
+            (arrivals.has(req) ? options.maxPerMinute : null),
           callerService: caller,
           operation: path.slice(0, 100),
           clientRequestId: requestId?.success
@@ -261,7 +296,12 @@ export function gatewayAdmission(
       await record('draining', 503);
       throw new AgentError('shutting_down', 'Gateway is draining', 503);
     }
-    arrivals.set(req, {id, caller, profile});
+    arrivals.set(req, {
+      id,
+      caller,
+      profile,
+      ...(profile === 'policy' ? {effectiveRpm: 10} : {}),
+    });
     await enforce(check, req, reply, record);
     if (
       caller === 'agent' &&
@@ -401,7 +441,10 @@ export function gatewayAdmission(
   };
   return {
     authorize,
+    limits,
     install,
     ...(options.consumer && options.journal ? {consumer} : {}),
   };
 }
+
+export type ExecutionLimits = ReturnType<typeof gatewayAdmission>['limits'];

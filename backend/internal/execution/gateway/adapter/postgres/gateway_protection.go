@@ -63,7 +63,7 @@ func (s *Store) applicationImpact(tx *gorm.DB, application uuid.UUID) (Protectio
 		return out, err
 	}
 	if err := tx.Table("ai.gateway_consumer AS c").
-		Select("count(*) AS active_grants,count(DISTINCT c.model_id) AS services").
+		Select("count(*) AS active_grants,count(DISTINCT coalesce(c.group_code,c.model_id::text)) AS services").
 		Joins("JOIN ai.integration_grant g ON g.id=c.grant_id AND g.scope_id=?", app.ScopeID).
 		Where("c.application_id=? AND NOT g.revoked AND g.expires_at>clock_timestamp()", app.ID).
 		Scan(&out).Error; err != nil {

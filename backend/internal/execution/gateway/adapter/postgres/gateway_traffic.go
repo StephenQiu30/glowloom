@@ -53,6 +53,7 @@ type GatewayEgress struct {
 
 // GatewayTrafficRow combines one logical request and zero or more recorded attempts.
 type GatewayTrafficRow struct {
+	RoutingGroup    string          `json:"routing_group,omitempty"`
 	ID              uuid.UUID       `json:"id"`
 	CreatedAt       time.Time       `json:"created_at"`
 	UpdatedAt       time.Time       `json:"updated_at"`
@@ -90,6 +91,13 @@ type GatewayTrafficPage struct {
 // GatewayTrafficSummary aggregates orders, not attempts. Purchases may be
 // provisional. Unconfirmed receipts never turn into a zero-cost success.
 type GatewayTrafficSummary struct {
+	Switched        int64  `gorm:"column:switched" json:"switched"`
+	Recovered       int64  `gorm:"column:recovered" json:"recovered"`
+	LimitedAttempts int64  `gorm:"column:limited_attempts" json:"limited_attempts"`
+	TTFTSamples     int64  `gorm:"column:ttft_samples" json:"ttft_samples"`
+	P50MS           *int64 `gorm:"column:p50_ms" json:"p50_ms,omitempty"`
+	P95MS           *int64 `gorm:"column:p95_ms" json:"p95_ms,omitempty"`
+
 	Since          time.Time `json:"since"`
 	Until          time.Time `json:"until"`
 	Requests       int64     `json:"requests"`
@@ -132,11 +140,20 @@ func (f GatewayTrafficFilter) summarize(tx *gorm.DB) (*GatewayTrafficSummary, er
 	q := f.filtered(tx).Joins(`LEFT JOIN LATERAL (
 	    SELECT count(*) AS n, sum(e.purchase_micros) AS cost,
 	           bool_or(e.purchase_estimated) AS estimated,
-	           bool_or(e.delivery_failed) AS failed
+	           bool_or(e.delivery_failed) AS failed,
+             count(*) FILTER (WHERE e.failure_code='provider_rate_limited') AS limited,
+             count(distinct e.channel_id)>1 OR count(distinct e.credential_id)>1 AS switched,
+             (array_agg(e.ttft_ms ORDER BY e.attempt_no DESC))[1] AS ttft
 	    FROM ai.gateway_egress e WHERE e.request_id=t.id
 	) a ON true`)
 	err := q.Select(`count(*) AS requests,
 		count(*) FILTER (WHERE a.n>1) AS rerouted,
+        count(*) FILTER (WHERE a.switched) AS switched,
+        count(*) FILTER (WHERE a.switched AND t.state='settled' AND NOT coalesce(a.failed,false)) AS recovered,
+        coalesce(sum(a.limited),0) AS limited_attempts,
+        count(a.ttft) FILTER (WHERE a.ttft>0) AS ttft_samples,
+        percentile_disc(0.5) WITHIN GROUP (ORDER BY a.ttft) FILTER (WHERE a.ttft>0) AS p50_ms,
+        percentile_disc(0.95) WITHIN GROUP (ORDER BY a.ttft) FILTER (WHERE a.ttft>0) AS p95_ms,
 		count(*) FILTER (WHERE t.state='settled') AS settled,
 		count(*) FILTER (WHERE t.state='unknown') AS uncertain,
 		count(*) FILTER (WHERE t.state='released') AS released,
@@ -227,7 +244,7 @@ func (s *Store) GatewayTraffic(ctx context.Context, f GatewayTrafficFilter) (Gat
 				return err
 			}
 		}
-		if err := f.query(tx).Scan(&page.Items).Error; err != nil {
+		if err := f.query(tx).Select("t.*, (SELECT contract->>'routing_group' FROM ai.request WHERE id=t.id) AS routing_group").Scan(&page.Items).Error; err != nil {
 			return err
 		}
 		if len(page.Items) > f.Limit {

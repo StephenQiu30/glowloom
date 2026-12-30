@@ -70,3 +70,15 @@ func (c *GatewayClient) PreviewGateway(ctx context.Context, in contract.GatewayP
 	}
 	return result, nil
 }
+
+// SetExecutionLimit requires an acknowledgement of the exact requested limit.
+func (c *GatewayClient) SetExecutionLimit(ctx context.Context, cmd contract.GatewayExecutionLimit) error {
+	var ack contract.GatewayExecutionLimit
+	if err := c.inspect(ctx, "execution-limit", cmd, &ack); err != nil {
+		return err
+	}
+	if ack.RPM != cmd.RPM {
+		return errors.New("invalid gateway limit acknowledgement")
+	}
+	return nil
+}

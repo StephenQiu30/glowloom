@@ -780,3 +780,39 @@ func TestContextDirect(t *testing.T) {
 		})
 	}
 }
+
+func TestRoutingGroupSDK(t *testing.T) {
+	f := newRelease(t)
+	ctx := t.Context()
+	tr := &testTextTransport{send: func(r *agentpb.GatewayTextRequest) (*agentpb.GatewayTextResponse, error) {
+		require.Equal(t, f.release.String(), r.ModelReleaseID)
+		return textResult(r), nil
+	}}
+	h := f.router(tr)
+	g := pg.RoutingGroup{Code: "group/" + uuid.NewString(), Name: "编剧", Enabled: true, Strategy: "weighted", Members: []pg.RoutingTarget{{ModelID: f.cmd.ModelID, Weight: 100}}}
+	_, err := f.store.SaveRoutingGroup(ctx, g, true)
+	require.NoError(t, err)
+	list, err := f.store.RoutingGroups(ctx)
+	require.NoError(t, err)
+	require.NotEmpty(t, list)
+	body := strings.Replace(f.body("sdk", false), f.name, g.Code, 1)
+	require.Contains(t, body, g.Code)
+	key := uuid.NewString()
+	quote := sdkRequest(ctx, h, chatPath+"/quote", key, body, f.token)
+	require.Equal(t, 200, quote.Code, quote.Body.String())
+	g.Pattern = f.name
+	g.Members = nil
+	g.Strategy = "capacity"
+	_, err = f.store.SaveRoutingGroup(ctx, g, false)
+	require.NoError(t, err)
+	for _, k := range []string{key, uuid.NewString()} {
+		r := sdkRequest(ctx, h, chatPath, k, body, f.token)
+		require.Equal(t, 200, r.Code, r.Body.String())
+	}
+	g.Enabled = false
+	_, err = f.store.SaveRoutingGroup(ctx, g, false)
+	require.NoError(t, err)
+	require.NotEqual(t, 200, sdkRequest(ctx, h, chatPath, uuid.NewString(), body, f.token).Code)
+	require.Equal(t, 200, sdkRequest(ctx, h, chatPath, key, body, f.token).Code)
+	require.EqualValues(t, 2, tr.count.Load())
+}

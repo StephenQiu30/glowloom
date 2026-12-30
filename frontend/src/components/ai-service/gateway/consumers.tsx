@@ -18,11 +18,16 @@ import {
 } from "lucide-react";
 import useSWR, { SWRConfig } from "swr";
 import {
+  listRoutingGroups,
   listGatewayConsumers,
   registerGatewayConsumer,
   revokeGatewayConsumer,
 } from "@/api/aiGateway";
-import { getRequestContext, subscribeContextChange } from "@/lib/request";
+import {
+  getSessionGeneration,
+  getRequestContext,
+  subscribeContextChange,
+} from "@/lib/request";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { ChoiceFilter, QueryBar } from "@/components/governance/query-controls";
 import {
@@ -105,7 +110,9 @@ function IssueCredential({
       key.current ||= crypto.randomUUID();
       const result = await registerGatewayConsumer({
         name,
-        model_id: service,
+        ...(service.startsWith("group/")
+          ? { group_code: service }
+          : { model_id: service }),
         project_id: project || undefined,
         seconds: Number(form.get("minutes")) * 60,
         budget: Number(form.get("budget")),
@@ -237,7 +244,9 @@ function IssueCredential({
                   ))}
                 </NativeSelect>
                 <FieldDescription>
-                  凭据仅可使用所选模型服务，按该服务当前路由分配请求。
+                  {service.startsWith("group/")
+                    ? "仅允许调用此组。后续新增模型需重新授权。"
+                    : "凭据仅可使用所选模型服务，按该服务当前路由分配请求。"}
                 </FieldDescription>
               </Field>
               <Field>
@@ -350,6 +359,10 @@ function ScopedConsumers({
     () => listGatewayConsumers({ model_id: service }),
     { refreshInterval: 15000 },
   );
+  const groups = useSWR(
+    service ? null : ["routing-groups", actorID, getSessionGeneration()],
+    () => listRoutingGroups(),
+  );
   const available = services.filter(
     (s) =>
       s.enabled &&
@@ -358,6 +371,13 @@ function ScopedConsumers({
       (!service || s.model_id === service) &&
       (s.eligible_members ?? 0) > 0,
   );
+  for (const g of groups.data ?? [])
+    if (g.enabled && g.code)
+      available.push({
+        model_id: g.code,
+        code: g.code,
+        name: "路由组 · " + g.name,
+      });
   const filtered = (grants.data ?? []).filter(
     (c) =>
       (!filter || c.state === filter) &&
@@ -644,8 +664,16 @@ function ScopedConsumers({
                     name="授权 ID"
                   />,
                 ],
-                ["模型", selected.model_code],
-                ["服务 ID", selected.model_id],
+                [
+                  selected.model_code?.startsWith("group/") ? "路由组" : "模型",
+                  selected.model_code,
+                ],
+                [
+                  "服务 ID",
+                  selected.model_code?.startsWith("group/")
+                    ? undefined
+                    : selected.model_id,
+                ],
                 ["签发人", selected.actor_id],
                 ["空间", selected.scope_id],
                 ["项目", selected.project_id],

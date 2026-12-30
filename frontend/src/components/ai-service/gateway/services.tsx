@@ -102,7 +102,7 @@ function ServiceDetails({
     partial: "部分成员的核验已失效，检查变更的凭据和额度配置，并预览剩余线路。",
     backup: "请检查首选账号和核验有效期。",
     ready: "查看实际请求或试算当前分配。",
-    external: "此服务独立执行，不参与对话号池分配。",
+    external: "此服务独立执行，不参与对话路由组调度。",
   };
   return (
     <div className="space-y-5">
@@ -313,6 +313,7 @@ export function GatewayServices({
       </PageActionToolbar>
       {inspection.data ? (
         <RuntimeSummary
+          refresh={() => inspection.mutate()}
           data={inspection.data}
           stale={Boolean(inspection.error)}
         />
@@ -379,16 +380,6 @@ export function GatewayServices({
                               .join(" · ")
                       }
                     />
-                    {s.primary_member_id && s.capability === "chat" && (
-                      <Link
-                        className="inline-flex items-center gap-1 text-xs underline-offset-4 hover:underline"
-                        href={
-                          "/admin/ai-gateway/services?service=" + s.model_id
-                        }
-                      >
-                        线路与号池 <ArrowUpRight className="size-3" />
-                      </Link>
-                    )}
                   </div>
                 ),
               },
@@ -481,9 +472,7 @@ export function GatewayServices({
         >
           <SheetContent className="overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-xl">
             <SheetHeader>
-              <SheetTitle>
-                {diagnosis ? "服务诊断" : "号池与路由策略"}
-              </SheetTitle>
+              <SheetTitle>{diagnosis ? "服务诊断" : "路由组策略"}</SheetTitle>
               <SheetDescription className="wrap-anywhere">
                 {focused.code} · {short(focused.model_id)}
               </SheetDescription>

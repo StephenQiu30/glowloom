@@ -406,3 +406,15 @@ CREATE INDEX gateway_recent_model ON ai.request(model_id,created_at DESC);
 -- identifiers are mixed into this evidence.
 CREATE INDEX gateway_observed_attempt ON ai.attempt(release_id,(coalesce(received_at,started_at)) DESC,id DESC)
  WHERE state IN ('not_sent','received','unknown','reconciled');
+
+-- SDK aliases choose a service before its commercial contract is frozen.
+CREATE TABLE ai.routing_group (
+ code text PRIMARY KEY CHECK (code ~ '^group/[a-z0-9][a-z0-9_-]{0,47}$'),
+ name text NOT NULL, enabled boolean NOT NULL, strategy text NOT NULL CHECK(strategy IN ('priority','capacity','weighted')),
+ pattern text NOT NULL DEFAULT '', members jsonb NOT NULL CHECK(jsonb_typeof(members)='array'),
+ actor_id uuid NOT NULL, updated_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+GRANT SELECT, INSERT, UPDATE ON ai.routing_group TO glowloom_app,glowloom_execution;
+ALTER TABLE ai.gateway_consumer ALTER COLUMN model_id DROP NOT NULL,
+ ADD COLUMN group_code text REFERENCES ai.routing_group(code),
+ ADD CONSTRAINT consumer_single_target CHECK ((model_id IS NULL) <> (group_code IS NULL));

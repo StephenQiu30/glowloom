@@ -1,6 +1,7 @@
 "use client";
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
+  Activity,
   ChevronDown,
   Ellipsis,
   Eye,
@@ -9,6 +10,8 @@ import {
   Settings2,
   Trash2,
 } from "lucide-react";
+import { fetchAiGatewayChannelModels } from "@/api/aiGateway";
+import { stamp, duration } from "./presentation";
 import { ProviderLogo } from "@/components/providers/provider-logo";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -41,6 +44,100 @@ export function providerHost(url?: string) {
     return "地址未配置";
   }
 }
+function CatalogProbe({ channel, name }: { channel: string; name?: string }) {
+  const [pending, setPending] = useState(false);
+  const [result, setResult] = useState<{
+    label: string;
+    at: string;
+    elapsed: number;
+    failed: boolean;
+  }>();
+  const [auto, setAuto] = useState(false);
+  const probe = useCallback(async () => {
+    if (pending) return;
+    setPending(true);
+    const start = performance.now();
+    let label = "目录探测失败",
+      failed = true;
+    try {
+      const r = await fetchAiGatewayChannelModels(
+        { channel_id: channel },
+        { timeout: 30000 },
+      );
+      failed = false;
+      if (r.source === "auth_only") setAuto(false);
+      label =
+        r.verified && r.source === "live"
+          ? "目录可读"
+          : r.source === "auth_only"
+            ? "不支持目录"
+            : "目录未验证";
+    } catch {
+      /* Never render an upstream error body or credentials. */
+    } finally {
+      setResult({
+        label,
+        failed,
+        at: new Date().toISOString(),
+        elapsed: performance.now() - start,
+      });
+      setPending(false);
+    }
+  }, [pending, channel]);
+  useEffect(() => {
+    if (!auto || pending) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void probe();
+    }, 300000);
+    return () => window.clearInterval(timer);
+  }, [auto, pending, probe]);
+  return (
+    <div className="contents sm:flex sm:items-center sm:gap-1">
+      <span
+        role="status"
+        className={
+          "order-last basis-full pl-9 text-xs empty:hidden sm:order-none sm:basis-auto sm:pl-0 sm:text-right " +
+          (result?.failed ? "text-destructive" : "text-muted-foreground")
+        }
+      >
+        {pending
+          ? "探测中…"
+          : result && (
+              <>
+                {result.label}
+                <span className="ml-2 sm:ml-0 sm:block">
+                  {stamp(result.at)} · {duration(result.elapsed)}
+                </span>
+              </>
+            )}
+        {result && result.label !== "不支持目录" && (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            aria-label={"自动探活 " + (name ?? channel)}
+            aria-pressed={auto}
+            className="ml-1 h-6 px-1 text-xs"
+            onClick={() => setAuto(!auto)}
+          >
+            {auto ? "停止自动探活" : "每 5 分钟探活"}
+          </Button>
+        )}
+      </span>
+      <Button
+        size="sm"
+        variant="ghost"
+        aria-label={"探测供应商目录 " + (name ?? channel)}
+        title="读取供应商目录，不发起生成"
+        onClick={probe}
+        disabled={pending}
+      >
+        <Activity />
+        <span className="hidden md:inline">探活</span>
+      </Button>
+    </div>
+  );
+}
 function ProviderRow({
   channel: ch,
   category,
@@ -66,7 +163,7 @@ function ProviderRow({
           : null;
   const suffix = credentials?.find((c) => c.key_last4)?.key_last4?.slice(-4);
   return (
-    <li className="flex min-w-0 items-center gap-1 px-2 py-2 sm:gap-4 sm:px-4">
+    <li className="flex min-w-0 flex-wrap items-center gap-1 px-2 py-2 sm:gap-4 sm:px-4">
       <Button
         variant="ghost"
         className="h-auto min-w-0 flex-1 justify-start gap-2 px-1 py-1 text-left sm:gap-3"
@@ -97,6 +194,13 @@ function ProviderRow({
           </span>
         </span>
       </Button>
+      {ch.enabled && ch.id && (
+        <CatalogProbe
+          key={ch.id + (ch.updated_at ?? "")}
+          channel={ch.id}
+          name={ch.name}
+        />
+      )}
       <Button
         variant="ghost"
         size="sm"

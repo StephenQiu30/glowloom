@@ -559,7 +559,7 @@ describe("Unified AI Gateway Console", () => {
       expect(screen.getByText("路由与定价 · GPT-6 Luna")).toBeTruthy();
     });
     expect(screen.queryByText("全局启用")).toBeNull();
-    expect(screen.getByRole("tab", { name: /路由与号池/ })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /供应商线路/ })).toBeTruthy();
     expect(screen.getByRole("tab", { name: "模型定价" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "保存并生效" })).toBeTruthy();
   });

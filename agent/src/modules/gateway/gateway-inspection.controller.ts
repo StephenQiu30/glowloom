@@ -1,3 +1,4 @@
+import type {ExecutionLimits} from '@/modules/gateway/gateway-admission.service.js';
 import {
   Body,
   Controller,
@@ -69,6 +70,7 @@ const versions = {
   probeVersion: version('@nestjs/terminus'),
 };
 
+const limitSchema = z.strictObject({rpm: z.int().min(1).max(1_000_000)});
 export const GATEWAY_CALLER_LIMIT = Symbol('GATEWAY_CALLER_LIMIT');
 @Controller('internal/gateway/v2')
 @UseGuards(ServiceAuthGuard)
@@ -83,8 +85,18 @@ export class GatewayInspectionController {
     @Optional() private readonly journal?: GatewayIngressRepository,
     @Optional()
     @Inject(GATEWAY_CALLER_LIMIT)
-    private readonly callerLimit?: number,
+    private readonly limits?: ExecutionLimits,
   ) {}
+
+  @Post('execution-limit')
+  @HttpCode(200)
+  saveLimit(
+    @Body(new ZodValidationPipe(limitSchema)) body: z.infer<typeof limitSchema>,
+  ) {
+    if (!this.limits)
+      throw new AgentError('unavailable', 'Limit store unavailable', 503);
+    return this.limits.save(body.rpm);
+  }
 
   @Post('preview')
   @HttpCode(200)
@@ -133,7 +145,11 @@ export class GatewayInspectionController {
       protection: {
         ...this.circuits.protection(),
         ...versions,
-        callerLimit: this.callerLimit,
+        callerLimit: this.limits?.ceiling,
+        executionLimit:
+          body.request_id || readiness?.failed.includes('redis')
+            ? undefined
+            : await this.limits?.read().catch(() => undefined),
       },
       circuits: body.request_id ? [] : this.circuits.snapshot(),
     };

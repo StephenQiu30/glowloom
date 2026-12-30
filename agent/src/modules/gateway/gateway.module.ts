@@ -1,3 +1,4 @@
+import type {ExecutionLimits} from '@/modules/gateway/gateway-admission.service.js';
 import type {CircuitOptions} from '@/config/gateway-protection.config.js';
 import {Module, type DynamicModule, type Provider} from '@nestjs/common';
 import {AGENT_SERVICE_TOKEN} from '@/common/injection.tokens.js';
@@ -34,7 +35,7 @@ import {UsageNormalizerService} from '@/modules/gateway/usage-normalizer.service
 export interface GatewayModuleOptions {
   circuitOptions?: CircuitOptions;
   admission?: GatewayAdmission;
-  callerLimit?: number;
+  callerLimit?: ExecutionLimits;
   prisma?: PrismaClient;
   redis?: RedisQuotaClient;
   businessBridge?: GatewayBusinessBridge;

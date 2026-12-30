@@ -1,3 +1,4 @@
+import {executionPaths} from '@/modules/gateway/gateway-admission.service.js';
 import {z} from 'zod';
 import type {Prisma, PrismaClient} from '@/generated/prisma/client.js';
 
@@ -94,6 +95,7 @@ export class GatewayIngressRepository {
         notIn: [
           '/internal/gateway/v2/diagnostics',
           '/internal/gateway/v2/preview',
+          '/internal/gateway/v2/execution-limit',
         ],
       },
       ...(arrival
@@ -119,76 +121,86 @@ export class GatewayIngressRepository {
         : arrival
           ? {id: {in: []}}
           : {};
-    const [counts, recent, dispatches, pending] = await this.db.$transaction([
-      this.db.gatewayIngress.groupBy({
-        by: ['callerService', 'operation', 'outcome', 'httpStatus'],
-        where,
-        _count: {_all: true},
-      }),
-      this.db.gatewayIngress.findMany({
-        where,
-        orderBy: [{createdAt: 'desc'}, {id: 'desc'}],
-        take: 50,
-        select: {
-          id: true,
-          clientRequestId: true,
-          instance: true,
-          applicationId: true,
-          effectiveRpm: true,
-          trafficClass: true,
-          retryAfterSeconds: true,
-          integrationId: true,
-          callerService: true,
-          operation: true,
-          outcome: true,
-          httpStatus: true,
-          traceId: true,
-          createdAt: true,
-          finishedAt: true,
-        },
-      }),
-      this.db.gatewayDispatch.findMany({
-        where: requestID ? selected : {updatedAt: {gte: since}},
-        orderBy: [{updatedAt: 'desc'}, {id: 'desc'}],
-        take: requestID ? 2 : 20,
-        select: {
-          id: true,
-          requestId: true,
-          freezeId: true,
-          status: true,
-          protocol: true,
-          settlementStatus: true,
-          createdAt: true,
-          updatedAt: true,
-          completedAt: true,
-          strategy: true,
-          routingDecision: !!requestID,
-          attempts: {
-            orderBy: {attemptNo: 'asc'},
-            take: 5,
-            select: {
-              id: true,
-              attemptNo: true,
-              routeId: true,
-              memberReleaseId: true,
-              upstreamModelId: true,
-              status: true,
-              startedAt: true,
-              firstContentMs: true,
-              finishedAt: true,
+    const [counts, recent, dispatches, pending, admittedMinute] =
+      await this.db.$transaction([
+        this.db.gatewayIngress.groupBy({
+          by: ['callerService', 'operation', 'outcome', 'httpStatus'],
+          where,
+          _count: {_all: true},
+        }),
+        this.db.gatewayIngress.findMany({
+          where,
+          orderBy: [{createdAt: 'desc'}, {id: 'desc'}],
+          take: 50,
+          select: {
+            id: true,
+            clientRequestId: true,
+            instance: true,
+            applicationId: true,
+            effectiveRpm: true,
+            trafficClass: true,
+            retryAfterSeconds: true,
+            integrationId: true,
+            callerService: true,
+            operation: true,
+            outcome: true,
+            httpStatus: true,
+            traceId: true,
+            createdAt: true,
+            finishedAt: true,
+          },
+        }),
+        this.db.gatewayDispatch.findMany({
+          where: requestID ? selected : {updatedAt: {gte: since}},
+          orderBy: [{updatedAt: 'desc'}, {id: 'desc'}],
+          take: requestID ? 2 : 20,
+          select: {
+            id: true,
+            requestId: true,
+            freezeId: true,
+            status: true,
+            protocol: true,
+            settlementStatus: true,
+            createdAt: true,
+            updatedAt: true,
+            completedAt: true,
+            strategy: true,
+            routingDecision: !!requestID,
+            attempts: {
+              orderBy: {attemptNo: 'asc'},
+              take: 5,
+              select: {
+                id: true,
+                attemptNo: true,
+                routeId: true,
+                memberReleaseId: true,
+                upstreamModelId: true,
+                status: true,
+                startedAt: true,
+                firstContentMs: true,
+                finishedAt: true,
+              },
             },
           },
-        },
-      }),
-      this.db.gatewayDispatch.count({
-        where: {
-          ...selected,
-          settlementStatus: 'pending',
-          completedAt: {not: null},
-        },
-      }),
-    ]);
+        }),
+        this.db.gatewayDispatch.count({
+          where: {
+            ...selected,
+            settlementStatus: 'pending',
+            completedAt: {not: null},
+          },
+        }),
+        this.db.gatewayIngress.count({
+          where: {
+            ...where,
+            outcome: 'admitted',
+            operation: {in: executionPaths},
+            createdAt: {gte: new Date(now.getTime() - 60000), lte: now},
+          },
+        }),
+      ]);
     return {
+      admittedMinute,
       observedAt: now,
       since,
       counts: counts.map(({_count, ...row}) => ({...row, count: _count._all})),

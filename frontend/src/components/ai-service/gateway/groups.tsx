@@ -1,0 +1,217 @@
+"use client";
+import { useState } from "react";
+import Link from "next/link";
+import useSWR from "swr";
+import { ChevronDown, ChevronRight } from "lucide-react";
+import { GroupEditor, membersOf, strategies } from "./group-editor";
+import { listRoutingGroups, listGatewayServices } from "@/api/aiGateway";
+import { getSessionGeneration } from "@/lib/request";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { ModelName, strategy } from "./presentation";
+
+export function RoutingGroups({ actorID }: { actorID: string }) {
+  const [search, setSearch] = useState("");
+  const [expanded, setExpanded] = useState<boolean>();
+  const { data, error, mutate } = useSWR(
+    ["gateway-services", actorID, getSessionGeneration()],
+    () => listGatewayServices(),
+    { refreshInterval: 10000 },
+  );
+  const aliases = useSWR(
+    ["routing-groups", actorID, getSessionGeneration()],
+    () => listRoutingGroups(),
+    { refreshInterval: 10000 },
+  );
+  const [editor, edit] = useState<API.RoutingGroup>();
+  const services = (data ?? []).filter(
+    (s) => s.capability === "chat" && s.primary_member_id && s.model_id,
+  );
+  const term = search.trim().toLowerCase();
+  const visible = (aliases.data ?? []).filter((g) =>
+    [
+      g.name,
+      g.code,
+      g.pattern,
+      ...membersOf(g, services).map((m) => m.code),
+    ].some((x) => x?.toLowerCase().includes(term)),
+  );
+  const matches = services.filter((s) =>
+    [s.code, s.name].some((value) => value?.toLowerCase().includes(term)),
+  );
+  const groups = matches.filter((s) => s.configured);
+  const defaults = matches.filter((s) => !s.configured);
+  const open = !!term || (expanded ?? groups.length === 0);
+  function rows(items: typeof matches) {
+    return (
+      <ul className="divide-y rounded-xl border bg-card">
+        {items.map((s) => (
+          <li
+            key={s.model_id}
+            className="flex flex-wrap items-center gap-3 p-4"
+          >
+            <Link
+              className="min-w-0 basis-full hover:underline sm:flex-1"
+              href={"/admin/ai-gateway/groups?service=" + s.model_id}
+            >
+              <ModelName
+                code={s.code}
+                caption={s.name !== s.code ? s.name : null}
+              />
+            </Link>
+            <span className="text-sm text-muted-foreground">
+              {s.configured ? strategy(s.strategy) : "默认单路"} · 最多{" "}
+              {s.max_attempts ?? 1} 次
+            </span>
+            <span className="text-sm tabular-nums sm:w-32">
+              {!s.enabled ? (
+                "服务已停用"
+              ) : s.eligible_members === 0 ? (
+                <span className="text-destructive">无有效成员</span>
+              ) : (
+                "有效成员 " +
+                (s.eligible_members ?? "—") +
+                " / " +
+                (s.members ?? "—")
+              )}
+            </span>
+            <div className="flex items-center gap-2 max-sm:basis-full">
+              <Button variant="outline" size="sm" asChild>
+                <Link
+                  href={
+                    "/admin/ai-gateway/services?panel=policies&service=" +
+                    s.model_id
+                  }
+                >
+                  {s.configured ? "编辑策略" : "配置策略"}
+                </Link>
+              </Button>
+              <Button variant="ghost" size="sm" asChild>
+                <Link href={"/admin/ai-gateway/groups?service=" + s.model_id}>
+                  成员
+                  <ChevronRight />
+                </Link>
+              </Button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    );
+  }
+  return (
+    <div className="admin-page space-y-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <Input
+          type="search"
+          className="max-w-sm"
+          aria-label="搜索路由组和模型"
+          placeholder="搜索路由组和模型"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+        />
+        {data && (
+          <span className="text-sm text-muted-foreground">
+            {visible.length} 个路由组 · {matches.length} 个模型
+          </span>
+        )}
+        <Button className="ml-auto" onClick={() => edit({})}>
+          新建路由组
+        </Button>
+      </div>
+      {editor && (
+        <GroupEditor
+          initial={editor}
+          services={services}
+          close={() => edit(undefined)}
+          saved={() => {
+            edit(undefined);
+            void aliases.mutate();
+          }}
+        />
+      )}
+      {aliases.error && (
+        <Button variant="outline" onClick={() => void aliases.mutate()}>
+          路由组读取失败，重试
+        </Button>
+      )}
+      {visible.length > 0 && (
+        <ul className="divide-y rounded-xl border bg-card">
+          {visible.map((g) => {
+            const list = membersOf(g, services);
+            const count = list.filter(
+              (s) => s.enabled && (s.eligible_members ?? 0) > 0,
+            ).length;
+            return (
+              <li
+                key={g.code}
+                className="flex flex-wrap items-center gap-4 p-4"
+              >
+                <div className="min-w-0 basis-full sm:flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <strong className="wrap-anywhere">{g.name}</strong>
+                    <code className="text-xs wrap-anywhere text-muted-foreground">
+                      {g.code}
+                    </code>
+                    {g.pattern && (
+                      <span className="text-xs">自动 · {g.pattern}</span>
+                    )}
+                  </div>
+                  <p className="mt-1 text-sm wrap-anywhere text-muted-foreground">
+                    {list
+                      .slice(0, 4)
+                      .map((m) => m.code)
+                      .join(" · ") || "暂无匹配模型"}
+                    {list.length > 4 ? " …" : ""}
+                  </p>
+                </div>
+                <span className="text-sm">
+                  {strategies[g.strategy as keyof typeof strategies]}
+                </span>
+                <span className="text-sm sm:w-32">
+                  {!g.enabled ? (
+                    "已停用"
+                  ) : !data || error ? (
+                    "状态未知"
+                  ) : count ? (
+                    "有效模型 " + count + " / " + list.length
+                  ) : (
+                    <span className="text-destructive">无有效模型</span>
+                  )}
+                </span>
+                <Button variant="outline" size="sm" onClick={() => edit(g)}>
+                  编辑路由组
+                </Button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {matches.length > 0 && <h2 className="font-medium">模型线路</h2>}
+      {error ? (
+        <Button variant="outline" onClick={() => void mutate()}>
+          路由组加载失败，重试
+        </Button>
+      ) : !data ? (
+        <p>正在读取路由组…</p>
+      ) : null}
+      {data && !error && !matches.length && !visible.length && (
+        <p>{term ? "没有匹配的路由组或模型" : "暂无已绑定线路的对话模型"}</p>
+      )}
+      {groups.length > 0 && rows(groups)}
+      {defaults.length > 0 && (
+        <>
+          <Button
+            variant="ghost"
+            aria-expanded={open}
+            disabled={!!term}
+            onClick={() => setExpanded(!open)}
+          >
+            {open ? <ChevronDown /> : <ChevronRight />}默认单路 ·{" "}
+            {defaults.length}
+          </Button>
+          {open && rows(defaults)}
+        </>
+      )}
+    </div>
+  );
+}

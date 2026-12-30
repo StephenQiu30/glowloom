@@ -84,9 +84,9 @@
       "lane": "scope",
       "col": 1,
       "type": "security",
-      "label": "查看拒绝原因",
-      "sublabel": "权限 · 限流 · 就绪",
-      "explanation": "调用方限额 429 与组件不可用 503 分开。实例存活不代表能接新单。排队超时、无可用成员都可能没有出站，不应归责上游。"
+      "label": "检查入口限额",
+      "sublabel": "执行组 · 429 / 503",
+      "explanation": "在服务页调整每个执行组的分钟上限。Fastify 复用 Redis 窗口，应用取更低限额。429 等待 Retry-After，共享计数不可读返回 503。恢复和结算另计。"
     },
     {
       "id": "effect",
@@ -120,18 +120,18 @@
       "lane": "scope",
       "col": 3,
       "type": "frontend",
-      "label": "复核健康证据",
-      "sublabel": "探活 · 时效 · 样本",
-      "explanation": "按实例检查就绪和探测时效。目录可查不能证明模型可调用。故障归属不清时暂停风险线路，先查证据。"
+      "label": "复核供应商",
+      "sublabel": "就绪 · 目录 · 回执",
+      "explanation": "Terminus 检查网关依赖。供应商页可主动读取目录，目录可读不证明模型能生成。再核对目标型号、实际尝试及上游声明。"
     },
     {
       "id": "isolate",
       "lane": "recover",
       "col": 3,
       "type": "security",
-      "label": "隔离故障资源",
-      "sublabel": "按组件实际范围",
-      "explanation": "读取已有组件报告。入口和上游各自承担不同责任。开路时阻止普通流量，撤权、人工摘流优先。"
+      "label": "检查实例熔断",
+      "sublabel": "开路 → 半开试探",
+      "explanation": "查看本机 Opossum 拦截次数与预计试探时间。对照号池试算核实受影响成员。仅靠等待时间不能确认恢复。"
     },
     {
       "id": "choose",
@@ -156,9 +156,9 @@
       "lane": "recover",
       "col": 5,
       "type": "cloud",
-      "label": "核实备用接管",
-      "sublabel": "故障线路分开观察",
-      "explanation": "设有备用时，S-17 可由自建 H 处理获批请求。A 的恢复由其组件状态和后续有效样本判断，H 应答不证明 A 已恢复。"
+      "label": "核实备用交付",
+      "sublabel": "切换 · 首内容 P95",
+      "explanation": "按筛选窗口核对切换单和交付单。仅统计最后一次尝试有首内容记录的样本。备用应答不能证明首选线路已恢复。"
     },
     {
       "id": "local",

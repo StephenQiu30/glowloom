@@ -1,6 +1,7 @@
 "use client";
 
 import { UnifiedGatewayConsole } from "../unified-gateway-console";
+import { RoutingGroups } from "./groups";
 import { ServiceRouting } from "./service-routing";
 import { GatewayServices } from "./services";
 import { GatewayTraffic } from "./traffic";
@@ -31,6 +32,15 @@ export function GatewayWorkspace({
           actorID={actorID}
           usage={view === "usage"}
           query={query}
+        />
+      );
+    case "groups":
+      if (!query.service) return <RoutingGroups actorID={actorID} />;
+      return (
+        <ServiceRouting
+          key={query.service}
+          actorID={actorID}
+          id={query.service}
         />
       );
     case "services":

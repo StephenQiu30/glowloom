@@ -326,6 +326,7 @@ type Route struct {
 
 // Call is a server-authorized logical operation. Its limit is credits, not money.
 type Call struct {
+	RoutingGroup         string    `json:"routing_group,omitempty"`
 	TextQuote            TextQuote `json:",omitzero"`
 	ID                   uuid.UUID
 	Scope                uuid.UUID
@@ -436,4 +437,12 @@ type MediaInput struct {
 	Params      map[string]any `json:"params"`
 	References  []Reference    `json:"references,omitempty"`
 	OutputCount int            `json:"output_count"`
+}
+
+// BindRoutingGroup keeps two aliases of a single service distinct on replay.
+func (c *Call) BindRoutingGroup(alias string) {
+	if alias != "" {
+		c.RoutingGroup = alias
+		c.Hash = Digest([]byte(c.Hash + "/" + alias))
+	}
 }

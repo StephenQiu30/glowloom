@@ -116,9 +116,7 @@ export function CredentialManagerDialog({
         },
       );
       toast.success(
-        rotateTargetID
-          ? "新密钥已启用，原密钥已切入排空状态"
-          : "已添加新密钥到号池",
+        rotateTargetID ? "新密钥已启用，原密钥已切入排空状态" : "已添加新密钥",
       );
       setNewName("");
       setNewKey("");
@@ -156,7 +154,7 @@ export function CredentialManagerDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <KeyRound className="size-4" />
-            密钥号池管理 · {channel.name}
+            密钥管理 · {channel.name}
           </DialogTitle>
           <DialogDescription>
             同一供应商支持配置多把 API Key
@@ -258,7 +256,7 @@ export function CredentialManagerDialog({
           <Card size="sm">
             <CardHeader>
               <CardTitle>
-                {rotateTargetID ? "轮换选中密钥" : "添加新密钥到号池"}
+                {rotateTargetID ? "轮换选中密钥" : "添加新密钥"}
               </CardTitle>
               {rotateTargetID && (
                 <CardAction>

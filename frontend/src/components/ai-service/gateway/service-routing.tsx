@@ -80,7 +80,7 @@ function Line({
             (first.channel_id ? short(first.channel_id) : "未匹配线路")}
         </strong>
         <span className="text-xs text-muted-foreground">
-          号池 · {members.length} 个成员
+          {members.length} 个成员
         </span>
         {open > 0 && <Badge variant="destructive">{open} 个成员熔断中</Badge>}
         <span className="ml-auto text-xs">
@@ -226,9 +226,9 @@ export function ServiceRouting({
     <div className="admin-page">
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="ghost" size="sm" asChild>
-          <Link href="/admin/ai-gateway/services">
+          <Link href="/admin/ai-gateway/groups">
             <ArrowLeft />
-            服务列表
+            路由组列表
           </Link>
         </Button>
         <h1 className="mr-auto text-lg font-semibold wrap-anywhere">
@@ -257,7 +257,7 @@ export function ServiceRouting({
       {queries.some((q) => q.error) && (
         <Retry title="部分数据读取失败，缺失项显示为 —" action={refresh} />
       )}
-      {directory.isLoading && <p>正在读取线路与号池…</p>}
+      {directory.isLoading && <p>正在读取路由组成员…</p>}
       {service && (
         <div className="space-y-5 text-sm">
           <Facts
@@ -271,7 +271,7 @@ export function ServiceRouting({
           />
           <section className="space-y-3">
             <h2 className="text-base font-medium">
-              线路与号池{" "}
+              路由组成员{" "}
               <span className="text-xs font-normal text-muted-foreground">
                 {" "}
                 · {lines.size - Number(lines.has("unknown"))} 条线路

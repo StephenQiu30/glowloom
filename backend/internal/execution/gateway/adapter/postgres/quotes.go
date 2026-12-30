@@ -32,6 +32,7 @@ func lockQuoteKey(tx *gorm.DB, call domain.Call) error {
 func (s *Store) Quote(ctx context.Context, call domain.Call) (Quote, error) {
 	var result Quote
 	prepared, err := application.Prepare(call.Model, call.Actor, call.Scope, call.Project, call.Run, call.Key, call.Origin, call.Raw)
+	prepared.BindRoutingGroup(call.RoutingGroup)
 	if call.Actor != s.actor.ID || err != nil || prepared.Hash != call.Hash || prepared.TextQuote != call.TextQuote || prepared.Limit != call.Limit || prepared.EstimatedVideoTokens != call.EstimatedVideoTokens {
 		return result, domain.ErrInvalid
 	}

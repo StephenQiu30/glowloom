@@ -502,6 +502,62 @@ export async function inspectGateway(
   });
 }
 
+/** 设置每个执行分组的每分钟请求上限 PUT /api/ai/admin/gateway/execution-limit */
+export async function setGatewayExecutionLimit(
+  body: API.GatewayExecutionLimit,
+  options?: RequestOptions,
+) {
+  return request<API.GatewayExecutionLimit>(
+    "/api/ai/admin/gateway/execution-limit",
+    {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      data: body,
+      ...(options || {}),
+    },
+  );
+}
+
+/** 查询对话路由组 GET /api/ai/admin/gateway/groups */
+export async function listRoutingGroups(options?: RequestOptions) {
+  return request<API.RoutingGroup[]>("/api/ai/admin/gateway/groups", {
+    method: "GET",
+    ...(options || {}),
+  });
+}
+
+/** 修改路由组 PUT /api/ai/admin/gateway/groups */
+export async function updateRoutingGroup(
+  body: API.RoutingGroup,
+  options?: RequestOptions,
+) {
+  return request<API.RoutingGroup>("/api/ai/admin/gateway/groups", {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    data: body,
+    ...(options || {}),
+  });
+}
+
+/** 创建路由组 POST /api/ai/admin/gateway/groups */
+export async function createRoutingGroup(
+  body: API.RoutingGroup,
+  options?: RequestOptions,
+) {
+  return request<API.RoutingGroup>("/api/ai/admin/gateway/groups", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    data: body,
+    ...(options || {}),
+  });
+}
+
 /** 核验同合同的成员并记录独立采购凭据 POST /api/ai/admin/gateway/members/review */
 export async function reviewGatewayMember(
   body: API.ReviewGatewayMember,

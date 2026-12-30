@@ -79,6 +79,18 @@ describe('Standalone AI Gateway single-responsibility runtime', () => {
             })
           ).status,
         ).toBe(403);
+        const setLimit = (rpm: number, token = backend) =>
+          request(0, token, 'v2/execution-limit', {rpm});
+        expect((await setLimit(1, agent)).status).toBe(403);
+        expect((await setLimit(0)).status).toBe(400);
+        expect((await setLimit(3)).status).toBe(400);
+        expect((await setLimit(1)).status).toBe(200);
+        const execute = (n: number) => request(n, backend, 'text', {});
+        expect((await execute(0)).status).not.toBe(429);
+        expect((await execute(1)).status).toBe(429);
+        expect(
+          await (await request(0, backend, 'v2/diagnostics', {})).json(),
+        ).toMatchObject({protection: {executionLimit: 1, callerLimit: 2}});
         const first = await request(0, backend);
         expect(first.status).toBe(200);
         expect(first.headers.get('x-gateway-ingress-id')).toBeTruthy();
@@ -86,6 +98,8 @@ describe('Standalone AI Gateway single-responsibility runtime', () => {
         const limited = await request(0, backend);
         expect(limited.status).toBe(429);
         expect(Number(limited.headers.get('retry-after'))).toBeGreaterThan(0);
+        expect((await setLimit(2)).status).toBe(200);
+        expect((await execute(1)).status).toBe(429);
         const service = servers[0]!;
         const check = (path: string) =>
           fetch(`http://${service.httpAddress}/${path}`);

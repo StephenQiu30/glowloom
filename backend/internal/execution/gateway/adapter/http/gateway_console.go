@@ -14,8 +14,9 @@ import (
 	contract "github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
 )
 
-// GatewayConsole accesses only technical evidence and read-only preview.
+// GatewayConsole accesses technical evidence, execution limits and route preview.
 type GatewayConsole interface {
+	SetExecutionLimit(context.Context, contract.GatewayExecutionLimit) error
 	PreviewGateway(context.Context, pg.AgentDispatchPlan, uuid.UUID) (contract.GatewayDecision, error)
 	InspectGateway(context.Context, string) (contract.GatewayInspection, error)
 }
@@ -42,6 +43,9 @@ func (h *Handler) registerGatewayConsole(session, scoped *gin.RouterGroup) {
 	apps.PUT("/protection", h.saveGatewayProtection)
 
 	g := session.Group(prefix, private)
+	g.GET("/groups", h.routingGroups)
+	g.POST("/groups", h.createRoutingGroup)
+	g.PUT("/groups", h.updateRoutingGroup)
 	g.GET("/services", h.gatewayServices)
 	g.GET("/services/:id", h.gatewayDirectory)
 	g.POST("/members/review", h.reviewGatewayMember)
@@ -49,6 +53,7 @@ func (h *Handler) registerGatewayConsole(session, scoped *gin.RouterGroup) {
 	g.PUT("/policies", h.saveGatewayPolicy)
 	g.GET("/traffic", h.gatewayTraffic)
 	g.GET("/diagnostics", h.gatewayDiagnostics)
+	g.PUT("/execution-limit", h.setExecutionLimit)
 }
 
 func consoleResult(c *gin.Context, result any, err error) {
@@ -260,4 +265,71 @@ func (h *Handler) gatewayDiagnostics(c *gin.Context) {
 		return
 	}
 	c.JSON(200, out)
+}
+
+// @Summary 设置每个执行分组的每分钟请求上限
+// @ID setGatewayExecutionLimit
+// @Tags ai-gateway
+// @Accept json
+// @Produce json
+// @Param body body contract.GatewayExecutionLimit true "每分钟请求数"
+// @Success 200 {object} contract.GatewayExecutionLimit
+// @Router /api/ai/admin/gateway/execution-limit [put]
+func (h *Handler) setExecutionLimit(c *gin.Context) {
+	ctx := c.Request.Context()
+	if err := h.store(identityhttp.Principal(c)).GatewayConsoleAccess(ctx); err != nil {
+		problem(c, err)
+		return
+	}
+	var cmd contract.GatewayExecutionLimit
+	if bindOnboarding(c, 4096, &cmd) != nil || cmd.RPM < 1 || cmd.RPM > 1000000 {
+		problem(c, domain.ErrInvalid)
+		return
+	}
+	if h.console == nil {
+		problem(c, domain.ErrUnavailable)
+		return
+	}
+	consoleResult(c, cmd, h.console.SetExecutionLimit(ctx, cmd))
+}
+
+// @Summary 查询对话路由组
+// @ID listRoutingGroups
+// @Tags ai-gateway
+// @Produce json
+// @Success 200 {array} pg.RoutingGroup
+// @Router /api/ai/admin/gateway/groups [get]
+func (h *Handler) routingGroups(c *gin.Context) {
+	out, err := h.store(identityhttp.Principal(c)).RoutingGroups(c.Request.Context())
+	consoleResult(c, out, err)
+}
+
+// @Summary 创建路由组
+// @ID createRoutingGroup
+// @Tags ai-gateway
+// @Accept json
+// @Produce json
+// @Param body body pg.RoutingGroup true "路由组"
+// @Success 200 {object} pg.RoutingGroup
+// @Router /api/ai/admin/gateway/groups [post]
+func (h *Handler) createRoutingGroup(c *gin.Context) { h.writeGroup(c, true) }
+
+// @Summary 修改路由组
+// @ID updateRoutingGroup
+// @Tags ai-gateway
+// @Accept json
+// @Produce json
+// @Param body body pg.RoutingGroup true "路由组"
+// @Success 200 {object} pg.RoutingGroup
+// @Router /api/ai/admin/gateway/groups [put]
+func (h *Handler) updateRoutingGroup(c *gin.Context) { h.writeGroup(c, false) }
+
+func (h *Handler) writeGroup(c *gin.Context, create bool) {
+	var cmd pg.RoutingGroup
+	if bindOnboarding(c, 16384, &cmd) != nil {
+		problem(c, domain.ErrInvalid)
+		return
+	}
+	out, err := h.store(identityhttp.Principal(c)).SaveRoutingGroup(c.Request.Context(), cmd, create)
+	consoleResult(c, out, err)
 }

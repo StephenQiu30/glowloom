@@ -44,3 +44,21 @@ func (r *Runtime) InspectGateway(ctx context.Context, id string) (contract.Gatew
 	}
 	return r.AgentGateway.InspectGateway(ctx, id)
 }
+
+// SetExecutionLimit keeps the deployment ceiling under executor control.
+func (r *Runtime) SetExecutionLimit(ctx context.Context, cmd contract.GatewayExecutionLimit) error {
+	if r == nil || r.AgentGateway == nil {
+		return domain.ErrUnavailable
+	}
+	state, err := r.AgentGateway.InspectGateway(ctx, "")
+	if err != nil || state.Protection.CallerLimit < 1 {
+		return domain.ErrUnavailable
+	}
+	if cmd.RPM < 1 || cmd.RPM > state.Protection.CallerLimit {
+		return domain.ErrInvalid
+	}
+	if err := r.AgentGateway.SetExecutionLimit(ctx, cmd); err != nil {
+		return domain.ErrUnavailable
+	}
+	return nil
+}

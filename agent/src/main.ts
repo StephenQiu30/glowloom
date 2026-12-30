@@ -104,7 +104,7 @@ export async function startGatewayHttpServer(options: {
         ...(admission && options.admission
           ? {
               admission: admission.authorize,
-              callerLimit: options.admission.maxPerMinute,
+              callerLimit: admission.limits,
             }
           : {}),
       },

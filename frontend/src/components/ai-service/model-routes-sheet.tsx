@@ -264,10 +264,10 @@ export function ModelRoutesSheet({
       });
       setAddingRoute(false);
       setNewPriority((p) => p + 1);
-      toast.success("已添加号池线路");
+      toast.success("已添加供应商线路");
       await onSaved();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "添加号池线路失败");
+      toast.error(err instanceof Error ? err.message : "添加供应商线路失败");
     } finally {
       setCreatingRoute(false);
     }
@@ -279,7 +279,7 @@ export function ModelRoutesSheet({
     try {
       await deleteGatewayModelRoute(model.id, routeID);
       setRoutes((prev) => prev.filter((item) => item.id !== routeID));
-      toast.success("已移除号池线路");
+      toast.success("已移除供应商线路");
       await onSaved();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "移除线路失败");
@@ -363,7 +363,7 @@ export function ModelRoutesSheet({
             <Tabs value={tab} onValueChange={setTab} className="w-full">
               <TabsList className="grid w-full grid-cols-2">
                 <TabsTrigger value="routes">
-                  路由与号池 ({routes.length})
+                  供应商线路 ({routes.length})
                 </TabsTrigger>
                 <TabsTrigger value="pricing">模型定价</TabsTrigger>
               </TabsList>
@@ -386,16 +386,14 @@ export function ModelRoutesSheet({
                     }}
                   >
                     <PlusIcon data-icon="inline-start" />
-                    添加号池线路
+                    添加供应商线路
                   </Button>
                 </div>
 
                 {addingRoute && (
                   <Card size="sm" className="border-dashed">
                     <CardHeader>
-                      <CardTitle className="text-sm">
-                        绑定渠道 / 备用号池
-                      </CardTitle>
+                      <CardTitle className="text-sm">绑定供应商</CardTitle>
                       {onAddChannel && (
                         <CardAction>
                           <Button
@@ -424,7 +422,7 @@ export function ModelRoutesSheet({
                                 htmlFor="add-route-channel"
                                 className="text-xs"
                               >
-                                选择供应商号池
+                                选择供应商
                               </FieldLabel>
                               <Select
                                 value={newChannelID || channels[0]?.id || ""}
@@ -536,7 +534,7 @@ export function ModelRoutesSheet({
 
                 {routes.length === 0 ? (
                   <div className="rounded-lg border p-6 text-center text-sm text-muted-foreground">
-                    暂无绑定渠道线路，请点击上方「添加号池线路」绑定供应商。
+                    暂无绑定渠道线路，请点击上方「添加供应商线路」绑定供应商。
                   </div>
                 ) : (
                   routes.map((rt, idx) => {
@@ -580,7 +578,7 @@ export function ModelRoutesSheet({
                                     type="button"
                                     variant="ghost"
                                     size="icon"
-                                    aria-label={`管理密钥号池 ${rt.channelName}`}
+                                    aria-label={`管理密钥 ${rt.channelName}`}
                                     onClick={() =>
                                       onManageChannelCredentials(ch)
                                     }
@@ -588,9 +586,7 @@ export function ModelRoutesSheet({
                                     <KeyRoundIcon />
                                   </Button>
                                 </TooltipTrigger>
-                                <TooltipContent>
-                                  管理该渠道密钥号池
-                                </TooltipContent>
+                                <TooltipContent>管理该渠道密钥</TooltipContent>
                               </Tooltip>
                             )}
                             <Tooltip>

@@ -2,6 +2,7 @@ package http
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -92,6 +93,26 @@ func (h *Handler) native(protocol string, quoteOnly bool) gin.HandlerFunc {
 			return
 		}
 		store := h.store(grant.Actor).WithGrant(grant.ID)
+		if grant.GroupCode != "" && grant.GroupCode != envelope.Model || grant.ModelID != uuid.Nil && strings.HasPrefix(envelope.Model, "group/") {
+			problem(c, domain.ErrForbidden)
+			return
+		}
+		alias := ""
+		if protocol == "chat" && strings.HasPrefix(envelope.Model, "group/") {
+			alias = envelope.Model
+			envelope.Model, err = store.ResolveGroup(c.Request.Context(), grant, c.GetHeader("Idempotency-Key"), alias)
+			if err != nil {
+				problem(c, err)
+				return
+			}
+			var fields map[string]json.RawMessage
+			if json.Unmarshal(raw, &fields) != nil {
+				problem(c, domain.ErrInvalid)
+				return
+			}
+			fields["model"], _ = json.Marshal(envelope.Model)
+			raw, _ = json.Marshal(fields)
+		}
 		model, err := store.CallModel(c.Request.Context(), grant.Scope, grant.ID, c.GetHeader("Idempotency-Key"), "sdk", envelope.Model, protocol)
 		if err != nil {
 			problem(c, err)
@@ -106,6 +127,7 @@ func (h *Handler) native(protocol string, quoteOnly bool) gin.HandlerFunc {
 			problem(c, err)
 			return
 		}
+		call.BindRoutingGroup(alias)
 		call.ID = uuid.NewSHA1(grant.ID, []byte("sdk/"+call.Key))
 		if quoteOnly {
 			if model.Release == nil {
@@ -192,6 +214,18 @@ func (h *Handler) native(protocol string, quoteOnly bool) gin.HandlerFunc {
 // @Router /api/ai/models [get]
 func (h *Handler) models(c *gin.Context) {
 	grant := c.MustGet("ai_grant").(pg.Integration)
+	if grant.GroupCode != "" {
+		rows := []gin.H{}
+		_, err := h.store(grant.Actor).WithGrant(grant.ID).ResolveGroup(c.Request.Context(), grant, "", grant.GroupCode)
+		if err == nil {
+			rows = append(rows, gin.H{"id": grant.GroupCode, "object": "model", "owned_by": "glowloom", "protocol": "chat"})
+		} else if !errors.Is(err, domain.ErrUnavailable) {
+			problem(c, err)
+			return
+		}
+		c.JSON(200, gin.H{"object": "list", "data": rows})
+		return
+	}
 	models, err := h.store(grant.Actor).WithGrant(grant.ID).GrantModels(c.Request.Context(), grant.Scope)
 	if err != nil {
 		problem(c, err)

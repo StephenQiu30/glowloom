@@ -303,3 +303,54 @@ func TestGatewayPoolDrainingPrimary(t *testing.T) {
 	require.NoError(t, f.db.Raw("SELECT count(*) FROM ai.hold WHERE request_id=?", input.DispatchID).Row().Scan(&holds))
 	require.Zero(t, holds)
 }
+
+func TestRoutingGroupConsumers(t *testing.T) {
+	ctx := t.Context()
+	a, b := newRelease(t), newRelease(t)
+	g := pg.RoutingGroup{Code: "group/" + uuid.NewString(), Name: "多模型", Enabled: true, Strategy: "priority", Members: []pg.RoutingTarget{{ModelID: a.cmd.ModelID, Weight: 1}, {ModelID: b.cmd.ModelID, Priority: 1, Weight: 1}}}
+	_, err := a.store.SaveRoutingGroup(ctx, g, true)
+	require.NoError(t, err)
+	issued, err := a.store.RegisterConsumer(ctx, pg.RegisterConsumer{Name: "group", OperationKey: uuid.New(), GroupCode: g.Code, Budget: 50, Seconds: 600})
+	require.NoError(t, err)
+	grant, err := pg.ResolveConsumer(ctx, a.db, issued.Token, a.auth)
+	require.NoError(t, err)
+	require.Equal(t, g.Code, grant.GroupCode)
+	listed, err := a.store.GatewayConsumers(ctx, b.cmd.ModelID)
+	require.NoError(t, err)
+	require.Len(t, listed, 1)
+	require.Equal(t, "active", listed[0].State)
+	require.Equal(t, g.Code, listed[0].ModelCode)
+	selectModel := func() string {
+		m, err := a.store.WithApprovedSDK().ResolveGroup(ctx, grant, uuid.NewString(), g.Code)
+		require.NoError(t, err)
+		return m
+	}
+	require.Equal(t, a.name, selectModel())
+	g.Members[0].Priority = 2
+	_, err = a.store.SaveRoutingGroup(ctx, g, false)
+	require.NoError(t, err)
+	require.Equal(t, b.name, selectModel())
+	g.Strategy = "weighted"
+	g.Members[0].Priority = 1
+	g.Members[0].Weight = 4
+	_, err = a.store.SaveRoutingGroup(ctx, g, false)
+	require.NoError(t, err)
+	first := 0
+	for range 200 {
+		if selectModel() == a.name {
+			first++
+		}
+	}
+	t.Logf("weighted 4:1, selections A=%d B=%d", first, 200-first)
+	require.Greater(t, first, 120)
+	require.Less(t, first, 199)
+	g.Members = append(g.Members, g.Members[0])
+	_, err = a.store.SaveRoutingGroup(ctx, g, false)
+	require.ErrorIs(t, err, domain.ErrInvalid)
+	g.Pattern = "unknown-" + uuid.NewString()
+	g.Members = nil
+	_, err = a.store.SaveRoutingGroup(ctx, g, false)
+	require.NoError(t, err)
+	_, err = a.store.ResolveGroup(ctx, grant, uuid.NewString(), g.Code)
+	require.ErrorIs(t, err, domain.ErrUnavailable)
+}

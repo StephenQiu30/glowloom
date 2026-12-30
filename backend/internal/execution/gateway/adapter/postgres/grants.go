@@ -19,6 +19,7 @@ import (
 
 // Integration identifies a session-backed, scoped SDK grant with a total budget.
 type Integration struct {
+	GroupCode                   string
 	ApplicationID               uuid.UUID
 	RPMLimit                    int `gorm:"column:rpm_limit"`
 	TrafficClass                string

@@ -71,7 +71,7 @@ func TestGatewayConsoleAdmin(t *testing.T) {
 		method := http.MethodGet
 		if in != nil {
 			method = http.MethodPost
-			if path == "policies" {
+			if path == "policies" || path == "execution-limit" {
 				method = http.MethodPut
 			}
 			raw, err := json.Marshal(in)
@@ -92,6 +92,11 @@ func TestGatewayConsoleAdmin(t *testing.T) {
 		}
 		return w.Body.String()
 	}
+	send("execution-limit", contract.GatewayExecutionLimit{}, 400, nil)
+	send("execution-limit", contract.GatewayExecutionLimit{RPM: 1000001}, 400, nil)
+	var ack contract.GatewayExecutionLimit
+	send("execution-limit", contract.GatewayExecutionLimit{RPM: 120}, 200, &ack)
+	require.Equal(t, 120, ack.RPM)
 	var services []pg.GatewayService
 	require.Contains(t, send("services", nil, 200, &services), f.name)
 	var directory pg.GatewayDirectory
@@ -182,10 +187,39 @@ func TestGatewayConsoleAdmin(t *testing.T) {
 	for _, endpoint := range []string{"services", path, "traffic", "diagnostics"} {
 		send(endpoint, nil, 403, nil)
 	}
+	send("execution-limit", contract.GatewayExecutionLimit{RPM: 60}, 403, nil)
 	send("policies/preview", cmd, 403, nil)
 	send("policies", cmd, 403, nil)
 	send("members/review", review, 403, nil)
 	require.Equal(t, 2, checks)
 	require.Equal(t, 2, inspector.previews)
 	require.Equal(t, 1, inspector.inspections)
+}
+
+func (o *observedConsole) SetExecutionLimit(_ context.Context, cmd contract.GatewayExecutionLimit) error {
+	return nil
+}
+
+func TestGatewayConsoleCountsSwitchedRequestOnce(t *testing.T) {
+	_, store, model, actor := fixture(t)
+	ctx := t.Context()
+	c := call(t, model, actor)
+	first, err := store.Admit(ctx, c)
+	require.NoError(t, err)
+	next, err := store.Backup(ctx, first)
+	require.NoError(t, err)
+	usage := domain.Usage{Input: 100, Output: 20}
+	cost, err := next.Route.Purchase.Cost(usage)
+	require.NoError(t, err)
+	require.NoError(t, store.SaveReceipt(ctx, c.ID, next.Attempt, domain.Receipt{Body: json.RawMessage(`{}`), Usage: usage, PurchaseMicros: cost}))
+	_, err = store.Settle(ctx, c.ID)
+	require.NoError(t, err)
+	page, err := store.GatewayTraffic(ctx, pg.GatewayTrafficFilter{Window: "5m", RequestID: c.ID})
+	require.NoError(t, err)
+	require.NotNil(t, page.Summary)
+	require.EqualValues(t, 1, page.Summary.Requests)
+	require.EqualValues(t, 1, page.Summary.Rerouted)
+	require.EqualValues(t, 1, page.Summary.Switched)
+	require.EqualValues(t, 1, page.Summary.Recovered)
+	require.Nil(t, page.Summary.P95MS)
 }

@@ -102,6 +102,7 @@ type GatewayDispatchObservation struct {
 
 // GatewayInspection is a bounded technical snapshot reported by one instance.
 type GatewayInspection struct {
+	AdmittedMinute   *int64                       `json:"admittedMinute,omitempty"`
 	JournalAvailable bool                         `json:"journalAvailable"`
 	Readiness        *GatewayReadiness            `json:"readiness,omitempty"`
 	Protection       GatewayProtection            `json:"protection"`
@@ -136,9 +137,15 @@ type GatewayProtection struct {
 	LimiterVersion string `json:"limiterVersion"`
 	BreakerVersion string `json:"breakerVersion"`
 	ProbeVersion   string `json:"probeVersion"`
+	ExecutionLimit int    `json:"executionLimit,omitempty"`
 	CallerLimit    int    `json:"callerLimit"`
 	MinimumSamples int    `json:"minimumSamples"`
 	ErrorPercent   int    `json:"errorPercent"`
 	WindowMS       int    `json:"windowMs"`
 	ResetMS        int    `json:"resetMs"`
+}
+
+// GatewayExecutionLimit applies per authenticated execution group.
+type GatewayExecutionLimit struct {
+	RPM int `json:"rpm" binding:"required,min=1,max=1000000"`
 }
