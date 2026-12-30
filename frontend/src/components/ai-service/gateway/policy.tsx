@@ -2,7 +2,12 @@
 
 import { useId, useRef, useState } from "react";
 import useSWR from "swr";
-import { ArrowUpRight, RefreshCw } from "lucide-react";
+import {
+  Collapsible,
+  CollapsibleTrigger,
+  CollapsibleContent,
+} from "@/components/ui/collapsible";
+import { ChevronDown, ArrowUpRight, RefreshCw } from "lucide-react";
 import {
   getGatewayDirectory,
   previewGatewayPolicy,
@@ -25,20 +30,12 @@ import { Button } from "@/components/ui/button";
 import { IconAction } from "@/components/ui/icon-action";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Spinner } from "@/components/ui/spinner";
-import {
-  Decision,
-  Retry,
-  short,
-  stamp,
-  strategy,
-  count,
-  errorMessage,
-} from "./presentation";
+import { Decision, Retry, stamp, count, errorMessage } from "./presentation";
 import {
   type RouteSettings,
   currentSettings,
   validatePolicy,
-  memberName,
+  lineLabel,
   commandFor,
 } from "./route-settings";
 import { ReviewMember } from "./review-member";
@@ -99,7 +96,7 @@ function Editor({
   const lock = useRef(false);
   const invalid = validatePolicy(settings, reviewed);
   const names = new Map(
-    reviewed.map((m) => [m.member_id ?? "", memberName(m)]),
+    reviewed.map((m) => [m.member_id ?? "", lineLabel(m, reviewed, s.code)]),
   );
   const initial = currentSettings(directory);
   const removed = initial.members.filter(
@@ -152,14 +149,14 @@ function Editor({
       setPending(undefined);
     }
   }
+  const multiple = settings.members.length > 1;
   const blocked = Boolean(pending);
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between gap-3 text-sm">
-        <span>
-          {s.configured ? strategy(initial.strategy) : "默认单路"} ·{" "}
-          {count(s.active_grants)} 份未过期授权
-        </span>
+        <h3 className="font-medium">
+          可选线路{reviewed.length > 1 && " · 已选 " + settings.members.length}
+        </h3>{" "}
         <div className="flex">
           <IconAction
             label="管理渠道与凭据"
@@ -187,53 +184,7 @@ function Editor({
         }}
         className="space-y-4"
       >
-        <FieldGroup>
-          <Field>
-            <FieldLabel htmlFor={id + "strategy"}>选择规则</FieldLabel>
-            <NativeSelect
-              id={id + "strategy"}
-              value={settings.strategy}
-              onChange={(e) => editSettings({ strategy: e.target.value })}
-              disabled={blocked}
-            >
-              <NativeSelectOption value="capacity">
-                可用资源优先
-              </NativeSelectOption>
-              <NativeSelectOption value="priority">
-                优先级与权重
-              </NativeSelectOption>
-            </NativeSelect>
-            <FieldDescription>
-              先选数值最小的可用优先级。
-              {settings.strategy === "capacity"
-                ? "同级按共享额度组的可承接量与权重分配，组内按权重选择。"
-                : "同级可用额度组按权重分配，组内再按权重选择。"}
-            </FieldDescription>
-          </Field>
-          <Field>
-            <FieldLabel htmlFor={id + "attempts"}>每单尝试上限</FieldLabel>
-            <NativeSelect
-              id={id + "attempts"}
-              value={settings.maxAttempts}
-              onChange={(e) =>
-                editSettings({ maxAttempts: Number(e.target.value) })
-              }
-              disabled={blocked}
-            >
-              <NativeSelectOption value={1}>1 次，不改道</NativeSelectOption>
-              <NativeSelectOption value={2}>
-                最多 2 次，允许安全改道
-              </NativeSelectOption>
-            </NativeSelect>
-            <FieldDescription>
-              只有确认未发送或对方明确拒绝且未计费，才允许改道。已输出内容或结果不明时需核对原单。
-            </FieldDescription>
-          </Field>
-        </FieldGroup>
         <section className="space-y-2">
-          <h3 className="font-medium">
-            已核验成员 · 选中 {settings.members.length} / 32
-          </h3>
           <ul className="divide-y">
             {reviewed.map((m) => {
               const key = m.member_id ?? "";
@@ -272,64 +223,86 @@ function Editor({
                       htmlFor={field}
                       className="min-w-0 wrap-anywhere"
                     >
-                      {memberName(m)} · {short(key)}
+                      {names.get(key)}
                     </FieldLabel>
                   </Field>
-                  <p className="text-xs text-muted-foreground">
-                    并发 {count(m.max_concurrency)} · 每分钟{" "}
-                    {count(m.rpm_limit)} ·{" "}
-                    {m.eligible
-                      ? "有效至 " + stamp(m.expires_at, true)
-                      : "核验已失效"}
-                  </p>
-                  {choice ? (
-                    <div className="grid grid-cols-2 gap-3">
-                      <Field>
-                        <FieldLabel htmlFor={field + "priority"}>
-                          优先级
-                        </FieldLabel>
-                        <Input
-                          id={field + "priority"}
-                          type="number"
-                          min={0}
-                          max={10000}
-                          required
-                          value={choice.priority ?? ""}
-                          onChange={(e) =>
-                            update(key, {
-                              priority:
-                                e.target.value === ""
-                                  ? undefined
-                                  : e.target.valueAsNumber,
-                            })
-                          }
-                          disabled={blocked}
-                        />
-                      </Field>
-                      <Field>
-                        <FieldLabel htmlFor={field + "preference"}>
-                          权重
-                        </FieldLabel>
-                        <Input
-                          id={field + "preference"}
-                          type="number"
-                          min={1}
-                          max={1000}
-                          required
-                          value={choice.preference ?? ""}
-                          onChange={(e) =>
-                            update(key, {
-                              preference:
-                                e.target.value === ""
-                                  ? undefined
-                                  : e.target.valueAsNumber,
-                            })
-                          }
-                          disabled={blocked}
-                        />
-                      </Field>
-                    </div>
+                  {!m.eligible ? (
+                    <p className="text-sm text-destructive">已失效</p>
                   ) : null}
+                  <Collapsible
+                    className="text-sm"
+                    key={choice && multiple ? "multi" : "single"}
+                    defaultOpen={Boolean(choice && multiple)}
+                  >
+                    <CollapsibleTrigger
+                      type="button"
+                      className="group flex items-center gap-1 text-muted-foreground hover:text-foreground"
+                    >
+                      {choice && multiple ? "分配设置" : "线路详情"}
+                      <ChevronDown className="size-4 group-data-[state=open]:rotate-180" />
+                    </CollapsibleTrigger>
+                    <CollapsibleContent className="mt-2 space-y-2">
+                      <p className="text-xs text-muted-foreground">
+                        {[
+                          m.max_concurrency != null &&
+                            "并发 " + count(m.max_concurrency),
+                          m.rpm_limit != null &&
+                            "每分钟 " + count(m.rpm_limit) + " 次",
+                          m.expires_at && "有效至 " + stamp(m.expires_at, true),
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </p>
+                      {choice ? (
+                        <div className="grid grid-cols-2 gap-3">
+                          <Field>
+                            <FieldLabel htmlFor={field + "priority"}>
+                              优先级
+                            </FieldLabel>
+                            <Input
+                              id={field + "priority"}
+                              type="number"
+                              min={0}
+                              max={10000}
+                              required
+                              value={choice.priority ?? ""}
+                              onChange={(e) =>
+                                update(key, {
+                                  priority:
+                                    e.target.value === ""
+                                      ? undefined
+                                      : e.target.valueAsNumber,
+                                })
+                              }
+                              disabled={blocked}
+                            />
+                          </Field>
+                          <Field>
+                            <FieldLabel htmlFor={field + "preference"}>
+                              权重
+                            </FieldLabel>
+                            <Input
+                              id={field + "preference"}
+                              type="number"
+                              min={1}
+                              max={1000}
+                              required
+                              value={choice.preference ?? ""}
+                              onChange={(e) =>
+                                update(key, {
+                                  preference:
+                                    e.target.value === ""
+                                      ? undefined
+                                      : e.target.valueAsNumber,
+                                })
+                              }
+                              disabled={blocked}
+                            />
+                          </Field>
+                        </div>
+                      ) : null}
+                    </CollapsibleContent>
+                  </Collapsible>
                 </li>
               );
             })}
@@ -346,7 +319,7 @@ function Editor({
                       })
                     }
                   >
-                    移除失效成员 {short(m.member_id)}
+                    移除失效线路
                   </Button>
                 </li>
               ))}
@@ -357,6 +330,53 @@ function Editor({
             </p>
           ) : null}
         </section>
+        {(multiple || settings.maxAttempts > 1) && (
+          <FieldGroup>
+            <Field>
+              <FieldLabel htmlFor={id + "strategy"}>分配方式</FieldLabel>
+              <NativeSelect
+                id={id + "strategy"}
+                value={settings.strategy}
+                onChange={(e) => editSettings({ strategy: e.target.value })}
+                disabled={blocked}
+              >
+                <NativeSelectOption value="capacity">
+                  可用资源优先
+                </NativeSelectOption>
+                <NativeSelectOption value="priority">
+                  优先级与权重
+                </NativeSelectOption>
+              </NativeSelect>
+              <FieldDescription>
+                优先级数字越小越先用。同级
+                {settings.strategy === "capacity"
+                  ? "按可用容量和权重分配。"
+                  : "按权重分配。"}
+              </FieldDescription>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor={id + "attempts"}>故障切换</FieldLabel>
+              <NativeSelect
+                id={id + "attempts"}
+                value={settings.maxAttempts}
+                onChange={(e) =>
+                  editSettings({ maxAttempts: Number(e.target.value) })
+                }
+                disabled={blocked}
+              >
+                <NativeSelectOption value={1}>关闭</NativeSelectOption>
+                <NativeSelectOption value={2}>
+                  失败时换一条线路再试一次
+                </NativeSelectOption>
+              </NativeSelect>
+              {settings.maxAttempts > 1 && (
+                <FieldDescription>
+                  仅在请求未发出，或对方明确拒绝且未计费时切换。
+                </FieldDescription>
+              )}
+            </Field>
+          </FieldGroup>
+        )}
         <div className="flex flex-wrap justify-end gap-2">
           <Button
             type="button"
@@ -381,8 +401,7 @@ function Editor({
             </p>
             {removed.map((m) => (
               <p key={m.member_id} className="text-sm wrap-anywhere">
-                停止新分配 ·{" "}
-                {names.get(m.member_id ?? "") ?? short(m.member_id)}
+                停止新分配 · {names.get(m.member_id ?? "") ?? "失效线路"}
               </p>
             ))}
             <Decision data={preview} names={names} />

@@ -9,8 +9,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/components/feedback/notification";
-import { memberName, optionKey } from "./route-settings";
-import { errorMessage, short } from "./presentation";
+import { lineLabel, optionKey } from "./route-settings";
+import { errorMessage } from "./presentation";
 
 export function ReviewMember({
   directory,
@@ -53,7 +53,7 @@ export function ReviewMember({
       setValue("");
       setReason("");
       operation.current = "";
-      toast.success("已核验成员。勾选并保存路由后才会分配请求。");
+      toast.success("核验通过，请勾选线路并保存。");
       await refresh();
     } catch (error) {
       setProblem(errorMessage(error, "核验未确认，请刷新目录后再试。"));
@@ -65,9 +65,9 @@ export function ReviewMember({
   if (!s || !options.length) return null;
   return (
     <section className="space-y-3 border-t pt-4">
-      <h3 className="font-medium">核验备用成员</h3>
+      <h3 className="font-medium">添加备用线路</h3>
       <Field>
-        <FieldLabel htmlFor={id + "option"}>同合同线路与凭据</FieldLabel>
+        <FieldLabel htmlFor={id + "option"}>供应商与密钥</FieldLabel>
         <NativeSelect
           value={value}
           id={id + "option"}
@@ -79,10 +79,10 @@ export function ReviewMember({
             setValue(e.target.value);
           }}
         >
-          <NativeSelectOption value="">选择可核验成员</NativeSelectOption>
+          <NativeSelectOption value="">选择线路</NativeSelectOption>
           {options.map((o) => (
             <NativeSelectOption value={optionKey(o)} key={optionKey(o)}>
-              {memberName(o)} · {short(o.credential_id)}
+              {lineLabel(o, options, s.code)}
             </NativeSelectOption>
           ))}
         </NativeSelect>
@@ -110,7 +110,7 @@ export function ReviewMember({
             onClick={() => void review()}
             disabled={pending || disabled || !reason.trim()}
           >
-            {pending ? "正在核验" : "核验成员"}
+            {pending ? "正在核验" : "核验线路"}
           </Button>
         </>
       ) : null}

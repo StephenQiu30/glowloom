@@ -162,10 +162,12 @@ export function Identifier({ value, name }: { value?: string; name: string }) {
   );
 }
 export function ModelName({
+  displayName,
   code,
   caption,
 }: {
   code?: string;
+  displayName?: string;
   caption?: ReactNode;
 }) {
   return (
@@ -173,7 +175,7 @@ export function ModelName({
       <ProviderLogo iconOnly adapterKey={modelBrand(code)} />
       <div className="min-w-0">
         <div className="truncate font-medium" title={code}>
-          {code ?? "未记录型号"}
+          {displayName || code || "未记录型号"}
         </div>
         {caption ? (
           <div className="truncate text-xs text-muted-foreground">

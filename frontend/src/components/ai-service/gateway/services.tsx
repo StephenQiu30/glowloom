@@ -16,12 +16,12 @@ import { Badge } from "@/components/ui/badge";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { IconAction } from "@/components/ui/icon-action";
 import {
-  Sheet,
-  SheetHeader,
-  SheetTitle,
-  SheetContent,
-  SheetDescription,
-} from "@/components/ui/sheet";
+  Dialog,
+  DialogHeader,
+  DialogTitle,
+  DialogContent,
+  DialogDescription,
+} from "@/components/ui/dialog";
 import { GatewayConsumers } from "./consumers";
 import { reason } from "./request-trail";
 import { GatewayPolicyEditor } from "./policy";
@@ -367,15 +367,13 @@ export function GatewayServices({
                   <div className="max-w-64">
                     <ModelName
                       code={s.code}
+                      displayName={s.name}
                       caption={
                         compact
                           ? [states[configuration(s)], recentOutcome(s)]
                               .filter(Boolean)
                               .join(" · ")
-                          : [
-                              modelNames[s.capability ?? ""] ?? s.capability,
-                              s.name === s.code ? null : s.name,
-                            ]
+                          : [modelNames[s.capability ?? ""] ?? s.capability]
                               .filter(Boolean)
                               .join(" · ")
                       }
@@ -461,7 +459,7 @@ export function GatewayServices({
         </>
       )}
       {(selected || diagnosis) && focused ? (
-        <Sheet
+        <Dialog
           open
           onOpenChange={(v) => {
             if (!v) {
@@ -470,14 +468,14 @@ export function GatewayServices({
             }
           }}
         >
-          <SheetContent className="overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-xl">
-            <SheetHeader>
-              <SheetTitle>{diagnosis ? "服务诊断" : "路由组策略"}</SheetTitle>
-              <SheetDescription className="wrap-anywhere">
-                {focused.code} · {short(focused.model_id)}
-              </SheetDescription>
-            </SheetHeader>
-            <div className="min-w-0 px-4 pb-6">
+          <DialogContent className="grid-rows-[auto_minmax(0,1fr)] overflow-hidden p-0 sm:max-w-2xl">
+            <DialogHeader className="px-5 pt-5 pr-12">
+              <DialogTitle>{diagnosis ? "服务诊断" : "线路设置"}</DialogTitle>
+              <DialogDescription className="wrap-anywhere">
+                {focused.name || focused.code}
+              </DialogDescription>
+            </DialogHeader>
+            <div className="min-h-0 min-w-0 overflow-y-auto overscroll-contain px-5 pb-5">
               {diagnosis ? (
                 <ServiceDetails
                   service={focused}
@@ -492,8 +490,8 @@ export function GatewayServices({
                 />
               )}
             </div>
-          </SheetContent>
-        </Sheet>
+          </DialogContent>
+        </Dialog>
       ) : null}
     </div>
   );

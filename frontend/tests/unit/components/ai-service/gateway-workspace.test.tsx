@@ -292,7 +292,7 @@ describe("独立 AI 网关控制台", () => {
     }));
     expect(validatePolicy(settings, items)).toBe("");
     settings.members.push({ ...settings.members[0], member_id: secondary });
-    expect(validatePolicy(settings, items)).toMatch(/凭据/);
+    expect(validatePolicy(settings, items)).toMatch(/密钥/);
   });
   it("combines unavailable runtime and catalog in one retry", async () => {
     stubRequests(() => {
@@ -312,7 +312,7 @@ describe("独立 AI 网关控制台", () => {
     renderWithSWR(
       <GatewayWorkspace actorID="admin" view="services" query={query} />,
     );
-    expect(await screen.findByText("text-pro")).toBeTruthy();
+    expect(await screen.findByText("工作区对话")).toBeTruthy();
     expect(await screen.findByText(/无法读取网关实时状态/)).toBeTruthy();
     expect(screen.queryByText("就绪")).toBeNull();
     expect(calls.every((c) => c.method === "GET")).toBe(true);
@@ -733,6 +733,13 @@ describe("独立 AI 网关控制台", () => {
       <GatewayWorkspace actorID="admin" view="services" query={query} />,
     );
     fireEvent.click(await screen.findByLabelText("配置 text-pro 的路由策略"));
+    const details = await screen.findByText("线路详情");
+    const dialog = details.closest("[role=dialog]")!;
+    expect(dialog.getAttribute("data-slot")).toBe("dialog-content");
+    expect(dialog.textContent).not.toContain(release.slice(0, 8));
+    expect(dialog.textContent).not.toContain(requestID.slice(0, 8));
+    expect(screen.queryByLabelText("分配方式")).toBeNull();
+    fireEvent.click(details);
     const weight = await screen.findByLabelText("权重");
     fireEvent.click(screen.getByText("试算分配"));
     expect(await screen.findByText(/分配试算/)).toBeTruthy();

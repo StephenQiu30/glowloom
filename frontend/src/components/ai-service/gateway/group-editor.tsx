@@ -11,12 +11,12 @@ import {
   NativeSelectOption,
 } from "@/components/ui/native-select";
 import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { ModelName } from "./presentation";
 
 export const strategies = {
@@ -92,21 +92,21 @@ export function GroupEditor({
     }
   }
   return (
-    <Sheet
+    <Dialog
       open
       onOpenChange={(v) => {
         if (!v && !busy) close();
       }}
     >
-      <SheetContent className="overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-xl">
-        <SheetHeader>
-          <SheetTitle>{editing ? "编辑路由组" : "新建路由组"}</SheetTitle>
-          <SheetDescription>
+      <DialogContent className="grid-rows-[auto_minmax(0,1fr)] overflow-hidden p-0 sm:max-w-2xl">
+        <DialogHeader className="px-5 pt-5 pr-12">
+          <DialogTitle>{editing ? "编辑路由组" : "新建路由组"}</DialogTitle>
+          <DialogDescription>
             SDK 使用组标识调用，按选中模型计费。仅匹配调用方已获授权的模型。
-          </SheetDescription>
-        </SheetHeader>
+          </DialogDescription>
+        </DialogHeader>
         <form
-          className="space-y-5 px-4 pb-6"
+          className="min-h-0 min-w-0 space-y-5 overflow-y-auto overscroll-contain px-5 pb-5"
           onSubmit={(e) => {
             e.preventDefault();
             void save();
@@ -278,7 +278,7 @@ export function GroupEditor({
             保存路由组
           </Button>
         </form>
-      </SheetContent>
-    </Sheet>
+      </DialogContent>
+    </Dialog>
   );
 }
