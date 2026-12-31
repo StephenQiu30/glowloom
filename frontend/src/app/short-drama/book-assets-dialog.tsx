@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import useSWR, { useSWRConfig } from "swr";
+import { billingSections } from "@/components/billing/billing-sections";
+import { useRefreshCreditWallet } from "@/components/billing/use-credit-wallet";
 import { planningModelAvailable } from "@/components/conversations/conversation-state";
 import { useRefreshDefinitions } from "@/components/projects/use-refresh-definitions";
 import {
@@ -47,6 +49,29 @@ type Props = {
   digest?: string;
   onScript: () => void;
 };
+
+function fundsDenied(row: { failureCode?: string }) {
+  return row.failureCode === "insufficient_funds";
+}
+
+function FundsNotice() {
+  return (
+    <div className="flex min-w-0 items-center gap-2">
+      <Typeset role="alert" className="text-destructive">
+        {assetFailure("insufficient_funds")}
+      </Typeset>
+      <Button asChild variant="link" size="sm">
+        <a
+          href={billingSections.overview.href}
+          target="_blank"
+          rel="noreferrer"
+        >
+          查看积分
+        </a>
+      </Button>
+    </div>
+  );
+}
 
 function SessionLink({
   pid,
@@ -123,13 +148,15 @@ export function BookReviewList({
             <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
               <Typeset as="span" variant="label" className="tabular-nums">
                 第 {row.no} 集
-                {!row.error
-                  ? " · " + row.review.length + " 张待核对"
-                  : row.cards
-                    ? " · 已写卡，关联待核对"
-                    : row.retryRun
-                      ? " · 任务失败"
-                      : " · 未完成"}
+                {fundsDenied(row)
+                  ? " · 积分不足"
+                  : !row.error
+                    ? " · " + row.review.length + " 张待核对"
+                    : row.cards
+                      ? " · 已写卡，关联待核对"
+                      : row.retryRun
+                        ? " · 任务失败"
+                        : " · 未完成"}
               </Typeset>
               <SessionLink pid={pid} row={row} />
             </div>
@@ -139,7 +166,7 @@ export function BookReviewList({
                 {row.supplemental ? `（原文补充 ${row.supplemental} 条）` : ""}
               </Typeset>
             )}
-            {row.error && (
+            {row.error && !fundsDenied(row) && (
               <Typeset className="text-destructive">{row.error}</Typeset>
             )}
             <ReviewTitles no={row.no} titles={row.review} />
@@ -187,6 +214,7 @@ export function TaskHistory({
           <ChevronRight aria-hidden data-icon="inline-end" />
         </Button>
       </CollapsibleTrigger>
+      {tasks.some(fundsDenied) && <FundsNotice />}
       <CollapsibleContent className="grid max-h-[32dvh] gap-2 overflow-y-auto overscroll-contain">
         <Typeset variant="caption">
           {written.length} 集已写卡，共{" "}
@@ -207,7 +235,7 @@ export function TaskHistory({
             <li key={t.no} className="grid min-w-0 gap-1">
               <div className="flex flex-wrap items-center justify-between gap-1">
                 <Typeset as="span" className="wrap-anywhere">
-                  第 {t.no} 集 · {t.status}
+                  第 {t.no} 集 · {fundsDenied(t) ? "积分不足" : t.status}
                   {t.cards
                     ? " · " +
                       t.cards +
@@ -282,11 +310,7 @@ export function BookProgress({
         aria-label="已关联分集"
         aria-valuetext={progress}
       />
-      {rows.some((row) => row.failureCode === "insufficient_funds") && (
-        <Typeset role="alert" className="text-destructive">
-          {assetFailure("insufficient_funds")}
-        </Typeset>
-      )}
+      {rows.some(fundsDenied) && <FundsNotice />}
       <CollapsibleContent className="grid max-h-[36dvh] min-w-0 gap-3 overflow-y-auto overscroll-contain pt-2">
         <Typeset variant="caption" className="tabular-nums">
           {prior > 0 && `继续前已有 ${prior} 集包含引用。`}
@@ -333,6 +357,7 @@ export function BookAssetsDialog({
   const dialogFocus = useAnalysisDialogFocus();
   const { mutate } = useSWRConfig();
   const refresh = useRefreshDefinitions(owner, pid);
+  const refreshWallet = useRefreshCreditWallet();
   const models = useSWR(
     open && version && episodes.length && digest
       ? [owner, pid, "book-planners"]
@@ -435,6 +460,7 @@ export function BookAssetsDialog({
       task.current = null;
       setBusy(false);
       refresh();
+      refreshWallet();
       void mutate(
         (key) =>
           Array.isArray(key) &&
@@ -484,7 +510,7 @@ export function BookAssetsDialog({
               </Typeset>
             ) : (
               <>
-                {(running || rows.length > 0) && (
+                {!history && (running || rows.length > 0) && (
                   <BookProgress
                     pid={pid}
                     rows={rows}
@@ -548,7 +574,11 @@ export function BookAssetsDialog({
                   解析期间请保持页面打开
                 </Typeset>
               )}
-              <Button variant="outline" onClick={() => task.current?.abort()}>
+              <Button
+                key="stop"
+                variant="outline"
+                onClick={() => task.current?.abort()}
+              >
                 {checking ? "停止核对" : "暂停派发"}
               </Button>
             </>
@@ -570,7 +600,11 @@ export function BookAssetsDialog({
                   核对已有任务
                 </Button>
               )}
-              <Button disabled={!ready} onClick={() => void start()}>
+              <Button
+                key="submit"
+                disabled={!ready}
+                onClick={() => void start()}
+              >
                 {allowedRetries.size
                   ? "重试失败并继续入库"
                   : rows.length || history?.length

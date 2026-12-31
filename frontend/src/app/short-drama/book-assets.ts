@@ -785,13 +785,15 @@ function episodeInput(
   ];
   return draft;
 }
-function episodeFailure(snap: API.RunSnapshot, row?: EpisodeResult) {
+function episodeFailure(snap: API.RunSnapshot) {
   const failure = snap.events.findLast(
     (e) => e.event_type === "run.failed",
   )?.payload;
   const code: unknown = snap.state.failure?.code ?? failure?.code;
-  if (row && typeof code === "string") row.failureCode = code;
-  return assetFailure(code, failure?.reason ?? snap.state.failure?.reason);
+  return {
+    code: typeof code === "string" ? code : undefined,
+    message: assetFailure(code, failure?.reason ?? snap.state.failure?.reason),
+  };
 }
 
 export function bookAssetManifest(part: Part, model: string, digest: string) {
@@ -840,7 +842,7 @@ async function runEpisode(
           part,
           body,
           names,
-          snapshot && episodeFailure(snapshot),
+          snapshot && episodeFailure(snapshot).message,
         ),
         manifest: bookAssetManifest(part, model, digest),
       },
@@ -865,8 +867,11 @@ async function runEpisode(
     if (state.status === "completed")
       return receiptNodes(snap, session.canvas_id, part);
     if (retryableBookRun(state)) out.retryRun = rid;
-    if (terminalStatuses.has(state.status))
-      throw new Error(episodeFailure(snap, out));
+    if (terminalStatuses.has(state.status)) {
+      const failure = episodeFailure(snap);
+      if (failure.code) out.failureCode = failure.code;
+      throw new Error(failure.message);
+    }
     if (
       i >= 300 ||
       state.pending_proposal ||
@@ -1155,6 +1160,7 @@ export type BookTask = {
   review?: string[];
   status: string;
   retryRun?: string;
+  failureCode?: string;
 };
 
 // A fresh inspection supersedes stale failures. A receipt timeout or an
@@ -1256,7 +1262,9 @@ export async function inspectBookTasks(
                 : "待入库";
           } else if (state.status === "failed") {
             if (nextRequest) row.retryRun = snapshot.root_run_id;
-            row.status = episodeFailure(snapshot);
+            const failure = episodeFailure(snapshot);
+            if (failure.code) row.failureCode = failure.code;
+            row.status = failure.message;
           } else if (terminalStatuses.has(state.status)) row.status = "已停止";
           else
             row.status = state.status.startsWith("waiting")

@@ -218,3 +218,62 @@ it("无需展开详情即可获知余额不足和未完成分集的处理方式"
   expect(screen.getByRole("alert").textContent).toContain("积分不足");
   expect(screen.getByRole("alert").textContent).toContain("未完成");
 });
+
+it("余额不足时分集仅列简短状态，积分总览另开页且保留每集会话", () => {
+  const row = {
+    sid: "s",
+    canvas: "c",
+    cards: 0,
+    linked: 0,
+    review: [],
+    created: 0,
+    error: "可用积分不足，请先核对付款账户的余额，再重试未完成的分集。",
+    failureCode: "insufficient_funds",
+    retryRun: "run",
+  };
+  render(
+    <BookProgress
+      pid="p"
+      rows={[
+        { ...row, no: 1 },
+        { ...row, no: 11 },
+      ]}
+      prior={0}
+      total={60}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: /2 集未完成/ }));
+  expect(screen.getAllByText(/未完成的分集/)).toHaveLength(1);
+  expect(screen.getByText("第 1 集 · 积分不足")).toBeTruthy();
+  expect(screen.getByText("第 11 集 · 积分不足")).toBeTruthy();
+  expect(
+    screen.getAllByRole("link", { name: /查看第 .* 集会话/ }),
+  ).toHaveLength(2);
+  const billing = screen.getByRole("link", { name: "查看积分" });
+  expect(billing.getAttribute("href")).toBe("/billing");
+  expect(billing.getAttribute("target")).toBe("_blank");
+  expect(billing.getAttribute("rel")).toContain("noreferrer");
+});
+
+it("重新核对后展示一次余额提示，后来成功的任务不保留旧警告", () => {
+  const task = {
+    no: 1,
+    sid: "s",
+    canvas: "c",
+    cards: 0,
+    status: "可用积分不足，请核对余额后重试。",
+    failureCode: "insufficient_funds",
+  };
+  const { rerender } = render(<TaskHistory pid="p" tasks={[task]} />);
+  expect(screen.getByRole("alert").textContent).toContain("积分不足");
+  fireEvent.click(screen.getByRole("button", { name: /任务明细/ }));
+  expect(screen.getByText("第 1 集 · 积分不足")).toBeTruthy();
+  rerender(
+    <TaskHistory
+      pid="p"
+      tasks={[{ ...task, failureCode: undefined, cards: 4, status: "已写卡" }]}
+    />,
+  );
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.queryByRole("link", { name: "查看积分" })).toBeNull();
+});
