@@ -395,7 +395,7 @@ export function RunInputComposer({
             </ToggleGroupItem>
           </ToggleGroup>
           <ComposerActions className="ml-auto">
-            <ContextRing run={run} models={c.models} />
+            <ContextRing run={run} />
             {(!!text || sending) && (
               <ComposerSend
                 streaming={false}

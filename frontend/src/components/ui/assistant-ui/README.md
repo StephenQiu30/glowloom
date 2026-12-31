@@ -13,7 +13,7 @@
 | Sources                                                   | 取用折叠列表。只接收当前回复已校验的 HTTPS 来源，不加载站外图标。                                                                                                                  |
 | Markdown text                                             | MarkdownTextPrimitive 与剧本预览共用 [shadcn Typeset](https://ui.shadcn.com/docs/typeset) 排版和安全链接规则。表格使用 shadcn Table，交互分镜和表单通过 data-not-typeset 隔离。    |
 | Model selector                                            | 取用 Standalone 的受控选择、搜索、列表和选项，复用项目的 Radix Popover、Command 和悬停逻辑。对话和直接生成使用弹出列表，媒体偏好内嵌同一列表。模型可用性、版本和参数由调用方提供。 |
-| Context display                                           | 取用圆环和用量条。工作台提供输入预算占比、实测或预估标记和历史范围，继续用可点击的 Popover 支持触屏和键盘。                                                                        |
+| Context display                                           | 取用 Ring 和 formatTokenCount。圆环复用 shadcn Popover，悬停、点击或键盘打开同一提示。按本轮输入预算显示整数百分比与简写用量，保留估算和未知状态。                                 |
 | Message queue                                             | 取用排队列表和撤回操作，复用 Collapsible。只展示已有排队事件，不重复展示运行中的消息。撤回确认后再移除。                                                                           |
 | Elicitation form、Option list                             | 2026-12-27 引入可编辑表单和受控选项列表。模型生成字段，GenerativeUIRender 渲染已校验的组件，条件分支与选项上限由对话模块管理。确认仅放入草稿，不自动发送或批准生图。               |
 | Artifact card                                             | 2026-12-27 引入作品卡。使用画布返回的标题与类型，定位和续写受实时版本、权限与可用动作限制。                                                                                        |
@@ -39,6 +39,7 @@
 | [elements-quote-reply](https://r.assistant-ui.com/elements-quote-reply.json)           | `59696e670f871659e9ff05204c1995cfa3fbb9baa78555ef10794a0fd71631c6` |
 | [elements-model-selector](https://r.assistant-ui.com/elements-model-selector.json)     | `608b4b12b831fef8941d480f53fe085e3c652bb92b75346909fca365c626b52c` |
 | [elements-model-selection](https://r.assistant-ui.com/elements-model-selection.json)   | `5a45118e41734427187fa5826c9fe6babbeb9359b559c5b94c324ab1524e2c94` |
+| [elements-tokens](https://r.assistant-ui.com/elements-tokens.json)                     | `7a5467559663db23868639e8320a5c9411c4ed545b08637e2252322ba2366712` |
 | [elements-context-display](https://r.assistant-ui.com/elements-context-display.json)   | `fdf0db912cc18f173ff8427d10972b3dea20bc7afc39c0859f2da41901405189` |
 | [elements-message-queue](https://r.assistant-ui.com/elements-message-queue.json)       | `7102f9901e312687c0a220a3c41fe5ed08e9c0c9a631f862d1c60cca6fefdf97` |
 | [markdown-text](https://r.assistant-ui.com/markdown-text.json)                         | `48123fb32ebcc72c308eb3d66d50592f389745ddee95084839ee569fa308bd77` |

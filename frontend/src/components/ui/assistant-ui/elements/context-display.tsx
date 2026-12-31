@@ -1,13 +1,25 @@
 "use client";
 
-// assistant-ui Context Display visuals. The host supplies the verified input
-// fraction, which can differ from total tokens divided by a model window.
+// assistant-ui Elements · Context Display (Standalone, Ring).
+// The receipt already owns the input budget. Never accumulate across turns.
+import { CircleHelp } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import { useHoverDropdown } from "@/hooks/use-hover-dropdown";
+import { formatTokenCount } from "../utils/tokens";
+
 const RING_SIZE = 18;
 const RING_STROKE = 2.5;
 const RING_RADIUS = (RING_SIZE - RING_STROKE) / 2;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
-export function ContextDisplayRing({ ratio }: { ratio: number }) {
+function RingVisual({ ratio }: { ratio: number }) {
   return (
     <svg
       aria-hidden="true"
@@ -39,23 +51,94 @@ export function ContextDisplayRing({ ratio }: { ratio: number }) {
   );
 }
 
-export function ContextDisplayBar({
-  ratio,
-  "aria-valuenow": value,
-  ...props
-}: React.ComponentProps<"div"> & { ratio: number; "aria-valuenow": number }) {
+type Usage = {
+  used: number;
+  limit?: number;
+  ratio?: number;
+  percent?: string;
+  estimated: boolean;
+  recommend: boolean;
+};
+
+export function ContextDisplayRing({
+  label,
+  usage,
+  previous,
+}: {
+  label: string;
+  usage?: Usage;
+  previous?: Usage;
+}) {
+  const menu = useHoverDropdown(true);
+  const reading = usage ?? previous;
+  const title = usage
+    ? label +
+      (usage.estimated ? "预计输入 " : "输入 ") +
+      (usage.percent ?? formatTokenCount(usage.used) + " Token")
+    : label + "用量未知";
   return (
-    <div
-      data-slot="context-display-track"
-      className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted inset-ring inset-ring-border forced-colors:border"
-      role="meter"
-      aria-valuenow={value}
-      {...props}
-    >
-      <div
-        className="h-full rounded-full bg-foreground motion-safe:transition-[width]"
-        style={{ width: `${ratio * 100}%` }}
-      />
-    </div>
+    <Popover open={menu.open} onOpenChange={menu.onOpenChange}>
+      <PopoverTrigger asChild {...menu.popoverTriggerProps}>
+        <Button
+          type="button"
+          data-context-usage=""
+          variant="ghost"
+          size="icon"
+          touch
+          aria-label={title}
+          className="pointer-coarse:min-h-(--ui-control-size-touch) pointer-coarse:min-w-(--ui-control-size-touch)"
+        >
+          {usage?.ratio !== undefined ? (
+            <RingVisual ratio={usage.ratio} />
+          ) : (
+            <CircleHelp aria-hidden />
+          )}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent
+        {...menu.contentProps}
+        onInteractOutside={menu.keepTriggerInteractive}
+        side="top"
+        sideOffset={8}
+        collisionPadding={12}
+        aria-label="上下文用量"
+        data-slot="context-display-popover"
+        data-canvas-no-zoom=""
+        data-canvas-shortcuts-ignore=""
+        className="w-fit max-w-(--radix-popover-content-available-width) items-center gap-0.5 px-3 py-2 text-center tabular-nums"
+      >
+        <PopoverDescription>{usage ? "上下文窗口" : title}</PopoverDescription>
+        {reading && (
+          <>
+            <PopoverDescription>
+              {!usage && "上次成功回答"}
+              {reading.estimated && "预计"}
+              {reading.percent ? "已用 " + reading.percent : "输入预算未知"}
+            </PopoverDescription>
+            <PopoverTitle
+              role={reading.limit ? "meter" : undefined}
+              aria-label={reading.limit ? "上下文输入预算" : undefined}
+              aria-valuemax={reading.limit}
+              aria-valuenow={
+                reading.limit
+                  ? Math.min(reading.used, reading.limit)
+                  : undefined
+              }
+              aria-valuetext={reading.percent}
+            >
+              {formatTokenCount(reading.used)}
+              {reading.limit && " / " + formatTokenCount(reading.limit)} Token
+            </PopoverTitle>
+            {reading.limit && reading.used > reading.limit ? (
+              <PopoverDescription>已超出输入预算</PopoverDescription>
+            ) : (
+              reading.recommend && (
+                <PopoverDescription>建议整理上下文后继续。</PopoverDescription>
+              )
+            )}
+          </>
+        )}
+      </PopoverContent>
+    </Popover>
   );
 }

@@ -612,7 +612,6 @@ export function ConversationComposer({
   const usage = (
     <ContextRing
       run={latest}
-      models={c.models}
       previous={
         latest && latest.state.status !== "completed"
           ? c.runs?.findLast(

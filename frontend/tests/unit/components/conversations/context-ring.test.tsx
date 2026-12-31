@@ -44,10 +44,12 @@ const run = (
 });
 it.each([
   [0, 100, "0%"],
-  [1, 1038336, "不足 0.01%"],
-  [4211, 1038336, "0.41%"],
-  [3939, 1038336, "0.38%"],
-  [99999, 100000, "超过 99.99%"],
+  [1, 1038336, "不足 1%"],
+  [4211, 1038336, "不足 1%"],
+  [3939, 1038336, "不足 1%"],
+  [160000, 258000, "62%"],
+  [99999, 100000, "超过 99%"],
+  [100001, 100000, "超过 100%"],
   [100, 100, "100%"],
   [120, 100, "120%"],
 ] as const)("shows honest precision for %d of %d", (n, d, expected) => {
@@ -93,21 +95,26 @@ it("keeps the final receipt for one assembly and never carries it into the next"
     ])?.history,
   ).toBe(3);
 });
-it("uses the last answer's own published name after a model change and distinguishes missing receipts", () => {
-  const view = render(
+it("keeps the trigger icon-only and shows a compact window summary", () => {
+  const view = render(<ContextRing run={run([measured])} />);
+  const trigger = screen.getByRole("button", { name: /上次回答输入/ });
+  expect(trigger.textContent).toBe("");
+  fireEvent.click(trigger);
+  expect(screen.getByText("上下文窗口")).toBeTruthy();
+  expect(screen.getByText("已用 不足 1%")).toBeTruthy();
+  expect(screen.getByText("3.9k / 1M Token")).toBeTruthy();
+  expect(screen.getByRole("dialog").textContent).not.toMatch(
+    /模型|缓存|历史|输出|3,939/,
+  );
+  view.rerender(
     <ContextRing
-      run={run([measured])}
-      models={
-        [
-          { key: "test/new", display_name: "本次选用" },
-          { key: "test/reader", display_name: "上次使用的模型" },
-        ] as API.ModelResponse[]
-      }
+      run={run([
+        usage({ input_tokens: 160000, available_input_tokens: 258000 }),
+      ])}
     />,
   );
-  fireEvent.click(screen.getByRole("button", { name: /上次回答输入/ }));
-  expect(screen.getByText("上次使用的模型")).toBeTruthy();
-  expect(screen.queryByText("本次选用")).toBeNull();
+  expect(screen.getByText("已用 62%")).toBeTruthy();
+  expect(screen.getByText("160k / 258k Token")).toBeTruthy();
   view.rerender(
     <ContextRing
       run={{
@@ -121,27 +128,19 @@ it("uses the last answer's own published name after a model change and distingui
 });
 it("distinguishes the assembly, the previous answer and the budget without adding cached or output tokens", () => {
   const view = render(<ContextRing run={run([estimate], "running")} />);
-  fireEvent.click(screen.getByRole("button", { name: /预计输入.*0.41%/ }));
+  fireEvent.click(screen.getByRole("button", { name: /预计输入.*不足 1%/ }));
   expect(screen.getByRole("meter").getAttribute("aria-valuenow")).toBe("4211");
   view.rerender(<ContextRing run={run([estimate, measured])} />);
   expect(
-    screen.getByRole("button", { name: /上次回答输入.*0.38%/ }),
+    screen.getByRole("button", { name: /上次回答输入.*不足 1%/ }),
   ).toBeTruthy();
   const meter = screen.getByRole("meter");
   expect(meter.getAttribute("aria-valuenow")).toBe("3939");
   expect(meter.getAttribute("aria-valuemax")).toBe("1038336");
-  expect(meter.getAttribute("aria-valuetext")).toContain("3,939 / 1,038,336");
-  for (const label of [
-    /带入 1 轮问答/,
-    /已核对本集原文/,
-    /2 段摘要/,
-    /800 Token/,
-    /1,010 Token/,
-    /test\/reader/,
-  ])
-    expect(screen.getByText(label)).toBeTruthy();
+  expect(meter.getAttribute("aria-valuetext")).toBe("不足 1%");
+  expect(screen.getByText("3.9k / 1M Token")).toBeTruthy();
 });
-it("reports missing budgets, unrecorded coverage, thresholds and overflow honestly", () => {
+it("reports missing budgets, thresholds and overflow honestly", () => {
   const view = render(
     <ContextRing
       run={run([
@@ -154,7 +153,7 @@ it("reports missing budgets, unrecorded coverage, thresholds and overflow honest
   );
   expect(screen.queryByRole("meter")).toBeNull();
   expect(screen.getByText(/预算未知/)).toBeTruthy();
-  expect(screen.getByText(/历史范围未记录/)).toBeTruthy();
+  expect(screen.getByText("42 Token")).toBeTruthy();
   const withCount = (n: number) =>
     run([
       usage({
@@ -168,7 +167,7 @@ it("reports missing budgets, unrecorded coverage, thresholds and overflow honest
   view.rerender(<ContextRing run={withCount(78000)} />);
   expect(screen.getByText(/建议整理/)).toBeTruthy();
   view.rerender(<ContextRing run={withCount(100100)} />);
-  expect(screen.getByText(/超出.*100 Token/)).toBeTruthy();
+  expect(screen.getByText(/已超出输入预算/)).toBeTruthy();
   expect(screen.getByRole("meter").getAttribute("aria-valuenow")).toBe(
     "100000",
   );
@@ -178,7 +177,7 @@ it("separates unsuccessful turns and never substitutes another session's receipt
   const view = render(<ContextRing run={current} previous={run([measured])} />);
   fireEvent.click(screen.getByRole("button", { name: "本次用量未知" }));
   expect(screen.getByText(/上次成功回答/)).toBeTruthy();
-  expect(view.container.textContent).not.toContain("0.41%");
+  expect(view.container.textContent).not.toContain("不足 1%");
   view.rerender(
     <ContextRing
       run={current}

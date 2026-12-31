@@ -6,10 +6,10 @@ function count(value: unknown) {
 
 export function contextPercent(used: number, limit: number) {
   const percent = (used / limit) * 100;
-  if (used > 0 && percent < 0.01) return "不足 0.01%";
-  if (used < limit && percent >= 99.995) return "超过 99.99%";
-  if (used > limit && percent < 100.005) return "超过 100%";
-  return Number(percent.toFixed(2)) + "%";
+  if (used > 0 && percent < 1) return "不足 1%";
+  if (used < limit && percent >= 99.5) return "超过 99%";
+  if (used > limit && percent < 100.5) return "超过 100%";
+  return Math.round(percent) + "%";
 }
 
 function reading(data: Record<string, unknown>) {

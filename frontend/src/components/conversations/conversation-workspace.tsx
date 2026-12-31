@@ -1014,7 +1014,7 @@ export function ConversationWorkspace({
                   aria-label="本轮操作"
                   className="@container/composer flex flex-wrap items-center justify-end gap-3 py-2"
                 >
-                  <ContextRing run={currentRun} models={c.models} />
+                  <ContextRing run={currentRun} />
                   <Button
                     variant="outline"
                     className="max-md:min-h-11 pointer-coarse:min-h-11"

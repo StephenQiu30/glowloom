@@ -107,7 +107,7 @@ try {
   await send("给一款琥珀色香水设计五秒的日落海边广告，用两个镜头。");
   await button("思考").click();
   await label("思考中").waitFor();
-  const estimate = button("本次预计输入 0.41%");
+  const estimate = button("本次预计输入 不足 1%");
   await estimate.focus();
   await page.keyboard.press("Enter");
   const meter = page.getByRole("meter", { name: "上下文输入预算" });
@@ -207,12 +207,15 @@ try {
   await button("完成").click();
   await writing.waitFor({ state: "detached" });
   await page.getByText(/夕阳刚好落在瓶盖边缘/).waitFor();
-  const measured = button("上次回答输入 0.38%");
+  const measured = button("上次回答输入 不足 1%");
+  await measured.hover();
+  await meter.waitFor();
   await measured.click();
   assert.equal(await meter.getAttribute("aria-valuenow"), "3939");
   assert.equal(await meter.getAttribute("aria-valuemax"), "1038336");
-  await label("未带入历史问答").waitFor();
+  await label("3.9k / 1M Token").waitFor();
   await page.keyboard.press("Escape");
+  await expectFocus(measured);
   console.log(
     "Verified the streamed estimate, final input, desktop keyboard and narrow-screen details.",
   );
@@ -327,7 +330,7 @@ try {
   const retry = button("重新生成").last();
   await label("回复失败").last().waitFor();
   await button("本次用量未知").click();
-  await page.getByText(/上次成功回答输入 0.38%/).waitFor();
+  await page.getByText(/上次成功回答已用 不足 1%/).waitFor();
   await page.keyboard.press("Escape");
   await Promise.all([openStream(), retry.click()]);
   await button("思考").click();
