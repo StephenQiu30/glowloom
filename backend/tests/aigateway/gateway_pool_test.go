@@ -215,6 +215,53 @@ func TestGatewayPoolUnclaimed(t *testing.T) {
 	require.Zero(t, n)
 }
 
+func TestGatewayPoolGrantReleaseProof(t *testing.T) {
+	ctx := t.Context()
+	f := newTextRelease(t, true)
+	request := func() (pg.AgentDispatchSettleInput, pg.AgentDispatchPlan) {
+		input := pg.AgentDispatchPlanInput{Actor: f.actor.ID, Scope: f.actor.ScopeID, DispatchID: uuid.New(), IdempotencyKey: uuid.NewString(), InputHash: domain.Digest([]byte("grant-check")), ModelKey: f.name, ModelRelease: f.release, InputBytes: 128, ProtocolVersion: 2}
+		plan, err := f.store.ResolveAgentDispatchPlan(ctx, input)
+		require.NoError(t, err)
+		return pg.AgentDispatchSettleInput{Actor: f.actor.ID, Scope: f.actor.ScopeID, DispatchID: input.DispatchID, FreezeID: input.DispatchID, Status: "failed_pre_send", ErrorCode: "verify_grant_release", UsageSource: "missing"}, plan
+	}
+	probe, _ := request()
+	check := func(report pg.AgentDispatchSettleInput, status string) {
+		t.Helper()
+		out, err := f.store.SettleAgentDispatch(ctx, report)
+		require.NoError(t, err)
+		require.Equal(t, status, out.SettlementStatus)
+		if status == "released" {
+			require.Equal(t, report.FreezeID, out.ReceiptID)
+		}
+	}
+	check(probe, "pending")
+	var n int64
+	require.NoError(t, f.db.Table("ai.money_event").Where("request_id=? AND kind='release'", probe.FreezeID).Count(&n).Error)
+	require.Zero(t, n)
+	original := probe
+	original.ErrorCode = "no_healthy_channel"
+	check(original, "released")
+	for range 2 {
+		check(probe, "released")
+	}
+	bad := probe
+	bad.Run = uuid.New()
+	_, err := f.store.SettleAgentDispatch(ctx, bad)
+	require.ErrorIs(t, err, domain.ErrForbidden)
+	bad = probe
+	bad.TotalTokens = 1
+	_, err = f.store.SettleAgentDispatch(ctx, bad)
+	require.ErrorIs(t, err, domain.ErrInvalid)
+	require.NoError(t, f.db.Table("ai.money_event").Where("request_id=? AND kind='release'", probe.FreezeID).Count(&n).Error)
+	require.EqualValues(t, 1, n)
+	claimed, plan := request()
+	_, err = f.store.ApproveGatewayAttempt(ctx, pg.AttemptApproval{RequestID: claimed.FreezeID, Scope: claimed.Scope, SnapshotHash: plan.SnapshotHash, Number: 1, LeaseID: uuid.New(), MemberReleaseID: f.release})
+	require.NoError(t, err)
+	check(claimed, "pending")
+	require.NoError(t, f.db.Table("ai.money_event").Where("request_id=? AND kind='release'", claimed.FreezeID).Count(&n).Error)
+	require.Zero(t, n)
+}
+
 func TestGatewayPoolIndependentReview(t *testing.T) {
 	ctx := t.Context()
 	f := newTextRelease(t, true)

@@ -8,6 +8,7 @@ import {
 import {GatewayDispatchRepository} from '@/modules/gateway/gateway-dispatch.repository.js';
 import {
   GATEWAY_BUSINESS_BRIDGE_TOKEN,
+  VERIFY_GRANT_RELEASE,
   type GatewayBusinessBridge,
   type GatewayDispatchSettlementInput,
   type GatewayNormalizedUsage,
@@ -162,6 +163,7 @@ export class GatewaySettlementRecovery
   implements OnModuleInit, OnModuleDestroy
 {
   private timer?: NodeJS.Timeout;
+  private grantCursor: string | undefined;
   private running: Promise<void> | undefined;
   private readonly logger = new Logger(GatewaySettlementRecovery.name);
   constructor(
@@ -193,6 +195,36 @@ export class GatewaySettlementRecovery
       const report = replay(row, this.normalizer);
       if (report) await reportDispatch(this.bridge, this.repository, report);
       else this.logger.warn('Invalid persisted gateway receipt');
+    }
+    // A lost authorization response can leave no attempt to replay. Never
+    // assume a timeout proves non-delivery or authorize a replacement here.
+    const grants = await this.repository.unmatchedGrants(
+      before,
+      16,
+      this.grantCursor,
+    );
+    this.grantCursor = grants.length === 16 ? grants.at(-1)?.id : undefined;
+    for (const {
+      id,
+      freezeId,
+      projectId,
+      runId,
+      actorId,
+      orgId,
+      scopeId,
+    } of grants) {
+      if (!runId || !projectId || id !== freezeId) continue;
+      const identity = {actorId, orgId, scopeId, projectId, runId};
+      try {
+        const proof = await this.bridge.settleDispatch({
+          ...unroutedReport(identity, id, freezeId, this.normalizer),
+          errorCode: VERIFY_GRANT_RELEASE,
+        });
+        if (proof.settlementStatus === 'settled' && proof.receiptId === id)
+          await this.repository.confirmGrantRelease(before, id, identity);
+      } catch {
+        this.logger.warn('Gateway grant release could not be verified');
+      }
     }
   }
 }

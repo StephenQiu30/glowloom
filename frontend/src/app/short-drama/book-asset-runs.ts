@@ -1,4 +1,5 @@
 import {
+  createAgentSession,
   getAgentRun,
   getAgentSubmission,
   listAgentSessions,
@@ -74,9 +75,11 @@ export async function bookSessions(input: Identity, ids: string[]) {
   let cursor: string | undefined;
   do {
     signal.throwIfAborted();
-    const page = await listAgentSessions(
-      { pid, limit: 50, ...(cursor ? { cursor } : {}) },
-      { signal },
+    const page = await readBookReceipt(signal, () =>
+      listAgentSessions(
+        { pid, limit: 50, ...(cursor ? { cursor } : {}) },
+        { signal },
+      ),
     );
     for (const row of page.items) {
       const eid = row.request_id && keys.get(row.request_id);
@@ -99,6 +102,44 @@ export async function bookSessions(input: Identity, ids: string[]) {
   return sessions;
 }
 
+// Reuse only the current project's verified episode key, regardless of
+// the mutable title. Session creation is a write and is never auto-retried.
+export async function resolveBookSession(
+  input: Identity,
+  part: { eid: string; no: number },
+  canvas: string | undefined,
+  existing?: API.ProjectSession,
+) {
+  const { pid, signal } = input;
+  const key = await requestKey(bookScope(input, part.eid));
+  signal.throwIfAborted();
+  if (existing && existing.request_id !== key)
+    throw new RequestError("invalid_receipt");
+  const session =
+    existing ??
+    (await createAgentSession(
+      { pid },
+      {
+        request_id: key,
+        title: "全剧资产 · 第" + part.no + "集",
+        ...(canvas ? { canvas_id: canvas } : { create_private_canvas: true }),
+      },
+      { signal },
+    ));
+  if (
+    !isProjectID(session.id) ||
+    session.project_id !== pid ||
+    !isProjectID(session.canvas_id) ||
+    (canvas && session.canvas_id !== canvas)
+  )
+    throw new RequestError("invalid_receipt");
+  return {
+    id: session.id,
+    canvas_id: session.canvas_id,
+    execution_revision: session.execution_revision,
+  };
+}
+
 // Follow existing successors even on a fresh page. Only an absent receipt
 // after an acknowledged failure can offer a new retry key to the caller.
 export async function existingBookRun(
@@ -117,7 +158,9 @@ export async function existingBookRun(
     );
     let accepted: API.AcceptedRun;
     try {
-      accepted = await getAgentSubmission({ pid, sid, requestId }, { signal });
+      accepted = await readBookReceipt(signal, () =>
+        getAgentSubmission({ pid, sid, requestId }, { signal }),
+      );
     } catch (error) {
       if (error instanceof RequestError && error.status === 404)
         return { snapshot: previous, nextRequest: requestId };

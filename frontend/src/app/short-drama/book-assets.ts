@@ -1,18 +1,16 @@
 import {
-  bookScope,
+  resolveBookSession,
   bookSessions,
   readBookReceipt,
   retryableBookRun,
   existingBookRun,
-  requestKey,
 } from "./book-asset-runs";
 import {
   adoptAgentAssetDraft,
   createAgentRun,
-  createAgentSession,
   getAgentEpisodeProduction,
   getAgentRun,
-  previewAgentAssetDraft,
+  previewAgentAssetDraftBatch,
   setAgentEpisodeProduction,
 } from "@/api/agent";
 import { listScriptSources } from "@/api/script";
@@ -777,25 +775,11 @@ async function runEpisode(
   names: string[],
   out: EpisodeResult,
   retry: ReadonlySet<string>,
+  existing?: API.ProjectSession,
 ) {
   const { pid, signal, model, digest } = input;
-  const scope = bookScope(input, part.eid);
-  const session = await createAgentSession(
-    { pid },
-    {
-      request_id: await requestKey(scope),
-      title: "全剧资产 · 第" + part.no + "集",
-      ...(canvas ? { canvas_id: canvas } : { create_private_canvas: true }),
-    },
-    { signal },
-  );
+  const session = await resolveBookSession(input, part, canvas, existing);
   const sid = session.id;
-  check(
-    isProjectID(sid) &&
-      session.project_id === pid &&
-      isProjectID(session.canvas_id) &&
-      (!canvas || session.canvas_id === canvas),
-  );
   out.sid = sid;
   out.canvas = session.canvas_id;
   const { snapshot, nextRequest } = await existingBookRun(input, part.eid, sid);
@@ -892,6 +876,31 @@ export function sameQuotedProp(
   return first !== -1 && first === line.lastIndexOf(target);
 }
 
+export function checkedAssetPreviews(
+  nodes: Node[],
+  canvas: string,
+  rows: API.AssetDraft[],
+) {
+  check(
+    Array.isArray(rows) && nodes.length > 0 && nodes.length === rows.length,
+  );
+  return nodes.map(({ kind, title, node }, i) => {
+    const p = rows[i];
+    check(
+      p &&
+        p.canvas_id === canvas &&
+        p.node_id === node &&
+        p.kind === kind &&
+        p.name &&
+        assetNameKey(p.name) === assetNameKey(title) &&
+        p.description?.trim() &&
+        p.digest &&
+        /^[0-9a-f]{64}$/.test(p.digest),
+    );
+    return { kind, title, node, p: { ...p, name: p.name, digest: p.digest } };
+  });
+}
+
 async function archive(
   input: BookInput,
   part: Part,
@@ -915,22 +924,15 @@ async function archive(
   ]);
   check(!index.script_version_id || index.script_version_id === input.version);
   const refs: API.EpisodeReference[] = [];
-  // Previews are read-only. Serialize the writes below against each digest.
-  const previews = [];
-  for (let i = 0; i < nodes.length; i += batchWidth) {
-    signal.throwIfAborted();
-    previews.push(
-      ...(await Promise.all(
-        nodes.slice(i, i + batchWidth).map(async ({ kind, title, node }) => {
-          const params = { pid, sid: out.sid!, rid: out.rid!, node };
-          const p = await readBookReceipt(signal, () =>
-            previewAgentAssetDraft(params, { signal }),
-          );
-          return { kind, title, node, params, p };
-        }),
-      )),
-    );
-  }
+  // Resolve one delivery from its anchor. Even the last card must match
+  // the receipt before the first adoption is allowed.
+  check(out.canvas && out.sid && out.rid && nodes.length);
+  const params = { pid, sid: out.sid, rid: out.rid };
+  const anchor = nodes[0]!.node;
+  const rows = await readBookReceipt(signal, () =>
+    previewAgentAssetDraftBatch({ ...params, node: anchor }, { signal }),
+  );
+  const previews = checkedAssetPreviews(nodes, out.canvas, rows);
   const linkedProps: QuotedProp[] = [];
   // Check explicit owners before bare names regardless of model order.
   const priority = (node: Node) => {
@@ -940,18 +942,8 @@ async function archive(
     return /^(?:an?|the) /u.test(name) ? 2 : 1;
   };
   previews.sort((a, b) => priority(a) - priority(b));
-  for (const { kind, title, node, params, p } of previews) {
+  for (const { kind, title, node, p } of previews) {
     signal.throwIfAborted();
-    check(
-      p.canvas_id === out.canvas &&
-        p.node_id === node &&
-        p.kind === kind &&
-        p.name &&
-        assetNameKey(p.name) === assetNameKey(title) &&
-        p.description?.trim() &&
-        p.digest &&
-        /^[0-9a-f]{64}$/.test(p.digest),
-    );
     const evidence = evidenceForEpisode(p, body);
     if (
       !p.entry_id &&
@@ -1007,7 +999,7 @@ async function archive(
     }
     check(evidence && !p.adopted_digest && !p.version_id);
     const saved = await adoptAgentAssetDraft(
-      params,
+      { ...params, node },
       {
         digest: p.digest,
         script_evidence_digest: evidence,
@@ -1078,7 +1070,7 @@ export type BookTask = {
   sid: string;
   canvas: string;
   cards: number;
-  currentReferences: number;
+  currentReferences?: number;
   status: string;
   retryRun?: string;
 };
@@ -1121,7 +1113,6 @@ export async function inspectBookTasks(
           sid,
           canvas,
           cards: 0,
-          currentReferences: 0,
           status: "尚未派发",
         };
         try {
@@ -1227,6 +1218,10 @@ export async function analyzeBook(
   const book = text.join("");
   const names = scriptCast(book);
   const places = scriptPlaceAliases(book);
+  const sessions = await bookSessions(
+    input,
+    plan.map((part) => part.eid),
+  );
   const results = new Map(completed.map((r) => [r.no, r]));
   const canvases = new Map<number, string>([[0, input.canvas]]);
   const publish = () =>
@@ -1258,6 +1253,7 @@ export async function analyzeBook(
           names,
           out,
           retry,
+          sessions.get(part.eid),
         );
         out.cards = nodes.length;
         return { part, out, nodes, body };

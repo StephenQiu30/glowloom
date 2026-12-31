@@ -222,7 +222,7 @@ func openCreativeStudio(t *testing.T, team bool, model app.ModelCapability) epis
 	require.NoError(t, err)
 	router := gin.New()
 	api := router.Group("/api", func(c *gin.Context) { c.Set("principal", actor); c.Set("request_id", uuid.NewString()) })
-	agenthttp.NewPublicHandler(boundary.Store, boundary.Store, runtime).WithTurnarounds(boundary).WithProducts(boundary).WithEpisodeProduction(boundary).WithShotFields(boundary.ShotFieldDecision).WithAssetDrafts(boundary.AssetDraft).WithShotDrafts(boundary).WithSceneTimeline(boundary.SceneTimeline).WithCanvasAccess(boundary.CheckCanvas).WithRunEvidence(boundary.RunEvidenceCurrent).WithConversationInputs(fixtureInputs{scope: scope}).Register(api)
+	agenthttp.NewPublicHandler(boundary.Store, boundary.Store, runtime).WithTurnarounds(boundary).WithProducts(boundary).WithEpisodeProduction(boundary).WithShotFields(boundary.ShotFieldDecision).WithAssetDrafts(boundary).WithShotDrafts(boundary).WithSceneTimeline(boundary.SceneTimeline).WithCanvasAccess(boundary.CheckCanvas).WithRunEvidence(boundary.RunEvidenceCurrent).WithConversationInputs(fixtureInputs{scope: scope}).Register(api)
 	projecthttp.RegisterProducts(api, agentwire.Products(db))
 	agenthttp.RegisterSkillManagement(api, boundary.Store, runtime.ListBuiltinSkills)
 	scriptwire.BindCharacterReferences(biblewire.ProvideScriptCharacterReferences)

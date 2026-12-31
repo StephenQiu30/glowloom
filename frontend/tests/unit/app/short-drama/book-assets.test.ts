@@ -14,6 +14,7 @@ import {
   bookPlan,
   bookAssetManifest,
   checkedNodes,
+  checkedAssetPreviews,
   mergeReferences,
   reuseFromScript,
 } from "@/app/short-drama/book-assets";
@@ -785,4 +786,37 @@ it("临时中断最多补读一次，权限、冲突、取消和错误回执均�
   } finally {
     jest.useRealTimers();
   }
+});
+
+it("同批预览必须完整匹配回执，再允许逐卡确认", () => {
+  const nodes = [
+    { node: id(31), title: "Aurelia", kind: "character" as const },
+    { node: id(32), title: "Wristband", kind: "prop" as const },
+  ];
+  const rows = nodes.map(({ node, title, kind }) => ({
+    canvas_id: id(8),
+    node_id: node,
+    kind,
+    name: title,
+    digest: "a".repeat(64),
+    description: "有原文依据",
+  }));
+  const preview = (data: API.AssetDraft[]) =>
+    checkedAssetPreviews(nodes, id(8), data);
+  expect(preview(rows).map((v) => v.p)).toEqual(rows);
+  for (const bad of [
+    rows.slice(0, 1),
+    [...rows, rows[0]!],
+    rows.slice().reverse(),
+    [rows[0]!, rows[0]!],
+    ...[
+      { canvas_id: id(9) },
+      { node_id: id(33) },
+      { name: "Crown" },
+      { kind: "character" },
+      { digest: "bad" },
+      { description: " " },
+    ].map((change) => [rows[0]!, { ...rows[1]!, ...change }]),
+  ])
+    expect(() => preview(bad)).toThrow(RequestError);
 });

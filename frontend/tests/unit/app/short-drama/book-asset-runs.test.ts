@@ -2,13 +2,24 @@ import { expect, it, jest, beforeEach } from "@jest/globals";
 import { webcrypto } from "node:crypto";
 import { RequestError } from "@/lib/request";
 jest.doMock("@/api/agent", () => ({
+  createAgentSession: jest.fn(),
   getAgentRun: jest.fn(),
   getAgentSubmission: jest.fn(),
   listAgentSessions: jest.fn(),
 }));
-const { getAgentRun, getAgentSubmission, listAgentSessions } =
-  require("@/api/agent") as typeof import("@/api/agent");
-const { bookScope, existingBookRun, bookSessions, requestKey } =
+const {
+  createAgentSession,
+  getAgentRun,
+  getAgentSubmission,
+  listAgentSessions,
+} = require("@/api/agent") as typeof import("@/api/agent");
+const {
+  resolveBookSession,
+  bookScope,
+  existingBookRun,
+  bookSessions,
+  requestKey,
+} =
   require("@/app/short-drama/book-asset-runs") as typeof import("@/app/short-drama/book-asset-runs");
 const id = (n: number) =>
   "10000000-0000-4000-8000-" + String(n).padStart(12, "0");
@@ -103,7 +114,7 @@ it("仅已知失败且下一次受理不存在才允许显式重试，未知结�
   ).toBeUndefined();
   jest
     .mocked(getAgentSubmission)
-    .mockRejectedValueOnce(new RequestError("offline", 503));
+    .mockRejectedValue(new RequestError("offline", 503));
   await expect(existingBookRun(input, id(3), sid)).rejects.toMatchObject({
     status: 503,
   });
@@ -121,4 +132,52 @@ it("拒绝循环、跨会话与串单的回执", async () => {
   await expect(existingBookRun(input, id(3), sid)).rejects.toMatchObject({
     code: "invalid_receipt",
   });
+});
+
+it("同版续办直接读取原会话，错集、错画布和中途换项目不能发起写请求", async () => {
+  const part = { eid: id(3), no: 1 };
+  const current = {
+    id: sid,
+    project_id: input.pid,
+    canvas_id: id(7),
+    request_id: await requestKey(scope),
+    execution_revision: 4,
+  } as API.ProjectSession;
+  await expect(
+    resolveBookSession(input, part, id(7), current),
+  ).resolves.toEqual({ id: sid, canvas_id: id(7), execution_revision: 4 });
+  for (const other of [
+    { canvas_id: id(8) },
+    { project_id: id(8) },
+    { request_id: id(8) },
+  ]) {
+    await expect(
+      resolveBookSession(input, part, id(7), { ...current, ...other }),
+    ).rejects.toMatchObject({ code: "invalid_receipt" });
+  }
+  expect(createAgentSession).not.toHaveBeenCalled();
+  jest
+    .mocked(createAgentSession)
+    .mockRejectedValue(new RequestError("network_error", 0));
+  await expect(resolveBookSession(input, part, id(7))).rejects.toMatchObject({
+    code: "network_error",
+  });
+  expect(createAgentSession).toHaveBeenCalledTimes(1);
+});
+
+it("读取既有受理记录短暂超时只重读一次，沿用原请求键和运行", async () => {
+  jest
+    .mocked(getAgentSubmission)
+    .mockRejectedValueOnce(new RequestError("request_unconfirmed", 0))
+    .mockResolvedValueOnce(submission(13));
+  jest.mocked(getAgentRun).mockResolvedValueOnce(snapshot(13, "completed"));
+  const result = existingBookRun(input, id(3), sid);
+  const checked = expect(result).resolves.toMatchObject({
+    snapshot: { root_run_id: id(13) },
+  });
+  await checked;
+  const calls = jest.mocked(getAgentSubmission).mock.calls;
+  expect(calls).toHaveLength(2);
+  expect(calls[1]).toEqual(calls[0]);
+  expect(createAgentSession).not.toHaveBeenCalled();
 });

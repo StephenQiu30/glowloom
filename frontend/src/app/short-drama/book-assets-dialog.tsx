@@ -136,7 +136,13 @@ export function BookReviewList({
   );
 }
 
-function TaskHistory({ pid, tasks }: { pid: string; tasks: BookTask[] }) {
+export function TaskHistory({
+  pid,
+  tasks,
+}: {
+  pid: string;
+  tasks: BookTask[];
+}) {
   if (!tasks.length)
     return (
       <Typeset role="status" variant="muted">
@@ -144,6 +150,9 @@ function TaskHistory({ pid, tasks }: { pid: string; tasks: BookTask[] }) {
       </Typeset>
     );
   const written = tasks.filter((t) => t.cards > 0);
+  const unverified = written.filter(
+    (t) => t.currentReferences === undefined,
+  ).length;
   const retryable = tasks.filter((t) => t.retryRun).length;
   return (
     <Collapsible className="grid min-w-0 gap-2 rounded-lg bg-muted/50 p-3">
@@ -152,10 +161,12 @@ function TaskHistory({ pid, tasks }: { pid: string; tasks: BookTask[] }) {
         {retryable ? " · 失败 " + retryable + " 集" : ""}
       </Typeset>
       <Typeset variant="caption">
-        其中 {written.filter((t) => t.currentReferences > 0).length}{" "}
-        集已有引用，共 {written.reduce((n, t) => n + t.currentReferences, 0)}{" "}
-        次，包含手动添加的内容。已写卡{" "}
-        {written.reduce((n, t) => n + t.cards, 0)}{" "}
+        其中 {written.filter((t) => (t.currentReferences ?? 0) > 0).length}{" "}
+        集已有引用，共{" "}
+        {written.reduce((n, t) => n + (t.currentReferences ?? 0), 0)}{" "}
+        次，包含手动添加的内容。
+        {unverified ? "另有 " + unverified + " 集的引用未核实。" : ""}
+        已写卡 {written.reduce((n, t) => n + t.cards, 0)}{" "}
         张。此次只读取回执，未发起生成。
       </Typeset>
       <CollapsibleTrigger asChild>
@@ -176,8 +187,9 @@ function TaskHistory({ pid, tasks }: { pid: string; tasks: BookTask[] }) {
                   ? " · " +
                     t.cards +
                     " 张卡 · " +
-                    t.currentReferences +
-                    " 条引用"
+                    (t.currentReferences === undefined
+                      ? "引用未核实"
+                      : t.currentReferences + " 条引用")
                   : ""}
               </span>
               <SessionLink pid={pid} row={t} />
@@ -273,7 +285,7 @@ export function BookAssetsDialog({
     setWarning("");
     try {
       if (history)
-        setPrior(history.filter((t) => t.currentReferences > 0).length);
+        setPrior(history.filter((t) => (t.currentReferences ?? 0) > 0).length);
       setHistory(undefined);
       await analyzeBook(
         {

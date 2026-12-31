@@ -80,12 +80,31 @@ func TestAuthorAdoptsOnlyChosenSettings(t *testing.T) {
 		}
 		return p
 	}
+	batch := func(label string) []app.AssetDraft {
+		t.Helper()
+		var rows []app.AssetDraft
+		decode(t, requestJSON(t, s.public.Client(), "GET", endpoint(label)+"/batch", nil, nil, 200), &rows)
+		require.Len(t, rows, 4)
+		for i, name := range []string{"阿禾", "小米", "站台", "皮箱"} {
+			require.Equal(t, nodes[name], rows[i].NodeID)
+			require.Equal(t, name, rows[i].Name)
+			require.Equal(t, s.canvas, rows[i].CanvasID)
+		}
+		return rows
+	}
 	original := get("阿禾")
+	initial := batch("皮箱")
+	require.Equal(t, original, initial[0])
+	for _, candidate := range initial {
+		require.Nil(t, candidate.EntryID)
+	}
 	require.Nil(t, original.EntryID)
 	require.Equal(t, "location", get("站台").Kind)
 	requestJSON(t, s.public.Client(), "GET", url+"/asset-drafts/"+uuid.NewString(), nil, nil, 404)
 	i := strings.Index(url, "/sessions/") + len("/sessions/")
 	requestJSON(t, s.public.Client(), "GET", url[:i]+uuid.NewString()+endpoint("阿禾")[i+36:], nil, nil, 404)
+	requestJSON(t, s.public.Client(), "GET", url+"/asset-drafts/"+uuid.NewString()+"/batch", nil, nil, 404)
+	requestJSON(t, s.public.Client(), "GET", url[:i]+uuid.NewString()+endpoint("阿禾")[i+36:]+"/batch", nil, nil, 404)
 	card := episodeNode(t, s.state(t), nodes["阿禾"])
 	edit := func(n graph.Node, line string) {
 		t.Helper()
@@ -96,6 +115,7 @@ func TestAuthorAdoptsOnlyChosenSettings(t *testing.T) {
 	adopt("阿禾", app.AssetDraftDecision{Digest: original.Digest}, 409)
 	corrected := get("阿禾")
 	require.Equal(t, "作者补充的靛蓝风衣", corrected.Description)
+	require.Equal(t, corrected, batch("站台")[0])
 	d := app.AssetDraftDecision{Digest: corrected.Digest}
 	var results [2]app.AssetDraft
 	t.Run("simultaneous retries", func(t *testing.T) {
@@ -112,6 +132,9 @@ func TestAuthorAdoptsOnlyChosenSettings(t *testing.T) {
 	require.NotNil(t, role.VersionID)
 	require.Equal(t, role, adopt("阿禾", d, 200))
 	require.Equal(t, role, get("阿禾"))
+	after := batch("小米")
+	require.Equal(t, role, after[0])
+	require.Nil(t, after[1].EntryID)
 	require.Nil(t, get("小米").EntryID)
 	var characters bible.Page
 	s.request(t, "/bible/character", nil, &characters, 200)
@@ -119,6 +142,7 @@ func TestAuthorAdoptsOnlyChosenSettings(t *testing.T) {
 	require.Equal(t, role.VersionID, characters.Entries[0].Head.ConfirmedVersionID)
 	edit(episodeNode(t, s.state(t), nodes["阿禾"]), "采用后又修改了草稿")
 	later := get("阿禾")
+	require.Equal(t, later, batch("阿禾")[0])
 	require.NotEqual(t, later.Digest, later.AdoptedDigest)
 	require.Equal(t, role.VersionID, later.VersionID)
 	adopt("阿禾", app.AssetDraftDecision{Digest: later.Digest}, 409)

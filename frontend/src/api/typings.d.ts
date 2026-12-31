@@ -6908,6 +6908,17 @@ declare namespace API {
     url?: string;
   };
 
+  type previewAgentAssetDraftBatchParams = {
+    /** 项目UUID */
+    pid: string;
+    /** 会话UUID */
+    sid: string;
+    /** 交付运行UUID */
+    rid: string;
+    /** 同批设定中的一个节点UUID */
+    node: string;
+  };
+
   type previewAgentAssetDraftParams = {
     /** 项目UUID */
     pid: string;

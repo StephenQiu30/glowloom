@@ -1,6 +1,15 @@
 import { afterEach, expect, it } from "@jest/globals";
-import { cleanup, render, screen, within } from "@testing-library/react";
-import { BookReviewList } from "@/app/short-drama/book-assets-dialog";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
+import {
+  BookReviewList,
+  TaskHistory,
+} from "@/app/short-drama/book-assets-dialog";
 import type { EpisodeResult } from "@/app/short-drama/book-assets";
 
 afterEach(cleanup);
@@ -70,4 +79,25 @@ it("将已写卡的关联中断与需要用户确认的任务失败分开标示"
   );
   expect(screen.getByText("第 11 集 · 已写卡，关联待核对")).toBeTruthy();
   expect(screen.getByText("第 12 集 · 任务失败")).toBeTruthy();
+});
+
+it("引用核对超时不计作零条，已核实为零的集数仍展示零条", () => {
+  const row = { sid: "s", canvas: "b", cards: 12, status: "已写卡" };
+  render(
+    <TaskHistory
+      pid="pid"
+      tasks={[
+        { ...row, no: 20, currentReferences: 10 },
+        { ...row, no: 21, status: "暂时无法核实" },
+        { ...row, no: 22, status: "待入库", currentReferences: 0 },
+      ]}
+    />,
+  );
+  expect(
+    screen.getByText(/其中 1 集已有引用，共 10 次.*另有 1 集的引用未核实/),
+  ).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "查看任务明细" }));
+  expect(screen.getByText(/第 20 集 .*10 条引用/)).toBeTruthy();
+  expect(screen.getByText(/第 21 集 .*引用未核实/)).toBeTruthy();
+  expect(screen.getByText(/第 22 集 .* 0 条引用/)).toBeTruthy();
 });

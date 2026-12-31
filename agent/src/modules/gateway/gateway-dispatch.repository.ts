@@ -486,6 +486,72 @@ export class GatewayDispatchRepository {
     return claimed;
   }
 
+  private unmatchedGrant(before: Date) {
+    return {
+      protocol: {in: ['text', 'stream_text']},
+      status: 'dispatching',
+      settlementStatus: 'pending',
+      finalAttemptId: null,
+      pendingReport: null,
+      completedAt: null,
+      snapshotHash: {not: null},
+      updatedAt: {lt: before},
+      attempts: {none: {}},
+    } satisfies Prisma.GatewayDispatchWhereInput;
+  }
+
+  // Page past unresolved grants. The scan is not evidence of a release.
+  async unmatchedGrants(before: Date, limit: number, after?: string) {
+    return this.db.gatewayDispatch.findMany({
+      where: {
+        ...this.unmatchedGrant(before),
+        ...(after ? {id: {gt: after}} : {}),
+        freezeId: {not: null},
+        runId: {not: null},
+        projectId: {not: null},
+      },
+      select: {
+        id: true,
+        freezeId: true,
+        actorId: true,
+        scopeId: true,
+        orgId: true,
+        projectId: true,
+        runId: true,
+      },
+      orderBy: {id: 'asc'},
+      take: limit,
+    });
+  }
+
+  async confirmGrantRelease(
+    before: Date,
+    id: string,
+    identity: GatewayDispatchIdentity,
+  ) {
+    if (!identity.runId || !identity.projectId) return;
+    const now = new Date();
+    await this.db.gatewayDispatch.updateMany({
+      where: {
+        ...this.unmatchedGrant(before),
+        id,
+        freezeId: id,
+        actorId: identity.actorId,
+        scopeId: identity.scopeId,
+        orgId: identity.orgId,
+        projectId: identity.projectId,
+        runId: identity.runId,
+      },
+      data: {
+        status: 'failed',
+        settlementStatus: 'settled',
+        errorCode: 'unclaimed_grant_released',
+        completedAt: now,
+        updatedAt: now,
+      },
+    });
+  }
+
   async updateSettlementStatus(
     dispatchId: string,
     settlementStatus: GatewaySettlementStatus,

@@ -258,10 +258,11 @@ func (s *Store) ApproveGatewayAttempt(ctx context.Context, in AttemptApproval) (
 	return out, nil
 }
 
-// releaseUnclaimedGrant can close a v2 freeze only if no credential was
+// resolveUnclaimedGrant verifies a durable release without writing when asked
+// for VerifyGrantRelease. Otherwise it may close a v2 freeze if no credential was
 // approved. Authorization also locks the request, so the zero-attempt check
 // remains true until commit. A lost approval response is never a refund.
-func (s *Store) releaseUnclaimedGrant(ctx context.Context, id uuid.UUID, report *AgentDispatchSettleInput) (bool, error) {
+func (s *Store) resolveUnclaimedGrant(ctx context.Context, id uuid.UUID, report *AgentDispatchSettleInput) (bool, error) {
 	var row struct {
 		Actor, Scope, Org, Project, Run uuid.UUID
 		InputHash, Origin               string
@@ -269,8 +270,12 @@ func (s *Store) releaseUnclaimedGrant(ctx context.Context, id uuid.UUID, report 
 	q := s.db.WithContext(ctx).Table("ai.gateway_grant g").Select("r.actor_id actor,r.scope_id scope,qs.org_id org,r.project_id project,r.run_id run,r.input_hash,r.origin").
 		Joins("JOIN ai.request r ON r.id=g.request_id JOIN ai.quote_snapshot qs ON qs.request_id=r.id").
 		Where("r.id=? AND r.origin IN ?", id, []string{agentGatewayOrigin, "sdk"})
+	verifyOnly := report != nil && report.ErrorCode == VerifyGrantRelease
 	if report != nil {
 		q = q.Where("r.origin=?", agentGatewayOrigin)
+		if verifyOnly {
+			q = q.Where("r.state = ? AND NOT EXISTS(SELECT FROM ai.attempt a WHERE a.request_id=r.id)", "released")
+		}
 	} else {
 		q = q.Where("r.state='sending' AND r.deadline+interval '15 seconds'<=clock_timestamp() AND NOT EXISTS(SELECT FROM ai.attempt a WHERE a.request_id=r.id)")
 	}
@@ -280,6 +285,11 @@ func (s *Store) releaseUnclaimedGrant(ctx context.Context, id uuid.UUID, report 
 	}
 	if report != nil && (report.DispatchID != id || report.Actor != row.Actor || s.actor.ID != row.Actor || s.actor.OrgID != row.Org || report.Scope != row.Scope || report.Project != row.Project || report.Run != row.Run) {
 		return true, domain.ErrForbidden
+	}
+	// A read-only check ends before the account lock and any mutation. An
+	// unconfirmed grant stays pending even when the send window has elapsed.
+	if verifyOnly {
+		return true, nil
 	}
 	closed := false
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {

@@ -204,7 +204,7 @@ func (d *DispatchControlPlane) SettleDispatch(ctx context.Context, req *contract
 		return nil, fmt.Errorf("%w: dispatch and hold do not match", domain.ErrForbidden)
 	}
 	var attemptID, channelID uuid.UUID
-	if req.GetStatus() != "failed_pre_send" || req.GetErrorCode() != "no_healthy_channel" {
+	if req.GetStatus() != "failed_pre_send" || (req.GetErrorCode() != "no_healthy_channel" && req.GetErrorCode() != pg.VerifyGrantRelease) {
 		attemptID, err = uuid.Parse(req.GetAttemptID())
 		if err != nil || attemptID == uuid.Nil {
 			return nil, fmt.Errorf("%w: invalid attempt_id", domain.ErrInvalid)

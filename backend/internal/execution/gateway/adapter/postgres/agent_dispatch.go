@@ -19,6 +19,9 @@ import (
 
 const agentGatewayOrigin = "agent_gateway"
 
+// VerifyGrantRelease asks for a durable decision. It cannot release a hold.
+const VerifyGrantRelease = "verify_grant_release"
+
 // AgentDispatchPlanInput describes an Agent Runtime Gateway admission request.
 type AgentDispatchPlanInput struct {
 	ProtocolVersion         int
@@ -248,7 +251,7 @@ func (in AgentDispatchSettleInput) provesNoSend() bool {
 		}
 	}
 	switch in.ErrorCode {
-	case "no_healthy_channel":
+	case "no_healthy_channel", VerifyGrantRelease:
 		return in.ChannelID == uuid.Nil && in.AttemptID == uuid.Nil
 	case "provider_connect_failed", "provider_auth_failed", "provider_quota_exhausted", "provider_rate_limited", "gateway_deadline_before_send", "gateway_circuit_open":
 		return in.ChannelID != uuid.Nil && in.AttemptID != uuid.Nil
@@ -269,8 +272,23 @@ func (s *Store) SettleAgentDispatch(ctx context.Context, in AgentDispatchSettleI
 	if in.Scope == uuid.Nil || in.FreezeID == uuid.Nil {
 		return out, domain.ErrInvalid
 	}
+	if in.ErrorCode == VerifyGrantRelease {
+		if in.Status != "failed_pre_send" || !in.provesNoSend() || in.DispatchID != in.FreezeID ||
+			in.RouteID != "" || in.CredentialVersion != "" || in.PurchaseVersionID != "" ||
+			(in.PurchaseRevision != "" && in.PurchaseRevision != "0") || in.FinishReason != "" {
+			return out, domain.ErrInvalid
+		}
+		confirmed, err := s.resolveUnclaimedGrant(ctx, in.FreezeID, &in)
+		if err != nil {
+			return out, err
+		}
+		if !confirmed {
+			return AgentDispatchSettleResult{SettlementStatus: "pending"}, nil
+		}
+		return AgentDispatchSettleResult{SettlementStatus: "released", ReceiptID: in.FreezeID}, nil
+	}
 	if in.Status == "failed_pre_send" && in.ErrorCode == "no_healthy_channel" && in.provesNoSend() {
-		closed, err := s.releaseUnclaimedGrant(ctx, in.FreezeID, &in)
+		closed, err := s.resolveUnclaimedGrant(ctx, in.FreezeID, &in)
 		if err != nil {
 			return out, err
 		}

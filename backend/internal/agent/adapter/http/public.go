@@ -39,7 +39,7 @@ type Runtime interface {
 // PublicHandler serves private Agent conversations under current business authority.
 type PublicHandler struct {
 	turnarounds            turnaroundOwner
-	assetDraft             assetDraftAction
+	assetDraft             assetDraftActions
 	products               productActions
 	episode                episodeActions
 	sceneTimeline          func(context.Context, domain.Authority, string) (app.SceneTimeline, error)
@@ -158,6 +158,7 @@ func (h *PublicHandler) Register(g *gin.RouterGroup) {
 	g.GET("/projects/:pid/agent/sessions/:sid/runs/:rid/character-turnaround", h.GetCharacterTurnaround)
 	g.POST("/projects/:pid/agent/sessions/:sid/runs/:rid/character-turnaround", h.AdoptCharacterTurnaround)
 	g.GET("/projects/:pid/agent/sessions/:sid/runs/:rid/asset-drafts/:node", h.PreviewAssetDraft)
+	g.GET("/projects/:pid/agent/sessions/:sid/runs/:rid/asset-drafts/:node/batch", h.PreviewAssetDraftBatch)
 	g.POST("/projects/:pid/agent/sessions/:sid/runs/:rid/asset-drafts/:node", h.AdoptAssetDraft)
 	g.POST("/projects/:pid/agent/sessions/:sid/runs/:rid/shot-drafts/:node/video", h.PrepareShotVideo)
 	g.POST("/projects/:pid/agent/sessions/:sid/runs/:rid/shot-drafts/:node/image", h.PrepareShotImage)

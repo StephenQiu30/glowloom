@@ -15,7 +15,7 @@ import (
 // any approval can release funds. Authorized sends need supplier evidence.
 func (s *Store) RecoverStale(ctx context.Context, id uuid.UUID) (time.Time, error) {
 	var next time.Time
-	if closed, err := s.releaseUnclaimedGrant(ctx, id, nil); err != nil || closed {
+	if closed, err := s.resolveUnclaimedGrant(ctx, id, nil); err != nil || closed {
 		return next, err
 	}
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {

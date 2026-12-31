@@ -70,8 +70,22 @@ type draftPreview struct {
 	quote, quoteDigest string
 }
 
-func (b *Boundary) readAssetCandidate(ctx context.Context, a domain.Authority, node uuid.UUID, decision *app.AssetDraftDecision) (draftPreview, error) {
-	var out draftPreview
+// A view lives for one HTTP request. Confirmation always reads a fresh view
+// so intervening edits invalidate the submitted digest.
+type draftView struct {
+	delivery      draftDelivery
+	nodes         map[uuid.UUID]graph.Node
+	book, excerpt string
+}
+
+func (b *Boundary) loadDraftView(ctx context.Context, actor identity.Principal, a domain.Authority, node uuid.UUID) (draftView, error) {
+	var out draftView
+	if b.definitions == nil {
+		return out, domain.ErrUnavailable
+	}
+	if a.Scope.ActorID != actor.ID || a.Scope.OrgID != actor.OrgID || a.Scope.ScopeID != actor.ScopeID {
+		return out, domain.ErrNotFound
+	}
 	if a.Scope.CanvasID == nil || node == uuid.Nil {
 		return out, domain.ErrNotFound
 	}
@@ -101,48 +115,84 @@ func (b *Boundary) readAssetCandidate(ctx context.Context, a domain.Authority, n
 	if state.Document.ProjectID != target.ProjectID || !state.Document.Permissions.Write {
 		return out, domain.ErrNotFound
 	}
+	if len(delivery.Nodes) == 0 || len(delivery.Nodes) > maxDraftCards {
+		return out, domain.ErrNotFound
+	}
+	out.delivery, out.book, out.excerpt = delivery, book, excerpt
+	out.nodes = make(map[uuid.UUID]graph.Node, len(delivery.Nodes))
+	for _, card := range delivery.Nodes {
+		out.nodes[card.NodeID] = graph.Node{}
+	}
 	for _, n := range state.CommandDocument.Nodes {
-		if n.ID == node {
-			candidate, err := candidateFromDelivery(delivery, n)
-			if err != nil {
-				return out, err
-			}
-			out.DraftCandidate = candidate
-			if excerpt != "" {
-				out.quote = script.ScreenplayAssetEvidence(book, excerpt, string(candidate.Kind), candidate.Name)
-				if out.quote != "" {
-					out.quoteDigest = domain.ContentHash([]any{a.Scope.ProjectID, delivery.Source, candidate.Source.Digest, out.quote})
-				}
-			}
-			if decision == nil || decision.LookSplitSetID == nil {
-				return out, nil
-			}
-			if candidate.Kind != setting.KindCharacter || decision.TargetID != nil || decision.ExpectedRevision != 0 {
-				return out, domain.ErrInvalid
-			}
-			if candidate.Source.Digest != decision.Digest {
-				return out, domain.ErrConflict
-			}
-			out.Looks, err = b.draftLooks(ctx, a.Scope, delivery.Source, *decision.LookSplitSetID, candidate.Name)
-			return out, err
+		if _, ok := out.nodes[n.ID]; ok {
+			out.nodes[n.ID] = n
 		}
 	}
-	return out, domain.ErrNotFound
+	if out.nodes[node].ID != node {
+		return draftView{}, domain.ErrNotFound
+	}
+	return out, nil
+}
+
+// PreviewAssetDraftBatch shares one permission check, excerpt and live document
+// only among nodes on the same immutable delivery. Never return a partial list.
+func (b *Boundary) PreviewAssetDraftBatch(ctx context.Context, actor identity.Principal, a domain.Authority, node uuid.UUID) ([]app.AssetDraft, error) {
+	view, err := b.loadDraftView(ctx, actor, a, node)
+	if err != nil {
+		return nil, err
+	}
+	if view.delivery.Source == nil || len(view.nodes) != len(view.delivery.Nodes) {
+		return nil, domain.ErrNotFound
+	}
+	rows := make([]app.AssetDraft, 0, len(view.nodes))
+	for _, card := range view.delivery.Nodes {
+		row, err := b.resolveCandidate(ctx, actor, a, view, card.NodeID, nil)
+		if err != nil {
+			return nil, err
+		}
+		rows = append(rows, row)
+	}
+	return rows, nil
 }
 
 // AssetDraft copies an explicitly reviewed snapshot. The project store checks
 // membership, target revision and prior decisions inside the same transaction.
 func (b *Boundary) AssetDraft(ctx context.Context, actor identity.Principal, a domain.Authority, node uuid.UUID, decision *app.AssetDraftDecision) (app.AssetDraft, error) {
-	var result app.AssetDraft
-	if b.definitions == nil {
-		return result, domain.ErrUnavailable
+	view, err := b.loadDraftView(ctx, actor, a, node)
+	if err != nil {
+		return app.AssetDraft{}, err
 	}
-	if a.Scope.ActorID != actor.ID || a.Scope.OrgID != actor.OrgID || a.Scope.ScopeID != actor.ScopeID {
+	return b.resolveCandidate(ctx, actor, a, view, node, decision)
+}
+
+func (b *Boundary) resolveCandidate(ctx context.Context, actor identity.Principal, a domain.Authority, view draftView, node uuid.UUID, decision *app.AssetDraftDecision) (app.AssetDraft, error) {
+	var result app.AssetDraft
+	n := view.nodes[node]
+	if node == uuid.Nil || n.ID != node {
 		return result, domain.ErrNotFound
 	}
-	preview, err := b.readAssetCandidate(ctx, a, node, decision)
+	candidate, err := candidateFromDelivery(view.delivery, n)
 	if err != nil {
 		return result, err
+	}
+	preview := draftPreview{DraftCandidate: candidate}
+	if view.excerpt != "" {
+		preview.quote = script.ScreenplayAssetEvidence(view.book, view.excerpt, string(candidate.Kind), candidate.Name)
+		if preview.quote != "" {
+			preview.quoteDigest = domain.ContentHash([]any{a.Scope.ProjectID, view.delivery.Source, candidate.Source.Digest, preview.quote})
+		}
+	}
+	if decision != nil && decision.LookSplitSetID != nil {
+		if candidate.Kind != setting.KindCharacter || decision.TargetID != nil || decision.ExpectedRevision != 0 {
+			return result, domain.ErrInvalid
+		}
+		if candidate.Source.Digest != decision.Digest {
+			return result, domain.ErrConflict
+		}
+		preview.Looks, err = b.draftLooks(ctx, a.Scope, view.delivery.Source, *decision.LookSplitSetID, candidate.Name)
+		if err != nil {
+			return result, err
+		}
 	}
 	d := preview.DraftCandidate
 	d.ProjectID = a.Scope.ProjectID

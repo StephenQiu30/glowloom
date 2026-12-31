@@ -1,7 +1,10 @@
 import {z} from 'zod';
 import {AgentError} from '@/common/errors/agent.errors.js';
 import type {BusinessHttpClient} from '@/infrastructure/go-business/business-http.client.js';
-import type {GatewayBusinessBridge} from '@/modules/gateway/gateway.types.js';
+import {
+  VERIFY_GRANT_RELEASE,
+  type GatewayBusinessBridge,
+} from '@/modules/gateway/gateway.types.js';
 import {fromWireCandidates} from '@/modules/gateway/gateway-candidates.adapter.js';
 
 const grantSchema = z.object({
@@ -156,6 +159,12 @@ export function createGatewayBusinessBridge(
         },
         raw_usage: req.rawUsage,
       });
+      if (req.errorCode === VERIFY_GRANT_RELEASE) {
+        return resp.settlement_status === 'released' &&
+          resp.receipt_id === req.dispatchId
+          ? {settlementStatus: 'settled', receiptId: resp.receipt_id}
+          : {settlementStatus: 'pending'};
+      }
       return {
         settlementStatus:
           (req.status === 'failed_pre_send' &&

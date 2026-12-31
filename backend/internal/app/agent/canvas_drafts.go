@@ -24,6 +24,8 @@ var draftCardLabels = map[string]string{
 	"script": "剧本解析", "character": "角色", "scene": "场景", "prop": "道具", "shot": "分镜",
 }
 
+const maxDraftCards = 100
+
 type draftCard struct {
 	Kind  string `json:"kind"`
 	Title string `json:"title"`
@@ -65,7 +67,7 @@ func (b *Boundary) appendCanvasDrafts(ctx context.Context, in domain.CallInput) 
 	if err := decode(in.Input, &input); err != nil {
 		return domain.CallReceipt{}, err
 	}
-	if input.OperationID == uuid.Nil || input.SourceRunID == uuid.Nil || len(input.Cards) == 0 || len(input.Cards) > 100 {
+	if input.OperationID == uuid.Nil || input.SourceRunID == uuid.Nil || len(input.Cards) == 0 || len(input.Cards) > maxDraftCards {
 		return domain.CallReceipt{}, domain.ErrInvalid
 	}
 	for _, card := range input.Cards {

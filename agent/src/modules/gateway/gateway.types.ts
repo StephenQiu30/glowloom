@@ -234,6 +234,9 @@ export type RouteFailureCategory =
   | 'bad_request'
   | 'cancelled';
 
+// Unlike a pre-send failure report, this asks Go only for an existing release.
+export const VERIFY_GRANT_RELEASE = 'verify_grant_release';
+
 export interface GatewayDispatchSettlementInput {
   routeId?: string;
   purchaseVersionId?: string;

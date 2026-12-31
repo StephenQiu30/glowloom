@@ -431,6 +431,29 @@ export async function adoptAgentAssetDraft(
   );
 }
 
+/** 按原回执顺序核对同批剧本设定卡与采用记录 GET /api/projects/${param0}/agent/sessions/${param1}/runs/${param2}/asset-drafts/${param3}/batch */
+export async function previewAgentAssetDraftBatch(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.previewAgentAssetDraftBatchParams,
+  options?: RequestOptions,
+) {
+  const {
+    pid: param0,
+    sid: param1,
+    rid: param2,
+    node: param3,
+    ...queryParams
+  } = params;
+  return request<API.AssetDraft[]>(
+    `/api/projects/${param0}/agent/sessions/${param1}/runs/${param2}/asset-drafts/${param3}/batch`,
+    {
+      method: "GET",
+      params: { ...queryParams },
+      ...(options || {}),
+    },
+  );
+}
+
 /** 查看角色三视图原订单与采用记录 GET /api/projects/${param0}/agent/sessions/${param1}/runs/${param2}/character-turnaround */
 export async function getCharacterTurnaround(
   // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
