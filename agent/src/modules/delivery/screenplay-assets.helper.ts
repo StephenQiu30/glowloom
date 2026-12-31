@@ -135,11 +135,8 @@ export function supplementAssetCards(cards: Cards, cues: AssetCue[]): Cards {
       names.some(n => n.startsWith(target + ' '))
     )
       continue;
-    if (
-      basis === 'object' &&
-      names.some(n => !n.includes("'s ") && n.endsWith(' ' + target))
-    )
-      continue;
+    // Only an exact title above can replace a quoted object. A longer
+    // model title can add an unsupported modifier or an unverified owner.
     if (basis === 'owner') {
       const [owner, object] = target.split("'s ");
       if (

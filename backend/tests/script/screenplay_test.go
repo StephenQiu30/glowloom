@@ -218,3 +218,39 @@ func TestVisualObjectCuesDoNotAssignOwnership(t *testing.T) {
 		}
 	}
 }
+
+func TestUnownedObjectInMotionUsesOnlyTheNounPhrase(t *testing.T) {
+	for _, tc := range []struct{ line, object string }{
+		{"A model plane falls from the shelf.", "model plane"},
+		{"Ray reaches out. The toy steam-train rolls off the edge.", "toy steam-train"},
+		{"The armored cargo truck screeches to a halt.", "armored cargo truck"},
+		{"A CARGO FREIGHTER speeds away.", "CARGO FREIGHTER"},
+		{"The red tablet slides onto the floor.", "red tablet"},
+		{"The toy truck never falls.", ""},
+		{"Would the red tablet slide away?", ""},
+		{"If the model plane falls, let me know.", ""},
+		{"The toy plane falls?", ""},
+		{"She reads “The toy train rolls away.”", ""},
+		{"He imagines the cargo truck speeding away.", ""},
+		{"The man falls to his knees.", ""},
+		{"The guard holding a tablet falls.", ""},
+		{"The child on the train falls.", ""},
+		{"The broken phone falls into a box.", "broken phone"},
+		{"**NIA**\n\nThe red tablet falls to the floor.", ""},
+		{"A toy train station appears.", ""},
+		{"A child plays with a toy.", ""},
+	} {
+		t.Run(tc.line, func(t *testing.T) {
+			body := "## EPISODE 3\n" + tc.line + "\n"
+			cues := domain.ScreenplayAssetCues(body)
+			if tc.object == "" {
+				for _, cue := range cues {
+					require.NotEqual(t, "prop", cue.Kind)
+				}
+				return
+			}
+			require.Equal(t, []domain.AssetCue{{Kind: "prop", Basis: "object", Name: tc.object, Quote: tc.object}}, cues)
+			require.Contains(t, domain.ScreenplayAssetEvidence(body, body, "prop", tc.object), tc.object)
+		})
+	}
+}

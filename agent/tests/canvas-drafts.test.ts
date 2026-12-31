@@ -1382,3 +1382,24 @@ it('keeps the visual object distinct from an unverified owner and rejects unsupp
   const direct = {...card, title: 'Antique gold watch'};
   expect(supplementAssetCards([direct], cues)).toEqual([direct]);
 });
+
+it('never lets an unsupported title suffix suppress a verbatim object', async () => {
+  const {readAssetCues, supplementAssetCards} =
+    await import('@/modules/delivery/screenplay-assets.helper.js');
+  const name = 'antique gold watch';
+  const cue = readAssetCues(
+    [{kind: 'prop', basis: 'object', name, quote: name}],
+    'She checks her antique gold watch.',
+  );
+  for (const title of [
+    'Nora 的 antique gold watch',
+    'unconfirmed antique gold watch',
+    'Nora’s antique gold watch',
+  ]) {
+    const card = {kind: 'prop' as const, title, text: '待确认'};
+    const result = supplementAssetCards([card], cue);
+    expect(result.map(c => c.title)).toEqual([title, name]);
+    expect(result[0]).toEqual(card);
+    expect(result[1]?.text).toContain('物主待核对');
+  }
+});

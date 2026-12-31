@@ -35,10 +35,14 @@ const personalObject = `(?i:(?:(?:smart|mobile|cell|wrist|positioning|holographi
 const visualAccessory = `(?:[a-z-]+ ){0,2}(?:gold|silver|diamond|pearl|wedding|engagement|digital|pocket|smart) (?:watch|bracelet|necklace|pendant|ring|earpiece)`
 
 var (
-	closeUp       = regexp.MustCompile(`(?i)(?:^|[.!]\s+)close (?:on|up)[:：]\s*`)
-	visualItem    = regexp.MustCompile(`(?i)^(?:(?:an?|the) )?(` + visualAccessory + `)$`)
-	checkedItem   = regexp.MustCompile(`(?i)\b(?:checks|to check|checking) (?:his|her|their) (` + visualAccessory + `)(?:[.,!]|$)`)
-	uncertainItem = regexp.MustCompile(`(?i)\b(?:no|not|never|without|if|unless|might|could|should|would|may|must|pretends?|pretending|wants?|wishes?|hopes?|plans?|imagines?|refuses?|tries|fails?|missing|lost|absent|instead|like)\b|["“”「」?]`)
+	// The complete object must be the subject of a physical movement,
+	// not the passenger, operator or a prop mentioned in a conversation.
+	movingItem     = regexp.MustCompile(`(?i)(?:^|[.!]\s+)(?:a|an|the) ((?:[a-z][a-z-]* ){1,3}(?:[a-z]+-)?(?:car|train|plane|truck|bus|freighter|transport|ship|vehicle|bike|boat|phone|tablet|camera|suitcase|bag|ball|watch|ring|toy)) (?:falls|rolls|drops|slides|skids|screeches|charges|speeds|swerves|brakes|stops|crashes|roars|approaches|collides|lands|accelerates|flies)\b`)
+	indirectObject = regexp.MustCompile(`(?i)\b(?:and|or|of|for|in|on|at|from|beside|behind|inside|under|near|with|by|carrying|holding|using|driving|riding|pushing|wearing|guarding|his|her|their|my|your|our|a|an|the)\b`)
+	closeUp        = regexp.MustCompile(`(?i)(?:^|[.!]\s+)close (?:on|up)[:：]\s*`)
+	visualItem     = regexp.MustCompile(`(?i)^(?:(?:an?|the) )?(` + visualAccessory + `)$`)
+	checkedItem    = regexp.MustCompile(`(?i)\b(?:checks|to check|checking) (?:his|her|their) (` + visualAccessory + `)(?:[.,!]|$)`)
+	uncertainItem  = regexp.MustCompile(`(?i)\b(?:no|not|never|without|if|unless|might|could|should|would|may|must|pretends?|pretending|wants?|wishes?|hopes?|plans?|imagines?|refuses?|tries|fails?|missing|lost|absent|instead|like)\b|["“”「」?]`)
 )
 
 func visualObject(action string) string {
@@ -151,6 +155,13 @@ func ScreenplayAssetCues(body string) []AssetCue {
 			}
 			if isDirection(visible) {
 				continue
+			}
+			if !uncertainItem.MatchString(visible) {
+				for _, m := range movingItem.FindAllStringSubmatch(visible, -1) {
+					if !indirectObject.MatchString(m[1]) {
+						add("prop", "object", m[1], m[1])
+					}
+				}
 			}
 			for _, pattern := range []*regexp.Regexp{possessiveObject, subjectObject} {
 				for _, m := range pattern.FindAllStringSubmatch(line.Text, -1) {
