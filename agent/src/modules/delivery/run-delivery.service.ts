@@ -29,6 +29,8 @@ import {
   orderedShotChanges,
   validShotList,
   writeCanvasDrafts,
+  allowDialogueTime,
+  matchesDraftReceipt,
 } from '@/modules/delivery/canvas-drafts.helper.js';
 
 type CanvasTarget = {canvas_id: string; source_run_id: string};
@@ -101,7 +103,11 @@ export async function prepareDelivery(
   )
     draftKinds.clear();
   const shotGoal = namedShots && draftKinds.size ? authorGoal : undefined;
-  const requestedShots = shotGoal ? requestedShotCount(shotGoal) : undefined;
+  const requestedShots = shotGoal
+    ? requestedShotCount(shotGoal)
+    : cardOutput?.kinds.length === 1 && cardOutput.kinds[0] === 'shot'
+      ? cardOutput.count
+      : undefined;
   const requiredDialogue = shotGoal ? requestedShotDialogue(shotGoal) : [];
   const words =
     output?.type === 'shot-field' &&
@@ -148,6 +154,9 @@ export async function prepareDelivery(
     requiredDialogue,
     words,
     framing,
+    estimateDialogue:
+      !!manifest.script_excerpt &&
+      !/(?:秒|时长|限时|seconds?)/iu.test(authorGoal ?? ''),
     instructions: draftTarget
       ? draftInstructions(draftKinds) +
         (requestedShots ? '\n本轮恰好交付 ' + requestedShots + ' 镜。' : '') +
@@ -191,7 +200,11 @@ export async function deliverEpisode(
     emit,
     onUnconfirmed,
   }: DeliveryOptions & {
-    generate: (scene: string, sequence: number) => Promise<string>;
+    generate: (
+      scene: string,
+      sequence: number,
+      repair?: boolean,
+    ) => Promise<string>;
     emit: (name: string, data: Record<string, unknown>) => Promise<void>;
     onUnconfirmed: (text: string) => void;
   },
@@ -203,8 +216,8 @@ export async function deliverEpisode(
     draftTarget.canvas_id,
     episode,
     signal,
-    async (scene, sequence) => {
-      const text = await generate(scene, sequence);
+    async (scene, sequence, repair) => {
+      const text = await generate(scene, sequence, repair);
       // A domain grant may change while the model generates the scene.
       await tools.authorize();
       return text;
@@ -235,6 +248,7 @@ interface ReplyOptions extends DeliveryOptions {
   shotChange: ShotChange | ShotChange[] | undefined;
   loadCanvasId: () => Promise<string | undefined>;
   registry: DeliveryRegistryService;
+  onUnconfirmed?: (draft: string) => void;
 }
 
 export async function deliverReply(
@@ -248,6 +262,7 @@ export async function deliverReply(
     words,
     framing,
     confirmed,
+    estimateDialogue,
   }: Delivery,
   {
     runId,
@@ -258,6 +273,7 @@ export async function deliverReply(
     source,
     shotChange,
     loadCanvasId,
+    onUnconfirmed,
   }: ReplyOptions,
 ) {
   const {discoveredTools, evidence, missing} = tools;
@@ -452,6 +468,7 @@ export async function deliverReply(
                 .join('\n');
             }
         }
+        if (storyboard && estimateDialogue) allowDialogueTime(result.cards);
         if (!output) await tools.authorize();
         signal.throwIfAborted();
         const write =
@@ -464,35 +481,62 @@ export async function deliverReply(
             signal,
             draftTarget.canvas_id,
             source,
+            undefined,
+            reason =>
+              logger.warn(
+                {runId, reason},
+                'Canvas draft write not acknowledged',
+              ),
           ));
         if (
           (output?.type === 'canvas-cards' || storyboard) &&
-          (write.status === 'pending' ||
-            !write.nodes?.length ||
-            !write.content_revision ||
-            (storyboard &&
-              (write.nodes.length !== result.cards.length ||
-                new Set(write.nodes.map(node => node.node_id)).size !==
-                  write.nodes.length ||
-                new Set(write.nodes.map(node => node.shot_id)).size !==
-                  write.nodes.length ||
-                write.nodes.some(
-                  (node, i) =>
-                    node.kind !== 'shot' ||
-                    !node.shot_id ||
-                    !node.title.trim() ||
-                    (write.status === 'written' &&
-                      node.title !== result.cards[i]?.title) ||
-                    node.position !== i,
-                ))))
-        )
+          !matchesDraftReceipt(write, result.cards, source)
+        ) {
+          signal.throwIfAborted();
+          await tools.authorize();
+          onUnconfirmed?.(
+            [
+              '画布写入待确认，请先核对原任务。以下是本次草稿。',
+              ...result.cards.map(
+                card => '### ' + card.title + '\n\n' + card.text,
+              ),
+            ].join('\n\n'),
+          );
           throw new DomainError(
             'domain_dependency_unavailable',
-            '尚未收到画布写入回执，可从原任务重试。',
+            '尚未收到对应的画布写入回执，可从原任务重试。',
           );
+        }
         delivery = {...write, canvas_id: draftTarget.canvas_id};
-        if (write.status === 'written' && !storyboard)
+        if (write.status === 'written' && !storyboard) {
+          if (
+            write.nodes?.length &&
+            write.nodes.every(n =>
+              ['character', 'scene', 'prop'].includes(n.kind),
+            )
+          ) {
+            const count = (kind: string) =>
+              write.nodes!.filter(n => n.kind === kind).length;
+            const totals =
+              '共 ' +
+              write.nodes.length +
+              ' 张候选卡，角色 ' +
+              count('character') +
+              ' 张、场景 ' +
+              count('scene') +
+              ' 张、道具 ' +
+              count('prop') +
+              ' 张。';
+            assistantText = assistantText
+              .replace(
+                /^[^\n]*(?:已(?:写入|生成|创建)|共(?:计)?|合计)\s*\d+\s*张[^\n]*$/gmu,
+                '',
+              )
+              .trim();
+            assistantText += '\n\n' + totals;
+          }
           assistantText += '\n\n草稿已写入画布。';
+        }
         if (write.status === 'pending') {
           assistantText += '\n\n画布写入结果待确认，可在此轮重试。';
           assistantText += result.cards

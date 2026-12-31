@@ -30,6 +30,13 @@ import {
 } from '@/modules/session/session-event-bus.service.js';
 import {SessionStore} from '@/modules/session/session.repository.js';
 import {SessionService} from '@/modules/session/session.service.js';
+import {
+  BUILTIN_SKILL_DIRECTORY,
+  resourceDirectory,
+} from '@/config/agent.config.js';
+import {DynamicSkillRegistryService} from '@/modules/skill/skill-registry.service.js';
+import {FsSkillProvider} from '@/modules/skill/providers/fs-skill.provider.js';
+import {SkillParserService} from '@/modules/skill/skill-parser.service.js';
 import {SkillRegistry} from '@/modules/skill/skill-definition.loader.js';
 import {GatewayIngressRepository} from '@/modules/gateway/gateway-ingress.repository.js';
 import {fixtureProvider} from '@tests/pi-provider-fixture.js';
@@ -103,6 +110,45 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
       },
     },
   };
+  let reviewing = false;
+  const reviewCalls: string[] = [];
+  const reviewTools = ['search_project_evidence', 'read_project_evidence'].map(
+    name => ({
+      ...studioTool,
+      name,
+      _meta: {
+        ...studioTool._meta,
+        roles: ['producer', 'continuity_reviewer'],
+        'glowloom.dev/capability': {
+          ...studioTool._meta['glowloom.dev/capability'],
+          capability_id: name,
+        },
+      },
+    }),
+  );
+  function reviewResult(tool: string, args: Record<string, unknown>) {
+    reviewCalls.push(tool);
+    const first =
+      args.query === '第59集' ||
+      [args.id, args.query].includes(otherEpisode.episode_id);
+    const ep = first ? otherEpisode : episode;
+    const open = tool === 'read_project_evidence';
+    const passage = open || args.episode_id;
+    return {
+      status: 'ok',
+      items: [
+        {
+          kind: passage ? 'episode_passage' : 'episode',
+          id: ep.episode_id,
+          part: 1,
+          parent_id: ep.version_id,
+          title: 'EPISODE ' + ep.episode_no,
+          version: ep.revision,
+          excerpt: open ? ep.body : '搜索摘要不可作为正文',
+        },
+      ],
+    };
+  }
   const mock = createServer(async (request, response) => {
     if (request.url === '/internal/agent-mcp') {
       if (request.method !== 'POST') {
@@ -124,15 +170,22 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
               capabilities: {tools: {}},
             }
           : method === 'tools/list'
-            ? {tools: canReadStudio ? [studioTool] : []}
+            ? {
+                tools: reviewing
+                  ? reviewTools
+                  : canReadStudio
+                    ? [studioTool]
+                    : [],
+              }
             : {
                 content: [
                   {
                     type: 'text',
                     text: JSON.stringify({
                       status: 'completed',
-                      result:
-                        params.arguments?.read_episode === 59
+                      result: reviewing
+                        ? reviewResult(params.name, params.arguments)
+                        : params.arguments?.read_episode === 59
                           ? otherEpisode
                           : params.arguments?.read_episode
                             ? episode
@@ -158,9 +211,19 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
     };
     const transcript = JSON.stringify(input.messages);
     modelInputs.push(transcript);
-    const text = transcript.includes('第二镜')
-      ? '纸风车转过半圈。'
-      : '逆光下，纸风车缓慢转动。';
+    const text = reviewing
+      ? JSON.stringify({
+          findings: [
+            {
+              judgment: 'supported',
+              statement: '前集在海边，后集在山顶。',
+              citations: ['E1', 'E2'],
+            },
+          ],
+        })
+      : transcript.includes('第二镜')
+        ? '纸风车转过半圈。'
+        : '逆光下，纸风车缓慢转动。';
     const id = randomUUID();
     const gate = streamGate;
     response.writeHead(200, {'Content-Type': 'text/event-stream'});
@@ -279,6 +342,21 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
     ).rejects.toThrow('Gateway requires isolated database permissions');
     const logger = createAgentLogger('error');
     const skills = new SkillRegistry();
+    const builtin = new FsSkillProvider(
+      [resourceDirectory(BUILTIN_SKILL_DIRECTORY)],
+      'builtin',
+      new SkillParserService(),
+    );
+    const reviewers = (await builtin.list()).filter(
+      pkg => pkg.name === 'episode-continuity-review',
+    );
+    const dynamicSkills = new DynamicSkillRegistryService({
+      localOverride: true,
+      localProvider: {
+        providerName: 'test',
+        list: async () => (reviewing ? reviewers : []),
+      },
+    });
     mock.listen(0, '127.0.0.1');
     await once(mock, 'listening');
     const address = mock.address();
@@ -302,6 +380,7 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         agentTeam,
         eventBus,
         skills,
+        dynamicSkills,
         logger,
         mcpConfig: config,
         leaseMs: 30000,
@@ -695,6 +774,85 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
       unsubscribe?.();
     }
   }, 15000);
+  it('grounds the selected cross-episode Skill through two MCP version reads before the model request', async () => {
+    const owner = identity();
+    const start = sendTo(owner, await draft(owner));
+    const before = modelInputs.length;
+    reviewing = true;
+    try {
+      const view = await start(
+        '跨集审稿。比较第59集和第60集所在地点。只读。',
+        0,
+        {supports_pi_tools: false, studio_context: {}},
+      );
+      expect(reviewCalls).toEqual(
+        Array.from({length: 2}, () => [
+          'search_project_evidence',
+          'search_project_evidence',
+          'read_project_evidence',
+        ]).flat(),
+      );
+      expect(
+        view.events.find(e => e.event_type === 'skill.applied'),
+      ).toBeDefined();
+      expect(
+        view.events.find(e => e.event_type === 'delegation.completed')?.payload,
+      ).toMatchObject({role: 'continuity_reviewer', status: 'completed'});
+      expect(modelInputs.length - before).toBe(1);
+      expect(modelInputs.at(-1)).toContain(otherEpisode.body);
+      expect(modelInputs.at(-1)).toContain(episode.body);
+      expect(modelInputs.at(-1)).not.toContain('搜索摘要不可作为正文');
+      expect(
+        view.messages_page.items.find(m => m.kind === 'assistant')?.content,
+      ).toContain('[E1] [E2]');
+    } finally {
+      reviewing = false;
+    }
+  }, 25000);
+  it('routes a chat-only run through real local Pi assignments and never simulates a quote or remote work', async () => {
+    const owner = identity();
+    const start = sendTo(owner, await draft(owner));
+    const manifest = {supports_pi_tools: false, studio_context: {}};
+    const before = modelInputs.length;
+    const review = await start(
+      '请协调剧本、美术、连戏三位专业 Agent 分别核查，再汇总。只在内部处理，不转交外部服务。',
+      0,
+      manifest,
+    );
+    const completed = review.events
+      .filter(e => e.event_type === 'delegation.completed')
+      .map(e => e.payload);
+    expect(completed).toEqual(
+      ['studio-script', 'studio-art', 'studio-continuity'].map(expert_id =>
+        expect.objectContaining({
+          expert_id,
+          status: 'completed',
+          tool_names: [],
+        }),
+      ),
+    );
+    expect(modelInputs.length - before).toBe(4);
+    expect(modelInputs.at(-1)).toContain('studio-continuity');
+    const quote = await start(
+      '生成一张角色三视图，先给我本次一张的真实报价和可确认的创作方案。',
+      review.state.execution_revision,
+      manifest,
+    );
+    expect(
+      quote.messages_page.items.filter(m => m.kind === 'assistant').at(-1)
+        ?.content,
+    ).toContain('没有取得真实报价');
+    const remote = await start(
+      '请通过 A2A 委派远程专家审稿。',
+      quote.state.execution_revision,
+      manifest,
+    );
+    expect(
+      remote.messages_page.items.filter(m => m.kind === 'assistant').at(-1)
+        ?.content,
+    ).toContain('没有发送 A2A 请求');
+    expect(modelInputs.length - before).toBe(4);
+  }, 25000);
   it('sends the previous public question and answer once to the same local episode reader', async () => {
     const owner = identity();
     const session = await draft(owner);

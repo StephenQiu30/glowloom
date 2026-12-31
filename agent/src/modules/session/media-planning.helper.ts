@@ -51,6 +51,13 @@ export function mediaPlanningContext(
       .filter(Boolean)
       .join('\n');
   }
+  if (hostPlanning)
+    return [
+      selected,
+      '本轮模型不能自行调用工具。未取得业务报价，不得输出价格、订单、提交按钮或工具回执。',
+    ]
+      .filter(Boolean)
+      .join('\n');
   if (typeof characterSheet === 'number' && characterSheet > 1) {
     if (
       ![

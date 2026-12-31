@@ -6,7 +6,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { episodeSubtitle } from "./script-episode-directory";
+import { episodeLabel } from "./script-episode-directory";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -131,23 +131,19 @@ export function ScriptEpisodeReader({
             <CollapsibleTrigger asChild>
               <Button
                 variant="ghost"
-                className="group min-w-0 justify-start bg-transparent!"
+                className="group h-auto min-h-9 min-w-0 justify-start bg-transparent! py-1 text-left"
               >
                 <ChevronRight
                   data-icon="inline-start"
                   className="group-data-[state=open]:rotate-90"
                 />
-                <Typeset as="span" className="truncate text-base font-medium">
-                  {book ? (
-                    <>
-                      第 {episode.seq_no ?? index + 1} 集.{" "}
-                      <Typeset as="span" className="text-muted-foreground">
-                        {episodeSubtitle(episode.title ?? "") || "未命名"}
-                      </Typeset>
-                    </>
-                  ) : (
-                    layoutLine(episode.title ?? "") || `第 ${index + 1} 集`
-                  )}
+                <Typeset
+                  as="span"
+                  className="min-w-0 text-base font-medium wrap-anywhere whitespace-normal"
+                >
+                  {book
+                    ? episodeLabel(episode, index)
+                    : layoutLine(episode.title ?? "") || `第 ${index + 1} 集`}
                 </Typeset>
               </Button>
             </CollapsibleTrigger>

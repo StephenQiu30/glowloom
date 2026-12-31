@@ -39,6 +39,8 @@ import {
 import type { CanvasMentionContext } from "@/components/generation/reference-source";
 import { useConversationContext } from "@/components/conversations/conversation-context";
 import { DramaWorkspaceLayout } from "./drama-workspace-layout";
+import { BookAssetsDialog } from "./book-assets-dialog";
+import { assetSkill } from "./book-assets";
 import { DramaWelcome } from "./drama-welcome";
 import { DramaAssistantToolbar } from "./drama-assistant-toolbar";
 import { BrandMark } from "@/components/brand/brand";
@@ -335,7 +337,8 @@ function ProjectWorkspace(
     request: string;
     automatic: boolean;
   }>();
-  const isMobile = useIsMobile();
+  const isMobile = useIsMobile(1024);
+  const [bookOpen, setBookOpen] = useState(false);
   const [studioInput] = useState(recovered);
   // An empty ID keeps the commerce draft blocked until a version is chosen.
   const [product, setProduct] = useState(
@@ -415,7 +418,7 @@ function ProjectWorkspace(
     scriptViewport.current?.scrollTo({ top: 0 });
   }
   const [assistantOverride, setAssistantOpen] = useState<boolean | undefined>(
-    initialTab === "create" || initialSession ? true : undefined,
+    initialTab === "create" ? true : undefined,
   );
   const assistantOpen = assistantOverride ?? !isMobile;
   const assistantID = useId();
@@ -1266,6 +1269,43 @@ function ProjectWorkspace(
               {project.data.name}
             </Typeset>
           )}
+          {canWrite && (stage === "assets" || stage === "script") && (
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={locked}
+                onClick={() => setBookOpen(true)}
+                aria-haspopup="dialog"
+              >
+                全剧拆解
+              </Button>
+              <BookAssetsDialog
+                key={[
+                  owner,
+                  projectID,
+                  scriptVersion,
+                  episodes[0]?.split_set_id,
+                ].join("/")}
+                open={bookOpen}
+                onOpenChange={setBookOpen}
+                owner={owner}
+                pid={projectID}
+                canvas={project.data.canvas_id ?? undefined}
+                version={
+                  !outline.error && head === scriptVersion
+                    ? script.data?.adopted_version_id
+                    : undefined
+                }
+                digest={
+                  cardSkills.find((s) => s.builtin_name === assetSkill)
+                    ?.resource_hash
+                }
+                episodes={episodes}
+                onScript={() => selectTab("script")}
+              />
+            </>
+          )}
           {studioInput?.needsFile && (
             <Typeset as="span" role="status">
               本机文件未上传，请重新选择
@@ -1547,7 +1587,14 @@ function ProjectWorkspace(
                   !episodeTask &&
                   !canvasSelection
                     ? (choose) => (
-                        <DramaWelcome stage={stage} onChoose={choose} />
+                        <DramaWelcome
+                          stage={stage}
+                          onChoose={(prompt, skill) => {
+                            if (canWrite && skill.builtinName === assetSkill)
+                              setBookOpen(true);
+                            else choose(prompt, skill);
+                          }}
+                        />
                       )
                     : undefined
                 }

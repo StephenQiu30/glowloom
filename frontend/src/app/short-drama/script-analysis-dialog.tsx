@@ -186,16 +186,16 @@ export function ScriptAnalysisDialog({
                 按连续正文保留原稿。如需分集，请先在原稿中补充分集边界。
               </Typeset>
             )}
-            <div className="grid min-h-0 gap-4 md:grid-cols-[10rem_minmax(0,1fr)_minmax(0,1.15fr)]">
+            <div className="grid min-h-0 grid-cols-1 gap-4 md:grid-cols-[10rem_minmax(0,1fr)_minmax(0,1.15fr)]">
               <nav
                 aria-label="分集核对"
-                className="flex max-h-[52dvh] gap-1 overflow-auto md:flex-col"
+                className="flex max-h-[52dvh] min-h-10 gap-1 overflow-auto md:flex-col"
               >
                 {book.map(({ row, scenes }, i) => (
                   <Button
                     key={row.span_start}
                     title={row.title}
-                    className="shrink-0 justify-between"
+                    className="shrink-0 justify-between pointer-coarse:min-h-11"
                     size="sm"
                     variant={i === index ? "secondary" : "ghost"}
                     aria-pressed={i === index}
@@ -211,7 +211,7 @@ export function ScriptAnalysisDialog({
                   </Button>
                 ))}
               </nav>
-              <div className="max-h-[52dvh] space-y-3 overflow-auto">
+              <div className="max-h-[52dvh] min-w-0 space-y-3 overflow-auto">
                 <Typeset as="h3" className="font-medium">
                   {layoutLine(current.row.title ?? "正文")}
                 </Typeset>
@@ -243,24 +243,16 @@ export function ScriptAnalysisDialog({
                       key={a.kind + a.name}
                       size="sm"
                       variant="outline"
-                      className="max-w-full"
-                      onClick={() =>
-                        select(
-                          Math.max(
-                            0,
-                            current.lines.findIndex(
-                              (x) =>
-                                layoutLine(x) === a.description ||
-                                x.includes(a.name),
-                            ),
-                          ),
-                        )
-                      }
+                      className="h-auto min-h-8 max-w-full py-1 text-left whitespace-normal pointer-coarse:min-h-11"
+                      onClick={() => select(a.sourceLine)}
                     >
-                      <Typeset as="small" className="text-muted-foreground">
-                        {assetLabels[a.kind]}
+                      <Typeset
+                        as="small"
+                        className="shrink-0 text-muted-foreground"
+                      >
+                        {a.voiceOnly ? "画外音" : assetLabels[a.kind]}
                       </Typeset>
-                      <Typeset as="span" className="truncate">
+                      <Typeset as="span" className="min-w-0 wrap-anywhere">
                         {a.name}
                       </Typeset>
                     </Button>
@@ -301,7 +293,9 @@ export function ScriptAnalysisDialog({
                 {live ? (
                   <>
                     <AnalysisStatus pid={pid} owner={owner} vid={vid} /> ·
-                    候选不自动入库
+                    {writable
+                      ? "当前为原文候选，使用「全剧拆解」生成并入库"
+                      : "当前为原文候选"}
                   </>
                 ) : replaces ? (
                   "已有采用版本，请在出场核对中审阅替换影响"

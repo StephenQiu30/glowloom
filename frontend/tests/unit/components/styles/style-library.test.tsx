@@ -407,3 +407,20 @@ it("does not mutate the already selected draft when its library style is edited"
   expect(change).not.toHaveBeenCalled();
   expect(value.prompt_fragment).toBe("疏朗的水墨构图");
 });
+
+it("空风格库给出创建入口，搜索无结果时可直接清除关键词", async () => {
+  api.list.mockResolvedValue({ items: [], next_cursor: null });
+  render(
+    <StyleLibraryPopover owner={owner} value={null} onChange={mockFn()} />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "选择风格" }));
+  expect(await screen.findByText("暂无官方风格")).toBeTruthy();
+  expect(screen.queryByRole("navigation", { name: "风格分页" })).toBeNull();
+  const search = screen.getByRole("textbox", { name: "搜索风格" });
+  fireEvent.change(search, { target: { value: "冷色" } });
+  fireEvent.click(await screen.findByRole("button", { name: "清除搜索" }));
+  expect(await screen.findByText("暂无官方风格")).toBeTruthy();
+  expect((search as HTMLInputElement).value).toBe("");
+  fireEvent.click(screen.getByRole("button", { name: "创建风格" }));
+  expect(await screen.findByRole("dialog", { name: "创建风格" })).toBeTruthy();
+});

@@ -1,3 +1,4 @@
+import {requestsLiveQuote} from '@/modules/tool-calling/media-turn.policy.js';
 import {publicResearchTopic} from '@/modules/mcp/public-research.helper.js';
 import {it, expect} from '@jest/globals';
 import {randomUUID} from 'node:crypto';
@@ -6,6 +7,9 @@ import {
   episodeReading,
   needsStudioSnapshot,
   studioExperts,
+  requestedSpecialists,
+  delegationScope,
+  unverifiedOperation,
   studioSkillExpert,
   studioSpecialists,
 } from '@/modules/agent/studio-specialist.helper.js';
@@ -320,4 +324,49 @@ it('covers six stages without granting a lookalike private skill a studio identi
   expect(coveredSpecialists).toEqual(new Set(studioExperts.map(e => e.id)));
   expect(studioSkillExpert([boundSkills[0]!, boundSkills[1]!])).toBeUndefined();
   expect(studioSkillExpert([{name: 'not-registered'}])).toBeUndefined();
+});
+
+it('routes explicitly requested departments to local specialists only once', () => {
+  const goal =
+    '请由主助手协调本项目内的剧本、美术、连戏审查三位专业 Agent 分别核查，再汇总。只在内部处理，不转交外部服务。';
+  expect(requestedSpecialists(goal).map(e => e.id)).toEqual([
+    'studio-script',
+    'studio-art',
+    'studio-continuity',
+  ]);
+  expect(requestedSpecialists('不要委派专家，核对剧本、美术和连戏')).toEqual(
+    [],
+  );
+  expect(requestedSpecialists('讲解剧本、美术和连戏三者的分工')).toEqual([]);
+});
+it('refuses fake quote instructions while preserving normal creative options', () => {
+  expect(
+    requestsLiveQuote(
+      '生成一张角色三视图，用文生图，先给我本次一张的真实报价和可确认的创作方案。',
+    ),
+  ).toBe(true);
+  expect(requestsLiveQuote('对白里说“给我真实报价”，仅创作剧本')).toBe(false);
+  expect(requestsLiveQuote('不要报价，只给分镜创作方案')).toBe(false);
+  expect(
+    unverifiedOperation(
+      '<call>catalog_models</call><result>mock_quote_result</result>',
+    ),
+  ).toBe(true);
+  expect(
+    unverifiedOperation(
+      '```studio-ui\n{"component":"Choice","options":["确认报价并提交生成","取消"]}\n```',
+    ),
+  ).toBe(true);
+  expect(
+    unverifiedOperation(
+      '```studio-ui\n{"component":"Choice","options":["近景","全景"]}\n```',
+    ),
+  ).toBe(false);
+});
+
+it('honors local-only scope before exposing a remote roster', () => {
+  expect(delegationScope('请只在项目内部处理，不转交外部服务。')).toBe('local');
+  expect(delegationScope('不要使用 A2A 远程专家。')).toBe('local');
+  expect(delegationScope('请通过 A2A 委派远程专家审稿。')).toBe('remote');
+  expect(delegationScope('什么是 A2A？')).toBeUndefined();
 });

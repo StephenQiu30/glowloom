@@ -61,18 +61,27 @@ func (s *Service) AdoptDraft(ctx context.Context, actor Actor, d DraftCandidate)
 
 // Merge adds the candidate text and an alias to a confirmed version. Do not
 // silently confirm pending edits, change the canonical name or replace looks.
-func mergeDraft(c *Command, h domain.Head, v domain.Version) error {
+func mergeDraft(c *Command, h domain.Head, v domain.Version) (bool, error) {
 	if h.ConfirmedVersionID == nil || *h.ConfirmedVersionID != v.ID {
-		return ErrConflict
+		return false, ErrConflict
 	}
+	changed := false
 	merge := func(name string, aliases []string, text, candidate, body string) ([]string, string) {
-		if candidate != name && !slices.Contains(aliases, candidate) {
+		matches := func(label string) bool {
+			return strings.EqualFold(strings.TrimSpace(label), strings.TrimSpace(candidate))
+		}
+		if !matches(name) && !slices.ContainsFunc(aliases, matches) {
+			changed = true
 			aliases = append(slices.Clone(aliases), candidate)
 		}
-		if text == "" {
-			text = body
-		} else if text != body {
-			text += "\n" + body
+		// Descriptions are appended in blocks. A repeated block from another
+		// card should neither duplicate the text nor advance the version.
+		if !strings.Contains("\n"+text+"\n", "\n"+body+"\n") {
+			changed = true
+			if text != "" {
+				text += "\n"
+			}
+			text += body
 		}
 		return aliases, text
 	}
@@ -90,5 +99,5 @@ func mergeDraft(c *Command, h domain.Head, v domain.Version) error {
 		cur.Aliases, cur.Description = merge(cur.Name, cur.Aliases, cur.Description, c.Prop.Name, c.Prop.Description)
 		c.Prop = &cur
 	}
-	return nil
+	return changed, nil
 }

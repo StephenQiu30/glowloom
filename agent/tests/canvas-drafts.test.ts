@@ -117,10 +117,11 @@ it.each(['written', 'reused', 'pending'])(
                 canvas_id,
                 source,
                 content_revision: '1',
-                nodes: [1, 2, 3].map(position => ({
+                nodes: [0, 1, 2].map(position => ({
                   node_id: randomUUID(),
+                  shot_id: randomUUID(),
                   kind: 'shot',
-                  title: '镜头' + position,
+                  title: '镜头' + (position + 1),
                   position,
                 })),
               })
@@ -522,6 +523,29 @@ it('validates required card counts before writing and only reports completed Can
       },
     ],
   });
+  const pending: string[] = [];
+  execute.mockResolvedValueOnce(
+    receipt({
+      content_revision: '1',
+      nodes: [
+        {
+          node_id: randomUUID(),
+          kind: card.kind,
+          title: '无关的另一张卡片',
+          position: 0,
+        },
+      ],
+    }),
+  );
+  await expect(
+    deliverReply(JSON.stringify({reply: '成功', cards: [card]}), delivery, {
+      ...options,
+      onUnconfirmed: (draft: string) => pending.push(draft),
+    }),
+  ).rejects.toMatchObject({code: 'domain_dependency_unavailable'});
+  expect(pending[0]).toContain(card.text);
+  expect(pending[0]).not.toContain('成功');
+  execute.mockClear();
   execute.mockResolvedValueOnce(receipt({}));
   await expect(reply([card])).rejects.toMatchObject({
     code: 'domain_dependency_unavailable',
@@ -636,4 +660,120 @@ it('surfaces a rejected grant before any retry, ignoring untrusted tool text', a
     ),
   ).rejects.toMatchObject({kind: 'destination', problem: 'denied'});
   expect(execute).toHaveBeenCalledTimes(1);
+});
+
+it('retries a transient MCP outage with the original write id but never a denied grant', async () => {
+  const canvas_id = randomUUID();
+  const execute = mockFn()
+    .mockResolvedValueOnce({
+      isError: true,
+      structuredContent: {code: 'agent_unavailable'},
+      content: [{type: 'text', text: '暂不可用'}],
+    })
+    .mockResolvedValueOnce({
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify({
+            status: 'completed',
+            result: {status: 'reused', canvas_id},
+          }),
+        },
+      ],
+    });
+  const result = await writeCanvasDrafts(
+    {canvas_append_drafts: {execute}},
+    randomUUID(),
+    randomUUID(),
+    [card],
+    new AbortController().signal,
+  );
+  expect(result.status).toBe('reused');
+  expect(execute.mock.calls[0]).toEqual(execute.mock.calls[1]);
+});
+
+it('repairs a malformed scene once before writing and allows time for the actual spoken words', async () => {
+  const pin = {episode_id: randomUUID(), continuity: 'a'.repeat(64)};
+  const source = {
+    ...pin,
+    version_id: randomUUID(),
+    lineage_id: randomUUID(),
+    source_id: randomUUID(),
+    start: 0,
+    end: 500,
+  };
+  const canvas_id = randomUUID();
+  const receipt = (result: unknown) => ({
+    content: [
+      {type: 'text', text: JSON.stringify({status: 'completed', result})},
+    ],
+  });
+  const cards = [0, 1, 2].map(position => ({
+    kind: 'shot',
+    title: '镜头' + position,
+    framing: '全景',
+    movement: '固定',
+    description: '向前走',
+    dialogue: position ? '无' : 'word '.repeat(41),
+    duration_seconds: 6,
+  }));
+  const write = mockFn().mockResolvedValue(
+    receipt({
+      status: 'written',
+      source,
+      canvas_id,
+      content_revision: '4',
+      nodes: cards.map(({kind, title}, position) => ({
+        kind,
+        title,
+        node_id: randomUUID(),
+        shot_id: randomUUID(),
+        position,
+      })),
+    }),
+  );
+  const turns: string[] = [];
+  const exercise = (first: string) =>
+    runEpisodeStoryboards(
+      {
+        script_episode_storyboard_read: {
+          execute: async () =>
+            receipt({...pin, canvas_id, scenes: [{source, title: '大堂'}]}),
+        },
+        script_excerpt_read: {
+          execute: async () => receipt({source, text: '向前走'}),
+        },
+        canvas_append_drafts: {execute: write},
+      },
+      randomUUID(),
+      randomUUID(),
+      canvas_id,
+      pin,
+      new AbortController().signal,
+      async prompt => {
+        turns.push(prompt);
+        return turns.length === 1
+          ? first
+          : JSON.stringify({reply: '动作', cards});
+      },
+      async () => {},
+    );
+  for (const empty of [null, []]) {
+    await expect(
+      exercise(JSON.stringify({reply: '请补充本场', cards: empty})),
+    ).rejects.toThrow('分镜不完整');
+    expect(turns).toHaveLength(1);
+    expect(write).not.toHaveBeenCalled();
+    turns.length = 0;
+  }
+  await exercise(JSON.stringify({reply: '缺一镜', cards: cards.slice(0, 2)}));
+  expect(turns).toHaveLength(2);
+  expect(write).toHaveBeenCalledTimes(1);
+  expect(write.mock.calls[0]![0]).toMatchObject({
+    cards: [
+      expect.objectContaining({text: expect.stringContaining('时长：14 秒')}),
+      expect.anything(),
+      expect.anything(),
+    ],
+  });
 });

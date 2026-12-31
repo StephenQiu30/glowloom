@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -92,20 +93,51 @@ type SceneMatch struct {
 // SubjectIndex is initialized once per authorized read. A compact lookup by
 // first rune avoids rescanning the whole dictionary for every script line.
 type SubjectIndex struct {
-	Entries map[uuid.UUID]SceneSubject
-	labels  map[rune][]string
-	ids     map[string][]uuid.UUID
+	Entries   map[uuid.UUID]SceneSubject
+	labels    map[rune][]string
+	ids       map[string][]uuid.UUID
+	shortCues map[string][]uuid.UUID
+}
+
+// Fold one rune to one rune so quotation offsets always index the original.
+func subjectKey(text string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '’' {
+			return '\''
+		}
+		return unicode.ToLower(r)
+	}, text)
+}
+
+func latinWord(r rune) bool {
+	return unicode.Is(unicode.Latin, r) || unicode.IsDigit(r) || r == '_'
+}
+
+func isLatinName(value string) bool {
+	for _, r := range value {
+		if !unicode.Is(unicode.Latin, r) && !strings.ContainsRune("-'’", r) {
+			return false
+		}
+	}
+	return utf8.RuneCountInString(value) >= 2
 }
 
 // IndexSubjects rejects collisions between stable IDs and keeps ambiguous labels.
 func IndexSubjects(subjects []SceneSubject) (SubjectIndex, error) {
-	idx := SubjectIndex{Entries: map[uuid.UUID]SceneSubject{}, labels: map[rune][]string{}, ids: map[string][]uuid.UUID{}}
+	idx := SubjectIndex{Entries: map[uuid.UUID]SceneSubject{}, labels: map[rune][]string{}, ids: map[string][]uuid.UUID{}, shortCues: map[string][]uuid.UUID{}}
 	for _, v := range subjects {
 		if v.ID == uuid.Nil || v.VersionID == uuid.Nil || v.Name == "" || idx.Entries[v.ID].ID != uuid.Nil || !slices.Contains([]string{"character", "location", "prop"}, v.Kind) {
 			return SubjectIndex{}, ErrInvalidStructure
 		}
 		idx.Entries[v.ID] = v
+		// Screenplays often use only the given name in dialogue cues. Keep
+		// this separate from confirmed aliases and from ordinary prose.
+		if parts := strings.Fields(v.Name); v.Kind == "character" && len(parts) >= 2 && len(parts) <= 3 && isLatinName(parts[0]) {
+			first := subjectKey(parts[0])
+			idx.shortCues[first] = append(idx.shortCues[first], v.ID)
+		}
 		for _, label := range append([]string{v.Name}, v.Aliases...) {
+			label = subjectKey(strings.TrimSpace(label))
 			if label == "" {
 				continue
 			}
@@ -129,13 +161,27 @@ func (idx SubjectIndex) Matches(line SceneLine) []SceneMatch {
 		value := line.Text
 		if field == "speaker" {
 			value = line.Speaker
+			if name, ids, inferred := idx.speakerCandidates(value); inferred {
+				prefix := strings.TrimSpace(value)
+				start := utf8.RuneCountInString(value) - utf8.RuneCountInString(strings.TrimLeftFunc(value, unicode.IsSpace))
+				length := utf8.RuneCountInString(name)
+				out = append(out, SceneMatch{Quote: SceneQuote{LineKey: line.Key, Field: field, Start: start, End: start + length, Text: string([]rune(prefix)[:length])}, Candidates: ids})
+			}
 		}
+		original := []rune(value)
+		folded := subjectKey(value)
 		offset := 0
-		for pos, first := range value {
+		for pos, first := range folded {
 			for _, label := range idx.labels[first] {
-				if strings.HasPrefix(value[pos:], label) {
-					out = append(out, SceneMatch{Quote: SceneQuote{LineKey: line.Key, Field: field, Start: offset, End: offset + utf8.RuneCountInString(label), Text: label}, Candidates: idx.ids[label]})
+				if !strings.HasPrefix(folded[pos:], label) {
+					continue
 				}
+				end := offset + utf8.RuneCountInString(label)
+				// Do not turn "Ray" in "Gray" into a separate character.
+				if offset > 0 && latinWord(first) && latinWord(original[offset-1]) || end < len(original) && latinWord(original[end-1]) && latinWord(original[end]) {
+					continue
+				}
+				out = append(out, SceneMatch{Quote: SceneQuote{LineKey: line.Key, Field: field, Start: offset, End: end, Text: string(original[offset:end])}, Candidates: idx.ids[label]})
 			}
 			offset++
 		}

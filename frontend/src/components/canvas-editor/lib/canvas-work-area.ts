@@ -53,6 +53,27 @@ export function nodeToolbarTop(
     : Math.max(header, anchor + 8);
 }
 
+export const TEXT_TOOLBAR_OFFSET = 52;
+
+// Anchor the editor popover to the visible start of a tall text card. Radix
+// can only flip above or below the entire anchor, not into its visible part.
+export function textToolbarAnchor(editor: DOMRect, viewport: DOMRect) {
+  const top = Math.max(0, viewport.top) + canvasHeaderInset(viewport.width);
+  const bottom = viewport.bottom - canvasFooterInset(viewport.width);
+  if (
+    editor.bottom <= top ||
+    editor.top >= bottom ||
+    editor.right <= viewport.left ||
+    editor.left >= viewport.right
+  )
+    return editor;
+  const y = Math.min(
+    bottom - 1,
+    Math.max(editor.top, top + TEXT_TOOLBAR_OFFSET + 44),
+  );
+  return new DOMRect(editor.left, y, editor.width, 1);
+}
+
 // Radix can flip the actual generator independently of the requested side.
 export function nodeActionOffsets(above: number, below: number) {
   return {

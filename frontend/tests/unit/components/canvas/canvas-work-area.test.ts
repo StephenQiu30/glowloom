@@ -15,6 +15,7 @@ import {
   generatorFollowOffset,
   generatorPlacement,
   nodeToolbarTop,
+  textToolbarAnchor,
   conversationPanelLimit,
   placeCanvasNode,
   placeCanvasAssets,
@@ -457,4 +458,17 @@ it("单击时生成区只在水平方向避开侧栏，提示词完全不可见�
   expect(
     generatorFollowOffset(stage, padding, { ...node, bottom: 742 }),
   ).toBeUndefined();
+});
+
+it("长文本跨出画布时，工具栏仍在可用画布内，画布外节点不吸附", () => {
+  const viewport = new DOMRect(40, 60, 980, 712);
+  const tall = new DOMRect(250, 76, 320, 830);
+  const anchor = textToolbarAnchor(tall, viewport);
+  expect(anchor.top - 52 - 44).toBeGreaterThanOrEqual(124);
+  expect(anchor.top).toBeLessThanOrEqual(716);
+  expect(anchor.left + anchor.width / 2).toBe(410);
+  const normal = new DOMRect(220, 370, 200, 180);
+  expect(textToolbarAnchor(normal, viewport).top).toBe(370);
+  const outside = new DOMRect(240, 850, 180, 620);
+  expect(textToolbarAnchor(outside, viewport)).toBe(outside);
 });

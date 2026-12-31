@@ -114,20 +114,25 @@ func (s *LifecycleServer) ReadProductionCanvas(ctx context.Context, r *pb.ReadPr
 		out.DocumentJson, err = json.Marshal(docs)
 		return out, err
 	}
-	state, err := store.LoadYjs(ctx, a.Actor, a.DocumentID)
-	if err != nil {
-		return nil, lifecycleError(err)
-	}
 	if r.CommandId != "" {
 		var session, command uuid.UUID
 		if !readUUIDs([]string{r.SessionId, r.CommandId}, []*uuid.UUID{&session, &command}) {
 			return nil, status.Error(codes.InvalidArgument, "invalid receipt key")
+		}
+		// Check today's document binding and revocation fences without
+		// loading a large graph and its Yjs checkpoint for a receipt probe.
+		if _, err := store.ReadYjsHead(ctx, a.Actor, a.DocumentID); err != nil {
+			return nil, lifecycleError(err)
 		}
 		out.Accepted, err = store.HasAcceptedYjsCommand(ctx, a.Actor.ID, a.DocumentID, session, command)
 		if err != nil {
 			return nil, lifecycleError(err)
 		}
 		return out, nil
+	}
+	state, err := store.LoadYjs(ctx, a.Actor, a.DocumentID)
+	if err != nil {
+		return nil, lifecycleError(err)
 	}
 	out.DocumentJson, err = json.Marshal(state.CommandDocument)
 	out.Epoch, out.CommitSeq, out.Writable = state.Epoch.String(), int64(state.CommitSeq), state.CommandDocument.Writable

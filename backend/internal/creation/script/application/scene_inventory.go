@@ -110,6 +110,12 @@ func (s *InventoryService) Preview(ctx context.Context, a Actor, p, id uuid.UUID
 		}
 		out.BaseVersion = prev.VersionNo
 	}
+	if len(out.Lines) > 0 && domain.IsEpisodeHeading(out.Lines[0].Text) {
+		out.Lines = out.Lines[1:]
+	}
+	if len(out.Lines) == 0 {
+		return InventoryPreview{}, domain.ErrInvalidStructure
+	}
 	return out, nil
 }
 

@@ -105,6 +105,12 @@ describe('Zero-hardcoding Dynamic SkillModule & DeliveryModule', () => {
       expect(names.has(migrated)).toBe(true);
     }
 
+    expect(
+      skills.find(s => s.name === 'drama-scene-assets')?.runtime,
+    ).toMatchObject({
+      requiredInput: 'script_excerpt',
+      role: 'asset_director',
+    });
     const shots = skills.find(s => s.name === 'drama-scene-shots')!;
     expect(shots.runtime.deliveryKind).toBe('canvas-cards');
     expect(shots.runtime.deliveryCount).toBe(3);

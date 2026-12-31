@@ -62,14 +62,14 @@ func savedEpisode(ctx context.Context, db *gorm.DB, id uuid.UUID, h scriptpg.Epi
 		return out, err
 	}
 	out.Revision = record.Revision
+	if err := json.Unmarshal(record.Definitions, &out.Definitions); err != nil {
+		return out, err
+	}
 	if !sameStructure(record.StructureID, h.StructureID) {
 		out.NeedsReview = true
 		return out, nil
 	}
 	out.Continuity = record.Continuity
-	if err := json.Unmarshal(record.Definitions, &out.Definitions); err != nil {
-		return out, err
-	}
 	if err := json.Unmarshal(record.Scenes, &out.Scenes); err != nil {
 		return out, err
 	}
@@ -241,7 +241,7 @@ func (b *Boundary) EpisodeProduction(ctx context.Context, scope domain.Scope, id
 			}
 		}
 	}
-	if out.Continuity != "" {
+	if len(out.Definitions) != 0 {
 		if e := checkEpisodeDefinitions(ctx, b.db, scope, out.Definitions, false); e != nil {
 			if errors.Is(e, domain.ErrConflict) || errors.Is(e, domain.ErrNotFound) {
 				out.Continuity = ""
@@ -251,6 +251,8 @@ func (b *Boundary) EpisodeProduction(ctx context.Context, scope domain.Scope, id
 			}
 			return out, e
 		}
+	}
+	if out.Continuity != "" {
 		err = b.loadEpisodeDeliveries(ctx, scope, &out)
 	}
 	return out, err

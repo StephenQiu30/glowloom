@@ -35,7 +35,7 @@ func episodeOutline(version uuid.UUID, body []rune, start, end int, spans []scri
 	}
 	var scenes []app.EpisodeScene
 	appendScene := func(title string, from, to int, source script.SourceSpan) error {
-		if from >= to || strings.TrimSpace(string(body[from:to])) == "" {
+		if from >= to || strings.TrimSpace(string(body[from:to])) == "" || script.IsEpisodeHeading(string(body[from:to])) {
 			return nil
 		}
 		if to-from > 8000 {

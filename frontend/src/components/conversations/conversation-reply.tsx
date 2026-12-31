@@ -16,7 +16,7 @@ import { StudioReply } from "./studio-reply";
 import { ChatPanelAssistantMessage } from "@/components/ui/assistant-ui/elements/chat-panel";
 import { ReplyCitations } from "@/components/ui/assistant-ui/elements/markdown-text";
 import { markdownQuote } from "@/lib/markdown";
-import { readableReply } from "./studio-ui";
+import { readableReply, unverifiedStudioQuote } from "./studio-ui";
 import { readScreenplay } from "./screenplay-reply";
 import { readStoryboardTable, storyboardBlocks } from "./storyboard-table";
 import type { AskAboutShot } from "./storyboard-view";
@@ -163,7 +163,7 @@ export function ConversationReply({
   children?: ReactNode;
 }) {
   const partial = incomplete || !!actions?.truncated;
-  const hasActions = !!actions;
+  const hasActions = !!actions && !unverifiedStudioQuote(text);
   const actionText = useMemo(
     () => (hasActions ? readableReply(text) : ""),
     [hasActions, text],
@@ -183,7 +183,7 @@ export function ConversationReply({
         )}
       </ReplyCitations.Provider>
       {children}
-      {actions && (
+      {hasActions && (
         <ReplyActions
           text={actionText}
           actions={actions}

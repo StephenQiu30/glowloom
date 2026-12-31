@@ -11,6 +11,7 @@ import (
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	scriptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/script"
+	script "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/domain"
 )
 
 type scriptExcerptPin = app.EpisodeSource
@@ -48,7 +49,7 @@ func (b *Boundary) scriptExcerpt(ctx context.Context, scope domain.Scope, pin sc
 		return "", domain.ErrConflict
 	}
 	excerpt := string(chars[pin.Start:pin.End])
-	if strings.TrimSpace(excerpt) == "" {
+	if strings.TrimSpace(excerpt) == "" || script.IsEpisodeHeading(excerpt) {
 		return "", domain.ErrInvalid
 	}
 	return excerpt, nil

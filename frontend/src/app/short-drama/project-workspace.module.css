@@ -242,6 +242,16 @@
     height: 72%;
   }
 }
+@media (width < 64rem) {
+  .assistantDock {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+  }
+  .assistant {
+    border-radius: 0;
+  }
+}
 @media (width < 48rem) {
   .workspace[data-canvas-chrome] {
     --drama-canvas-header-height: 3rem;
@@ -251,14 +261,6 @@
   }
   .rail {
     flex-basis: 2.75rem;
-  }
-  .assistantDock {
-    flex: 1;
-    min-width: 0;
-    padding: 0;
-  }
-  .assistant {
-    border-radius: 0;
   }
   .scriptViewport,
   .stagePage {

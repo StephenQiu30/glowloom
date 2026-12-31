@@ -884,3 +884,17 @@ export function permitsTurnInput(
     textScene.safeParse(input).success
   );
 }
+
+// Real pricing belongs to the quote flow. In particular "生成三视图，给报价
+// 和方案" is not a simple creative-choice request even though it says 方案.
+export function requestsLiveQuote(goal: string) {
+  const request = unquotedGoal(goal)
+    .replace(/\s+/gu, '')
+    .replace(
+      /(?:不要|禁止|无需|不用|先不|不|别)(?:给我|生成|提供|获取|创建)?(?:真实)?报价/gu,
+      '',
+    );
+  return /(?:真实|实际|本次|确认|创建|获取|查询|先给|请给|给我|提交|生成).{0,24}报价|报价.{0,12}(?:确认|提交|生成|扣费)|^(?:请)?报价[。？！!?]?$/u.test(
+    request,
+  );
+}

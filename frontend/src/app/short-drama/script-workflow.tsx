@@ -10,7 +10,8 @@ import useSWR from "swr";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { inspectBook, readBook } from "./script-analysis";
-import { layoutLine } from "./script-assets";
+import { assetNameKey, layoutLine } from "./script-assets";
+import { episodeSubtitle } from "./script-episode-directory";
 import { ScriptReading } from "./script-reading";
 import { ScriptTabs } from "./script-tabs";
 import { ScriptEpisodeReader } from "./script-episode-reader";
@@ -61,17 +62,24 @@ export function ScriptWorkflow({
     setSection("剧本正文");
   }
   const groups = useMemo(() => {
+    type Occurrence = { name: string; hits: number[]; voiceOnly: boolean };
     const result = {
-      character: new Map<string, number[]>(),
-      location: new Map<string, number[]>(),
-      prop: new Map<string, number[]>(),
+      character: new Map<string, Occurrence>(),
+      location: new Map<string, Occurrence>(),
+      prop: new Map<string, Occurrence>(),
     };
     book.data?.forEach((episode, i) =>
-      episode.assets.forEach(({ kind, name }) => {
+      episode.assets.forEach(({ kind, name, voiceOnly }) => {
         const group = result[kind];
-        const hits = group.get(name) ?? [];
-        hits.push(i);
-        group.set(name, hits);
+        const key = assetNameKey(name);
+        const item: Occurrence = group.get(key) ?? {
+          name,
+          hits: [],
+          voiceOnly,
+        };
+        item.hits.push(i);
+        item.voiceOnly &&= voiceOnly;
+        group.set(key, item);
       }),
     );
     return result;
@@ -120,8 +128,8 @@ export function ScriptWorkflow({
               </Typeset>
             </section>
             {(["character", "location", "prop"] as const).map((k, i) => {
-              const entries = [...groups[k]].sort(
-                (a, b) => b[1].length - a[1].length,
+              const entries = [...groups[k].values()].sort(
+                (a, b) => b.hits.length - a.hits.length,
               );
               const more = expanded.includes(k);
               return (
@@ -154,21 +162,22 @@ export function ScriptWorkflow({
                   </header>
                   {entries
                     .slice(0, more ? undefined : 5)
-                    .map(([name, hits]) => (
+                    .map(({ name, hits, voiceOnly }) => (
                       <Button
                         variant="ghost"
                         key={name}
-                        className="flex w-full justify-start gap-3 px-1 font-normal"
+                        className="flex h-auto min-h-9 w-full justify-start gap-3 px-1 py-1 text-left font-normal whitespace-normal pointer-coarse:min-h-11"
                         title="查看首次标注的分集"
                         onClick={() => open(hits[0]!)}
                       >
-                        <Typeset as="span" className="truncate">
+                        <Typeset as="span" className="min-w-0 wrap-anywhere">
                           {name}
+                          {voiceOnly && "（画外音）"}
                         </Typeset>
                         <Typeset
                           as="span"
                           variant="caption"
-                          className="ml-auto"
+                          className="ml-auto shrink-0"
                         >
                           第 {hits[0]! + 1} 集起 · 共 {hits.length} 集
                         </Typeset>
@@ -235,12 +244,9 @@ export function ScriptWorkflow({
                           <Typeset
                             as="span"
                             variant="body"
-                            className="truncate"
+                            className="min-w-0 wrap-anywhere"
                           >
-                            {title.replace(
-                              /^(?:第\s*\d+\s*集|EP(?:ISODE)?\s*\d+)\s*[:：-]?/i,
-                              "",
-                            )}
+                            {episodeSubtitle(title)}
                           </Typeset>
                           <Typeset
                             as="span"

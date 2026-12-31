@@ -386,3 +386,56 @@ export async function episodeReading(
     return '此集超出单次精读范围，请作者选择较短的原文片段，不要推断未读内容。';
   return {episode: n, episodeId: id, version, body};
 }
+
+// A local-only instruction removes the remote directory from the turn. It
+// cannot opt the caller into remote dispatch or authorize sharing sources.
+export function delegationScope(goal: string) {
+  const request = goal.split('\n', 1)[0]!.slice(0, 500);
+  if (
+    /(?:只在|仅在|仅限|限于).{0,15}(?:内部|本地|本项目)|(?:不要|禁止|无需|不许|不得|不|别).{0,12}(?:外部|远程|对外|A2A)|local only|no remote/iu.test(
+      request,
+    )
+  )
+    return 'local';
+  if (
+    /(?:请|通过|使用|调用|交给|委派|转交|安排).{0,20}(?:A2A|远程专家)|(?:A2A|远程专家).{0,16}(?:核对|复核|委派|审稿)/iu.test(
+      request,
+    )
+  )
+    return 'remote';
+  return undefined;
+}
+
+// Route only an explicit, local review request. The roster supplies identities
+// and role instructions, never task text, remote endpoints or extra grants.
+export function requestedSpecialists(goal: string) {
+  const heading = goal.split('\n', 1)[0]!.slice(0, 500);
+  if (
+    !/(?:协调|委派|分派|协作|分别核查|联合审查)/u.test(heading) ||
+    !/(?:专业|专家|智能体|agent|助手|部门)/iu.test(heading) ||
+    /(?:不要|禁止|无需|不必|别|不)(?:协调|委派|分派|协作)|(?:A2A|远程专家)/iu.test(
+      heading,
+    )
+  )
+    return [];
+  const roles: Record<string, RegExp> = {
+    'studio-script': /编剧|剧本/u,
+    'studio-art': /资产|美术|造型/u,
+    'studio-board': /分镜|镜头设计/u,
+    'studio-continuity': /连戏|连续性|审稿/u,
+  };
+  const selected = studioExperts.filter(e => roles[e.id]?.test(heading));
+  return selected.length >= 2 ? selected : [];
+}
+
+export function unverifiedOperation(text: string) {
+  return (
+    /<(?:call|result|tool_call|tool_result|function_call)\b|["'](?:quote_id|approval_operation_id|approval_batch_id)["']\s*:|mock_(?:quote|catalog)_result/iu.test(
+      text,
+    ) ||
+    (/```studio-ui|["']component["']\s*:/iu.test(text) &&
+      /确认(?:报价|并提交|支付|扣费|下单|生成)|批准(?:生成|提交|扣费)|提交生成|立即支付|支付并生成|confirm (?:quote|payment|generation)/iu.test(
+        text,
+      ))
+  );
+}

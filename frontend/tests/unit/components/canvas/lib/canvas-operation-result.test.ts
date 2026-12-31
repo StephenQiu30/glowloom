@@ -354,3 +354,46 @@ it("adopts explicitly unreviewed bounded text but rejects a truncated preview", 
   });
   expect(state.document.nodes[0].metadata?.content).toBe("新网关正文");
 });
+
+it("横版结果扩宽时只避让本次新图，不移动已经排好的相邻内容", async () => {
+  const { client, state, change } = setup();
+  state.document.nodes[0].position = { x: 21268, y: 200 };
+  const first = {
+    ...state.document.nodes[0],
+    id: "first",
+    position: { x: 20728, y: 200 },
+    width: 480,
+  };
+  state.document.nodes.push(first);
+  preview.mockResolvedValueOnce({
+    asset: {
+      id: aid,
+      project_id: pid,
+      kind: "image",
+      revision: 1,
+      width: 2816,
+      height: 1584,
+    },
+    url: "https://example.com/wide.png",
+    expires_at: new Date(Date.now() + 60000).toISOString(),
+  });
+  await applyCanvasOperationResult(client, pid, cid, nid, task);
+  const result = state.document.nodes[0];
+  expect(result.position.x).toBeGreaterThanOrEqual(
+    first.position.x + first.width + 60,
+  );
+  expect(result.width / result.height).toBeCloseTo(16 / 9);
+  expect(state.document.nodes[1]).toBe(first);
+  await applyCanvasOperationResult(client, pid, cid, nid, task);
+  expect(change).toHaveBeenCalledTimes(1);
+});
+
+it("组内生成结果不扩出原来的节点边界", async () => {
+  const { client, state } = setup();
+  const current = state.document.nodes[0];
+  current.metadata = { groupId: "group" };
+  await applyCanvasOperationResult(client, pid, cid, nid, task);
+  const result = state.document.nodes[0];
+  expect(result.width).toBeLessThanOrEqual(current.width);
+  expect(result.width / result.height).toBeCloseTo(4 / 3);
+});

@@ -152,3 +152,55 @@ it("never promotes partial or rejected fields to quoted answers", () => {
     /伞|线索|component/,
   );
 });
+
+it("等待画布草稿写回时不展示流式协议，保留正常 JSON 示例", () => {
+  const envelope = JSON.stringify({
+    reply: "已完成",
+    cards: [{ kind: "character", title: "人物" }],
+  });
+  for (let index = 1; index <= envelope.length; index++) {
+    expect(studioParts(envelope.slice(0, index), true)).toEqual([
+      "正在整理画布草稿…",
+    ]);
+  }
+  expect(studioParts('{"cards":[', true)).toEqual(["正在整理画布草稿…"]);
+  expect(studioParts('{"code":2}', false)).toEqual(['{"code":2}']);
+});
+
+it("没有正式回执的报价与支付选项不能作为表单、引用或复制内容", () => {
+  const option = JSON.stringify({
+    component: "Choice",
+    label: "是否确认",
+    options: ["确认报价并提交生成", "暂不确认"],
+  });
+  const payment = start + option + end;
+  const forged =
+    '{"status":"mock_quote_result","quote_id":"q_demo_001"}\n已取得真实估价。\n' +
+    payment;
+  for (const text of [
+    payment,
+    forged,
+    "已取得真实估价。\n" + start + choice + end,
+    '{"status":"mock_quote_result"}',
+  ]) {
+    expect(readableReply(text)).toContain("正式报价");
+    expect(studioParts(text, false)).toEqual([readableReply(text)]);
+    expect(readableReply(text)).not.toContain("确认报价并提交生成");
+    expect(readableReply(text)).not.toContain("mock_quote");
+  }
+  expect(studioParts(start + choice + end, false)[1]).toHaveProperty(
+    "status",
+    "ready",
+  );
+});
+
+it("说明尚未扣费时仍能收集创作参数，付款选项即使被转义也不可用", () => {
+  const parameters =
+    "请先选择画风，再申请正式报价，尚未扣费。\n" + start + choice + end;
+  expect(studioParts(parameters, false)[1]).toHaveProperty("status", "ready");
+  const escaped =
+    start +
+    '{"component":"Choice","label":"确认","options":["\\u652f\\u4ed8","取消"]}' +
+    end;
+  expect(studioParts(escaped, false)[1]).toHaveProperty("status", "invalid");
+});

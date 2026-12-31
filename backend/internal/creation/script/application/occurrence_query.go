@@ -308,12 +308,9 @@ func (b *ReviewBook) Page(q OccurrenceQuery) (OccurrencePage, error) {
 				matches = true
 				if f.Polarity == "positive" {
 					switch f.Relation {
-					case "visible":
+					case "visible", "uses":
+						// q.match already restricted usage to its actor or its object.
 						visible = true
-					case "uses":
-						if q.SubjectID == nil || f.ObjectID != nil && *f.ObjectID == *q.SubjectID {
-							visible = true
-						}
 					case "voice":
 						voice = true
 					case "mentioned":

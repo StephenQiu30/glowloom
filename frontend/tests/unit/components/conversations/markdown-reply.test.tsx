@@ -350,3 +350,31 @@ it("does not offer complete-code copy or actions for unfinished replies", () => 
   expect(view.container.textContent).not.toMatch(/component|车票/);
   expect(view.container.textContent).toContain("交互内容不完整");
 });
+it("历史示意报价不能伪装成报价卡，也不提供引用、复制、填入操作", () => {
+  const text = [
+    "<call>operation_quote</call>",
+    '{"status":"mock_quote_result","quote_id":"q_demo_001"}',
+    "已取得真实估价。",
+    "```studio-ui",
+    '{"component":"Choice","label":"是否确认","options":["确认报价并提交生成","暂不确认"]}',
+    "```",
+  ].join("\n");
+  const { container } = render(
+    <ConversationReply
+      text={text}
+      live={false}
+      apply={jest.fn()}
+      actions={{
+        onQuote: jest.fn(),
+        onUseReply: jest.fn(),
+        useReplyLabel: "放入草稿",
+        showAttribution: false,
+      }}
+    />,
+  );
+  expect(container.textContent).toContain("正式报价");
+  expect(container.textContent).not.toMatch(
+    /示意返回|mock_quote|确认报价并提交生成|已取得真实估价/u,
+  );
+  expect(screen.queryByRole("button")).toBeNull();
+});

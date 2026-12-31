@@ -476,6 +476,9 @@ it("分集目录平铺全部分集，点击使用正式分集 ID", async () => {
   );
   const { rerender } = render(view("11"));
   expect(
+    screen.getByRole("button", { name: "第 11 集" }).textContent,
+  ).toContain("EPISODE 11");
+  expect(
     screen
       .getByRole("button", { name: "第 11 集" })
       .getAttribute("aria-current"),

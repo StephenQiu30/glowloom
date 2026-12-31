@@ -9,6 +9,7 @@ import type { CanvasYjsLiveSession } from "../yjs-live-session";
 import { textToDocument } from "@/components/canvas-editor/runtime/components/editor/lib/rich-text-document.ts";
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas.ts";
 import { replaceCanvasNodeAsset } from "@/components/canvas-editor/lib/canvas-asset-replacement.ts";
+import { placeCanvasNode } from "@/components/canvas-editor/lib/canvas-work-area.ts";
 import { canvasNodeSlots } from "./canvas-node-index";
 
 function operationNode(client: CanvasYjsLiveSession, nodeID: string) {
@@ -204,6 +205,7 @@ export async function applyCanvasOperationResult(
         },
   );
   if (
+    !current.metadata?.groupId &&
     kind !== "audio" &&
     asset.width &&
     asset.height &&
@@ -217,14 +219,25 @@ export async function applyCanvasOperationResult(
     );
     const width = asset.width * scale,
       height = asset.height * scale;
+    const center = {
+      x: current.position.x + current.width / 2,
+      y: current.position.y + current.height / 2,
+    };
+    // Read the latest placements after fetching the preview. Only this
+    // result may move. Keep grouped media fitted inside the existing slot.
+    const growing = width > current.width || height > current.height;
+    const occupied = growing
+      ? client
+          .getSnapshot()
+          .document!.nodes.filter(
+            (other) => other.id !== current.id && !other.metadata?.groupId,
+          )
+      : [];
     node = {
       ...node,
       width,
       height,
-      position: {
-        x: current.position.x + (current.width - width) / 2,
-        y: current.position.y + (current.height - height) / 2,
-      },
+      position: placeCanvasNode(center, { width, height }, occupied),
     };
   }
   if (kind === "image" && node.documentData) {

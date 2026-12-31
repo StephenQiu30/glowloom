@@ -333,7 +333,7 @@ function ScopedStyleLibrary({
           ) : null}
           {loading ? (
             <div
-              className="grid grid-cols-4 gap-3"
+              className="grid grid-cols-2 gap-3 sm:grid-cols-4"
               role="status"
               aria-label="正在读取风格"
             >
@@ -341,8 +341,8 @@ function ScopedStyleLibrary({
                 <Skeleton key={n} className="aspect-square" />
               ))}
             </div>
-          ) : (
-            <div className="grid grid-cols-4 gap-3">
+          ) : page?.items.length ? (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               <Button
                 variant={flatSelection ? "ghost" : "outline"}
                 className={cn(
@@ -421,14 +421,33 @@ function ScopedStyleLibrary({
                 </div>
               ))}
             </div>
-          )}
-          {!loading && page?.items.length === 0 ? (
+          ) : page ? (
             <ContentState
-              title="没有匹配的风格"
+              title={
+                search.trim()
+                  ? "没有匹配的风格"
+                  : tab === "official"
+                    ? "暂无官方风格"
+                    : tab === "mine"
+                      ? "还没有个人风格"
+                      : "该分类暂无风格"
+              }
               description={
-                tab === "mine"
-                  ? "创建自己的风格，或调整搜索条件。"
-                  : "试试其他分类或关键词。"
+                search.trim()
+                  ? "试试其他关键词，或清除搜索查看全部。"
+                  : "点击「创建风格」，用描述和参考图保存自己的视觉风格。"
+              }
+              actions={
+                search.trim() ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={selecting || !!deletion}
+                    onClick={() => filter(tab, "")}
+                  >
+                    清除搜索
+                  </Button>
+                ) : undefined
               }
             />
           ) : null}
@@ -437,7 +456,7 @@ function ScopedStyleLibrary({
               重新读取风格
             </Button>
           ) : null}
-          {page ? (
+          {page && (page.items.length > 0 || index > 0 || page.next_cursor) ? (
             <div
               className="flex items-center justify-end gap-2"
               role="navigation"

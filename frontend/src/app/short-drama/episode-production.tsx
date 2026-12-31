@@ -824,7 +824,7 @@ function EpisodeWorkspace({
             {data.needs_review && (
               <Alert>
                 <AlertDescription>
-                  本集设定已撤回或参考图已换版，请重新选择后采用。
+                  本集分场、设定或参考图可能有变更，请核对后重新采用。
                 </AlertDescription>
               </Alert>
             )}

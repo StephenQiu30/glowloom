@@ -81,8 +81,19 @@ func (s *Service) change(ctx context.Context, actor Actor, c Command, draft *Dra
 				return Receipt{}, ErrConflict
 			}
 			if draft != nil {
-				if err := mergeDraft(&c, h, v); err != nil {
+				changed, err := mergeDraft(&c, h, v)
+				if err != nil {
 					return Receipt{}, err
+				}
+				if !changed {
+					if err := validateDependencies(ctx, tx, actor, c.ProjectID, v); err != nil {
+						return Receipt{}, err
+					}
+					receipt := Receipt{EntryID: h.ID, Kind: h.Kind, Revision: h.Revision, VersionID: v.ID, VersionNumber: v.Number, ConfirmedVersionID: h.ConfirmedVersionID, ProjectRevision: tx.Project().Revision, ContentSHA256: v.ContentSHA256, Draft: draft}
+					if err := tx.Record(ctx, actor, c, hash, receipt, now); err != nil {
+						return Receipt{}, err
+					}
+					return receipt, nil
 				}
 			}
 			h.Revision++

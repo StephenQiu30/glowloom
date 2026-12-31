@@ -5,6 +5,10 @@ import {
   EditorSurface,
   useEditorSurface,
 } from "@/components/generation/editor-surface";
+import {
+  textToolbarAnchor,
+  TEXT_TOOLBAR_OFFSET,
+} from "@/components/canvas-editor/lib/canvas-work-area";
 import { Toolbar } from "@/components/ui/toolbar";
 import { Node, Extension, type Editor, type EditorOptions } from "@tiptap/core";
 import Mention, { type MentionOptions } from "@tiptap/extension-mention";
@@ -455,6 +459,40 @@ function readEditorDraft(
   return null;
 }
 
+function EditorAnchor({
+  editor,
+  children,
+}: {
+  editor: Editor | null;
+  children: React.ReactNode;
+}) {
+  const toolbarAnchor = useMemo(
+    () => ({
+      current: {
+        getBoundingClientRect() {
+          if (!editor || editor.isDestroyed || !editor.isInitialized)
+            return new DOMRect();
+          const root =
+            editor.view.dom.closest("[data-rich-text-scope]") ??
+            editor.view.dom;
+          const viewport = root.closest(".canvas-editor-viewport");
+          const rect = root.getBoundingClientRect();
+          return viewport
+            ? textToolbarAnchor(rect, viewport.getBoundingClientRect())
+            : rect;
+        },
+      },
+    }),
+    [editor],
+  );
+  return (
+    <>
+      {editor && <PopoverAnchor virtualRef={toolbarAnchor} />}
+      {children}
+    </>
+  );
+}
+
 export function RichTextEditor({ rootRef, ...props }: RichTextInputProps) {
   const editorInstance = useRef<Editor | null>(null);
   const latest = useRef({ ...props });
@@ -737,7 +775,7 @@ export function RichTextEditor({ rootRef, ...props }: RichTextInputProps) {
     ) : null;
   return (
     <Popover open={Boolean(props.floatingToolbar && toolbar && !expanded)}>
-      <PopoverAnchor asChild>
+      <EditorAnchor editor={props.floatingToolbar ? editor : null}>
         <div
           ref={rootRef}
           data-rich-text-scope
@@ -978,12 +1016,13 @@ export function RichTextEditor({ rootRef, ...props }: RichTextInputProps) {
               )
             : null}
         </div>
-      </PopoverAnchor>
+      </EditorAnchor>
       {props.floatingToolbar && !expanded ? (
         <PopoverContent
           side="top"
           align="center"
-          sideOffset={52}
+          sideOffset={TEXT_TOOLBAR_OFFSET}
+          updatePositionStrategy="always"
           collisionPadding={16}
           sticky="always"
           hideWhenDetached

@@ -12,7 +12,7 @@ it("画布一次仅读一集，保留实际集号并从相同分集打开原文"
     <ScriptAsset
       title="航班"
       episodes={[
-        { id: "one", seq_no: 1 },
+        { id: "one", seq_no: 1, title: "## EPISODE 1" },
         { id: "three", seq_no: 3, title: "## EPISODE 3 风暴" },
       ]}
       scope={["owner", "p", "v"]}
@@ -22,6 +22,7 @@ it("画布一次仅读一集，保留实际集号并从相同分集打开原文"
     />,
   );
   expect(screen.getByText("one")).toBeTruthy();
+  expect(screen.getByText(/第 1 集.*EPISODE 1/)).toBeTruthy();
   fireEvent.change(screen.getByRole("combobox"), {
     target: { value: "three" },
   });

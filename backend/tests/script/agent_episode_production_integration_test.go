@@ -19,6 +19,7 @@ import (
 	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	scriptpg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/adapter/postgres"
 	script "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/application"
+	scriptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/domain"
 	workspacepg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
 )
 
@@ -50,7 +51,8 @@ func TestAgentEpisodePlanPinsFormalEpisodeAndConfirmedReferences(t *testing.T) {
 	store := scriptStore(db)
 	_, command := sourceCommand()
 	command.ProjectID = project
-	command.Sources[0].Document.Content[0].Content[0].Text = "雨夜。车站。"
+	command.Sources[0].Status = scriptdomain.SourceStatusReady
+	command.Sources[0].Document.Content[0].Content[0].Text = "## EPISODE 1\n### EXT. STATION – NIGHT\n雨夜。车站。"
 	source, err := script.NewSourceService(store, objects, time.Now).Write(ctx, scriptActor(actor), command)
 	require.NoError(t, err)
 	view, err := store.Episodes(ctx, scriptActor(actor), project, source.VersionID)
@@ -62,6 +64,8 @@ func TestAgentEpisodePlanPinsFormalEpisodeAndConfirmedReferences(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, formal.Episodes, 1)
 	episode := formal.Episodes[0].ID
+	_, err = script.NewAdoptService(store, time.Now).Adopt(ctx, scriptActor(actor), script.AdoptCommand{ProjectID: project, VersionID: source.VersionID, Key: uuid.New(), RequestID: uuid.New(), ExpectedRevision: formal.ScriptRevision, ExpectedSplitRevision: formal.SplitRevision})
+	require.NoError(t, err)
 
 	require.NoError(t, db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		binding := workspacepg.MainCanvasProjection(tx, actor.OrgID, project, true)
@@ -132,11 +136,38 @@ func TestAgentEpisodePlanPinsFormalEpisodeAndConfirmedReferences(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, plan, replayed)
 
+	sources := script.NewSourceService(store, objects, time.Now)
+	inventory := script.NewInventoryService(sources, script.NewEpisodeService(store, sources, time.Now), script.NewHistoryService(store, sources), store)
+	preview, err := inventory.Preview(ctx, scriptActor(actor), project, episode)
+	require.NoError(t, err)
+	require.Len(t, preview.Lines, 2)
+	require.Equal(t, "heading", preview.Lines[0].Suggested)
+	cmd := script.InventoryCommand{VersionID: source.VersionID, Key: uuid.New(), Revision: preview.Revision, EpisodeID: episode, EpisodeRevision: preview.EpisodeRevision, BaseVersion: preview.BaseVersion, SourceHash: preview.SourceHash, AckInvalidate: true}
+	for _, line := range preview.Lines {
+		cmd.Choices = append(cmd.Choices, scriptdomain.LineChoice{Key: line.Key, Type: line.Suggested})
+	}
+	_, err = inventory.Confirm(ctx, scriptActor(actor), project, cmd)
+	require.NoError(t, err)
+	refreshed, err := boundary.EpisodeProduction(ctx, scope, episode, nil)
+	require.NoError(t, err)
+	require.True(t, refreshed.NeedsReview)
+	require.Empty(t, refreshed.Continuity)
+	require.Equal(t, plan.Definitions, refreshed.Definitions)
+	require.Len(t, refreshed.Scenes, 1)
+	require.NotZero(t, refreshed.Scenes[0].Source.Start)
+	settings.ExpectedRevision = refreshed.Revision
+	renewed, err := boundary.EpisodeProduction(ctx, scope, episode, settings)
+	require.NoError(t, err)
+	require.NotEqual(t, plan.Continuity, renewed.Continuity)
+	require.False(t, renewed.NeedsReview)
+	require.Equal(t, plan.Definitions, renewed.Definitions)
+
 	require.NoError(t, owner.Exec(`UPDATE bible."character" SET is_delete = true WHERE id = ?`, character).Error)
 	withdrawn, err := boundary.EpisodeProduction(ctx, scope, episode, nil)
 	require.NoError(t, err)
 	require.True(t, withdrawn.NeedsReview)
 	require.Empty(t, withdrawn.Continuity)
+	require.Empty(t, withdrawn.Definitions)
 	require.NoError(t, owner.Exec("UPDATE canvas.document SET is_delete = true WHERE id = ?", canvasID).Error)
 	_, err = boundary.EpisodeProduction(ctx, scope, episode, nil)
 	require.ErrorIs(t, err, agentdomain.ErrNotFound)

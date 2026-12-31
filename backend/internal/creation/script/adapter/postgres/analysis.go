@@ -104,6 +104,9 @@ func (s *SourceStore) AnalyzeBook(ctx context.Context, a app.Actor, p, v uuid.UU
 		row := analysisRow{Project: p, Version: v, Episode: ep.ID, Hash: hash, Start: ep.Start, End: ep.End}
 		for i, line := range lines {
 			lines[i].Text = ""
+			if i == 0 && domain.IsEpisodeHeading(line.Text) {
+				continue
+			}
 			switch line.Suggested {
 			case "heading":
 				row.Headings++

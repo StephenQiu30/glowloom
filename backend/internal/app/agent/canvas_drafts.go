@@ -184,14 +184,33 @@ func (b *Boundary) appendCanvasDrafts(ctx context.Context, in domain.CallInput) 
 				if err := json.Unmarshal(previous, &delivery); err != nil {
 					return domain.CallResult{}, err
 				}
+				if len(delivery.Nodes) == 0 || delivery.Revision < 1 || delivery.CommandID != command || delivery.CanvasID != id {
+					return domain.CallResult{}, domain.ErrConflict
+				}
 				delivery.Status = "reused"
+			} else {
+				// An independent Canvas commit can survive a rollback of this
+				// tool transaction. Re-submit only the original stale command.
+				// The owner compares its permanent request hash before replay.
+				if txStore.bindings == nil || brief != nil || (!input.EpisodeBatch && input.SourceRunID != grant.RootRunID) {
+					return domain.CallResult{}, domain.ErrConflict
+				}
+				replay, e := replayDraftCommand(state.CommandDocument, state.CommitSeq, input.Cards, sessionKey, command)
+				if e != nil {
+					return domain.CallResult{}, e
+				}
+				prepared, e = txStore.PrepareCommands(ctx, actor, id, replay)
+				if e != nil {
+					return domain.CallResult{}, businessError(e)
+				}
 			}
-		} else {
+		}
+		if len(delivery.Nodes) == 0 {
 			result, err := txStore.CommitCommands(ctx, actor, prepared)
 			if err != nil {
 				return domain.CallResult{}, businessError(err)
 			}
-			if result.Status != canvas.YjsReceiptStatusAccepted {
+			if result.Status != canvas.YjsReceiptStatusAccepted || result.UpdateID != command || result.ContentRevision < 1 || result.CommitSeq < 1 {
 				return domain.CallResult{}, errors.Join(domain.ErrConflict, canvas.ErrYjsContention)
 			}
 			if input.Source != nil && input.Source.EpisodeID != nil {
@@ -217,6 +236,40 @@ func (b *Boundary) appendCanvasDrafts(ctx context.Context, in domain.CallInput) 
 		b.canvasNotify(id)
 	}
 	return receipt, err
+}
+
+// replayDraftCommand reconstructs only the most recent append. The older
+// baseline cannot create nodes on a newer graph. Missing cards, edited text
+// or a changed batch must never be promoted into a new business receipt.
+func replayDraftCommand(doc canvasdomain.Document, seq canvas.Revision, cards []draftCard, session, command uuid.UUID) (canvas.YjsCommandInput, error) {
+	if doc.Revision <= 1 || seq < 1 || len(cards) == 0 {
+		return canvas.YjsCommandInput{}, domain.ErrConflict
+	}
+	current := make(map[uuid.UUID]canvasdomain.Node, len(cards))
+	for i := range cards {
+		current[draftNodeID(command, i)] = canvasdomain.Node{}
+	}
+	before := make([]canvasdomain.Node, 0, len(doc.Nodes))
+	next := draftNodeID(command, len(cards))
+	for _, node := range doc.Nodes {
+		if node.ID == next {
+			return canvas.YjsCommandInput{}, domain.ErrConflict
+		}
+		if _, ok := current[node.ID]; ok {
+			current[node.ID] = node
+		} else {
+			before = append(before, node)
+		}
+	}
+	ops := draftCardOperations(cards, before, command)
+	for _, op := range ops {
+		n := current[op.Node.ID]
+		if n.Title != op.Node.Title || episodeShotDigest(command, n) != episodeShotDigest(command, *op.Node) {
+			return canvas.YjsCommandInput{}, domain.ErrConflict
+		}
+	}
+	previous := seq - 1
+	return canvas.YjsCommandInput{CommandID: command, SessionID: session, ExpectedRevision: doc.Revision - 1, ExpectedCommitSeq: &previous, Operations: ops}, nil
 }
 
 func draftNodeID(command uuid.UUID, position int) uuid.UUID {

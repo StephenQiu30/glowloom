@@ -1,0 +1,139 @@
+package script_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+
+	app "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/application"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/domain"
+)
+
+func TestEpisodeHeadingDoesNotBecomeScene(t *testing.T) {
+	for _, title := range []string{"## EPISODE 9", "第９集 雨", "**Chapter 3**"} {
+		heading := "### I/E. " + strings.Repeat("LONG NAME ", 9) + "– DAY"
+		body := title + "\n\n" + heading + "\nRain.\n### EXT. PARK\nWind."
+		episode := domain.Episode{ID: uuid.New(), End: len([]rune(body)), Title: title}
+		lines, err := domain.EpisodeLines(episode, body)
+		require.NoError(t, err)
+		choices := make([]domain.LineChoice, len(lines))
+		for i, line := range lines {
+			choices[i] = domain.LineChoice{Key: line.Key, Type: line.Suggested}
+		}
+		doc, err := domain.ClassifyEpisode(episode, lines, choices)
+		require.NoError(t, err)
+		require.Len(t, doc.Scenes, 2)
+		require.Equal(t, heading, doc.Scenes[0].Heading)
+		require.Equal(t, len([]rune(title))+2, doc.Scenes[0].Start)
+		require.True(t, domain.RestoreLineChoices(episode, lines, doc))
+		_, err = domain.ClassifyEpisode(episode, lines[:1], choices[:1])
+		require.ErrorIs(t, err, domain.ErrInvalidStructure)
+		choices[0].Key = uuid.New()
+		_, err = domain.ClassifyEpisode(episode, lines, choices)
+		require.ErrorIs(t, err, domain.ErrInvalidStructure)
+	}
+	episode := domain.Episode{ID: uuid.New(), End: 10}
+	lines, err := domain.EpisodeLines(episode, "Rain falls")
+	require.NoError(t, err)
+	doc, err := domain.ClassifyEpisode(episode, lines, []domain.LineChoice{{Key: lines[0].Key, Type: "action"}})
+	require.NoError(t, err)
+	require.Equal(t, "Rain falls", doc.Scenes[0].Items[0].Content)
+}
+
+func TestEnglishDirectionsAreNotSpeakers(t *testing.T) {
+	for _, raw := range []string{"CLOSE ON: her face", "QUICK INTERCUT: a car", "SLOW-MOTION: a bird", "ON HOLOGRAPHIC TERMINAL: credits", "MATCH CUT TO: a hand", "Leo’s hazy POV: a boat", "BALANCE: 2 CREDITS.", "SIGNAL FAILURE IN: 2 SECONDS.", "DEEP INSIDE THE BUILDING: a door", "SEQUENCE #2: he runs", "A long silence as he looks at: a hand."} {
+		ls, err := domain.AnalyzeEpisodeBody(domain.Episode{End: len([]rune(raw))}, raw)
+		require.NoError(t, err)
+		require.Equal(t, "action", ls[0].Suggested, raw)
+	}
+	for _, raw := range []string{"ALICE: Hello", "Mr. Smith: Morning", "林：好", "**ALICE**\n\nCLOSE ON: her face"} {
+		ls, err := domain.AnalyzeEpisodeBody(domain.Episode{End: len([]rune(raw))}, raw)
+		require.NoError(t, err)
+		if strings.Contains(raw, "\n") {
+			require.Len(t, ls, 2)
+			continue
+		}
+		require.Equal(t, "dialogue", ls[0].Suggested, raw)
+	}
+}
+
+func TestEnglishCharacterAndPropSuggestions(t *testing.T) {
+	a, b, p := uuid.New(), uuid.New(), uuid.New()
+	idx, err := domain.IndexSubjects([]domain.SceneSubject{
+		{ID: a, VersionID: uuid.New(), Kind: "character", Name: "Leo Park", Aliases: []string{"Leo", "LEO"}},
+		{ID: b, VersionID: uuid.New(), Kind: "character", Name: "Mae Park", Aliases: []string{"Mae"}},
+		{ID: p, VersionID: uuid.New(), Kind: "prop", Name: "Leo’s wristband"},
+	})
+	require.NoError(t, err)
+	line := domain.SceneLine{Key: uuid.New(), Type: "action", Text: "LEO PARK uses his shoulders to hoist MAE PARK upward. Mae frantically taps on Leo's wristband."}
+	facts := idx.Suggestions([]domain.SceneLine{line}, domain.SceneDecision{})
+	pairs := map[string][2]uuid.UUID{}
+	for _, f := range facts {
+		require.True(t, line.CheckQuote(f.Quotes[0]))
+		if f.ObjectID != nil {
+			pairs[f.Relation] = [2]uuid.UUID{f.SubjectID, *f.ObjectID}
+		}
+	}
+	require.Equal(t, map[string][2]uuid.UUID{"protects": {a, b}, "uses": {b, p}}, pairs)
+	for _, text := range []string{"Leo never taps on Leo’s wristband.", "If Mae uses Leo's wristband, the door opens.", "Mae says \"Leo uses Leo’s wristband.\"", "Ameander holds Leo's wristband."} {
+		line.Text = text
+		for _, f := range idx.Suggestions([]domain.SceneLine{line}, domain.SceneDecision{}) {
+			require.Nil(t, f.ObjectID)
+		}
+	}
+	line = domain.SceneLine{Key: uuid.New(), Speaker: "MAE (V.O.)", Type: "voiceover", Text: "🎬 Cleo calls LEO."}
+	hits := idx.Matches(line)
+	require.Len(t, hits, 2)
+	for _, hit := range hits {
+		require.True(t, line.CheckQuote(hit.Quote))
+	}
+	facts = idx.Suggestions([]domain.SceneLine{line}, domain.SceneDecision{})
+	require.Len(t, facts, 2)
+	require.Equal(t, b, facts[0].SubjectID)
+	require.Equal(t, "voice", facts[0].Relation)
+	require.Equal(t, "mentioned", facts[1].Relation)
+}
+
+func TestConfirmedUsageCountsForBothEndpoints(t *testing.T) {
+	a, p := uuid.New(), uuid.New()
+	idx, err := domain.IndexSubjects([]domain.SceneSubject{{ID: a, VersionID: uuid.New(), Kind: "character", Name: "Mae"}, {ID: p, VersionID: uuid.New(), Kind: "prop", Name: "Key"}})
+	require.NoError(t, err)
+	ep := domain.Episode{ID: uuid.New(), SeqNo: 1}
+	item := domain.StructureItem{Key: uuid.New(), Type: domain.StructureItemTypeAction, Content: "Mae uses Key."}
+	scene := domain.StructureScene{Key: uuid.New(), SeqNo: 1, Items: []domain.StructureItem{item}}
+	structure := &domain.EpisodeStructure{ID: uuid.New(), VersionNo: 1, Document: domain.StructureDocument{Scenes: []domain.StructureScene{scene}}}
+	d := domain.SceneDecision{Status: "verified", Reviewed: []uuid.UUID{scene.Key, item.Key}, Facts: []domain.OccurrenceDecision{{Kind: "character", SubjectID: a, Relation: "uses", ObjectID: &p, Narrative: "present", Polarity: "positive", Quotes: []domain.SceneQuote{{LineKey: item.Key, Field: "text", Text: item.Content, End: len(item.Content)}}}}}
+	require.NoError(t, idx.ValidateSceneDecision(scene, d))
+	loc := app.ReviewLocation{Episode: ep.ID, Scene: scene.Key}
+	book := app.ReviewBook{Index: idx, Episodes: []app.ReviewEpisode{{Head: ep, Structure: structure}}, Decisions: map[app.ReviewLocation]app.SceneReview{loc: {Parser: domain.ReviewParser, VersionNo: 1, ContextHash: idx.ReviewContext(scene, d), Decision: d}}}
+	for _, id := range []uuid.UUID{a, p} {
+		page, err := book.Page(app.OccurrenceQuery{SubjectID: &id, Relation: "uses"})
+		require.NoError(t, err)
+		require.Len(t, page.Items, 1)
+		require.Equal(t, 1, page.VisibleScenes)
+	}
+}
+
+func TestGivenNameCueIsOnlyASuggestion(t *testing.T) {
+	names := []domain.SceneSubject{{ID: uuid.New(), VersionID: uuid.New(), Kind: "character", Name: "Leo Park"}, {ID: uuid.New(), VersionID: uuid.New(), Kind: "character", Name: "Leo Ryan"}}
+	line := domain.SceneLine{Key: uuid.New(), Speaker: " LEO (CONT'D)", Text: "Leo.", Type: "dialogue"}
+	for _, count := range []int{1, 2} {
+		idx, err := domain.IndexSubjects(names[:count])
+		require.NoError(t, err)
+		hits := idx.Matches(line)
+		require.Len(t, hits, 1)
+		require.True(t, line.CheckQuote(hits[0].Quote))
+		require.Len(t, hits[0].Candidates, count)
+		facts := idx.Suggestions([]domain.SceneLine{line}, domain.SceneDecision{})
+		if count == 1 {
+			require.Len(t, facts, 1)
+			require.Equal(t, "voice", facts[0].Relation)
+		} else {
+			require.Empty(t, facts)
+		}
+		require.Nil(t, line.BoundID)
+		require.Empty(t, idx.Entries[names[0].ID].Aliases)
+	}
+}

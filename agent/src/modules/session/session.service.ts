@@ -902,11 +902,12 @@ export class SessionService implements AgentApplication {
         const result = await deliverEpisode(delivery.storyboard, {
           ...deliveryOptions,
           emit,
-          generate: async (scene, sequence) => {
+          generate: async (scene, sequence, repair) => {
             phase = 'agent';
             const text = await root.generateScene(
               userGoal + '\n\n' + scene,
               sequence,
+              repair,
             );
             phase = 'storyboard';
             return text;
@@ -941,6 +942,9 @@ export class SessionService implements AgentApplication {
         await deliverReply(generated, delivery, {
           ...deliveryOptions,
           registry: this.deliveryRegistry,
+          onUnconfirmed: text => {
+            unconfirmedDraft = text;
+          },
           source,
           shotChange,
           loadCanvasId: () => this.options.store.runtime.canvasIdForRun(runId),

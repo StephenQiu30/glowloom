@@ -16,7 +16,7 @@ import {
   CONVERSATION_MIN_WIDTH,
   conversationPanelLimit,
 } from "@/components/canvas-editor/lib/canvas-work-area";
-import { Minimize2, Sparkles } from "lucide-react";
+import { ArrowLeft, Minimize2, Sparkles } from "lucide-react";
 import { DramaAccountToolbar } from "./drama-account-toolbar";
 import { ConversationResizeHandle } from "@/components/conversations/conversation-resize-handle";
 import { Button } from "@/components/ui/button";
@@ -159,15 +159,17 @@ export function DramaWorkspaceLayout({
             className={styles.assistantDock}
             style={{ "--assistant-width": `${dockWidth}px` } as CSSProperties}
           >
-            <ConversationResizeHandle
-              controls={assistantID}
-              width={dockWidth}
-              min={CONVERSATION_MIN_WIDTH}
-              max={assistantMaxWidth}
-              step={8}
-              onWidthChange={setAssistantWidth}
-              className="-left-2 data-vertical:w-4"
-            />
+            {!mobile && (
+              <ConversationResizeHandle
+                controls={assistantID}
+                width={dockWidth}
+                min={CONVERSATION_MIN_WIDTH}
+                max={assistantMaxWidth}
+                step={8}
+                onWidthChange={setAssistantWidth}
+                className="-left-2 data-vertical:w-4"
+              />
+            )}
             <Dialog>
               <Card id={assistantID} size="sm" className={styles.assistant}>
                 <CardHeader className="flex h-14 min-w-0 shrink-0 items-center gap-1 px-3">
@@ -176,7 +178,9 @@ export function DramaWorkspaceLayout({
                     <IconAction
                       ref={assistantClose}
                       label="关闭助手"
-                      icon={Minimize2}
+                      icon={mobile ? ArrowLeft : Minimize2}
+                      text={mobile ? "返回" : undefined}
+                      className="pointer-coarse:min-h-11"
                       onClick={() =>
                         requestAnimationFrame(() =>
                           assistantTrigger.current?.focus(),

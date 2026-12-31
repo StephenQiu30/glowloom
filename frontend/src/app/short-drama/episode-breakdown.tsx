@@ -6,6 +6,7 @@ import { FieldSet, FieldLegend } from "@/components/ui/field";
 import { useState } from "react";
 import useSWR from "swr";
 import { getScriptVersionSourceText } from "@/api/script";
+import { queryScriptOccurrences } from "@/api/scriptOccurrence";
 import { createBibleEntry, confirmBibleEntry } from "@/api/bible";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -13,6 +14,7 @@ import { Label } from "@/components/ui/label";
 import { RequestError } from "@/lib/request";
 import {
   assetLabels,
+  matchingDefinitions,
   projectDefinitions,
   scriptAssets,
   type Suggestion,
@@ -68,11 +70,18 @@ export function EpisodeBreakdown({
     }));
     void write.submit(async ({ signal }) => {
       const refs: API.EpisodeReference[] = [];
+      const index = await queryScriptOccurrences(
+        { pid },
+        { limit: 8, queue: true },
+        { signal },
+      );
+      if (index.script_version_id && index.script_version_id !== vid)
+        throw new RequestError("conflict", 409);
       for (const kind of new Set(jobs.map((j) => j.item.kind))) {
         const entries = await projectDefinitions(pid, kind);
         for (const job of jobs.filter((j) => j.item.kind === kind)) {
           const { name, description } = job.item;
-          const existing = entries.filter((e) => e.name === name);
+          const existing = matchingDefinitions(entries, name, index.subjects);
           if (existing.length) {
             const head = existing[0]!.head!;
             if (existing.length !== 1 || !head.confirmed_version_id)
@@ -168,12 +177,19 @@ export function EpisodeBreakdown({
                     }
                   />
                   <Badge variant="secondary" className="shrink-0 font-normal">
-                    {assetLabels[s.kind]}
+                    {s.voiceOnly ? "画外音" : assetLabels[s.kind]}
                   </Badge>
-                  <Typeset as="span" className="shrink-0 font-medium">
+                  <Typeset
+                    as="span"
+                    className="min-w-0 font-medium wrap-anywhere"
+                  >
                     {s.name}
                   </Typeset>
-                  <Typeset as="span" variant="caption" className="truncate">
+                  <Typeset
+                    as="span"
+                    variant="caption"
+                    className="sr-only sm:not-sr-only sm:truncate"
+                  >
                     {s.description}
                   </Typeset>
                 </Label>

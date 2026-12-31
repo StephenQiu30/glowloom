@@ -49,7 +49,7 @@ export function ScriptEpisodeDirectory({
         return (
           <SidebarMenuSubItem key={ep.id} className="min-w-0">
             <SidebarMenuButton
-              className="h-8 gap-1 rounded-sm px-1 text-sm text-muted-foreground data-[active=true]:bg-transparent data-[active=true]:text-foreground"
+              className="h-auto min-h-8 gap-1 rounded-sm px-1 py-1 text-sm text-muted-foreground data-[active=true]:bg-transparent data-[active=true]:text-foreground pointer-coarse:min-h-11"
               ref={picked ? selected : undefined}
               isActive={picked}
               aria-current={picked ? "page" : undefined}
@@ -60,17 +60,15 @@ export function ScriptEpisodeDirectory({
               <Typeset as="span" className="shrink-0 tabular-nums">
                 {label}
               </Typeset>
-              {!title && (
+              {title && (
                 <Typeset
                   as="span"
-                  aria-hidden="true"
-                  className="text-muted-foreground"
+                  aria-hidden={
+                    Number(englishEpisode.exec(title)?.[1]) ===
+                      (ep.seq_no ?? i + 1) || undefined
+                  }
+                  className="min-w-0 wrap-anywhere whitespace-normal! text-muted-foreground"
                 >
-                  . 未命名
-                </Typeset>
-              )}
-              {title && (
-                <Typeset as="span" className="truncate text-muted-foreground">
                   {title}
                 </Typeset>
               )}
@@ -96,9 +94,21 @@ export function ScriptEpisodeDirectory({
   );
 }
 
+const englishEpisode = /^EP(?:ISODE)?\.?\s*(\d+)$/iu;
 export function episodeSubtitle(raw: string) {
-  return layoutLine(raw).replace(
+  const title = layoutLine(raw);
+  if (englishEpisode.test(title)) return title;
+  return title.replace(
     /^(?:第\s*[零〇一二三四五六七八九十百两\d]+\s*集|EP(?:ISODE)?\.?\s*\d+)(?=$|[\s:：、.-])[\s:：、.-]*/iu,
     "",
   );
+}
+
+export function episodeLabel(episode: API.Episode, index: number) {
+  return [
+    "第 " + (episode.seq_no ?? index + 1) + " 集",
+    episodeSubtitle(episode.title ?? ""),
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }

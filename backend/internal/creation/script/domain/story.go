@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -11,6 +12,20 @@ import (
 type storyName struct {
 	SceneSubject
 	start, end int
+}
+
+// A person's name embedded in a possessive prop label is not the actor
+// operating it. Retain both dictionary hits for review, but use the full prop
+// phrase as the predicate's object when that phrase is unambiguous.
+func (idx SubjectIndex) possessiveProp(a, b SceneMatch) (SceneMatch, bool) {
+	if a.Quote.End < b.Quote.End {
+		a, b = b, a
+	}
+	if a.Quote.Start != b.Quote.Start || len(a.Candidates) != 1 || len(b.Candidates) != 1 ||
+		idx.Entries[a.Candidates[0]].Kind != "prop" || idx.Entries[b.Candidates[0]].Kind != "character" {
+		return SceneMatch{}, false
+	}
+	return a, strings.HasPrefix(subjectKey(a.Quote.Text), subjectKey(b.Quote.Text)+"'s ")
 }
 
 // storyNames leaves homonyms and partially overlapping aliases unresolved.
@@ -27,7 +42,9 @@ func (idx SubjectIndex) storyNames(line SceneLine) []storyName {
 		ambiguous := len(h.Candidates) != 1
 		for i < len(hits) && hits[i].Quote.Start < end {
 			alt := hits[i]
-			if len(alt.Candidates) != 1 || ambiguous || alt.Candidates[0] != h.Candidates[0] {
+			if prop, ok := idx.possessiveProp(h, alt); ok && !ambiguous {
+				h = prop
+			} else if len(alt.Candidates) != 1 || ambiguous || alt.Candidates[0] != h.Candidates[0] {
 				ambiguous = true
 			}
 			end = max(end, alt.Quote.End)
@@ -41,7 +58,12 @@ func (idx SubjectIndex) storyNames(line SceneLine) []storyName {
 }
 
 func storyFrame(text, base string) string {
+	label := strings.ToUpper(strings.TrimSpace(displayLine(text)))
 	switch {
+	case startsWithAny(label, "BACK TO PRESENT", "END FLASHBACK"):
+		return "present"
+	case startsWithAny(label, "FLASHBACK:", "QUICK FLASHBACK:", "FLASHBACK –", "FLASHBACK -"):
+		return "flashback"
 	case strings.Contains(text, "回到现实") || strings.Contains(text, "闪回结束") || strings.Contains(text, "梦醒"):
 		return "present"
 	case strings.Contains(text, "闪回") || strings.Contains(text, "回忆"):
@@ -61,6 +83,21 @@ func startsWithAny(text string, words ...string) bool {
 		}
 	}
 	return false
+}
+
+var cueQualifier = regexp.MustCompile(`(?i)\s*[(（](?:V\.?O\.?|O\.?S\.?|CONT['’]?D|ON (?:PHONE|TERMINAL)|电话|画外音|旁白|内心)[)）]$`)
+
+func (idx SubjectIndex) speakerCandidates(cue string) (string, []uuid.UUID, bool) {
+	key := subjectKey(strings.TrimSpace(cue))
+	if exact := idx.ids[key]; len(exact) > 0 {
+		return key, exact, false
+	}
+	name := cueQualifier.ReplaceAllString(key, "")
+	if exact := idx.ids[name]; len(exact) > 0 {
+		return name, exact, false
+	}
+	ids := idx.shortCues[name]
+	return name, ids, len(ids) > 0
 }
 
 // Suggestions binds explicit cues to the current edition's stable identities.
@@ -111,13 +148,13 @@ func (idx SubjectIndex) SuggestionsAfter(lines []SceneLine, decided SceneDecisio
 			}
 		}
 		if line.Speaker != "" {
-			ids := idx.ids[line.Speaker]
+			_, ids, _ := idx.speakerCandidates(line.Speaker)
 			if line.BoundID != nil {
 				ids = []uuid.UUID{*line.BoundID}
 			}
 			if len(ids) == 1 && idx.Entries[ids[0]].Kind == "character" {
 				r := "voice"
-				if line.Type == "dialogue" && !strings.Contains(line.Speaker, "电话") && !strings.Contains(line.Speaker, "画外") {
+				if line.BoundID != nil && line.Type == "dialogue" && !strings.Contains(line.Speaker, "电话") && !strings.Contains(line.Speaker, "画外") {
 					r = "visible"
 				}
 				add(idx.Entries[ids[0]], r, uuid.Nil, "positive", SceneQuote{LineKey: line.Key, Field: "speaker", End: utf8.RuneCountInString(line.Speaker), Text: line.Speaker})
@@ -138,10 +175,10 @@ func (idx SubjectIndex) SuggestionsAfter(lines []SceneLine, decided SceneDecisio
 		// Keep predicates within the same sentence. Dialogue content is reported speech.
 		for i, n := range names {
 			lo, hi := n.start, n.end
-			for lo > 0 && n.start-lo < 360 && !strings.ContainsRune("。！？”；!?;\n", text[lo-1]) {
+			for lo > 0 && n.start-lo < 360 && !strings.ContainsRune("。！？”；.!?;\n", text[lo-1]) {
 				lo--
 			}
-			for hi < len(text) && hi-lo < 360 && !strings.ContainsRune("。！？；!?;\n", text[hi]) {
+			for hi < len(text) && hi-lo < 360 && !strings.ContainsRune("。！？；.!?;\n", text[hi]) {
 				hi++
 			}
 			if hi-lo > 360 {
@@ -174,6 +211,11 @@ func (idx SubjectIndex) SuggestionsAfter(lines []SceneLine, decided SceneDecisio
 			b := names[i+1]
 			mid := strings.TrimSpace(string(text[n.end:b.start]))
 			tail := string(text[b.end:hi])
+			if strings.TrimSpace(before) == "" && separatorIsDeclarative(text, hi) && !strings.ContainsAny(line.Text, `"“”「」『』`) {
+				if relation := englishAction(mid, b.Kind, tail); relation != "" {
+					emit(relation, b.ID)
+				}
+			}
 			if b.Kind == "prop" {
 				switch mid {
 				case "握住", "握着", "拿起", "拿着", "接过", "持有", "收起", "戴上", "捡起":
@@ -222,6 +264,47 @@ func (idx SubjectIndex) SuggestionsAfter(lines []SceneLine, decided SceneDecisio
 		}
 	}
 	return out
+}
+
+// Keep suggestions local to explicit, declarative action clauses. An owner
+// in a possessive phrase never supplies a holds/hands_over assertion.
+func separatorIsDeclarative(text []rune, hi int) bool {
+	return hi == len(text) || (text[hi] != '?' && text[hi] != '？')
+}
+
+var liftDirection = regexp.MustCompile(`^(?:[A-Z][A-Z’'-]+ )?(?i:upwards?)\b`)
+
+var usesBodyToLift = regexp.MustCompile(`^uses (?:his|her|their) (?:[a-z]+ )?(?:shoulders?|arms?|hands?) to (?:hoist|lift)$`)
+
+func englishAction(mid, kind, tail string) string {
+	v := strings.ToLower(mid)
+	if kind == "prop" {
+		v = strings.TrimSuffix(v, " the")
+		switch v {
+		case "taps on", "frantically taps on", "taps", "uses", "activates", "operates", "presses":
+			return "uses"
+		case "holds", "grips", "picks up", "carries", "grasps":
+			return "holds"
+		}
+	}
+	if kind == "character" {
+		switch v {
+		case "protects", "rescues", "saves", "shields":
+			return "protects"
+		case "betrays":
+			return "betrays"
+		case "deceives":
+			return "deceives"
+		case "impersonates":
+			return "impersonates"
+		case "is married to":
+			return "spouse"
+		}
+		if usesBodyToLift.MatchString(v) && liftDirection.MatchString(strings.TrimSpace(tail)) {
+			return "protects"
+		}
+	}
+	return ""
 }
 
 // CandidateLine keeps provisional speech separate from named mentions.

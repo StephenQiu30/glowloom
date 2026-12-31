@@ -8,7 +8,7 @@ import {
   NativeSelectOption,
 } from "@/components/ui/native-select";
 import { EpisodeBody } from "./script-episode-reader";
-import { episodeSubtitle } from "./script-episode-directory";
+import { episodeLabel } from "./script-episode-directory";
 
 export function ScriptAsset({
   title,
@@ -88,8 +88,7 @@ export function ScriptAsset({
             >
               {episodes.map((ep, i) => (
                 <NativeSelectOption key={ep.id} value={ep.id}>
-                  第 {ep.seq_no ?? i + 1} 集 ·{" "}
-                  {episodeSubtitle(ep.title ?? "") || "未命名"}
+                  {episodeLabel(ep, i)}
                 </NativeSelectOption>
               ))}
             </NativeSelect>

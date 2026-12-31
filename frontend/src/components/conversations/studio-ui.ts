@@ -87,9 +87,44 @@ export function submittedOptions(fields: StudioField[], text: string) {
 }
 
 const marker = "```studio-ui";
+// Payment decisions are rendered exclusively from structured server proposals,
+// never from assistant prose or studio-ui fields, including saved transcripts.
+const quoteNotice =
+  "这条回复没有可核验的正式报价。请在生成面板核对模型、数量和费用。";
+const quoteAction =
+  /(?:报价|估价|扣费|付费|支付|提交生成|确认下单|消耗积分|确认生成|确认扣款|确认购买|\b(?:quote|pay|payment|charge|submit generation|confirm generation)\b)/iu;
+export function unverifiedStudioQuote(text: string) {
+  if (
+    /"status"\s*:\s*"mock_(?:catalog|quote)_result"|<call>\s*operation_quote\s*<\/call>|"quote_id"\s*:\s*"q_demo_/iu.test(
+      text,
+    )
+  )
+    return true;
+  const start = text.indexOf(marker);
+  if (start < 0) return false;
+  // A reminder that pricing comes later is fine before a creative brief.
+  return (
+    quoteAction.test(text.slice(start)) ||
+    /已(?:经)?(?:取得|获取|拿到|收到|生成|核实|核对).{0,12}(?:报价|估价)/u.test(
+      text.slice(0, start),
+    )
+  );
+}
+
+function streamingDraft(text: string) {
+  const raw = text.trimStart().replace(/^```json\s*/iu, "");
+  if (!raw.startsWith("{")) return false;
+  const start = raw.slice(1).trimStart();
+  return ['"reply"', '"cards"'].some(
+    (key) => key.startsWith(start) || start.startsWith(key),
+  );
+}
+
 // Buffer only a possible top-level opener. An example inside a longer
 // fence must stay byte-for-byte literal, even while it is arriving.
 export function visibleStudioText(text: string, live: boolean) {
+  if (unverifiedStudioQuote(text)) return quoteNotice;
+  if (live && streamingDraft(text)) return "正在整理画布草稿…";
   if (!live || !text.includes("`")) return text;
   const offset = text.lastIndexOf("\n") + 1;
   const tail = text.slice(offset);
@@ -127,6 +162,14 @@ function parseForm(source: string, live: boolean, count: number) {
     }
     try {
       const item = field.parse(JSON.parse(token));
+      if (
+        quoteAction.test(item.label) ||
+        ("options" in item &&
+          item.options.some((option) => quoteAction.test(option)))
+      ) {
+        block.status = "invalid";
+        break;
+      }
       const condition = "when" in item ? item.when : undefined;
       const parent =
         condition && block.fields.find((f) => f.label === condition.label);
@@ -199,6 +242,7 @@ export function studioParts(text: string, live: boolean): StudioPart[] {
   return parts;
 }
 export function readableReply(text: string) {
+  if (unverifiedStudioQuote(text)) return quoteNotice;
   if (!text.includes(marker)) return text;
   const parts = studioParts(text, false);
   if (parts.every((part) => typeof part === "string")) return text;

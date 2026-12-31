@@ -32,6 +32,9 @@ var sceneHeading = regexp.MustCompile(`^(第[〇零一二三四五六七八九�
 // Layout is stripped only from the recognition view. Evidence always uses source spans.
 var markupHeading = regexp.MustCompile(`^#{1,6}[ \t]+`)
 var speakerLabel = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N} .’'·_-]{0,39}(?:\s*[(（][^()（）]{1,24}[)）])?$`)
+
+// Screen directions, display readouts and camera cues use the same colon as speech.
+var screenDirection = regexp.MustCompile(`(?i)^(?:(?:QUICK |FAST )?(?:INTERCUT(?: WITH)?|FLASHBACK)|(?:MATCH |SMASH )?CUT TO|CLOSE (?:ON|UP)(?: [^:：]+)?|(?:DEEP )?(?:INSIDE|OUTSIDE|ON) [^:：]+|(?:FOOTAGE|VIDEO) ON [^:：]+|[^:：]+ POV|SLOW[- ]MOTION|SEQUENCE #?[0-9]+|BALANCE|[^:：]+ (?:RESTORATION|FAILURE IN))(?:$|[:：])`)
 var direction = regexp.MustCompile(`(?i)^(?:片头|时间|地点|镜头|动作|字幕|转场|音效|人物|角色|道具|VFX SHOT|SFX SHOT|INSERT SHOT|CARD|TITLE|SUPER|CAPTION|CUT TO|FADE IN|FADE OUT|SFX|MUSIC|TRANSITION|NOTE|TIME|LOCATION|PROPS|CHARACTERS)(?:$|[:：])`)
 
 func displayLine(line string) string {
@@ -44,29 +47,33 @@ func displayLine(line string) string {
 	return line
 }
 
+func isDirection(v string) bool {
+	return direction.MatchString(v) || screenDirection.MatchString(v)
+}
+
 func standaloneCue(raw string) bool {
 	v := displayLine(raw)
-	if !speakerLabel.MatchString(v) || direction.MatchString(v) || sceneHeading.MatchString(v) || episodeHeading.MatchString(v) || strings.HasSuffix(v, ".") || markupHeading.MatchString(raw) {
+	if !speakerLabel.MatchString(v) || isDirection(v) || sceneHeading.MatchString(v) || IsEpisodeHeading(raw) || strings.HasSuffix(v, ".") || markupHeading.MatchString(raw) {
 		return false
 	}
 	return raw != v || (strings.ToUpper(v) == v && strings.ToLower(v) != v)
 }
 
 func suggestLine(value string) string {
-	if direction.MatchString(displayLine(value)) {
+	if isDirection(displayLine(value)) {
 		return "action"
 	}
 	if sceneHeading.MatchString(displayLine(value)) {
 		return "heading"
 	}
 	prefix, _, ok := splitSpeech(value)
-	if !ok {
+	if !ok || !speakerLabel.MatchString(prefix) || len(strings.Fields(prefix)) > 5 {
 		return "action"
 	}
 	switch {
 	case strings.Contains(prefix, "内心") || strings.Contains(strings.ToUpper(prefix), "（OS）"):
 		return "inner"
-	case strings.Contains(strings.ToUpper(prefix), "(V.O.)") || strings.Contains(strings.ToUpper(prefix), "(O.S.)") || strings.Contains(prefix, "旁白") || strings.Contains(prefix, "画外") || strings.Contains(prefix, "电话"):
+	case strings.Contains(strings.ToUpper(prefix), "(V.O.)") || strings.Contains(strings.ToUpper(prefix), "(O.S.)") || strings.Contains(strings.ToUpper(prefix), "(ON TERMINAL)") || strings.Contains(prefix, "旁白") || strings.Contains(prefix, "画外") || strings.Contains(prefix, "电话"):
 		return "voiceover"
 	default:
 		return "dialogue"
@@ -108,7 +115,7 @@ func AnalyzeEpisodeBody(ep Episode, body string) ([]SourceLine, error) {
 		if value != "" {
 			start := offset + utf8.RuneCountInString(raw) - utf8.RuneCountInString(strings.TrimLeftFunc(raw, unicode.IsSpace))
 			key := uuid.NewSHA1(ep.ID, []byte("source/"+strconv.Itoa(start)))
-			if n := len(lines); n > 0 && standaloneCue(lines[n-1].Text) && !standaloneCue(value) && !sceneHeading.MatchString(displayLine(value)) && !episodeHeading.MatchString(displayLine(value)) && !direction.MatchString(displayLine(value)) && !strings.Contains(lines[n-1].Text, "\n") && start-lines[n-1].End <= 8 {
+			if n := len(lines); n > 0 && standaloneCue(lines[n-1].Text) && !standaloneCue(value) && !sceneHeading.MatchString(displayLine(value)) && !IsEpisodeHeading(value) && !isDirection(displayLine(value)) && !strings.Contains(lines[n-1].Text, "\n") && start-lines[n-1].End <= 8 {
 				prev := &lines[n-1]
 				prev.End = start + utf8.RuneCountInString(value)
 				prev.Text = string(runes[prev.Start-ep.Start : prev.End-ep.Start])
@@ -128,6 +135,16 @@ func AnalyzeEpisodeBody(ep Episode, body string) ([]SourceLine, error) {
 // ClassifyEpisode enumerates exactly the verified line set, in source order.
 // A leading action belongs to an untitled scene; it is never silently dropped.
 func ClassifyEpisode(ep Episode, lines []SourceLine, choices []LineChoice) (StructureDocument, error) {
+	if len(lines) > 0 && IsEpisodeHeading(lines[0].Text) {
+		if len(choices) == 0 || choices[0].Key != lines[0].Key || choices[0].Type != "action" {
+			return StructureDocument{}, ErrInvalidStructure
+		}
+		lines, choices = lines[1:], choices[1:]
+	}
+	return classifyLines(ep, lines, choices)
+}
+
+func classifyLines(ep Episode, lines []SourceLine, choices []LineChoice) (StructureDocument, error) {
 	var doc StructureDocument
 	if len(lines) != len(choices) || len(lines) == 0 {
 		return doc, ErrInvalidStructure
@@ -188,7 +205,12 @@ func RestoreLineChoices(ep Episode, lines []SourceLine, prev StructureDocument) 
 		}
 		choices[i] = LineChoice{Key: line.Key, Type: typ}
 	}
-	next, err := ClassifyEpisode(ep, lines, choices)
+	// Reconstruct legacy documents with their original title item before
+	// dropping that metadata from the next preview. Hand edits still conflict.
+	if len(lines) > 0 && IsEpisodeHeading(lines[0].Text) && kinds[lines[0].Key] == "" {
+		lines, choices = lines[1:], choices[1:]
+	}
+	next, err := classifyLines(ep, lines, choices)
 	if err != nil {
 		return false
 	}

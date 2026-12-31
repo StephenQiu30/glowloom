@@ -119,7 +119,8 @@ export class RunEvidence {
     if (!this.lookedUp) throw new Error('尚未取得项目检索回执。');
     let value: unknown;
     try {
-      value = JSON.parse(text);
+      const fenced = /^\s*```(?:json)?\s*([\s\S]*?)\s*```\s*$/iu.exec(text);
+      value = JSON.parse(fenced?.[1] ?? text);
     } catch {
       throw new Error('审稿结果缺少结构化判断。');
     }
@@ -177,6 +178,13 @@ export async function openPinnedEvidence(
     toolCallId: callId,
     abortSignal: signal,
   });
+  return JSON.stringify(verifiedEvidence(ref, result));
+}
+
+export function verifiedEvidence(
+  ref: z.infer<typeof evidencePin>,
+  result: unknown,
+) {
   const status = z
     .object({
       status: z.enum(['changed', 'no_match', 'unavailable', 'ambiguous']),
@@ -206,10 +214,10 @@ export async function openPinnedEvidence(
   )
     throw new InputIssue('project', opened.success ? 'changed' : 'unavailable');
   const selected = opened.data.items[0];
-  return JSON.stringify({
+  return {
     citation: opened.data.citation,
     title: selected.title,
     source: ref,
     excerpt: selected.excerpt,
-  });
+  };
 }
