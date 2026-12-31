@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -52,6 +53,44 @@ func (s *SourceStore) ReplayInventory(ctx context.Context, actor app.Actor, p uu
 	return out, err
 }
 
+// InventoryCharacters exposes the same confirmed identities as scene review.
+func (s *SourceStore) InventoryCharacters(ctx context.Context, actor app.Actor, p uuid.UUID) ([]domain.SceneSubject, error) {
+	var out []domain.SceneSubject
+	err := s.transaction(ctx, actor, p, false, func(tx *gorm.DB, _ app.ProjectAccess, _ app.ProjectFacts) error {
+		subjects, err := sceneLabels(tx, actor.OrgID, p)
+		if err != nil {
+			return err
+		}
+		out = slices.DeleteFunc(subjects, func(v domain.SceneSubject) bool { return v.Kind != "character" })
+		return nil
+	})
+	return out, err
+}
+
+// Recheck explicit selections inside the same transaction as publication.
+// Unchanged historical pins are validated separately by SaveStructure.
+func checkSpeakerChoices(tx *gorm.DB, org, p uuid.UUID, choices []domain.LineChoice) error {
+	if !slices.ContainsFunc(choices, func(c domain.LineChoice) bool { return c.SpeakerBinding != nil }) {
+		return nil
+	}
+	subjects, err := sceneLabels(tx, org, p)
+	if err != nil {
+		return err
+	}
+	live := make(map[uuid.UUID]uuid.UUID)
+	for _, v := range subjects {
+		if v.Kind == "character" {
+			live[v.ID] = v.VersionID
+		}
+	}
+	for _, c := range choices {
+		if b := c.SpeakerBinding; b != nil && (b.VersionID == uuid.Nil || live[b.CharacterID] != b.VersionID) {
+			return app.ErrConflict
+		}
+	}
+	return nil
+}
+
 // PublishInventory publishes classification and approval as one transaction.
 func (s *SourceStore) PublishInventory(ctx context.Context, actor app.Actor, p uuid.UUID, c app.InventoryCommand, hash string, doc domain.StructureDocument, now time.Time) (app.StructureReceipt, error) {
 	var out app.StructureReceipt
@@ -73,6 +112,9 @@ func (s *SourceStore) PublishInventory(ctx context.Context, actor app.Actor, p u
 		}
 		if head.AdoptedVersionID == nil || *head.AdoptedVersionID != c.VersionID || head.Revision != c.Revision {
 			return app.ErrConflict
+		}
+		if err := checkSpeakerChoices(tx, actor.OrgID, p, c.Choices); err != nil {
+			return err
 		}
 		save := app.StructureCommand{ProjectID: p, EpisodeID: c.EpisodeID, Key: uuid.NewSHA1(c.Key, []byte("inventory-save/"+hash)), RequestID: c.Key, ExpectedRevision: c.Revision, ExpectedEpisodeRevision: c.EpisodeRevision, BaseStructureVersionNo: c.BaseVersion, Document: doc}
 		bound := *s

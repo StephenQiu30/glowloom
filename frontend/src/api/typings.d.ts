@@ -4783,6 +4783,7 @@ declare namespace API {
   };
 
   type InventoryPreview = {
+    characters?: SceneSubject[];
     episode_id?: string;
     episode_revision?: number;
     lines?: SourceLine[];
@@ -5049,7 +5050,9 @@ declare namespace API {
   };
 
   type LineChoice = {
+    clear_speaker?: boolean;
     key?: string;
+    speaker_binding?: SpeakerBinding;
     type?: string;
   };
 
@@ -9074,6 +9077,9 @@ declare namespace API {
   type SourceLine = {
     end?: number;
     key?: string;
+    speaker?: string;
+    speaker_binding?: SpeakerBinding;
+    speaker_candidate_id?: string;
     start?: number;
     suggested?: string;
     text?: string;
@@ -9225,6 +9231,11 @@ declare namespace API {
     role: string;
     team_id: string;
     writable: boolean;
+  };
+
+  type SpeakerBinding = {
+    character_id?: string;
+    version_id?: string;
   };
 
   type splitBibleCharacterParams = {

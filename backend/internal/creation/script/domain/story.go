@@ -153,11 +153,8 @@ func (idx SubjectIndex) SuggestionsAfter(lines []SceneLine, decided SceneDecisio
 				ids = []uuid.UUID{*line.BoundID}
 			}
 			if len(ids) == 1 && idx.Entries[ids[0]].Kind == "character" {
-				r := "voice"
-				if line.BoundID != nil && line.Type == "dialogue" && !strings.Contains(line.Speaker, "电话") && !strings.Contains(line.Speaker, "画外") {
-					r = "visible"
-				}
-				add(idx.Entries[ids[0]], r, uuid.Nil, "positive", SceneQuote{LineKey: line.Key, Field: "speaker", End: utf8.RuneCountInString(line.Speaker), Text: line.Speaker})
+				// Even an explicitly bound speaker can be off camera.
+				add(idx.Entries[ids[0]], "voice", uuid.Nil, "positive", SceneQuote{LineKey: line.Key, Field: "speaker", End: utf8.RuneCountInString(line.Speaker), Text: line.Speaker})
 			}
 		}
 		names := idx.storyNames(line)

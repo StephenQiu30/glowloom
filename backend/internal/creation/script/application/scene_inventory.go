@@ -14,15 +14,16 @@ import (
 // InventoryPreview is a read-only list of source lines, not an editable copy of
 // an earlier manuscript. The author confirms all classifications together.
 type InventoryPreview struct {
-	VersionID       uuid.UUID           `json:"script_version_id"`
-	Revision        int64               `json:"script_revision"`
-	EpisodeID       uuid.UUID           `json:"episode_id"`
-	Title           string              `json:"title"`
-	EpisodeRevision int64               `json:"episode_revision"`
-	BaseVersion     int64               `json:"structure_version"`
-	SourceHash      string              `json:"source_hash"`
-	Lines           []domain.SourceLine `json:"lines"`
-	RequiresAck     bool                `json:"requires_ack"`
+	Characters      []domain.SceneSubject `json:"characters"`
+	VersionID       uuid.UUID             `json:"script_version_id"`
+	Revision        int64                 `json:"script_revision"`
+	EpisodeID       uuid.UUID             `json:"episode_id"`
+	Title           string                `json:"title"`
+	EpisodeRevision int64                 `json:"episode_revision"`
+	BaseVersion     int64                 `json:"structure_version"`
+	SourceHash      string                `json:"source_hash"`
+	Lines           []domain.SourceLine   `json:"lines"`
+	RequiresAck     bool                  `json:"requires_ack"`
 }
 
 // InventoryCommand contains no free text or caller-selected source ranges.
@@ -40,6 +41,7 @@ type InventoryCommand struct {
 
 // InventoryStore checks the original request and publishes save + confirm atomically.
 type InventoryStore interface {
+	InventoryCharacters(context.Context, Actor, uuid.UUID) ([]domain.SceneSubject, error)
 	ReplayInventory(context.Context, Actor, uuid.UUID, InventoryCommand, string) (*StructureReceipt, error)
 	PublishInventory(context.Context, Actor, uuid.UUID, InventoryCommand, string, domain.StructureDocument, time.Time) (StructureReceipt, error)
 }
@@ -92,7 +94,7 @@ func (s *InventoryService) Preview(ctx context.Context, a Actor, p, id uuid.UUID
 	}); ok {
 		lines, err = cache.AnalyzedLines(ctx, a, ep, hash, text)
 	}
-	if err == nil && lines == nil {
+	if err == nil && (lines == nil || (ep.CurrentStructureID == nil && domain.HasJoinedTimeCard(lines))) {
 		lines, err = domain.EpisodeLines(ep, text)
 	}
 	if err != nil {
@@ -116,6 +118,15 @@ func (s *InventoryService) Preview(ctx context.Context, a Actor, p, id uuid.UUID
 	if len(out.Lines) == 0 {
 		return InventoryPreview{}, domain.ErrInvalidStructure
 	}
+	out.Characters, err = s.store.InventoryCharacters(ctx, a, p)
+	if err != nil {
+		return InventoryPreview{}, err
+	}
+	index, err := domain.IndexSubjects(out.Characters)
+	if err != nil {
+		return InventoryPreview{}, err
+	}
+	index.SuggestSpeakers(out.Lines)
 	return out, nil
 }
 

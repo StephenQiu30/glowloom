@@ -14,17 +14,22 @@ import (
 // SourceLine is an exact non-blank slice of an adopted episode. Suggested
 // classifications never create identities or constitute a presence decision.
 type SourceLine struct {
-	Key       uuid.UUID `json:"key"`
-	Text      string    `json:"text"`
-	Start     int       `json:"start"`
-	End       int       `json:"end"`
-	Suggested string    `json:"suggested"`
+	Key                uuid.UUID       `json:"key"`
+	Text               string          `json:"text"`
+	Start              int             `json:"start"`
+	End                int             `json:"end"`
+	Suggested          string          `json:"suggested"`
+	Speaker            string          `json:"speaker,omitempty"`
+	SpeakerCandidateID *uuid.UUID      `json:"speaker_candidate_id,omitempty"`
+	SpeakerBinding     *SpeakerBinding `json:"speaker_binding,omitempty"`
 }
 
-// LineChoice can change classification only, never the source text or span.
+// LineChoice changes classification or speaker, never the source text or span.
 type LineChoice struct {
-	Key  uuid.UUID `json:"key"`
-	Type string    `json:"type"`
+	Key            uuid.UUID       `json:"key"`
+	Type           string          `json:"type"`
+	SpeakerBinding *SpeakerBinding `json:"speaker_binding,omitempty"`
+	ClearSpeaker   bool            `json:"clear_speaker,omitempty"`
 }
 
 var sceneHeading = regexp.MustCompile(`^(第[〇零一二三四五六七八九十百两0-9]+场|(?:场景|内景|外景|内外景)[：: 0-9.、-]|(?i:INT\.|EXT\.|INT/EXT\.|I/E\.|INT\./EXT\.)|[0-9]+-[0-9]+[ .、])`)
@@ -49,6 +54,21 @@ func displayLine(line string) string {
 
 func isDirection(v string) bool {
 	return direction.MatchString(v) || screenDirection.MatchString(v)
+}
+
+// A standalone time card can be formatted exactly like a character cue.
+// Keep the original token separate from the action that follows it.
+var timeCard = regexp.MustCompile(`(?i)^(?:later|(?:(?:a|an|one|two|three|a few|several|[0-9]+) )?(?:moment|second|minute|hour|day|week|month|year)s? later|稍后|片刻后|几分钟后)$`)
+
+// HasJoinedTimeCard detects cached analyses written before time cards were
+// separated. Existing human structures still need their original line keys.
+func HasJoinedTimeCard(lines []SourceLine) bool {
+	for _, line := range lines {
+		if first, _, ok := strings.Cut(line.Text, "\n"); ok && timeCard.MatchString(displayLine(first)) {
+			return true
+		}
+	}
+	return false
 }
 
 func standaloneCue(raw string) bool {
@@ -115,7 +135,7 @@ func AnalyzeEpisodeBody(ep Episode, body string) ([]SourceLine, error) {
 		if value != "" {
 			start := offset + utf8.RuneCountInString(raw) - utf8.RuneCountInString(strings.TrimLeftFunc(raw, unicode.IsSpace))
 			key := uuid.NewSHA1(ep.ID, []byte("source/"+strconv.Itoa(start)))
-			if n := len(lines); n > 0 && standaloneCue(lines[n-1].Text) && !standaloneCue(value) && !sceneHeading.MatchString(displayLine(value)) && !IsEpisodeHeading(value) && !isDirection(displayLine(value)) && !strings.Contains(lines[n-1].Text, "\n") && start-lines[n-1].End <= 8 {
+			if n := len(lines); n > 0 && standaloneCue(lines[n-1].Text) && !timeCard.MatchString(displayLine(lines[n-1].Text)) && !standaloneCue(value) && !sceneHeading.MatchString(displayLine(value)) && !IsEpisodeHeading(value) && !isDirection(displayLine(value)) && !strings.Contains(lines[n-1].Text, "\n") && start-lines[n-1].End <= 8 {
 				prev := &lines[n-1]
 				prev.End = start + utf8.RuneCountInString(value)
 				prev.Text = string(runes[prev.Start-ep.Start : prev.End-ep.Start])
@@ -136,7 +156,7 @@ func AnalyzeEpisodeBody(ep Episode, body string) ([]SourceLine, error) {
 // A leading action belongs to an untitled scene; it is never silently dropped.
 func ClassifyEpisode(ep Episode, lines []SourceLine, choices []LineChoice) (StructureDocument, error) {
 	if len(lines) > 0 && IsEpisodeHeading(lines[0].Text) {
-		if len(choices) == 0 || choices[0].Key != lines[0].Key || choices[0].Type != "action" {
+		if len(choices) == 0 || choices[0].Key != lines[0].Key || choices[0].Type != "action" || choices[0].SpeakerBinding != nil || choices[0].ClearSpeaker {
 			return StructureDocument{}, ErrInvalidStructure
 		}
 		lines, choices = lines[1:], choices[1:]
@@ -152,6 +172,10 @@ func classifyLines(ep Episode, lines []SourceLine, choices []LineChoice) (Struct
 	for i, v := range lines {
 		if v.Key != choices[i].Key {
 			return StructureDocument{}, ErrInvalidStructure
+		}
+		binding, err := choices[i].speaker(v.SpeakerBinding)
+		if err != nil {
+			return StructureDocument{}, err
 		}
 		typ := choices[i].Type
 		if i == 0 || typ == "heading" {
@@ -171,6 +195,11 @@ func classifyLines(ep Episode, lines []SourceLine, choices []LineChoice) (Struct
 		case "dialogue", "voiceover", "inner":
 			line.Type = StructureItemTypeDialogue
 			line.Kind = DialogueKind(typ)
+			if binding != nil {
+				pinned := *binding
+				line.CharacterID = &pinned.CharacterID
+				line.CharacterVersionID = &pinned.VersionID
+			}
 			if prefix, body, ok := splitSpeech(v.Text); ok {
 				line.Speaker = prefix
 				line.Content = body
@@ -187,27 +216,31 @@ func classifyLines(ep Episode, lines []SourceLine, choices []LineChoice) (Struct
 // RestoreLineChoices refuses to flatten a hand-edited structure. Only a full
 // reconstruction with identical keys, content and bindings can be reclassified.
 func RestoreLineChoices(ep Episode, lines []SourceLine, prev StructureDocument) bool {
-	kinds := map[uuid.UUID]string{}
+	saved := map[uuid.UUID]LineChoice{}
 	for _, scene := range prev.Scenes {
 		for _, v := range scene.Items {
 			k := string(v.Kind)
 			if v.Type == StructureItemTypeAction {
 				k = "action"
 			}
-			kinds[v.Key] = k
+			choice := LineChoice{Key: v.Key, Type: k}
+			if v.CharacterID != nil && v.CharacterVersionID != nil {
+				choice.SpeakerBinding = &SpeakerBinding{CharacterID: *v.CharacterID, VersionID: *v.CharacterVersionID}
+			}
+			saved[v.Key] = choice
 		}
 	}
 	choices := make([]LineChoice, len(lines))
 	for i, line := range lines {
-		typ := kinds[line.Key]
-		if typ == "" {
-			typ = "heading"
+		choice, ok := saved[line.Key]
+		if !ok {
+			choice = LineChoice{Key: line.Key, Type: "heading"}
 		}
-		choices[i] = LineChoice{Key: line.Key, Type: typ}
+		choices[i] = choice
 	}
 	// Reconstruct legacy documents with their original title item before
 	// dropping that metadata from the next preview. Hand edits still conflict.
-	if len(lines) > 0 && IsEpisodeHeading(lines[0].Text) && kinds[lines[0].Key] == "" {
+	if len(lines) > 0 && IsEpisodeHeading(lines[0].Text) && saved[lines[0].Key].Type == "" {
 		lines, choices = lines[1:], choices[1:]
 	}
 	next, err := classifyLines(ep, lines, choices)
@@ -221,6 +254,7 @@ func RestoreLineChoices(ep Episode, lines []SourceLine, prev StructureDocument) 
 	}
 	for i, c := range choices {
 		lines[i].Suggested = c.Type
+		lines[i].SpeakerBinding = c.SpeakerBinding
 	}
 	return true
 }

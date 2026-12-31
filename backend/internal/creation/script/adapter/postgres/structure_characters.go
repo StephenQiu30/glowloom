@@ -23,6 +23,9 @@ func (s *SourceStore) freezeStructureCharacters(ctx context.Context, tx *gorm.DB
 	}
 	*document = ownDocument
 	var reader application.CharacterReferences
+	// The same actor may speak hundreds of times. Reuse only exact, verified
+	// pins within this pass. ConfirmStructure always starts a fresh pass.
+	verified := make(map[domain.SpeakerBinding]bool)
 	for i := range document.Scenes {
 		for j := range document.Scenes[i].Items {
 			item := &document.Scenes[i].Items[j]
@@ -44,6 +47,9 @@ func (s *SourceStore) freezeStructureCharacters(ctx context.Context, tx *gorm.DB
 			if pinnedOnly && item.CharacterVersionID == nil {
 				return application.ErrContextUnavailable
 			}
+			if item.CharacterVersionID != nil && verified[domain.SpeakerBinding{CharacterID: *item.CharacterID, VersionID: *item.CharacterVersionID}] {
+				continue
+			}
 			fact, err := reader.Reference(ctx, actor, project, *item.CharacterID, item.CharacterVersionID)
 			if err != nil {
 				return err
@@ -55,6 +61,7 @@ func (s *SourceStore) freezeStructureCharacters(ctx context.Context, tx *gorm.DB
 				return application.ErrConflict
 			}
 			id, version := fact.CharacterID, fact.VersionID
+			verified[domain.SpeakerBinding{CharacterID: id, VersionID: version}] = true
 			item.CharacterID = &id
 			item.CharacterVersionID = &version
 		}

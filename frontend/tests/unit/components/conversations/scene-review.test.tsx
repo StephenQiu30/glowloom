@@ -368,3 +368,108 @@ it("查看证据返回时保留跨集条件，剧本切版后清空旧筛选与�
     occurrence.queryScriptOccurrences.mock.calls.at(-1)?.[1],
   ).toMatchObject({ queue: true, episode_id: undefined, cursor: undefined });
 });
+
+it("只提交本行明确采纳的说话人与版本，不自动绑定同名台词", async () => {
+  occurrence.queryScriptOccurrences.mockResolvedValue({
+    ...queue,
+    queue: [],
+    coverage: { ...queue.coverage, missing_structures: ["epi"] },
+  });
+  occurrence.previewEpisodeLines.mockResolvedValue({
+    episode_id: "epi",
+    script_version_id: "v1",
+    script_revision: 4,
+    episode_revision: 1,
+    source_hash: "proof",
+    structure_version: 0,
+    characters: [
+      { kind: "character", id: "a", name: "Alice Stone", version_id: "v2" },
+    ],
+    lines: [
+      { ...lines[0], suggested: "heading" },
+      ...["a1", "a2"].map((key) => ({
+        key,
+        text: "ALICE: Where?",
+        suggested: "dialogue",
+        speaker: "ALICE",
+        speaker_candidate_id: "a",
+      })),
+    ],
+  });
+  render(<SceneOccurrences pid="project" writable />);
+  fireEvent.click(await screen.findByRole("button", { name: "核对分场" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "第2行绑定 Alice Stone" }),
+  );
+  expect(screen.getByText("已绑定 1 / 2 行台词")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "确认分场" }));
+  await waitFor(() =>
+    expect(occurrence.confirmEpisodeLines).toHaveBeenCalledTimes(1),
+  );
+  expect(
+    occurrence.confirmEpisodeLines.mock.calls[0][1].choices.slice(1),
+  ).toEqual([
+    {
+      key: "a1",
+      type: "dialogue",
+      speaker_binding: { character_id: "a", version_id: "v2" },
+    },
+    { key: "a2", type: "dialogue" },
+  ]);
+});
+
+it("复核时保留旧版，仅在明确解除后提交清除请求，筛选不改变行序", async () => {
+  occurrence.queryScriptOccurrences.mockResolvedValue({
+    ...queue,
+    queue: [],
+    coverage: { ...queue.coverage, missing_structures: ["epi"] },
+  });
+  occurrence.previewEpisodeLines.mockResolvedValue({
+    episode_id: "epi",
+    script_version_id: "v1",
+    script_revision: 5,
+    episode_revision: 4,
+    source_hash: "proof",
+    structure_version: 1,
+    requires_ack: true,
+    characters: [
+      { kind: "character", id: "a", name: "Alice Stone", version_id: "v3" },
+    ],
+    lines: [
+      { key: "h", text: "港口。", suggested: "action" },
+      {
+        key: "say",
+        text: "ALICE: Where?",
+        suggested: "voiceover",
+        speaker: "ALICE",
+        speaker_candidate_id: "a",
+        speaker_binding: { character_id: "a", version_id: "v2" },
+      },
+    ],
+  });
+  render(<SceneOccurrences pid="project" writable />);
+  fireEvent.click(await screen.findByRole("button", { name: "核对分场" }));
+  fireEvent.click(await screen.findByRole("checkbox", { name: "只看台词" }));
+  expect(screen.queryByText("港口。")).toBeNull();
+  expect(
+    screen.getByRole("combobox", { name: "第2行说话人" }).textContent,
+  ).toContain("已固定旧版");
+  fireEvent.click(screen.getByRole("button", { name: "第2行解除绑定" }));
+  const confirm = screen.getByRole("button", { name: "确认分场" });
+  expect(confirm.hasAttribute("disabled")).toBe(true);
+  fireEvent.click(screen.getByRole("checkbox", { name: /确认重新分场/ }));
+  fireEvent.click(confirm);
+  await waitFor(() =>
+    expect(occurrence.confirmEpisodeLines).toHaveBeenCalledTimes(1),
+  );
+  expect(occurrence.confirmEpisodeLines.mock.calls[0][1]).toMatchObject({
+    ack_invalidate: true,
+    choices: [
+      { key: "h", type: "action" },
+      { key: "say", type: "voiceover", clear_speaker: true },
+    ],
+  });
+  expect(
+    JSON.stringify(occurrence.confirmEpisodeLines.mock.calls),
+  ).not.toContain("v3");
+});
