@@ -459,6 +459,45 @@ it("核对带集号或来源标记的仅提及声明，保留实际发声和无�
   );
 });
 
+it("把提及声明归到明确的第三人，保留原文可核实的说话人或动作主体", () => {
+  const cast = ["ALEX VALE", "ROBIN GRAY"];
+  const line = "原文有对白，Robin 仅被提及。";
+  const source = "**ALEX**\n\nWe accept Robin's terms.";
+  for (const body of [source, "Alex stands beside Robin's desk."]) {
+    expect(requiresReview("character", "ALEX VALE", line, body, cast)).toBe(
+      false,
+    );
+  }
+  for (const description of [
+    "本集仅被提及。",
+    "Alex 仅被提及。",
+    "Vale 仅被提及。",
+    "Sam 仅被提及。",
+    "台词中的 Robin 仅被提及。",
+    "Alex 和 Robin 仅被提及。",
+    line + "该角色仅被提及。",
+  ]) {
+    expect(
+      requiresReview("character", "ALEX VALE", description, source, cast),
+    ).toBe(true);
+  }
+  for (const body of [
+    "Robin mentions Alex.",
+    "**SAM**\n\nAlex stands beside Robin.",
+  ]) {
+    expect(requiresReview("character", "ALEX VALE", line, body, cast)).toBe(
+      true,
+    );
+  }
+  expect(
+    requiresReview("character", "ALEX VALE", line, source, [
+      ...cast,
+      "ALEX KING",
+    ]),
+  ).toBe(true);
+  expect(requiresReview("prop", "terms", line, source, cast)).toBe(true);
+});
+
 it("只提交与本集原文逐字相符的服务端依据", () => {
   const pin = {
     script_evidence: "Mira opens the locker.",
@@ -596,6 +635,15 @@ it("仅回显可识别的卡片校验失败类型，隔离模型原文", () => {
   expect(assetFailure(code, "第 2 张卡的标题格式不符，未写入画布。")).toContain(
     "第 2 张卡的标题",
   );
+  for (const reason of [
+    "缺少有效的制作说明，未写入画布。",
+    "卡片列表缺失或格式不符，未写入画布。",
+    "返回了多余字段，未写入画布。",
+    "第 2 张卡包含多余字段，未写入画布。",
+  ]) {
+    expect(assetFailure(code, reason)).toBe(reason);
+    expect(assetFailure(code, reason + "secret")).not.toContain("secret");
+  }
   expect(
     assetFailure(code, "模型没有返回完整的卡片 JSON，未写入画布。"),
   ).toContain("JSON");

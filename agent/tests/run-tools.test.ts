@@ -851,6 +851,8 @@ function imageFollowup(goal = '用第二张做五秒视频', state = 'matched') 
 it.each([
   'approved-target',
   'unavailable',
+  'stale-release',
+  'other-mode',
   'invalid-receipt',
   'unselected',
   'cancelled',
@@ -864,16 +866,27 @@ it.each([
       );
     const model_key = 'one-image';
     const params = {size: '2K'};
+    const release_id = randomUUID();
     lookup.mockResolvedValue(
       imageReceipt({
         Models: [
           {
             Key: scenario === 'unavailable' ? 'another' : model_key,
+            ReleaseID: scenario === 'stale-release' ? randomUUID() : release_id,
             Capability: 'image.generate',
             available: true,
             mode_availability: [{mode: 'text2image', available: true}],
             CurrentVersion: {
-              ParamSchema: [{field: 'size', enum: ['1K', '2K']}],
+              ParamSchema: [
+                {
+                  field: 'size',
+                  type: 'string',
+                  enum: ['1K', '2K'],
+                  for_modes: [
+                    scenario === 'other-mode' ? 'image_layers' : 'text2image',
+                  ],
+                },
+              ],
             },
           },
         ],
@@ -887,7 +900,7 @@ it.each([
       mediaPreferences:
         scenario === 'unselected'
           ? {}
-          : {image: {model_key, params, release_id: randomUUID()}},
+          : {image: {model_key, params, release_id}},
     });
     try {
       expect(run.limit).toBe('media-only');

@@ -14,7 +14,10 @@ import {
   findToolByCanonicalName,
 } from '@/modules/tool-calling/tool-capability.policy.js';
 import {resolveToolEffect} from '@/modules/tool-calling/tool-policy.service.js';
-import type {SingleImageLimit} from '@/modules/tool-calling/media-turn.policy.js';
+import type {
+  SingleImageLimit,
+  mediaPreferences,
+} from '@/modules/tool-calling/media-turn.policy.js';
 import {runIdentifier} from '@/infrastructure/identity/run-identifier.helper.js';
 
 const value = z.union([z.string().max(300), z.number(), z.boolean()]);
@@ -25,6 +28,7 @@ const parameter = z.object({
     .max(100)
     .refine(k => !['__proto__', 'prototype', 'constructor'].includes(k)),
   type: z.string().optional(),
+  for_modes: z.array(z.string()).nullish(),
   enum: z.array(value).nullish(),
 });
 const catalog = z.object({
@@ -32,6 +36,7 @@ const catalog = z.object({
     .array(
       z.object({
         Key: z.string().min(1),
+        ReleaseID: z.string().optional(),
         Capability: z.string(),
         available: z.boolean(),
         mode_availability: z
@@ -57,16 +62,42 @@ const args = z.strictObject({
   output_count: z.literal(1).optional(),
 });
 const selection = {capability: 'image.generate', mode: 'text2image'} as const;
-export function availableImageModels(result: unknown) {
+type ImageChoice = z.infer<typeof mediaPreferences>['image'];
+
+// Project the same mode and fixed choices that Go rechecks at quote time.
+// The producer never receives authorization IDs or fields for other modes.
+export function availableImageModels(
+  result: unknown,
+  preference?: ImageChoice,
+) {
   const directory = catalog.parse(receipt(result));
-  return (directory.Models ?? []).flatMap(model =>
-    model.available &&
-    model.Capability === selection.capability &&
-    model.CurrentVersion &&
-    model.mode_availability?.some(v => v.mode === selection.mode && v.available)
-      ? [{Key: model.Key, CurrentVersion: model.CurrentVersion}]
-      : [],
-  );
+  return (directory.Models ?? []).flatMap(model => {
+    if (
+      !model.available ||
+      model.Capability !== selection.capability ||
+      !model.CurrentVersion ||
+      (preference?.model_key && model.Key !== preference.model_key) ||
+      (preference?.release_id && model.ReleaseID !== preference.release_id) ||
+      !model.mode_availability?.some(
+        v => v.mode === selection.mode && v.available,
+      )
+    )
+      return [];
+    const fields = (model.CurrentVersion.ParamSchema ?? []).filter(
+      p => !p.for_modes?.length || p.for_modes.includes(selection.mode),
+    );
+    if (
+      Object.entries(preference?.params ?? {}).some(
+        ([key, fixed]) =>
+          !fields.some(
+            p =>
+              p.field === key && p.type === 'string' && p.enum?.includes(fixed),
+          ),
+      )
+    )
+      return [];
+    return [{Key: model.Key, fields}];
+  });
 }
 
 export const canvasImageDraft = args.pick({
@@ -84,8 +115,10 @@ export function canvasImagePlanner(
   {
     originalText,
     frame,
+    preference,
   }: {
     originalText?: string | undefined;
+    preference?: ImageChoice;
     frame?: Pick<SingleImageLimit, 'ratio' | 'orientation' | 'conflict'>;
   } = {},
 ) {
@@ -126,7 +159,7 @@ export function canvasImagePlanner(
   const lookup = async (input: unknown, context: unknown) => {
     signal.throwIfAborted();
     const result = await read.execute(input, context);
-    const modelsInScope = availableImageModels(result);
+    const modelsInScope = availableImageModels(result, preference);
     signal.throwIfAborted();
     known.clear();
     const models = modelsInScope.flatMap<{
@@ -134,11 +167,13 @@ export function canvasImagePlanner(
       params: Record<string, unknown>;
     }>(m => {
       const params = Object.fromEntries(
-        (m.CurrentVersion.ParamSchema ?? []).map(p => [
+        m.fields.map(p => [
           p.field,
           p.enum?.length ? p.enum : (p.type ?? 'string'),
         ]),
       );
+      const fixed = preference?.params ?? {};
+      for (const [key, choice] of Object.entries(fixed)) params[key] = [choice];
       if (frame?.conflict) return [];
       if (frame?.ratio || frame?.orientation) {
         const field = frameField(params);
@@ -160,13 +195,14 @@ export function canvasImagePlanner(
             model_key: m.Key,
             params: {
               ...params,
+              ...fixed,
               [field]: choices.length === 1 ? choices[0]! : choices,
             },
           },
         ];
       }
       known.set(m.Key, params);
-      return [{model_key: m.Key, params}];
+      return [{model_key: m.Key, params: {...params, ...fixed}}];
     });
     return {models};
   };
@@ -181,7 +217,12 @@ export function canvasImagePlanner(
         additionalProperties: false,
       },
       execute: (_input: unknown, context?: unknown) =>
-        lookup(selection, context),
+        lookup(
+          preference?.model_key
+            ? {...selection, model_key: preference.model_key}
+            : selection,
+          context,
+        ),
     },
     [quoteName]: {
       ...quote,
@@ -219,6 +260,8 @@ export function canvasImagePlanner(
               prompt: originalText,
             })
           : args.parse(input);
+        if (preference?.model_key && request.model_key !== preference.model_key)
+          throw new Error('canvas_image_model_mismatch');
         if (!known.has(request.model_key))
           await lookup(
             {...selection, model_key: request.model_key},
@@ -228,6 +271,8 @@ export function canvasImagePlanner(
             },
           );
         const params = known.get(request.model_key);
+        for (const [key, choice] of Object.entries(preference?.params ?? {}))
+          request.params[key] ??= choice;
         if (params && (frame?.ratio || frame?.orientation)) {
           const field = frameField(params);
           const allowed = params[field];

@@ -1,14 +1,156 @@
-import { getAgentEpisodeProduction, getAgentSceneTimeline } from "@/api/agent";
+import {
+  getAgentEpisodeProduction,
+  getAgentSceneTimeline,
+  setAgentEpisodeProduction,
+} from "@/api/agent";
+import { isProjectID } from "@/components/projects/project";
+import { RequestError } from "@/lib/request";
+
+export type LibraryDefinition = API.EpisodeDefinition & {
+  episodeID: string;
+  planRevision?: number;
+  canvasID?: string;
+  continuity?: string;
+  blocked: boolean;
+};
+
+export function episodeDefinitions(
+  plan: API.EpisodeProduction,
+  eid: string,
+): LibraryDefinition[] {
+  if (plan.episode_id !== eid) throw new RequestError("invalid_receipt");
+  const blocked =
+    !!plan.needs_review ||
+    !plan.continuity ||
+    !plan.scenes?.length ||
+    plan.scenes.some((s) => s.deliveries?.length);
+  return (plan.definitions ?? []).map((definition) => ({
+    ...definition,
+    episodeID: eid,
+    planRevision: plan.revision,
+    canvasID: plan.canvas_id,
+    continuity: plan.continuity,
+    blocked,
+  }));
+}
 
 export async function readDefinitions(pid: string, ids: string[]) {
-  const definitions: API.EpisodeDefinition[] = [];
+  const definitions: LibraryDefinition[] = [];
   for (let i = 0; i < ids.length; i += 4) {
     const plans = await Promise.all(
       ids.slice(i, i + 4).map((eid) => getAgentEpisodeProduction({ pid, eid })),
     );
-    for (const plan of plans) definitions.push(...(plan.definitions ?? []));
+    plans.forEach((plan, index) =>
+      definitions.push(...episodeDefinitions(plan, ids[i + index]!)),
+    );
   }
   return definitions;
+}
+
+// The asset library can fill an empty reference for a single episode. Only
+// the production editor can replace a reference or revise existing shots.
+export async function saveEpisodeImage(
+  pid: string,
+  target: LibraryDefinition,
+  asset: API.AssetSummary,
+  signal: AbortSignal,
+) {
+  const {
+    episodeID: eid,
+    planRevision,
+    canvasID,
+    entry_id,
+    kind,
+    version_id,
+  } = target;
+  const { id: image_id, revision: image_revision } = asset;
+  if (
+    asset.project_id !== pid ||
+    asset.kind !== "image" ||
+    !isProjectID(image_id) ||
+    !Number.isSafeInteger(image_revision) ||
+    !image_revision ||
+    image_revision < 1 ||
+    !isProjectID(eid) ||
+    !isProjectID(canvasID) ||
+    !isProjectID(entry_id) ||
+    !isProjectID(version_id) ||
+    !Number.isSafeInteger(planRevision) ||
+    !planRevision ||
+    planRevision < 1 ||
+    !target.continuity ||
+    target.image_id ||
+    target.blocked ||
+    (kind !== "location" && kind !== "prop")
+  )
+    throw new RequestError("invalid_reference", 400);
+  const params = { pid, eid };
+  const before = await getAgentEpisodeProduction(params, { signal });
+  signal.throwIfAborted();
+  const previous = before.definitions ?? [];
+  const ref = previous.find((d) => d.entry_id === entry_id);
+  if (
+    before.episode_id !== eid ||
+    before.canvas_id !== canvasID ||
+    !before.continuity ||
+    before.needs_review ||
+    !ref ||
+    ref.kind !== kind ||
+    ref.version_id !== version_id ||
+    new Set(previous.map((d) => d.entry_id)).size !== previous.length
+  )
+    throw new RequestError("episode_conflict", 409);
+  // Reconcile a lost reply by reading the pinned version, never by blindly replaying a write.
+  if (
+    before.revision === planRevision + 1 &&
+    ref.image_id === image_id &&
+    ref.image_revision === image_revision
+  )
+    return before;
+  if (
+    before.revision !== planRevision ||
+    before.continuity !== target.continuity ||
+    ref.image_id ||
+    !before.scenes?.length ||
+    before.scenes.some((s) => s.deliveries?.length)
+  )
+    throw new RequestError("episode_conflict", 409);
+  const references = previous.map((d) => ({
+    entry_id: d.entry_id,
+    kind: d.kind,
+    version_id: d.version_id,
+    ...(d.entry_id === entry_id
+      ? { image_id, image_revision }
+      : d.image_id
+        ? { image_id: d.image_id, image_revision: d.image_revision }
+        : {}),
+  }));
+  const saved = await setAgentEpisodeProduction(
+    params,
+    { expected_revision: planRevision, references },
+    { signal },
+  );
+  if (
+    saved.episode_id !== eid ||
+    saved.canvas_id !== canvasID ||
+    saved.revision !== planRevision + 1 ||
+    saved.continuity === before.continuity ||
+    !saved.continuity ||
+    saved.needs_review ||
+    saved.definitions?.length !== references.length ||
+    !references.every((r) =>
+      saved.definitions?.some(
+        (d) =>
+          d.entry_id === r.entry_id &&
+          d.kind === r.kind &&
+          d.version_id === r.version_id &&
+          d.image_id === r.image_id &&
+          d.image_revision === r.image_revision,
+      ),
+    )
+  )
+    throw new RequestError("invalid_receipt");
+  return saved;
 }
 
 export async function episodeAssets(

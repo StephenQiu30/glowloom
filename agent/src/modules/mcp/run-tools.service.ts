@@ -1031,6 +1031,8 @@ export async function openRunTools(options: RunToolOptions) {
           return canvasTextPlanner(offered, textTarget, options.goal);
         return mayLink() && stepId === 'producer'
           ? canvasImagePlanner(offered, runId, signal, {
+              preference: mediaPreferences.parse(options.mediaPreferences ?? {})
+                .image,
               originalText:
                 followup === 'verbatim' ? referencedText?.text : undefined,
               frame:

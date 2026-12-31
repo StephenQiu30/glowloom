@@ -132,6 +132,7 @@ it('anchors short names, possessives and automatic relations to verified actions
     () => 32,
   );
   if (typeof prompt !== 'string') throw new Error('expected a review');
+  expect(prompt.split('\n')[0]).toContain('不要展示内部字段名');
   const data = JSON.parse(prompt.slice(prompt.indexOf('\n') + 1));
   expect(data.unreadIntervals).toEqual([{from: 2, to: 8}]);
   expect(data.citationGroups).toEqual([

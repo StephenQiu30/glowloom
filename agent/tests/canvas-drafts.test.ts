@@ -1223,6 +1223,20 @@ it('distinguishes empty asset cards, malformed JSON and invalid card fields with
   ].map(v => check(v).reason);
   expect(new Set(errors).size).toBe(3);
   expect(errors.join('')).not.toContain('private');
+  for (const [input, reason] of [
+    [{cards: value.cards}, '缺少有效的制作说明，未写入画布。'],
+    [{reply: 'private'}, '卡片列表缺失或格式不符，未写入画布。'],
+    [{...value, private: 'private'}, '返回了多余字段，未写入画布。'],
+    [
+      {
+        ...value,
+        cards: [value.cards[0], {...value.cards[0], private: 'private'}],
+      },
+      '第 2 张卡包含多余字段，未写入画布。',
+    ],
+  ] as const) {
+    expect(check(JSON.stringify(input))).toMatchObject({valid: false, reason});
+  }
   expect(check('本集候选如下。\n' + JSON.stringify(value)).valid).toBe(true);
   expect(
     check(JSON.stringify(value) + '\n' + JSON.stringify(value)).valid,
@@ -1412,7 +1426,7 @@ it('locates invalid asset fields without returning any model content or acceptin
     [{...valid, title: ''}, '标题'],
     [{...valid, text: []}, '说明'],
     [{...valid, kind: 'private kind'}, '类型'],
-    [{...valid, privateField: 'private'}, '字段'],
+    [{...valid, privateField: 'private'}, '多余字段'],
     [{...valid, title: 'private'.repeat(15)}, '标题'],
   ] as const;
   for (const [item, field] of invalid) {
@@ -1422,7 +1436,10 @@ it('locates invalid asset fields without returning any model content or acceptin
     );
     expect(result).toEqual({
       valid: false,
-      reason: '第 2 张卡的' + field + '格式不符，未写入画布。',
+      reason:
+        field === '多余字段'
+          ? '第 2 张卡包含多余字段，未写入画布。'
+          : '第 2 张卡的' + field + '格式不符，未写入画布。',
     });
   }
 });

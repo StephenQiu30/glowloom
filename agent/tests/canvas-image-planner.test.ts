@@ -36,7 +36,16 @@ const response = (Models: unknown) => ({
     },
   ],
 });
-function setup(originalText?: string, ratio?: string, goal?: string) {
+function setup(
+  originalText?: string,
+  ratio?: string,
+  goal?: string,
+  preference?: {
+    model_key?: string;
+    release_id?: string;
+    params?: Record<string, string>;
+  },
+) {
   const controller = new AbortController();
   const execute = jest
     .fn<(input: unknown, context?: unknown) => Promise<unknown>>()
@@ -70,6 +79,7 @@ function setup(originalText?: string, ratio?: string, goal?: string) {
     controller.signal,
     {
       originalText,
+      preference,
       frame: goal
         ? requestedImageFrame(goal, undefined, true)
         : ratio
@@ -95,6 +105,105 @@ const sizes = {
     ],
   },
 };
+const layered = {
+  ...model,
+  ReleaseID: randomUUID(),
+  CurrentVersion: {
+    ParamSchema: [
+      {
+        field: 'layer_size',
+        type: 'string',
+        enum: ['1K', '2K'],
+        for_modes: ['image_layers'],
+      },
+      {
+        field: 'size',
+        type: 'string',
+        enum: ['1K', '2K'],
+        for_modes: ['text2image', 'image2image'],
+      },
+      {field: 'style', type: 'string', enum: ['plain', 'film'], for_modes: []},
+    ],
+  },
+};
+
+it('never exposes or stages layer-only options when planning text to image', async () => {
+  const {execute, read, quote, propose} = setup();
+  execute.mockResolvedValue(response([layered]));
+  expect(await read.execute({}, {})).toEqual({
+    models: [
+      {
+        model_key: model.Key,
+        params: {size: ['1K', '2K'], style: ['plain', 'film']},
+      },
+    ],
+  });
+  await expect(
+    quote.execute({...request, params: {size: '2K', layer_size: '2K'}}, linked),
+  ).rejects.toThrow('canvas_image_model_mismatch');
+  expect(propose).not.toHaveBeenCalled();
+});
+
+it('binds the published release and its fixed values before staging a scene without sharing the release ID', async () => {
+  const pin = {
+    model_key: model.Key,
+    release_id: layered.ReleaseID,
+    params: {size: '2K'},
+  };
+  const {execute, read, quote, propose} = setup(
+    undefined,
+    undefined,
+    undefined,
+    pin,
+  );
+  execute.mockResolvedValue(response([layered, {...layered, Key: 'other'}]));
+  expect(await read.execute({}, {})).toEqual({
+    models: [
+      {model_key: model.Key, params: {size: '2K', style: ['plain', 'film']}},
+    ],
+  });
+  expect(execute).toHaveBeenCalledWith(
+    {...selection, model_key: model.Key},
+    {},
+  );
+  for (const patch of [
+    {params: {size: '1K'}},
+    {model_key: 'other', params: {}},
+    {params: {layer_size: '2K'}},
+  ]) {
+    await expect(quote.execute({...request, ...patch}, linked)).rejects.toThrow(
+      'canvas_image_model_mismatch',
+    );
+  }
+  expect(propose).not.toHaveBeenCalled();
+  await quote.execute({...request, params: {style: 'film'}}, linked);
+  expect(propose).toHaveBeenCalledWith(
+    expect.objectContaining({params: {size: '2K', style: 'film'}}),
+    linked,
+  );
+});
+
+it.each([
+  {release_id: randomUUID()},
+  {params: {layer_size: '2K'}},
+  {params: {size: '3K'}},
+])(
+  'withholds a release that cannot honor the current settings %j',
+  async patch => {
+    const {execute, read, quote, propose} = setup(
+      undefined,
+      undefined,
+      undefined,
+      {model_key: model.Key, ...patch},
+    );
+    execute.mockResolvedValue(response([layered]));
+    expect(await read.execute({}, {})).toEqual({models: []});
+    await expect(
+      quote.execute({...request, params: {}}, linked),
+    ).rejects.toThrow();
+    expect(propose).not.toHaveBeenCalled();
+  },
+);
 it.each([
   ['生成一张竖版定妆照', '1024x1536'],
   ['拍一张横版照片', '1536x1024'],

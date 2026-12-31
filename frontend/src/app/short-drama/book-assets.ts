@@ -629,6 +629,43 @@ function hasOnlyCallerLabel(body: string, title: string, cast: string[]) {
   return !actionLines(rest).some(contains);
 }
 
+// A relation can say that a different character is only mentioned. Make
+// this exception only for a named third party in its own clause, when the
+// card subject independently speaks or acts in the same excerpt.
+function hasMentionDisclaimer(
+  kind: AssetKind,
+  title: string,
+  description: string,
+  body: string,
+  cast: string[],
+) {
+  const disclaimer =
+    /(?:^|[。；，、：•\s])(?:本段|本集|该角色)?仅(?:由|在|被)[^，。；\n]{0,40}(?:提及|提到)|\bmention(?:ed)? only\b/giu;
+  const mentions = Array.from(description.matchAll(disclaimer));
+  if (!mentions.length) return false;
+  if (kind !== "character") return true;
+  const names = sameRoleNames(title, cast).map(sourceWords);
+  for (const mention of mentions) {
+    const other = /(?:^|[。；，：\n])\s*([A-Z][a-zA-Z'-]{1,38})$/u.exec(
+      description.slice(0, mention.index).trimEnd(),
+    )?.[1];
+    if (
+      !other ||
+      names.some((name) => name.split(" ").includes(sourceWords(other))) ||
+      !supportedTitle("character", other, body, [])
+    )
+      return true;
+  }
+  if (
+    scriptAssets(body).some(
+      (c) => c.kind === "character" && names.includes(sourceWords(c.name)),
+    )
+  )
+    return false;
+  const actions = actionLines(body);
+  return !names.some((name) => performsAction(actions, name));
+}
+
 export function requiresReview(
   kind: AssetKind,
   title: string,
@@ -641,12 +678,7 @@ export function requiresReview(
     return true;
   // Keep the original candidate visible on the canvas. A model disclaimer
   // is not permission to silently turn a mention into a confirmed asset.
-  if (
-    /(?:^|[。；，、：•\s])(?:本段|本集|该角色)?仅(?:由|在|被)[^，。；\n]{0,40}(?:提及|提到)|\bmention(?:ed)? only\b/iu.test(
-      description,
-    )
-  )
-    return true;
+  if (hasMentionDisclaimer(kind, title, description, body, cast)) return true;
   if (
     /^(?:【|\[)?(?:仅(?:被[^，。；\n]{0,40})?提及|只是提及|仅(?:有|作)?来电显示|未出场且未发声|mention(?:ed)? only|caller id only)|不(?:应|予|需|用)?建(?:立)?(?:独立)?(?:人物|角色|资产|道具)?卡|不(?:出镜|出场)[，、\s]*不发声/iu.test(
       description.trim(),
@@ -667,8 +699,11 @@ export function assetFailure(code: unknown, reason?: unknown) {
     case "domain_contract_mismatch":
       if (
         reason === "模型没有返回完整的卡片 JSON，未写入画布。" ||
+        reason === "缺少有效的制作说明，未写入画布。" ||
+        reason === "卡片列表缺失或格式不符，未写入画布。" ||
+        reason === "返回了多余字段，未写入画布。" ||
         (typeof reason === "string" &&
-          /^第 (?:[1-9][0-9]?|100) 张卡的(?:标题|说明|类型|字段)格式不符，未写入画布。$/u.test(
+          /^第 (?:[1-9][0-9]?|100) 张卡(?:的(?:标题|说明|类型|字段)格式不符|包含多余字段)，未写入画布。$/u.test(
             reason,
           ))
       )
@@ -712,7 +747,7 @@ function episodeInput(
   part: Part,
   body: string,
   names: string[],
-  repair: boolean,
+  repair: string | undefined,
 ) {
   const draft = emptyPromptDraft();
   const hints = scriptAssets(body)
@@ -730,7 +765,9 @@ function episodeInput(
       "集选文。按出镜、声音、仅提及区分，简述人物关系与变化。只为出场或发声角色、实际场景、关键可见道具各建一张对应类型卡。勿把转场、字幕、公司名、无名旁白或终端播报当人物。核对无台词出镜和有身份的广播声。场头中斜线分开的两个实际空间分别建卡，车内场景和可见载具分开判断。",
     "标题必须用剧本原语言，不翻译。角色优先全名，不加括号或造型。场景保留完整地点，去内外景和时间。道具使用原文名词，私人物品明确所有者时用原文所有格，逐一核对同类道具的所有者，区分使用人和来电者。不确定时不要猜测。仅被提及的对象放在回复，不放入卡片。严格保留剧本语言的名称，每卡均含一小段逐字原文，用中文引号包围。每卡80字内，写明集号和原文中的动作或状态。身份、关系、外观、物主须有本集明文依据。没有依据就省略，不生成媒体。",
     repair
-      ? "上一次交付未通过校验。重新依据选文输出一个紧凑 JSON 对象，只含 reply 和非空 cards，卡片只含 kind、title、text 三个字符串。原句用中文引号，字段内不用换行。"
+      ? "上一次交付未通过校验。" +
+        repair +
+        "重新依据选文输出一个紧凑 JSON 对象，只含 reply 和非空 cards，卡片只含 kind、title、text 三个字符串。reply 必须是一句非空制作提醒，其他说明和逐字原句合写到 text。原句用中文引号，字段内不用换行。"
       : "",
     cast.length ? "全剧姓名拼写参考（以本集为准）" + cast.join("、") : "",
     hints.length ? "本集场头与台词标签供核对 " + hints.join("、") : "",
@@ -794,7 +831,12 @@ async function runEpisode(
         canvas_id: session.canvas_id,
         expected_execution_revision:
           snapshot?.state.execution_revision ?? session.execution_revision,
-        input: episodeInput(part, body, names, !!snapshot),
+        input: episodeInput(
+          part,
+          body,
+          names,
+          snapshot && episodeFailure(snapshot),
+        ),
         manifest: bookAssetManifest(part, model, digest),
       },
       { signal },

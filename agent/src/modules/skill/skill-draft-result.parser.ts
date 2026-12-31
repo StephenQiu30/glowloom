@@ -206,7 +206,15 @@ function inspectDraft(
   if (!result.success) {
     // Only reveal a bounded card number and a fixed field label. A Zod
     // diagnostic can include the author's text or arbitrary model keys.
-    const [root, index] = result.error.issues[0]?.path ?? [];
+    const issue = result.error.issues[0];
+    const [root, index] = issue?.path ?? [];
+    if (assets) {
+      if (root === 'reply') return {reason: '缺少有效的制作说明，未写入画布。'};
+      if (root === 'cards' && index === undefined)
+        return {reason: '卡片列表缺失或格式不符，未写入画布。'};
+      if (!root && issue?.code === 'unrecognized_keys')
+        return {reason: '返回了多余字段，未写入画布。'};
+    }
     if (
       assets &&
       root === 'cards' &&
@@ -216,6 +224,10 @@ function inspectDraft(
       const item = (value as {cards: unknown[]}).cards[index];
       const checked = card.safeParse(item);
       if (!checked.success) {
+        if (checked.error.issues[0]?.code === 'unrecognized_keys')
+          return {
+            reason: '第 ' + (index + 1) + ' 张卡包含多余字段，未写入画布。',
+          };
         const key = checked.error.issues[0]?.path[0];
         const label =
           key === 'title'

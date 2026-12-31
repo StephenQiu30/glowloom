@@ -22,8 +22,10 @@ export async function prepareTurnaroundQuote(
   const quote = tool('operation_quote');
   const propose = tool('operation_propose');
   const request = {capability: 'image.generate', mode: 'text2image', model_key};
-  const models = availableImageModels(await tool('catalog_models')(request));
-  const selected = models.filter(m => m.Key === model_key);
+  const selected = availableImageModels(
+    await tool('catalog_models')(request),
+    choice,
+  );
   if (selected.length !== 1)
     return '当前图片模型无法为该造型准备三视图，请更换文生图模型。本轮尚未报价或提交生成。';
   const result = await quote({

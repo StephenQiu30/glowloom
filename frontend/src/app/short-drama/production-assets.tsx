@@ -18,7 +18,13 @@ import type { PageSize } from "@/lib/pagination";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { ContentState } from "@/components/layout/content-state";
-import { episodeAssets, readDefinitions } from "./library-episode";
+import {
+  episodeAssets,
+  episodeDefinitions,
+  readDefinitions,
+  saveEpisodeImage,
+  type LibraryDefinition,
+} from "./library-episode";
 import { LibraryExport, saveOriginal } from "./library-export";
 import {
   productionAssets,
@@ -458,6 +464,33 @@ export function ProductionAssets({
       : null,
     () => readDefinitions(projectID, ids),
   );
+  function adoptImage(target: LibraryDefinition, asset: API.AssetSummary) {
+    if (
+      !writable ||
+      write.locked ||
+      !inspect?.entry.head ||
+      inspect.entry.head.id !== target.entry_id ||
+      inspect.entry.head.current_version_id !== target.version_id ||
+      inspect.entry.head.confirmed_version_id !== target.version_id ||
+      inspect.kind !== target.kind ||
+      !ids.includes(target.episodeID)
+    )
+      return;
+    void write.submit(async ({ signal }) => {
+      const saved = await saveEpisodeImage(projectID, target, asset, signal);
+      if (signal.aborted) return;
+      const updated = episodeDefinitions(saved, target.episodeID);
+      await allPlans.mutate(
+        (items) =>
+          items && [
+            ...items.filter((d) => d.episodeID !== target.episodeID),
+            ...updated,
+          ],
+        false,
+      );
+      if (selected?.id === target.episodeID) await plan.mutate(saved, false);
+    });
+  }
   const scope = useSWR(
     active &&
       tab === "media" &&
@@ -1569,6 +1602,19 @@ export function ProductionAssets({
           episodes={episodes}
           pid={projectID}
           kind={inspect.kind}
+          library={
+            inspect.kind === "character"
+              ? undefined
+              : {
+                  episode: selected?.id,
+                  items: ids.length ? allPlans.data : [],
+                  locked: write.locked,
+                  retry: allPlans.error
+                    ? () => void allPlans.mutate()
+                    : undefined,
+                  adopt: writable ? adoptImage : undefined,
+                }
+          }
           close={() => setInspect(undefined)}
           generate={
             writable && !write.locked && inspect.kind !== "character"

@@ -7,6 +7,19 @@ jest.doMock("@/api/bible", () => ({ getBibleEntry: read }));
 jest.doMock("@/components/media/project-media", () => ({
   ProjectMediaPreview: ({ id }: { id: string }) => <span>图片 {id}</span>,
 }));
+jest.doMock("@/components/media/project-asset-dialog", () => ({
+  ProjectAssetDialog: ({
+    confirmLabel,
+    onAdd,
+  }: {
+    confirmLabel: string;
+    onAdd: (items: API.AssetSummary[]) => void;
+  }) => (
+    <button onClick={() => onAdd([{ id: "selected-picture" }])}>
+      {confirmLabel}
+    </button>
+  ),
+}));
 const { AssetDetail } =
   require("@/app/short-drama/production-asset-detail") as typeof import("@/app/short-drama/production-asset-detail");
 const entry = {
@@ -180,3 +193,96 @@ it.each(["location", "prop"] as const)(
     expect(generate).toHaveBeenCalledTimes(1);
   },
 );
+
+it.each(["location", "prop"] as const)(
+  "只展示同版本 %s 的分集参考图，图像已绑定时禁止覆盖",
+  async (kind) => {
+    const head = { ...entry.head, kind, confirmed_version_id: "v1" };
+    read.mockResolvedValue({
+      head,
+      current: { id: "v1", [kind]: { name: "Hall" } },
+    });
+    const adopt = mockFn();
+    const ref = {
+      episodeID: "ep",
+      kind,
+      entry_id: head.id,
+      version_id: "v1",
+      blocked: false,
+    };
+    render(
+      <SWRConfig value={{ provider: () => new Map() }}>
+        <AssetDetail
+          owner="user"
+          pid="project"
+          kind={kind}
+          entry={{ head, name: "Hall" }}
+          episodes={[
+            { id: "ep", seq_no: 5 },
+            { id: "old", seq_no: 6 },
+          ]}
+          close={() => {}}
+          library={{
+            items: [
+              { ...ref, image_id: "right", image_revision: 4 },
+              { ...ref, episodeID: "old", version_id: "v0", image_id: "stale" },
+            ],
+            adopt,
+          }}
+        />
+      </SWRConfig>,
+    );
+    expect(await screen.findByText("图片 right")).toBeTruthy();
+    expect(screen.queryByText("图片 stale")).toBeNull();
+    expect(screen.getByText("第 5 集 · 已采用参考图")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "选择项目参考图" })).toBeNull();
+    expect(adopt).not.toHaveBeenCalled();
+  },
+);
+
+it("同一场景用于多集时先选集，选择已核验的项目图片后才采用", async () => {
+  const head = {
+    ...entry.head,
+    kind: "location" as const,
+    confirmed_version_id: "v1",
+  };
+  read.mockResolvedValue({
+    head,
+    current: { id: "v1", location: { name: "Hall" } },
+  });
+  const ref = {
+    episodeID: "ep1",
+    kind: "location",
+    entry_id: head.id,
+    version_id: "v1",
+    blocked: false,
+  };
+  const target = { ...ref, episodeID: "ep2" };
+  const adopt = mockFn();
+  render(
+    <SWRConfig value={{ provider: () => new Map() }}>
+      <AssetDetail
+        owner="user"
+        pid="project"
+        kind="location"
+        entry={{ head, name: "Hall" }}
+        episodes={[
+          { id: "ep1", seq_no: 5 },
+          { id: "ep2", seq_no: 6 },
+        ]}
+        close={() => {}}
+        library={{ items: [ref, target], adopt }}
+      />
+    </SWRConfig>,
+  );
+  const picker = await screen.findByRole("combobox", {
+    name: "参考图适用分集",
+  });
+  expect(screen.queryByRole("button", { name: "选择项目参考图" })).toBeNull();
+  fireEvent.keyDown(picker, { key: "ArrowDown" });
+  fireEvent.click(await screen.findByRole("option", { name: "第 6 集" }));
+  fireEvent.click(screen.getByRole("button", { name: "选择项目参考图" }));
+  expect(adopt).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "采用为第 6 集参考图" }));
+  expect(adopt).toHaveBeenCalledWith(target, { id: "selected-picture" });
+});
