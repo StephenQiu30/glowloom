@@ -176,7 +176,8 @@ export async function prepareRunInput(
 ) {
   const {modelTools, internalTools, discoveredTools} = tools;
   const selectionRequired = domain?.contract.scope === 'canvas-selection';
-  const cardOutput = domain?.contract.output.type === 'canvas-cards';
+  const output = domain?.contract.output;
+  const cardOutput = output?.type === 'canvas-cards' ? output : undefined;
   const hasCanvasReferences = input.manifest.canvas_references !== undefined;
   const graph = input.manifest.workflow !== undefined;
   const producing = input.manifest.shot_production !== undefined;
@@ -591,8 +592,11 @@ export async function prepareRunInput(
     ...inputContext(observation),
     userGoal,
     source,
-    assetExcerpt:
-      domain?.contract.id === 'drama-scene-assets' ? excerpt?.text : undefined,
+    assetExcerpt: cardOutput?.kinds.every(
+      kind => kind === 'character' || kind === 'scene' || kind === 'prop',
+    )
+      ? excerpt?.text
+      : undefined,
     shotChange:
       permitsCanvasWrite(tools.limit) && changes?.length
         ? changes.length === 1
