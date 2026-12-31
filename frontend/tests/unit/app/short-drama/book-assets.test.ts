@@ -1,10 +1,12 @@
-import { expect, it } from "@jest/globals";
+import { expect, it, jest } from "@jest/globals";
 import {
   scriptCast,
   scriptPlaceAliases,
   requiresReview,
   evidenceForEpisode,
   assetFailure,
+  bookIssue,
+  bookRetries,
   sameRoleNames,
   processBookGroups,
   sameQuotedProp,
@@ -15,6 +17,11 @@ import {
   mergeReferences,
   reuseFromScript,
 } from "@/app/short-drama/book-assets";
+import { RequestError } from "@/lib/request";
+import {
+  readBookReceipt,
+  retryableBookRun,
+} from "@/app/short-drama/book-asset-runs";
 const id = (n: number) =>
   "50000000-0000-4000-8000-" + String(n).padStart(12, "0");
 const episode = {
@@ -687,5 +694,95 @@ it("书名及归属不明的道具不按普通物件做冠词替换", () => {
     ["her wrist terminal", "wrist terminal"],
   ]) {
     expect(matchingAssets("prop", name!, [], [title(stored!)])).toEqual([]);
+  }
+});
+
+it("写卡后读取中断只需恢复关联，任务编号和读取错误都不表示可重新付费", () => {
+  const row = {
+    no: 11,
+    cards: 12,
+    linked: 0,
+    created: 3,
+    review: [],
+    rid: id(21),
+    error: "连接中断",
+  };
+  const error = new RequestError("request_unconfirmed");
+  expect(bookIssue(error, row)).toContain("已写卡");
+  expect(bookIssue(error, { ...row, cards: 0 })).toContain("已受理");
+  expect(bookIssue(error)).toContain("核对已有任务");
+  expect(bookIssue(new RequestError("forbidden", 403), row)).toContain(
+    "没有访问权限",
+  );
+  expect(bookIssue(new RequestError("invalid_receipt"), row)).toContain(
+    "不一致",
+  );
+  expect(assetFailure("execution_failed")).toContain("执行失败");
+  const failed = { ...row, no: 12, rid: id(24), cards: 0, retryRun: id(24) };
+  expect([...bookRetries([row, failed])]).toEqual([id(24)]);
+  expect([...bookRetries([row, failed], [])]).toEqual([]);
+  expect([...bookRetries([], [{ retryRun: id(26) }])]).toEqual([id(26)]);
+  expect(
+    retryableBookRun({
+      execution_revision: 1,
+      status: "failed",
+      failure: { code: "execution_outcome_unknown" },
+    }),
+  ).toBe(false);
+  expect(
+    retryableBookRun({
+      execution_revision: 1,
+      status: "failed",
+      failure: { code: "execution_failed" },
+    }),
+  ).toBe(true);
+  expect(retryableBookRun({ execution_revision: 1, status: "completed" })).toBe(
+    false,
+  );
+  expect(retryableBookRun({ execution_revision: 1, status: "cancelled" })).toBe(
+    false,
+  );
+});
+it("临时中断最多补读一次，权限、冲突、取消和错误回执均不补读", async () => {
+  jest.useFakeTimers();
+  try {
+    const ctrl = new AbortController();
+    const read = jest
+      .fn<() => Promise<string>>()
+      .mockRejectedValueOnce(new RequestError("request_unconfirmed"))
+      .mockResolvedValueOnce("回执");
+    const reading = readBookReceipt(ctrl.signal, read);
+    await jest.runAllTimersAsync();
+    expect(await reading).toBe("回执");
+    expect(read).toHaveBeenCalledTimes(2);
+    for (const error of [
+      new RequestError("invalid_receipt"),
+      new RequestError("access", 403),
+      new RequestError("busy", 409),
+      new RequestError("limit", 429),
+      new RequestError("bad_gateway", 502),
+    ]) {
+      const fail = jest.fn<() => Promise<string>>().mockRejectedValue(error);
+      const failure = expect(readBookReceipt(ctrl.signal, fail)).rejects.toBe(
+        error,
+      );
+      await jest.runAllTimersAsync();
+      await failure;
+      expect(fail).toHaveBeenCalledTimes(error.status === 502 ? 2 : 1);
+    }
+    const stop = jest.fn(async () => {
+      ctrl.abort();
+      throw new RequestError("request_unconfirmed");
+    });
+    await expect(readBookReceipt(ctrl.signal, stop)).rejects.toMatchObject({
+      name: "AbortError",
+    });
+    expect(stop).toHaveBeenCalledTimes(1);
+    await expect(readBookReceipt(ctrl.signal, stop)).rejects.toMatchObject({
+      name: "AbortError",
+    });
+    expect(stop).toHaveBeenCalledTimes(1);
+  } finally {
+    jest.useRealTimers();
   }
 });

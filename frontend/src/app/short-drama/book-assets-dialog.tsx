@@ -30,6 +30,7 @@ import { captureRequestContext, RequestError } from "@/lib/request";
 import { readErrorMessage } from "@/lib/read-error";
 import {
   analyzeBook,
+  bookRetries,
   inspectBookTasks,
   type BookTask,
   groupSize,
@@ -105,9 +106,13 @@ export function BookReviewList({
             <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
               <span className="font-medium tabular-nums">
                 第 {row.no} 集
-                {row.error
-                  ? " · 未完成"
-                  : " · " + row.review.length + " 张待核对"}
+                {!row.error
+                  ? " · " + row.review.length + " 张待核对"
+                  : row.cards
+                    ? " · 已写卡，关联待核对"
+                    : row.retryRun
+                      ? " · 任务失败"
+                      : " · 未完成"}
               </span>
               <SessionLink pid={pid} row={row} />
             </div>
@@ -227,10 +232,7 @@ export function BookAssetsDialog({
   const model = models.data?.find((m) => m.key === choice);
   const needsScript = !version || !total;
   const ready = canvas && digest && version && model?.key && !models.error;
-  const allowedRetries = new Set([
-    ...rows.flatMap((r) => (r.error && r.rid ? [r.rid] : [])),
-    ...(history ?? []).flatMap((t) => (t.retryRun ? [t.retryRun] : [])),
-  ]);
+  const allowedRetries = bookRetries(rows, history);
   async function inspect() {
     if (!canvas || !version || task.current) return;
     const controller = new AbortController();
@@ -412,7 +414,10 @@ export function BookAssetsDialog({
               )}
               {(failures > 0 || allowedRetries.size > 0) && !busy && (
                 <Typeset variant="muted">
-                  继续时会复用已完成的写卡回执。仅重试已核对的失败任务，重试及尚未解析的分集按实际用量计费。
+                  继续时复用已写卡的回执。
+                  {allowedRetries.size > 0 &&
+                    `将重试已确认失败的 ${allowedRetries.size} 集。`}
+                  重试及尚未解析的分集按实际用量计费。
                 </Typeset>
               )}
               <BookReviewList pid={pid} rows={rows} />

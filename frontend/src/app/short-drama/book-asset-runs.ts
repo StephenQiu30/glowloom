@@ -5,8 +5,33 @@ import {
 } from "@/api/agent";
 import { isProjectID } from "@/components/projects/project";
 import { isApprovalOutcomeUnknown } from "@/components/conversations/conversation-state";
+import { isTransientReadError, liveReadRetry } from "@/lib/read-error";
 import { RequestError } from "@/lib/request";
 import type { BookInput } from "./book-assets";
+
+// One extra read of an existing receipt is safe. Submission, adoption,
+// indexing and linking must never be replayed by this helper.
+export async function readBookReceipt<T>(
+  signal: AbortSignal,
+  read: () => Promise<T>,
+) {
+  signal.throwIfAborted();
+  try {
+    return await read();
+  } catch (error) {
+    signal.throwIfAborted();
+    if (!isTransientReadError(error)) throw error;
+    await new Promise((resolve) =>
+      setTimeout(resolve, liveReadRetry.errorRetryInterval),
+    );
+    signal.throwIfAborted();
+    return read();
+  }
+}
+
+export function retryableBookRun(state: API.AgentState) {
+  return state.status === "failed" && !isApprovalOutcomeUnknown(state);
+}
 
 type Identity = Pick<BookInput, "pid" | "owner" | "version" | "signal">;
 export function bookScope({ owner, pid, version }: Identity, eid: string) {
@@ -102,18 +127,16 @@ export async function existingBookRun(
     if (accepted.session_id !== sid || !isProjectID(rid) || seen.has(rid))
       throw new RequestError("invalid_receipt");
     seen.add(rid);
-    const snapshot = await getAgentRun({ pid, sid, rid }, { signal });
+    const snapshot = await readBookReceipt(signal, () =>
+      getAgentRun({ pid, sid, rid }, { signal }),
+    );
     if (
       snapshot.session_id !== sid ||
       snapshot.root_run_id !== rid ||
       snapshot.submission_id !== accepted.submission_id
     )
       throw new RequestError("invalid_receipt");
-    if (
-      snapshot.state.status !== "failed" ||
-      isApprovalOutcomeUnknown(snapshot.state)
-    )
-      return { snapshot };
+    if (!retryableBookRun(snapshot.state)) return { snapshot };
     previous = snapshot;
   }
 }

@@ -1,6 +1,8 @@
 import {
   bookScope,
   bookSessions,
+  readBookReceipt,
+  retryableBookRun,
   existingBookRun,
   requestKey,
 } from "./book-asset-runs";
@@ -20,7 +22,7 @@ import { emptyPromptDraft } from "@/components/generation/prompt-document";
 import type { ScriptExcerpt } from "@/components/conversations/use-conversation";
 import { terminalStatuses } from "@/components/conversations/conversation-state";
 import { RequestError } from "@/lib/request";
-import { readErrorMessage } from "@/lib/read-error";
+import { isTransientReadError, readErrorMessage } from "@/lib/read-error";
 import { readBook } from "./script-analysis";
 import {
   assetNameKey,
@@ -50,6 +52,7 @@ export type EpisodeResult = {
   sid?: string;
   canvas?: string;
   rid?: string;
+  retryRun?: string;
   cards: number;
   created: number;
   linked: number;
@@ -168,7 +171,9 @@ async function linkEpisode(
 ) {
   const { pid, signal, canvas } = input;
   const params = { pid, eid: part.eid };
-  const before = await getAgentEpisodeProduction(params, { signal });
+  const before = await readBookReceipt(signal, () =>
+    getAgentEpisodeProduction(params, { signal }),
+  );
   check(
     before.episode_id === part.eid &&
       before.canvas_id === canvas &&
@@ -679,6 +684,8 @@ export function assetFailure(code: unknown, reason?: unknown) {
       return "任务中断，原请求的费用可能仍在对账。重试将发起新请求。";
     case "agent_budget_exceeded":
       return "本次任务达到用量上限。";
+    case "execution_failed":
+      return "任务执行失败，请先核对会话。重试会发起新请求。";
     case "execution_outcome_unknown":
       return "任务结果尚未核实，请在会话中确认。";
     case "agent_access_denied":
@@ -687,7 +694,16 @@ export function assetFailure(code: unknown, reason?: unknown) {
       return "任务未完成，请先查看会话。";
   }
 }
-function issue(cause: unknown) {
+export function bookIssue(
+  cause: unknown,
+  row?: Pick<EpisodeResult, "cards" | "rid">,
+) {
+  if (isTransientReadError(cause)) {
+    if (row?.cards)
+      return "已写卡，暂未核实入库和分集引用。继续时会复用原卡片。";
+    if (row?.rid) return "任务已受理，暂未读到结果。请先核对已有任务。";
+    return "暂时无法确认任务进度，请先核对已有任务。";
+  }
   if (cause instanceof RequestError)
     return cause.code === "invalid_receipt"
       ? "回执与原稿或目标资产不一致，已暂停本集入库。"
@@ -808,12 +824,16 @@ async function runEpisode(
   for (let i = 0; ; i++) {
     signal.throwIfAborted();
     const snap: API.RunSnapshot =
-      initial ?? (await getAgentRun({ pid, sid, rid }, { signal }));
+      initial ??
+      (await readBookReceipt(signal, () =>
+        getAgentRun({ pid, sid, rid }, { signal }),
+      ));
     initial = undefined;
     check(snap.session_id === sid && snap.root_run_id === rid);
     const state = snap.state;
     if (state.status === "completed")
       return receiptNodes(snap, session.canvas_id, part);
+    if (retryableBookRun(state)) out.retryRun = rid;
     if (terminalStatuses.has(state.status))
       throw new Error(episodeFailure(snap));
     if (
@@ -887,7 +907,10 @@ async function archive(
   const [index] = await Promise.all([
     queryScriptOccurrences({ pid }, { limit: 8, queue: true }, { signal }),
     ...(["character", "location", "prop"] as const).map(async (kind) => {
-      entries.set(kind, await projectDefinitions(pid, kind));
+      entries.set(
+        kind,
+        await readBookReceipt(signal, () => projectDefinitions(pid, kind)),
+      );
     }),
   ]);
   check(!index.script_version_id || index.script_version_id === input.version);
@@ -900,7 +923,9 @@ async function archive(
       ...(await Promise.all(
         nodes.slice(i, i + batchWidth).map(async ({ kind, title, node }) => {
           const params = { pid, sid: out.sid!, rid: out.rid!, node };
-          const p = await previewAgentAssetDraft(params, { signal });
+          const p = await readBookReceipt(signal, () =>
+            previewAgentAssetDraft(params, { signal }),
+          );
           return { kind, title, node, params, p };
         }),
       )),
@@ -1058,6 +1083,17 @@ export type BookTask = {
   retryRun?: string;
 };
 
+// A fresh inspection supersedes stale failures. A receipt timeout or an
+// interrupted archive may carry a run ID without authorizing a new charge.
+export function bookRetries(
+  rows: EpisodeResult[],
+  history?: Pick<BookTask, "retryRun">[],
+) {
+  return new Set(
+    (history ?? rows).flatMap((row) => (row.retryRun ? [row.retryRun] : [])),
+  );
+}
+
 // This path never creates a session, starts a run, queues indexing or adopts
 // a definition. Existing project references can also come from manual edits.
 export async function inspectBookTasks(
@@ -1098,9 +1134,8 @@ export async function inspectBookTasks(
           const { state } = snapshot;
           if (state.status === "completed") {
             row.cards = receiptNodes(snapshot, canvas, part).length;
-            const production = await getAgentEpisodeProduction(
-              { pid, eid: part.eid },
-              { signal },
+            const production = await readBookReceipt(signal, () =>
+              getAgentEpisodeProduction({ pid, eid: part.eid }, { signal }),
             );
             check(
               production.episode_id === part.eid &&
@@ -1122,7 +1157,7 @@ export async function inspectBookTasks(
               : "处理中";
         } catch (error) {
           signal.throwIfAborted();
-          row.status = issue(error);
+          row.status = bookIssue(error, row);
         }
         return row;
       }),
@@ -1228,7 +1263,7 @@ export async function analyzeBook(
         return { part, out, nodes, body };
       } catch (cause) {
         signal.throwIfAborted();
-        out.error = issue(cause);
+        out.error = bookIssue(cause, out);
         return { part, out };
       } finally {
         if (out.canvas) canvases.set(group, out.canvas);
@@ -1241,7 +1276,7 @@ export async function analyzeBook(
           await archive(input, part, task.nodes, out, names, task.body, places);
         } catch (cause) {
           signal.throwIfAborted();
-          out.error = issue(cause);
+          out.error = bookIssue(cause, out);
         }
       }
       results.set(part.no, out);

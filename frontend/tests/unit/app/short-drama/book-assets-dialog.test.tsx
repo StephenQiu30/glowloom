@@ -49,3 +49,25 @@ it("没有待核对或失败时不占用空间", () => {
   render(<BookReviewList pid="pid" rows={[]} />);
   expect(screen.queryByRole("region", { name: "核对清单" })).toBeNull();
 });
+it("将已写卡的关联中断与需要用户确认的任务失败分开标示", () => {
+  const row = {
+    no: 11,
+    cards: 6,
+    created: 1,
+    review: [],
+    rid: "run",
+    linked: 0,
+    error: "连接中断",
+  };
+  render(
+    <BookReviewList
+      pid="pid"
+      rows={[
+        row,
+        { ...row, no: 12, cards: 0, retryRun: "run", error: "执行失败" },
+      ]}
+    />,
+  );
+  expect(screen.getByText("第 11 集 · 已写卡，关联待核对")).toBeTruthy();
+  expect(screen.getByText("第 12 集 · 任务失败")).toBeTruthy();
+});
