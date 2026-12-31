@@ -365,6 +365,9 @@ declare namespace API {
     name?: string;
     node_id?: string;
     revision?: number;
+    /** ScriptEvidence is an exact excerpt available for automatic adoption. */
+    script_evidence?: string;
+    script_evidence_digest?: string;
     version_id?: string;
   };
 
@@ -373,6 +376,8 @@ declare namespace API {
     expected_revision?: number;
     /** LookSplitSetID opts a new character into looks derived from the verified book. */
     look_split_set_id?: string;
+    /** ScriptEvidenceDigest opts a new definition into a server-verified quotation. */
+    script_evidence_digest?: string;
     target_id?: string;
   };
 

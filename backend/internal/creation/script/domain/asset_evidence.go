@@ -1,0 +1,219 @@
+package domain
+
+import (
+	"regexp"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+var (
+	quotedSpeech = regexp.MustCompile(`“[^”]*”|"[^"]*"|「[^」]*」`)
+	speechAside  = regexp.MustCompile(`^[（(][^()（）]{1,100}[)）]$`)
+	// The subject must take an action. Bare lists of names, photo captions,
+	// possessives and comments about someone else are not enough.
+	actorAction = regexp.MustCompile(`(?i)^(?:\s*\([0-9]{1,2}s?\b[^()]*\)|` +
+		`(?:,?\s+and [a-z'-]+(?: [a-z'-]+)?)?(?:,\s*|\s+)(?:now |still |both |[a-z]+ly )?` +
+		`(?:(?:is|are) (?:trapped|standing|sitting|lying|carried|unconscious|walking)|` +
+		`(?:lean|slam|walk|stand|step|run|enter|exit|kneel|jump|hug|smile|laugh|giggle|nod|turn|collapse|hold|raise|crawl|reach|stumble|sit|fall|climb|storm|grab|kiss|clutch|return|wait|come|arrive|rush|appear|look|follow|approach|wear|take|lie|open|push|pull|get|move|glance|check|stare|cross|press|adjust|tap|lift|hook|wrap|roll|play|cling|dangle|catch|slip|freeze|grin|gasp|shout|beam|stop|watch|carry|writhe|sob|scowl|snatch|smirk|scream|fling|gaze|spring|stride|tremble|crouch|guide|crowd|struggle|scramble|search|flank)(?:s|es|ing)?)\b)`)
+	hanAction    = regexp.MustCompile(`^(?:[，,]\s*)?(?:身穿|穿着|换上|身着|披着|戴着|走|跑|站|坐|看|拿|举|转|笑|哭|点头|伸|踢|打|开|抓|进|出|推|躺|起身|冲|跳|弯腰|抱|摇头|挥手|跌|摔)`)
+	actionStart  = regexp.MustCompile(`(?i)(?:(?:^|[.!?,;:]\s+)(?:(?:then|as|with|while|meanwhile|suddenly|behind them|beside them|nearby|the) )?|(?:^|\s)and )$`)
+	carriedActor = regexp.MustCompile(`(?i)\b(?:lifts?|carries|carrying|cradles?|embraces?|gathers?) (?:(?:a|an|the) )?(?:(?:unconscious|injured|sleeping|bleeding) )?$`)
+	hanStart     = regexp.MustCompile(`(?:^|[，。；：、\s])$`)
+	ownerUse     = regexp.MustCompile(`(?i)^(?:raises|holds|checks|lifts|taps|grabs|opens|clutches|retrieves|uses|pulls out|looks (?:down )?at|stares (?:blankly )?at|(?:struggles to )?speaks? into|dials on|glances at|crawls (?:through [a-z ]{1,20} )?toward)\s+(?:(?:the )?(?:dead )?screen of )?(?:his|her|their) (?:own )?(?:(?:dead|buzzing|broken|flashing|personal|holographic) )?$`)
+)
+
+// ScreenplayAssetEvidence returns a verbatim quotation for one candidate,
+// never model prose. Only explicit introductions in the same frozen book
+// license a short name. All other evidence must come from this episode.
+func ScreenplayAssetEvidence(book, body, kind, name string) string {
+	name = strings.TrimSpace(name)
+	if name == "" || utf8.RuneCountInString(name) > 100 || strings.ContainsAny(name, "\r\n\x00") {
+		return ""
+	}
+	lines := headedAssetLines(body)
+	if len(lines) == 0 {
+		return ""
+	}
+	var forms []string
+	var owner, object string
+	switch kind {
+	case "character":
+		if nonActor.MatchString(name) || isDirection(name) {
+			return ""
+		}
+		forms = actorForms(book, name)
+	case "prop":
+		object = evidenceKey(name)
+		if left, right, ok := strings.Cut(object, "'s "); ok {
+			if left == "" || strings.Contains(right, "'s ") {
+				return ""
+			}
+			owner, object = left, right
+		} else if left, right, ok := strings.Cut(object, " of "); ok {
+			owner, object = right, left
+		}
+		if owner != "" {
+			forms = actorForms(book, owner)
+		}
+	}
+	var speech string
+	skip := false
+	for _, line := range lines {
+		raw := line.Text
+		visible := displayLine(raw)
+		continuation := skip
+		skip = speechAside.MatchString(visible)
+		if utf8.RuneCountInString(raw) > 512 {
+			continue
+		}
+		switch line.Suggested {
+		case "heading":
+			if kind == "location" || kind == "scene" {
+				for _, place := range headingPlaces(raw) {
+					if key := evidenceKey(place); key != "" && key == evidenceKey(name) {
+						return visible
+					}
+				}
+			}
+		case "dialogue", "voiceover", "inner":
+			if _, words, ok := splitSpeech(raw); ok {
+				skip = speechAside.MatchString(words)
+			}
+			if kind == "character" {
+				speaker, cue := speakingName(raw)
+				if strings.EqualFold(speaker, name) && speaker != "" {
+					speech = cue
+				}
+				for _, f := range forms {
+					if strings.EqualFold(speaker, f) {
+						speech = cue
+					}
+				}
+			}
+		case "action":
+			if skip || continuation || direction.MatchString(visible) {
+				continue
+			}
+			action := quotedSpeech.ReplaceAllString(visible, " ")
+			if kind == "character" && actorOnStage(action, forms) {
+				return raw
+			}
+			if kind == "prop" && propOnStage(action, object, owner, forms) {
+				return raw
+			}
+		}
+	}
+	return speech
+}
+
+func evidenceKey(value string) string {
+	return strings.Join(strings.FieldsFunc(subjectKey(value), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsNumber(r) && r != '\''
+	}), " ")
+}
+
+func actorOnStage(line string, forms []string) bool {
+	text := subjectKey(line)
+	for _, form := range forms {
+		name := subjectKey(form)
+		for start := 0; start < len(text); {
+			i := strings.Index(text[start:], name)
+			if i < 0 {
+				break
+			}
+			i += start
+			start = i + len(name)
+			if hanActor.MatchString(name) {
+				if hanStart.MatchString(text[:i]) && hanAction.MatchString(text[start:]) {
+					return true
+				}
+				continue
+			}
+			prefix, tail := text[:i], text[start:]
+			if actionStart.MatchString(prefix) && actorAction.MatchString(tail) {
+				return true
+			}
+			if carriedActor.MatchString(prefix) && (tail == "" || strings.HasPrefix(tail, " ") || strings.HasPrefix(tail, ".")) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func propOnStage(line, object, owner string, forms []string) bool {
+	if object == "" {
+		return false
+	}
+	text := " " + evidenceKey(line) + " "
+	if owner == "" {
+		if strings.ContainsFunc(object, func(c rune) bool { return unicode.Is(unicode.Han, c) }) {
+			return strings.Contains(text, object)
+		}
+		return strings.Contains(text, " "+object+" ")
+	}
+	for _, form := range forms {
+		name := evidenceKey(form)
+		if name == "" {
+			continue
+		}
+		if strings.Contains(text, " "+name+"'s "+object+" ") || strings.Contains(text, " "+object+" of "+name+" ") {
+			return true
+		}
+		if singleActorUse(line, name, object) {
+			return true
+		}
+		for _, clause := range strings.FieldsFunc(subjectKey(line), func(r rune) bool { return strings.ContainsRune(".!?:;", r) }) {
+			tail, ok := strings.CutPrefix(evidenceKey(clause), name+" ")
+			if !ok {
+				continue
+			}
+			if before, _, found := strings.Cut(tail+" ", " "+object+" "); found && ownerUse.MatchString(before+" ") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+var (
+	posture        = regexp.MustCompile(`(?i)^(?:sits?|stands?|walks?|climbs?|leans?|turns?|smiles?|smirks?|grins?|laughs?|runs?|kneels?|drops?|falls?|collapses?|steps?|rushes?|stops?|waits?|adjusts?)\b`)
+	competingActor = regexp.MustCompile(`\b[A-Z][A-Za-z]+\b|(?i:\b(?:he|she|they|him|them|someone|somebody|everyone|anyone|another|who|woman|man|boy|girl|people|strangers?|friends?|child|sister|brother|father|mother|wife|husband|colleague|neighbor|guard|partner|driver|customer|passenger|tells?|says?|mentions?|explains?|hands?|borrows?|lends?|gives?|watches?|beside|near|behind|alongside|not|never|without|his|her|their)\b)|[!?;:"“”]`)
+	useEnding      = regexp.MustCompile(`(?i)(?:,|,?\s+(?:but|when|as)|\b(?:checks?|checking|holds?|holding|opens?|opening|wears?|wearing|rolling|takes? out|taking out|plays? with|playing with|pulls? out|raises?|raising|steps? out of|picks? up|uses?|using|adjusts?|adjusting|reaches for|looks? at|stares? at|clutches|clutching))$`)
+	itemAction     = regexp.MustCompile(`^(?:slips?|falls?|drops?|rings?|buzzes?|vibrates?|flashes?|lights? up|breaks?)\b`)
+)
+
+// Allow a single subject's uninterrupted action or an immediately following
+// object action in the same paragraph. Do not follow a change of actor.
+func singleActorUse(line, name, object string) bool {
+	if !isLatinName(strings.Fields(name)[0]) {
+		return false
+	}
+	start := regexp.MustCompile(`(?i)(?:^|[.!?,;:]\s+)` + regexp.QuoteMeta(name) + `\s+`)
+	for _, pos := range start.FindAllStringIndex(line, -1) {
+		action := line[pos[1]:]
+		if !posture.MatchString(action) {
+			continue
+		}
+		for _, pronoun := range []string{"his", "her", "their"} {
+			mention := regexp.MustCompile(`(?i)\b` + pronoun + ` (?:own )?` + strings.ReplaceAll(regexp.QuoteMeta(object), " ", `[-\s]+`) + `\b`)
+			use := mention.FindStringIndex(action)
+			if use == nil || use[0] > 145 {
+				continue
+			}
+			bodyPart := regexp.MustCompile(`(?i)\b` + pronoun + ` (?:hand|arm|wrist|head|collar|knees?|feet|face)\b`)
+			context := strings.TrimSpace(bodyPart.ReplaceAllString(action[:use[0]], ""))
+			if competingActor.MatchString(context) {
+				continue
+			}
+			if !strings.Contains(context, ".") && useEnding.MatchString(context) {
+				return true
+			}
+			if strings.HasSuffix(context, ".") && strings.Count(context, ".") == 1 && itemAction.MatchString(evidenceKey(action[use[1]:])) {
+				return true
+			}
+		}
+	}
+	return false
+}

@@ -15,6 +15,7 @@ import (
 	bible "github.com/StephenQiu30/glowloom-server/backend/internal/creation/bible/application"
 	setting "github.com/StephenQiu30/glowloom-server/backend/internal/creation/bible/domain"
 	graph "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
+	script "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
@@ -64,8 +65,13 @@ func candidateFromDelivery(delivery draftDelivery, n graph.Node) (bible.DraftCan
 	return out, domain.ErrNotFound
 }
 
-func (b *Boundary) readAssetCandidate(ctx context.Context, a domain.Authority, node uuid.UUID, decision *app.AssetDraftDecision) (bible.DraftCandidate, error) {
-	var out bible.DraftCandidate
+type draftPreview struct {
+	bible.DraftCandidate
+	quote, quoteDigest string
+}
+
+func (b *Boundary) readAssetCandidate(ctx context.Context, a domain.Authority, node uuid.UUID, decision *app.AssetDraftDecision) (draftPreview, error) {
+	var out draftPreview
 	if a.Scope.CanvasID == nil || node == uuid.Nil {
 		return out, domain.ErrNotFound
 	}
@@ -78,8 +84,9 @@ func (b *Boundary) readAssetCandidate(ctx context.Context, a domain.Authority, n
 	if err = json.Unmarshal(raw, &delivery); err != nil || delivery.CanvasID != id || delivery.BriefID != nil {
 		return out, domain.ErrNotFound
 	}
+	var book, excerpt string
 	if delivery.Source != nil {
-		if _, err = b.scriptExcerpt(ctx, a.Scope, *delivery.Source); err != nil {
+		if book, excerpt, err = b.scriptSelection(ctx, a.Scope, *delivery.Source); err != nil {
 			return out, err
 		}
 	}
@@ -97,8 +104,18 @@ func (b *Boundary) readAssetCandidate(ctx context.Context, a domain.Authority, n
 	for _, n := range state.CommandDocument.Nodes {
 		if n.ID == node {
 			candidate, err := candidateFromDelivery(delivery, n)
-			if err != nil || decision == nil || decision.LookSplitSetID == nil {
-				return candidate, err
+			if err != nil {
+				return out, err
+			}
+			out.DraftCandidate = candidate
+			if excerpt != "" {
+				out.quote = script.ScreenplayAssetEvidence(book, excerpt, string(candidate.Kind), candidate.Name)
+				if out.quote != "" {
+					out.quoteDigest = domain.ContentHash([]any{a.Scope.ProjectID, delivery.Source, candidate.Source.Digest, out.quote})
+				}
+			}
+			if decision == nil || decision.LookSplitSetID == nil {
+				return out, nil
 			}
 			if candidate.Kind != setting.KindCharacter || decision.TargetID != nil || decision.ExpectedRevision != 0 {
 				return out, domain.ErrInvalid
@@ -106,8 +123,8 @@ func (b *Boundary) readAssetCandidate(ctx context.Context, a domain.Authority, n
 			if candidate.Source.Digest != decision.Digest {
 				return out, domain.ErrConflict
 			}
-			candidate.Looks, err = b.draftLooks(ctx, a.Scope, delivery.Source, *decision.LookSplitSetID, candidate.Name)
-			return candidate, err
+			out.Looks, err = b.draftLooks(ctx, a.Scope, delivery.Source, *decision.LookSplitSetID, candidate.Name)
+			return out, err
 		}
 	}
 	return out, domain.ErrNotFound
@@ -123,12 +140,13 @@ func (b *Boundary) AssetDraft(ctx context.Context, actor identity.Principal, a d
 	if a.Scope.ActorID != actor.ID || a.Scope.OrgID != actor.OrgID || a.Scope.ScopeID != actor.ScopeID {
 		return result, domain.ErrNotFound
 	}
-	d, err := b.readAssetCandidate(ctx, a, node, decision)
+	preview, err := b.readAssetCandidate(ctx, a, node, decision)
 	if err != nil {
 		return result, err
 	}
+	d := preview.DraftCandidate
 	d.ProjectID = a.Scope.ProjectID
-	result = app.AssetDraft{NodeID: node, CanvasID: d.Source.CanvasID, Kind: string(d.Kind), Digest: d.Source.Digest, Name: d.Name, Description: d.Description}
+	result = app.AssetDraft{NodeID: node, CanvasID: d.Source.CanvasID, Kind: string(d.Kind), Digest: d.Source.Digest, Name: d.Name, Description: d.Description, ScriptEvidence: preview.quote, ScriptEvidenceDigest: preview.quoteDigest}
 	author := biblewire.Actor(actor)
 	var saved *bible.Receipt
 	if decision == nil {
@@ -139,6 +157,16 @@ func (b *Boundary) AssetDraft(ctx context.Context, actor identity.Principal, a d
 		}
 		if decision.Digest != d.Source.Digest {
 			return app.AssetDraft{}, domain.ErrConflict
+		}
+		if decision.ScriptEvidenceDigest != "" {
+			if decision.TargetID != nil {
+				return app.AssetDraft{}, domain.ErrInvalid
+			}
+			if decision.ScriptEvidenceDigest != preview.quoteDigest || preview.quote == "" {
+				return app.AssetDraft{}, domain.ErrConflict
+			}
+			d.Description = preview.quote
+			result.Description = preview.quote
 		}
 		if decision.TargetID != nil {
 			d.EntryID = *decision.TargetID

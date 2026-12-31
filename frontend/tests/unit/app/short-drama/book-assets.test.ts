@@ -3,6 +3,7 @@ import {
   scriptCast,
   scriptPlaceAliases,
   requiresReview,
+  evidenceForEpisode,
   assetFailure,
   sameRoleNames,
   bookPlan,
@@ -430,4 +431,35 @@ it("不能把第二个大写人名或不同人称代词归入首位人物", () =
     "Nina stands next to TWO STRANGERS. Her phone rings.",
   ])
     expect(requiresReview("prop", "Nina's phone", "", body)).toBe(true);
+});
+
+it("核对带集号或来源标记的仅提及声明，保留实际发声和无台词出镜", () => {
+  const source = "**LEO**\n\nMara has left.\n\nNina stands by the door.";
+  for (const description of [
+    "第2集。仅由Leo台词提及，未出镜。",
+    "本段仅在别人的对白中被提及。",
+    "E02 • Mentioned only in a conversation.",
+  ]) {
+    expect(requiresReview("character", "Mara", description, source)).toBe(true);
+  }
+  expect(requiresReview("character", "Nina", "无台词，仅出镜。", source)).toBe(
+    false,
+  );
+});
+
+it("只提交与本集原文逐字相符的服务端依据", () => {
+  const pin = {
+    script_evidence: "Mira opens the locker.",
+    script_evidence_digest: "d".repeat(64),
+  };
+  const body = "Scene 1. Mira opens the locker.";
+  expect(evidenceForEpisode(pin, body)).toBe(pin.script_evidence_digest);
+  expect(evidenceForEpisode({}, "")).toBeUndefined();
+  expect(
+    evidenceForEpisode({ ...pin, script_evidence_digest: "wrong" }, body),
+  ).toBeUndefined();
+  expect(
+    evidenceForEpisode({ ...pin, script_evidence: " " }, body),
+  ).toBeUndefined();
+  expect(evidenceForEpisode(pin, "Mira opens the door.")).toBeUndefined();
 });

@@ -29,9 +29,7 @@ var (
 
 const personalObject = `(?i:(?:(?:smart|mobile|cell|wrist|positioning|holographic|digital|gold|silver|pocket|wedding|engagement|ID|key)\s+){0,2}(?:phone|smartphone|terminal|wristband|watch|bracelet|necklace|pendant|ring|wallet|handbag|passport|badge|keys?|keycard|laptop|tablet|camera|earpiece|radio|device))`
 
-// ScreenplayAssetCues only handles one headed episode. Partial selections
-// continue to use the explicit selection workflow without supplementation.
-func ScreenplayAssetCues(body string) []AssetCue {
+func headedAssetLines(body string) []SourceLine {
 	count := utf8.RuneCountInString(body)
 	if count == 0 || count > 8000 {
 		return nil
@@ -40,6 +38,40 @@ func ScreenplayAssetCues(body string) []AssetCue {
 	if err != nil || !IsEpisodeHeading(lines[0].Text) {
 		return nil
 	}
+	for _, line := range lines[1:] {
+		if IsEpisodeHeading(line.Text) {
+			return nil
+		}
+	}
+	return lines[1:]
+}
+
+func speakingName(line string) (string, string) {
+	cue, _, ok := splitSpeech(line)
+	if !ok {
+		return "", ""
+	}
+	name, _, _ := strings.Cut(cue, "(")
+	name, _, _ = strings.Cut(name, "（")
+	name = strings.TrimSpace(name)
+	if nonActor.MatchString(name) || isDirection(name) {
+		return "", ""
+	}
+	return name, cue
+}
+
+func headingPlaces(raw string) []string {
+	value := displayLine(raw)
+	if !placePrefix.MatchString(value) {
+		return nil
+	}
+	value = placeTime.ReplaceAllString(placePrefix.ReplaceAllString(value, ""), "")
+	return placeSeparator.Split(value, -1)
+}
+
+// ScreenplayAssetCues only handles one headed episode. Partial selections
+// continue to use the explicit selection workflow without supplementation.
+func ScreenplayAssetCues(body string) []AssetCue {
 	var cues []AssetCue
 	seen := map[string]int{}
 	add := func(kind, basis, name, quote string) {
@@ -61,30 +93,15 @@ func ScreenplayAssetCues(body string) []AssetCue {
 		seen[key] = len(cues)
 		cues = append(cues, cue)
 	}
-	for _, line := range lines[1:] {
-		if IsEpisodeHeading(line.Text) {
-			return nil
-		}
+	for _, line := range headedAssetLines(body) {
 		switch line.Suggested {
 		case "heading":
-			value := displayLine(line.Text)
-			if !placePrefix.MatchString(value) {
-				continue
-			}
-			value = placeTime.ReplaceAllString(placePrefix.ReplaceAllString(value, ""), "")
-			for _, place := range placeSeparator.Split(value, -1) {
+			for _, place := range headingPlaces(line.Text) {
 				add("scene", "heading", place, line.Text)
 			}
 		case "dialogue", "voiceover", "inner":
-			cue, _, ok := splitSpeech(line.Text)
-			if !ok {
-				continue
-			}
-			name := cue
-			if i := strings.IndexAny(cue, "(（"); i >= 0 {
-				name = strings.TrimSpace(cue[:i])
-			}
-			if nonActor.MatchString(name) || isDirection(name) {
+			name, cue := speakingName(line.Text)
+			if name == "" {
 				continue
 			}
 			basis := "speech"

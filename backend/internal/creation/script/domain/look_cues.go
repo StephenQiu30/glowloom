@@ -60,10 +60,10 @@ func wardrobePhrase(tail string, han bool) (string, int) {
 }
 
 // Only an unambiguous introduction can license a first-name alias.
-func lookSubject(body, name string) *regexp.Regexp {
+func actorForms(body, name string) []string {
 	name = strings.Join(strings.Fields(name), " ")
 	if hanActor.MatchString(name) {
-		return regexp.MustCompile(`(?:^|[，。；：、\s])` + regexp.QuoteMeta(name))
+		return []string{name}
 	}
 	parts := strings.Fields(name)
 	if len(parts) < 1 || len(parts) > 3 || utf8.RuneCountInString(name) > 100 {
@@ -74,7 +74,7 @@ func lookSubject(body, name string) *regexp.Regexp {
 			return nil
 		}
 	}
-	forms := []string{regexp.QuoteMeta(name)}
+	forms := []string{name}
 	introductions := map[string]bool{}
 	for _, m := range actorIntroduction.FindAllStringSubmatch(body, -1) {
 		full := m[1] + m[2]
@@ -88,11 +88,25 @@ func lookSubject(body, name string) *regexp.Regexp {
 	if len(introductions) == 1 {
 		if len(parts) == 1 {
 			for full := range introductions {
-				forms = append([]string{regexp.QuoteMeta(full)}, forms...)
+				forms = append([]string{full}, forms...)
 			}
 		} else if introductions[subjectKey(name)] {
-			forms = append(forms, regexp.QuoteMeta(parts[0]))
+			forms = append(forms, parts[0])
 		}
+	}
+	return forms
+}
+
+func lookSubject(body, name string) *regexp.Regexp {
+	forms := actorForms(body, name)
+	if len(forms) == 0 {
+		return nil
+	}
+	if hanActor.MatchString(forms[0]) {
+		return regexp.MustCompile(`(?:^|[，。；：、\s])` + regexp.QuoteMeta(forms[0]))
+	}
+	for i, form := range forms {
+		forms[i] = regexp.QuoteMeta(form)
 	}
 	return regexp.MustCompile(`(?i)\b(?:` + strings.Join(forms, "|") + `)\b`)
 }

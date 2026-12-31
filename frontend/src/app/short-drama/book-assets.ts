@@ -344,8 +344,9 @@ function actionLines(body: string) {
       speech = true;
       continue;
     }
-    if (speech) {
-      speech = false;
+    const aside = /^[（(][^()（）]{1,100}[)）]$/u.test(line);
+    if (speech || aside) {
+      speech = aside;
       continue;
     }
     if (
@@ -622,6 +623,12 @@ export function requiresReview(
   // Keep the original candidate visible on the canvas. A model disclaimer
   // is not permission to silently turn a mention into a confirmed asset.
   if (
+    /(?:^|[。；，、：•\s])(?:本段|本集|该角色)?仅(?:由|在|被)[^，。；\n]{0,40}(?:提及|提到)|\bmention(?:ed)? only\b/iu.test(
+      description,
+    )
+  )
+    return true;
+  if (
     /^(?:【|\[)?(?:仅(?:被[^，。；\n]{0,40})?提及|只是提及|仅(?:有|作)?来电显示|未出场且未发声|mention(?:ed)? only|caller id only)|不(?:应|予|需|用)?建(?:立)?(?:独立)?(?:人物|角色|资产|道具)?卡|不(?:出镜|出场)[，、\s]*不发声/iu.test(
       description.trim(),
     )
@@ -681,7 +688,7 @@ function episodeInput(
     "提取本场制作资产。只依据第" +
       part.no +
       "集选文。按出镜、声音、仅提及区分，简述人物关系与变化。只为出场或发声角色、实际场景、关键可见道具各建一张对应类型卡。勿把转场、字幕、公司名、无名旁白或终端播报当人物。核对无台词出镜和有身份的广播声。场头中斜线分开的两个实际空间分别建卡，车内场景和可见载具分开判断。",
-    "标题必须用剧本原语言，不翻译。角色优先全名，不加括号或造型。场景保留完整地点，去内外景和时间。道具使用原文名词，私人物品明确所有者时用原文所有格，逐一核对同类道具的所有者，区分使用人和来电者。不确定时不要猜测。仅被提及的对象放在回复，不放入卡片。严格保留剧本语言的名称，每卡均含一小段逐字原文，用中文引号包围。每卡80字内，写明稳定的外观特征、集号和当前状态。不虚构外貌，不生成媒体。",
+    "标题必须用剧本原语言，不翻译。角色优先全名，不加括号或造型。场景保留完整地点，去内外景和时间。道具使用原文名词，私人物品明确所有者时用原文所有格，逐一核对同类道具的所有者，区分使用人和来电者。不确定时不要猜测。仅被提及的对象放在回复，不放入卡片。严格保留剧本语言的名称，每卡均含一小段逐字原文，用中文引号包围。每卡80字内，写明集号和原文中的动作或状态。身份、关系、外观、物主须有本集明文依据。没有依据就省略，不生成媒体。",
     repair
       ? "上一次交付未通过校验。重新依据选文输出一个紧凑 JSON 对象，只含 reply 和非空 cards，卡片只含 kind、title、text 三个字符串。原句用中文引号，字段内不用换行。"
       : "",
@@ -781,6 +788,22 @@ function receiptNodes(snap: API.RunSnapshot, canvas: string, part: Part) {
   return checkedNodes(event?.payload.canvas_draft, canvas, part.pin);
 }
 
+// Bind the preview to the exact excerpt used for this episode. An older
+// server can still show candidate cards, but cannot authorize auto-adoption.
+export function evidenceForEpisode(
+  preview: Pick<API.AssetDraft, "script_evidence_digest" | "script_evidence">,
+  body: string,
+) {
+  const quote = preview.script_evidence;
+  const digest = preview.script_evidence_digest;
+  return quote?.trim() &&
+    body.includes(quote) &&
+    digest &&
+    /^[0-9a-f]{64}$/u.test(digest)
+    ? digest
+    : undefined;
+}
+
 async function archive(
   input: BookInput,
   part: Part,
@@ -827,9 +850,10 @@ async function archive(
         p.digest &&
         /^[0-9a-f]{64}$/.test(p.digest),
     );
+    const evidence = evidenceForEpisode(p, body);
     if (
       !p.entry_id &&
-      requiresReview(kind, title, p.description!, body, names)
+      (!evidence || requiresReview(kind, title, p.description!, body, names))
     ) {
       out.review.push(title);
       continue;
@@ -868,11 +892,12 @@ async function archive(
       });
       continue;
     }
-    check(!p.adopted_digest && !p.version_id);
+    check(evidence && !p.adopted_digest && !p.version_id);
     const saved = await adoptAgentAssetDraft(
       params,
       {
         digest: p.digest,
+        script_evidence_digest: evidence,
         expected_revision: 0,
         ...(kind === "character"
           ? { look_split_set_id: input.episodes[0]!.split_set_id }
@@ -887,6 +912,8 @@ async function archive(
         saved.kind === kind &&
         saved.digest === p.digest &&
         saved.adopted_digest === p.digest &&
+        saved.script_evidence_digest === evidence &&
+        saved.description === p.script_evidence &&
         isProjectID(entry_id) &&
         isProjectID(version_id),
     );

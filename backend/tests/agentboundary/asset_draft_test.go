@@ -34,12 +34,14 @@ func platformCards(_ context.Context, _ domain.Scope, _ uuid.UUID, raw json.RawM
 	return completed(string(out), 0), err
 }
 
-func (s *chapterStudio) extractPlatform(t *testing.T) (string, map[string]uuid.UUID) {
+func (s *chapterStudio) extractPlatform(t *testing.T, source string) (string, map[string]uuid.UUID) {
 	t.Helper()
 	var src script.SourceReceipt
-	s.request(t, "/script-sources", map[string]any{"expected_revision": 0, "rights_confirmed": true, "source_kind": "chapter", "title": "回程", "status": "draft", "document": episodeDocument(platformChapter), "provenance": map[string]any{}}, &src, 200)
+	s.request(t, "/script-sources", map[string]any{"expected_revision": 0, "rights_confirmed": true, "source_kind": "chapter", "title": "回程", "status": "draft", "document": episodeDocument(source), "provenance": map[string]any{}}, &src, 200)
 	require.Len(t, src.Mappings, 1)
-	span := map[string]any{"version_id": src.VersionID, "lineage_id": src.Mappings[0].LineageID, "source_id": src.Mappings[0].NewSourceID, "start": 0, "end": len([]rune(platformChapter))}
+	// Each document paragraph is separated by a blank line in source text.
+	canonical := strings.ReplaceAll(source, "\n", "\n\n")
+	span := map[string]any{"version_id": src.VersionID, "lineage_id": src.Mappings[0].LineageID, "source_id": src.Mappings[0].NewSourceID, "start": 0, "end": len([]rune(canonical))}
 	url, res := s.runSkill(t, "drama-scene-assets", "整理本章的角色、场景和道具", map[string]any{"script_excerpt": span})
 	ids := map[string]uuid.UUID{}
 	for _, e := range res.Events {
@@ -56,7 +58,7 @@ func (s *chapterStudio) extractPlatform(t *testing.T) (string, map[string]uuid.U
 
 func TestAuthorAdoptsOnlyChosenSettings(t *testing.T) {
 	s := chapterStudio{episodeStudio: openCreativeStudio(t, true, platformCards)}
-	url, nodes := s.extractPlatform(t)
+	url, nodes := s.extractPlatform(t, platformChapter)
 	endpoint := func(label string) string { return url + "/asset-drafts/" + nodes[label].String() }
 	get := func(label string) app.AssetDraft {
 		t.Helper()
@@ -141,4 +143,44 @@ func TestAuthorAdoptsOnlyChosenSettings(t *testing.T) {
 	require.Equal(t, "作者保留的铜扣\n"+why.Description, detail.Current.Prop.Description)
 	require.Equal(t, box.VersionID, *detail.Current.PreviousID)
 	require.Nil(t, get("站台").EntryID)
+}
+
+// The same card still supports explicit author review. Automatic adoption
+// pins the exact excerpt plus card, and cannot overwrite another definition.
+func TestAdoptEvidenceOnlyFromTheSelectedCard(t *testing.T) {
+	s := chapterStudio{episodeStudio: openCreativeStudio(t, true, platformCards)}
+	url, nodes := s.extractPlatform(t, "第一集\n"+platformChapter)
+	get := func(title string) (string, app.AssetDraft) {
+		t.Helper()
+		endpoint := url + "/asset-drafts/" + nodes[title].String()
+		var p app.AssetDraft
+		decode(t, requestJSON(t, s.public.Client(), "GET", endpoint, nil, nil, 200), &p)
+		return endpoint, p
+	}
+	endpoint, p := get("皮箱")
+	require.Len(t, p.ScriptEvidenceDigest, 64)
+	require.Equal(t, platformChapter, p.ScriptEvidence)
+	require.NotEqual(t, p.Description, p.ScriptEvidence)
+	_, other := get("阿禾")
+	require.NotEmpty(t, other.ScriptEvidenceDigest)
+	d := app.AssetDraftDecision{Digest: p.Digest, ScriptEvidenceDigest: other.ScriptEvidenceDigest}
+	requestJSON(t, s.public.Client(), "POST", endpoint, d, nil, 409)
+	path, unsupported := get("站台")
+	require.Empty(t, unsupported.ScriptEvidenceDigest)
+	requestJSON(t, s.public.Client(), "POST", path, app.AssetDraftDecision{Digest: unsupported.Digest, ScriptEvidenceDigest: p.ScriptEvidenceDigest}, nil, 409)
+	d.ScriptEvidenceDigest = p.ScriptEvidenceDigest
+	var saved, replay app.AssetDraft
+	decode(t, requestJSON(t, s.public.Client(), "POST", endpoint, d, nil, 200), &saved)
+	decode(t, requestJSON(t, s.public.Client(), "POST", endpoint, d, nil, 200), &replay)
+	require.Equal(t, saved, replay)
+	require.Equal(t, p.Digest, saved.AdoptedDigest)
+	require.Equal(t, p.ScriptEvidence, saved.Description)
+	require.NotNil(t, saved.EntryID)
+	var detail bible.Detail
+	s.request(t, "/bible/prop/"+saved.EntryID.String(), nil, &detail, 200)
+	require.Equal(t, p.ScriptEvidence, detail.Current.Prop.Description)
+	requestJSON(t, s.public.Client(), "POST", endpoint, app.AssetDraftDecision{Digest: p.Digest}, nil, 409)
+	d.TargetID = saved.EntryID
+	d.ExpectedRevision = saved.Revision
+	requestJSON(t, s.public.Client(), "POST", endpoint, d, nil, 422)
 }
