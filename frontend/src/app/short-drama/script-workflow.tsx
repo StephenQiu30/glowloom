@@ -305,6 +305,22 @@ export function ScriptWorkflow({
                     资产已拆解，本集已锁定
                   </Typeset>
                 )}
+                {!all && props.onReview && row && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={(event) => {
+                      const trigger = event.currentTarget;
+                      props.onReview?.(episodes[index]!.id, () => {
+                        if (!trigger.isConnected) return false;
+                        trigger.focus({ preventScroll: true });
+                        return true;
+                      });
+                    }}
+                  >
+                    出场核对
+                  </Button>
+                )}
                 {!all && proceed && row && (
                   <>
                     <Button

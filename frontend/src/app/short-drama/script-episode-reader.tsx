@@ -27,6 +27,8 @@ import { RequestError } from "@/lib/request";
 import { ScriptReading } from "./script-reading";
 import { layoutLine } from "./script-assets";
 
+export type ReviewEpisode = (episodeId: string, restore: () => boolean) => void;
+
 type ConfirmedEpisode = API.Episode & { id: string };
 const maxScalarRead = 65_536;
 
@@ -35,6 +37,7 @@ export function ScriptEpisodeReader({
   startAt = 0,
   onSelect,
   onSingle,
+  onReview,
   onProceed,
   lockedIDs = [],
   episodes,
@@ -46,6 +49,7 @@ export function ScriptEpisodeReader({
   startAt?: number;
   onSelect?: (index: number) => void;
   onSingle?: (index: number) => void;
+  onReview?: ReviewEpisode;
   onProceed?: (episode: API.Episode, mode: "agent" | "board") => void;
   lockedIDs?: string[];
   episodes: ConfirmedEpisode[];
@@ -90,6 +94,18 @@ export function ScriptEpisodeReader({
       viewport.removeEventListener("scroll", scroll);
     };
   }, [book]);
+  function restoreEpisode(index: number, id: string) {
+    const row =
+      root.current?.querySelectorAll<HTMLElement>("[data-reader-row]")[index];
+    const trigger = row?.querySelector<HTMLButtonElement>(
+      "[data-episode-menu]",
+    );
+    if (row?.dataset.readerRow !== id || !trigger?.isConnected) return false;
+    row.scrollIntoView?.({ block: "start" });
+    trigger.focus({ preventScroll: true });
+    changed.current?.(index);
+    return true;
+  }
   const anyOpen = episodes.some((e) => !collapsed.includes(e.id));
   return (
     <div
@@ -115,7 +131,7 @@ export function ScriptEpisodeReader({
       </Typeset>
       {episodes.map((episode, index) => (
         <Collapsible
-          data-reader-row=""
+          data-reader-row={episode.id}
           className="min-w-0 scroll-mt-4"
           key={episode.id}
           open={!collapsed.includes(episode.id)}
@@ -154,6 +170,7 @@ export function ScriptEpisodeReader({
                     className="ml-auto"
                     variant="ghost"
                     size="icon-sm"
+                    data-episode-menu=""
                     aria-label={`第 ${episode.seq_no ?? index + 1} 集操作`}
                   >
                     <Ellipsis />
@@ -163,6 +180,17 @@ export function ScriptEpisodeReader({
                   <DropdownMenuItem onSelect={() => onSingle(index)}>
                     单集阅读
                   </DropdownMenuItem>
+                  {onReview && (
+                    <DropdownMenuItem
+                      onSelect={() =>
+                        onReview(episode.id, () =>
+                          restoreEpisode(index, episode.id),
+                        )
+                      }
+                    >
+                      出场核对
+                    </DropdownMenuItem>
+                  )}
                   {onProceed && (
                     <>
                       <DropdownMenuItem

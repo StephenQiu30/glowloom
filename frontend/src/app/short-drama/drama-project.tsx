@@ -1989,24 +1989,32 @@ function ProjectWorkspace(
                     },
                   }}
                   episodeReader={
-                    canReadEpisodes && scriptVersion ? (
-                      <ScriptWorkflow
-                        initialID={openedEpisode}
-                        onRead={readEpisode}
-                        proceed={
-                          scriptVersion === script.data?.adopted_version_id &&
-                          !locked
-                            ? proceedEpisode
-                            : undefined
-                        }
-                        lockedIDs={outline.data?.locked_episode_ids}
-                        key={scriptVersion + ":" + readerNavigation}
-                        episodes={episodes}
-                        owner={owner}
-                        projectID={projectID}
-                        version={scriptVersion}
-                      />
-                    ) : undefined
+                    canReadEpisodes && scriptVersion
+                      ? (onReview) => (
+                          <ScriptWorkflow
+                            initialID={openedEpisode}
+                            onReview={
+                              scriptVersion ===
+                                script.data?.adopted_version_id && !locked
+                                ? onReview
+                                : undefined
+                            }
+                            onRead={readEpisode}
+                            proceed={
+                              scriptVersion ===
+                                script.data?.adopted_version_id && !locked
+                                ? proceedEpisode
+                                : undefined
+                            }
+                            lockedIDs={outline.data?.locked_episode_ids}
+                            key={scriptVersion + ":" + readerNavigation}
+                            episodes={episodes}
+                            owner={owner}
+                            projectID={projectID}
+                            version={scriptVersion}
+                          />
+                        )
+                      : undefined
                   }
                   actionsTarget={scriptActions}
                   onSourceTitle={setSourceTitle}

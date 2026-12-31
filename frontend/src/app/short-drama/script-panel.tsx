@@ -81,6 +81,7 @@ import {
   ScriptEpisodeDirectory,
   type EpisodeDirectoryProps,
 } from "./script-episode-directory";
+import type { ReviewEpisode } from "./script-episode-reader";
 import { ScriptTabs } from "./script-tabs";
 import { scriptSections } from "./script-result";
 import { ScriptAnalysisDialog } from "./script-analysis-dialog";
@@ -178,7 +179,7 @@ export function ScriptPanel({
   onLock: (locked: boolean) => void;
   onChange: () => Promise<unknown>;
   onConsumed?: () => void;
-  episodeReader?: ReactNode;
+  episodeReader?: (onReview: ReviewEpisode) => ReactNode;
   episodeDirectory?: EpisodeDirectoryProps;
   actionsTarget?: HTMLDivElement | null;
   onSourceTitle?: (title?: string) => void;
@@ -220,7 +221,10 @@ export function ScriptPanel({
   const file = mode === "file" ? chosenFile : undefined;
   const [showOriginal, setShowOriginal] = useState(false);
   const [analysis, setAnalysis] = useState<string>();
-  const [reviewOpen, setReviewOpen] = useState(false);
+  const [review, setReview] = useState<{
+    episodeId?: string;
+    restore?: () => boolean;
+  }>();
   const [edit, setEdit] = useState<{
     source: API.SourceDetail;
     version: string;
@@ -522,7 +526,7 @@ export function ScriptPanel({
           <DropdownMenuContent align="end">
             <DropdownMenuGroup>
               {headVersion && (
-                <DropdownMenuItem onSelect={() => setReviewOpen(true)}>
+                <DropdownMenuItem onSelect={() => setReview({})}>
                   出场核对
                 </DropdownMenuItem>
               )}
@@ -592,10 +596,18 @@ export function ScriptPanel({
             proceed={onAnalysis}
           />
         )}
-      {reviewOpen && (
-        <Dialog open onOpenChange={setReviewOpen}>
+      {review && (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setReview(undefined);
+          }}
+        >
           <DialogContent
             className="max-h-[85dvh] overflow-y-auto sm:max-w-xl"
+            onCloseAutoFocus={(event) => {
+              if (review.restore?.()) event.preventDefault();
+            }}
             aria-describedby={undefined}
           >
             <DialogHeader>
@@ -604,9 +616,7 @@ export function ScriptPanel({
             <SceneOccurrences
               key={owner + projectID}
               pid={projectID}
-              initialEpisodeId={
-                readingEpisodes ? episodeDirectory?.current : undefined
-              }
+              initialEpisodeId={review.episodeId}
               writable={writable}
               onUpdated={() => {
                 void onChange();
@@ -860,7 +870,11 @@ export function ScriptPanel({
           />,
           sourceDirectory,
         )}
-      {active && readingEpisodes && episodeReader}
+      {active &&
+        readingEpisodes &&
+        episodeReader?.((episodeId, restore) =>
+          setReview({ episodeId, restore }),
+        )}
       <section className={styles.surface} hidden={readingEpisodes}>
         {version && !previewSource && (
           <Typeset as="h3" variant="body" className="font-semibold">

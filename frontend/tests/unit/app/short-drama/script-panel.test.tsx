@@ -360,6 +360,7 @@ it("从分集大纲跳到指定正文，精读只携带选中的正式分集", a
   const a = "第1集\n外景 港口 日\n小明：船来了。\n",
     b = "第2集\n内景 车站 夜\n小云：再见。";
   const proceed = jest.fn();
+  const review = jest.fn<(id: string, restore: () => boolean) => void>();
   const episodes = [
     {
       id: project,
@@ -391,12 +392,21 @@ it("从分集大纲跳到指定正文，精读只携带选中的正式分集", a
         projectID={project}
         episodes={episodes}
         proceed={proceed}
+        onReview={review}
       />
     </SWRConfig>,
   );
   expect(await screen.findByText(/小云：再见。/)).toBeTruthy();
   expect(screen.getByText(/小明：船来了。/)).toBeTruthy();
-  expect(screen.getByRole("button", { name: "第 2 集操作" })).toBeTruthy();
+  const menu = screen.getByRole("button", { name: "第 2 集操作" });
+  fireEvent.keyDown(menu, { key: "Enter" });
+  fireEvent.click(await screen.findByRole("menuitem", { name: "出场核对" }));
+  expect(review).toHaveBeenCalledWith(resource, expect.any(Function));
+  act(() => {
+    expect(review.mock.calls[0]![1]()).toBe(true);
+  });
+  expect(document.activeElement).toBe(menu);
+  expect(proceed).not.toHaveBeenCalled();
   expect(screen.queryByLabelText("跳转分集")).toBeNull();
   fireEvent.mouseDown(screen.getByRole("tab", { name: "分集大纲" }), {
     button: 0,
@@ -405,6 +415,16 @@ it("从分集大纲跳到指定正文，精读只携带选中的正式分集", a
   fireEvent.click(second);
   expect(screen.getByText("小云：再见。")).toBeTruthy();
   expect(screen.queryByText("小明：船来了。")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "出场核对" }));
+  expect(review.mock.calls.map(([id]) => id)).toEqual([resource, resource]);
+  // A stale menu must not send focus to a different episode.
+  expect(review.mock.calls[0]![1]()).toBe(false);
+  act(() => {
+    expect(review.mock.calls[1]![1]()).toBe(true);
+  });
+  expect(document.activeElement).toBe(
+    screen.getByRole("button", { name: "出场核对" }),
+  );
   fireEvent.click(screen.getByRole("button", { name: "精读本集" }));
   expect(proceed).toHaveBeenCalledWith(episodes[1], "agent");
 });
