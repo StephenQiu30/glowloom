@@ -4,6 +4,11 @@ import { useEffect, useId, useRef, useState } from "react";
 import useSWR, { useSWRConfig } from "swr";
 import { planningModelAvailable } from "@/components/conversations/conversation-state";
 import { useRefreshDefinitions } from "@/components/projects/use-refresh-definitions";
+import {
+  Collapsible,
+  CollapsibleTrigger,
+  CollapsibleContent,
+} from "@/components/ui/collapsible";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import {
@@ -113,7 +118,9 @@ export function BookAssetsDialog({
           ? "已暂停派发。已受理的请求仍会结算，继续时先核对回执。"
           : cause instanceof RequestError
             ? readErrorMessage(cause)
-            : String(cause),
+            : cause instanceof Error
+              ? cause.message
+              : "读取失败，请稍后再试。",
       );
     } finally {
       task.current = null;
@@ -208,6 +215,11 @@ export function BookAssetsDialog({
                   )}
                 </div>
               )}
+              {failures > 0 && !busy && (
+                <Typeset variant="muted">
+                  继续时会先核对已有回执。重新请求模型会产生费用，已关联的分集不会重新生成。
+                </Typeset>
+              )}
               {reviews.length > 0 && (
                 <div className="grid max-h-44 gap-2 overflow-y-auto text-sm">
                   {reviews.map((r) => (
@@ -235,6 +247,51 @@ export function BookAssetsDialog({
                     </div>
                   ))}
                 </div>
+              )}
+              {done > 0 && (
+                <Collapsible className="min-w-0 text-sm">
+                  <CollapsibleTrigger asChild>
+                    <Button variant="ghost" size="sm">
+                      查看已关联分集（{done}）
+                    </Button>
+                  </CollapsibleTrigger>
+                  <CollapsibleContent>
+                    <ol className="mt-2 grid max-h-40 gap-2 overflow-y-auto pr-1 tabular-nums">
+                      {rows
+                        .filter((r) => r.linked)
+                        .map((r) => (
+                          <li
+                            className="flex flex-wrap items-center justify-between gap-1"
+                            key={r.no}
+                          >
+                            <span>
+                              第 {r.no} 集 · {r.cards} 张卡 · {r.linked} 条引用
+                            </span>
+                            {r.sid && (
+                              <a
+                                className="underline"
+                                aria-label={"查看第 " + r.no + " 集会话"}
+                                target="_blank"
+                                rel="noreferrer"
+                                href={
+                                  "/short-drama/" +
+                                  pid +
+                                  "?" +
+                                  new URLSearchParams({
+                                    tab: "assets",
+                                    session: r.sid,
+                                    canvas: r.canvas!,
+                                  })
+                                }
+                              >
+                                查看会话
+                              </a>
+                            )}
+                          </li>
+                        ))}
+                    </ol>
+                  </CollapsibleContent>
+                </Collapsible>
               )}
               {warning && <Typeset role="alert">{warning}</Typeset>}
             </div>

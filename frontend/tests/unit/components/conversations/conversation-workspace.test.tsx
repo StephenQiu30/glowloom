@@ -865,6 +865,41 @@ it("对话完成后保持原有技能，不自动推荐或切换", () => {
 const { DramaWelcome } =
   require("@/app/short-drama/drama-welcome") as typeof import("@/app/short-drama/drama-welcome");
 
+it("短剧资产拆解优先打开全剧面板，未提供入口时只填入草稿", () => {
+  const c = setup({
+    summaries: [{ root_run_id: "run" }] as ConversationController["summaries"],
+    settings: { skills: [] },
+  });
+  const open = jest.fn();
+  const panel = (onBookAssets?: () => void) => (
+    <ConversationWorkspace
+      {...props}
+      panel
+      studioContext={{}}
+      onBookAssets={onBookAssets}
+    />
+  );
+  const button = () => screen.getByRole("button", { name: "资产拆解" });
+  const view = render(panel(open));
+  expect(button().getAttribute("aria-haspopup")).toBe("dialog");
+  fireEvent.click(button());
+  expect(open).toHaveBeenCalledTimes(1);
+  expect(c.changeDraft).not.toHaveBeenCalled();
+  expect(composerHandle.focusPrompt).not.toHaveBeenCalled();
+  expect(c.send).not.toHaveBeenCalled();
+  view.rerender(panel());
+  expect(button().hasAttribute("aria-haspopup")).toBe(false);
+  fireEvent.click(button());
+  expect(open).toHaveBeenCalledTimes(1);
+  expect(c.changeDraft).toHaveBeenCalledTimes(1);
+  expect(draftText(mockedFunction(c.changeDraft).mock.calls[0]![0])).toContain(
+    "角色、场景和道具",
+  );
+  expect(composerHandle.focusPrompt).toHaveBeenCalledTimes(1);
+  expect(c.changeSettings).not.toHaveBeenCalled();
+  expect(c.send).not.toHaveBeenCalled();
+});
+
 it("短剧追问只在空闲的已有对话中填入需求，不指定技能、不发送", () => {
   const history = {
     summaries: [{ root_run_id: "run" }] as ConversationController["summaries"],

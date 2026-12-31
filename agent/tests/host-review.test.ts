@@ -31,7 +31,7 @@ const pass = (ep: ReturnType<typeof episode>, part = 1) => ({
   part,
   excerpt: '不可信搜索片段',
 });
-function fixture(change = false) {
+function fixture(change = false, excerpts: string[] = []) {
   const ledger = new RunEvidence();
   const first = episode(1),
     ninth = episode(9);
@@ -43,11 +43,49 @@ function fixture(change = false) {
         ? first
         : ninth;
     const open = name === 'read_project_evidence';
+    if (args.occurrences) {
+      const episode_id = (args.occurrences as {episode_id: string}).episode_id;
+      const candidate = {
+        position: {episode_id},
+        subject: {name: 'JON VALE'},
+        object: {name: 'MIRA VALE'},
+        relation: 'protects',
+        polarity: 'positive',
+        narrative: 'present',
+        automatic: true,
+        evidence: [
+          {
+            id: episode_id,
+            kind: 'episode_passage',
+            part: 1,
+            quote: {text: 'JON VALE lifts MIRA VALE'},
+          },
+        ],
+      };
+      const occurrences = {
+        script_version_id: version,
+        revision: 'a',
+        coverage: {complete: false},
+        items: [candidate],
+      };
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              status: 'completed',
+              result: {status: 'ok', items: [], occurrences},
+            }),
+          },
+        ],
+      };
+    }
     const part = Number(args.part ?? Number(args.after_part ?? 0) + 1);
     const item = open
       ? {
           ...pass(ep, part),
-          excerpt: '已回读原文' + part,
+          excerpt:
+            excerpts[(ep === first ? 0 : 2) + part - 1] ?? '已回读原文' + part,
           version: change ? 'b'.repeat(64) : ep.version,
         }
       : args.episode_id
@@ -71,6 +109,51 @@ function fixture(change = false) {
   };
   return {ledger, read, calls};
 }
+it('anchors short names, possessives and automatic relations to verified actions without mixing record and passage coverage', async () => {
+  const first =
+    'MIRA VALE and JON VALE enter.\nMira plays with her kite. Jon watches.';
+  const next = 'JON VALE lifts MIRA VALE. Mira taps Jon’s watch.';
+  const {read} = fixture(false, [first, '', next, 'Mira taps Jon’s watch.']);
+  const prompt = await prepareReview(
+    '核对第1、9集 mira 的道具与 Jon 的关系',
+    read,
+    () => 32,
+  );
+  if (typeof prompt !== 'string') throw new Error('expected a review');
+  const data = JSON.parse(prompt.slice(prompt.indexOf('\n') + 1));
+  expect(data.focus).toEqual([
+    {
+      citation: 'E1',
+      names: ['MIRA VALE', 'JON VALE'],
+      lines: first.split('\n'),
+    },
+    {citation: 'E3', names: ['JON VALE', 'MIRA VALE'], lines: [next]},
+  ]);
+  expect(data.textGaps).toEqual([]);
+  expect(data.records[0]).toMatchObject({
+    confirmed: [],
+    automatic: 1,
+    suggestions: [],
+  });
+  expect(data.records[1]).toMatchObject({
+    confirmed: [],
+    relationCoverageComplete: false,
+    suggestions: [
+      {
+        subject: 'JON VALE',
+        relation: 'protects',
+        object: 'MIRA VALE',
+        citation: 'E3',
+      },
+    ],
+  });
+  expect(prompt).toContain('所有者');
+});
+it('does not infer a unique full name when the same short name could identify two people', async () => {
+  const {read} = fixture(false, ['MIRA VALE meets MIRA HILL. Mira nods.']);
+  const prompt = await prepareReview('第1集 Mira', read, () => 32);
+  expect(prompt).toContain('"focus":[]');
+});
 it('feeds only reopened current versions to the specialist and requires distinct episode citations', async () => {
   const {ledger, read, calls} = fixture();
   const evidence = await prepareReview('核对第1、9集', read, () => 32);

@@ -1626,6 +1626,11 @@ function ProjectWorkspace(
                 initialDraft={draft}
                 onDraftChange={setDraft}
                 onChooseProject={noProjectChange}
+                onBookAssets={
+                  canWrite && (stage === "script" || stage === "assets")
+                    ? () => setBookOpen(true)
+                    : undefined
+                }
                 onLock={setAgentLocked}
                 onAccepted={(id) => {
                   setCanvasSelection((current) =>

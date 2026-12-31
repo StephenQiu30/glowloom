@@ -245,7 +245,58 @@ export function sameRoleNames(name: string, cast: string[]) {
   return [first, names[0]!];
 }
 
-function episodeInput(part: Part, body: string, names: string[]) {
+export function requiresReview(
+  kind: AssetKind,
+  title: string,
+  description: string,
+  body: string,
+) {
+  // Keep the original candidate visible on the canvas. A model disclaimer
+  // is not permission to silently turn a mention into a confirmed asset.
+  if (
+    /^(?:【|\[)?(?:仅(?:被)?提及|只是提及|未出场且未发声|mention(?:ed)? only)|不(?:应|予|需|用)?建卡|不(?:出镜|出场)[，、\s]*不发声/iu.test(
+      description.trim(),
+    )
+  )
+    return true;
+  // A translated name cannot be identified as a unique original-language
+  // prop by comparing names alone. Preserve it for manual reconciliation.
+  return (
+    kind === "prop" &&
+    /\p{Script=Han}/u.test(title) &&
+    !/\p{Script=Han}/u.test(body)
+  );
+}
+
+export function assetFailure(code: unknown) {
+  switch (code) {
+    case "domain_contract_mismatch":
+      return "卡片格式或内容未通过校验，未入库。";
+    case "domain_dependency_unavailable":
+      return "未收到画布写入回执，请先核对会话。";
+    case "agent_budget_exceeded":
+      return "本次任务达到用量上限。";
+    case "execution_outcome_unknown":
+      return "任务结果尚未核实，请在会话中确认。";
+    case "agent_access_denied":
+      return "当前账号无权使用这份原稿。";
+    default:
+      return "任务未完成，请先查看会话。";
+  }
+}
+function issue(cause: unknown) {
+  if (cause instanceof RequestError)
+    return cause.code === "invalid_receipt"
+      ? "回执与原稿或目标资产不一致，已暂停本集入库。"
+      : readErrorMessage(cause);
+  return cause instanceof Error ? cause.message : "暂时无法解析，请稍后重试。";
+}
+function episodeInput(
+  part: Part,
+  body: string,
+  names: string[],
+  repair: boolean,
+) {
   const draft = emptyPromptDraft();
   const hints = scriptAssets(body)
     .map((x) => x.name)
@@ -258,7 +309,10 @@ function episodeInput(part: Part, body: string, names: string[]) {
     "提取本场制作资产。只依据第" +
       part.no +
       "集选文。按出镜、声音、仅提及区分，简述人物关系与变化。只为出场或发声角色、实际场景、关键可见道具各建一张对应类型卡。勿把转场、字幕、公司名、无名旁白或终端播报当人物。",
-    "标题用原文名称，角色优先全名，不加括号或造型；场景保留完整地点，去内外景和时间。道具用原文名词短语。每卡100字以内，附本集原文短句与造型、位置或状态；不虚构外貌，不生成媒体。",
+    "标题必须用剧本原语言，不翻译。角色优先全名，不加括号或造型。场景保留完整地点，去内外景和时间。道具使用原文名词，私人物品用原文所属人的名字区分。仅被提及的对象放在回复，不放入卡片。每卡80字内，先写稳定的外观特征，再写集号、当前状态及原文短句。不虚构外貌，不生成媒体。",
+    repair
+      ? "上一次交付未通过校验。重新依据选文输出一个紧凑 JSON 对象，只含 reply 和非空 cards，卡片只含 kind、title、text 三个字符串。原句用中文引号，字段内不用换行。"
+      : "",
     cast.length ? "全剧姓名拼写参考（以本集为准）" + cast.join("、") : "",
     hints.length ? "本集场头与台词标签供核对 " + hints.join("、") : "",
   ]
@@ -318,7 +372,7 @@ async function runEpisode(
           request_id,
           canvas_id: session.canvas_id,
           expected_execution_revision: revision,
-          input: episodeInput(part, body, names),
+          input: episodeInput(part, body, names, !!previous),
           manifest: {
             model_key: model,
             params: {},
@@ -361,9 +415,7 @@ async function runEpisode(
           revision = state.execution_revision;
           break;
         }
-        throw new Error(
-          "Agent 未完成（" + (state.failure?.code ?? state.status) + "）",
-        );
+        throw new Error(assetFailure(state.failure?.code));
       }
       if (
         i >= 300 ||
@@ -382,6 +434,7 @@ async function archive(
   nodes: Node[],
   out: EpisodeResult,
   names: string[],
+  body: string,
 ) {
   const { signal, pid } = input;
   const entries = new Map<AssetKind, API.Summary[]>();
@@ -409,6 +462,10 @@ async function archive(
         p.digest &&
         /^[0-9a-f]{64}$/.test(p.digest),
     );
+    if (!p.entry_id && requiresReview(kind, title, p.description!, body)) {
+      out.review.push(title);
+      continue;
+    }
     const list = entries.get(kind)!;
     const candidates =
       kind === "character" ? sameRoleNames(p.name, names) : [p.name];
@@ -523,7 +580,7 @@ export async function analyzeBook(
           if (last?.linked) return;
           const out: EpisodeResult = {
             no: part.no,
-            created: 0,
+            created: last?.created ?? 0,
             cards: 0,
             linked: 0,
             review: [],
@@ -544,10 +601,7 @@ export async function analyzeBook(
             return { part, nodes, out };
           } catch (cause) {
             signal.throwIfAborted();
-            out.error =
-              cause instanceof RequestError
-                ? readErrorMessage(cause)
-                : String(cause);
+            out.error = issue(cause);
             results.set(part.no, out);
           } finally {
             if (out.canvas) canvases.set(group, out.canvas);
@@ -560,19 +614,26 @@ export async function analyzeBook(
         if (!task) continue;
         const { part, nodes, out } = task;
         try {
-          await archive(input, part, nodes, out, names);
+          await archive(
+            input,
+            part,
+            nodes,
+            out,
+            names,
+            text.slice(part.pin.start, part.pin.end).join(""),
+          );
         } catch (cause) {
           signal.throwIfAborted();
-          out.error =
-            cause instanceof RequestError
-              ? readErrorMessage(cause)
-              : String(cause);
+          out.error = issue(cause);
         }
         results.set(part.no, out);
         publish();
       }
       publish();
-      if (results.size && !Array.from(results.values()).some((r) => r.linked))
+      if (
+        pending.length &&
+        pending.every((group) => results.get(plan[group + offset]!.no)?.error)
+      )
         return;
     }
   }

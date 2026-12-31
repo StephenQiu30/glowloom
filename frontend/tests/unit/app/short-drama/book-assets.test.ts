@@ -1,6 +1,8 @@
 import { expect, it } from "@jest/globals";
 import {
   scriptCast,
+  requiresReview,
+  assetFailure,
   sameRoleNames,
   bookPlan,
   checkedNodes,
@@ -85,4 +87,39 @@ it("只用有年龄介绍且唯一的剧本全名复用短称，保留重名冲�
   expect(sameRoleNames("iris", names)).toEqual(["iris", "IRIS BROOK"]);
   expect(sameRoleNames("Iris Bond", names)).toEqual(["Iris Bond"]);
   expect(sameRoleNames("iris", [...names, "IRIS FOX"])).toEqual(["iris"]);
+});
+
+it("提及、指令矛盾和翻译标题只保留候选，带动作的出镜描述可以入库", () => {
+  const body = "ALEX raises her SILVER FOB. The intercom rings.";
+  expect(
+    requiresReview(
+      "character",
+      "Morgan",
+      "仅被提及，不出镜不发声；按规则不建卡。",
+      body,
+    ),
+  ).toBe(true);
+  expect(
+    requiresReview("prop", "银色钥匙扣", "ALEX raises her SILVER FOB.", body),
+  ).toBe(true);
+  expect(
+    requiresReview("prop", "silver fob", "Alex raises her SILVER FOB.", body),
+  ).toBe(false);
+  expect(
+    requiresReview("character", "Alex", "出镜但无台词，原文仅提及其名。", body),
+  ).toBe(false);
+  expect(
+    requiresReview("character", "Morgan", "【仅提及】无独立动作。", body),
+  ).toBe(true);
+  expect(requiresReview("character", "Alex", "仅画外音，未出镜。", body)).toBe(
+    false,
+  );
+  expect(requiresReview("prop", "白伞", "举起一把白伞", "她举起一把白伞")).toBe(
+    false,
+  );
+});
+it("卡片格式错误和交付失败提示区分，隐藏内部异常", () => {
+  expect(assetFailure("domain_contract_mismatch")).toContain("卡片");
+  expect(assetFailure("domain_dependency_unavailable")).toContain("回执");
+  expect(assetFailure("secret_detail")).not.toContain("secret_detail");
 });

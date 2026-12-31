@@ -843,3 +843,28 @@ it('normalizes only the location of asset drafts and retains each scene source a
     )?.cards,
   ).toEqual([candidates[0]]);
 });
+
+it('distinguishes empty asset cards, malformed JSON and invalid card fields without leaking model text', () => {
+  const registry = new DeliveryRegistryService();
+  const check = (value: string) =>
+    registry.validate(value, {
+      deliveryKind: 'canvas-cards',
+      deliveryKinds: ['character', 'scene', 'prop'],
+    });
+  const value = {
+    reply: 'private reply',
+    cards: [{kind: 'prop', title: 'Silver seal', text: 'One seal'}],
+  };
+  const errors = [
+    '{',
+    JSON.stringify({...value, cards: []}),
+    JSON.stringify({...value, cards: [{...value.cards[0], text: ''}]}),
+  ].map(v => check(v).reason);
+  expect(new Set(errors).size).toBe(3);
+  expect(errors.join('')).not.toContain('private');
+  expect(check('本集候选如下。\n' + JSON.stringify(value)).valid).toBe(true);
+  expect(
+    check(JSON.stringify(value) + '\n' + JSON.stringify(value)).valid,
+  ).toBe(false);
+  expect(check('invalid {\n' + JSON.stringify(value)).valid).toBe(false);
+});

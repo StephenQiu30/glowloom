@@ -60,6 +60,12 @@ export function draftInstructions(allowed: ReadonlySet<z.infer<typeof kinds>>) {
     '这轮的正式文本结果将存为当前画布上的可编辑草稿。',
     '最终答复只返回一个 JSON 对象，格式 {"reply":"给创作者的回复","cards":[{"kind":"卡片类型","title":"简短名称","text":"可独立阅读和编辑的正文"}]}。',
     `可用卡片类型：${[...allowed].join(', ')}。script 每场一张；character、scene、prop 每个资产候选一张；shot 每镜一张。按原文或镜头顺序排序，正文带原文出处和待补项（有则填写）。`,
+    ...(allowed.has('prop') && allowed.has('character') && allowed.has('scene')
+      ? [
+          '只输出一个 JSON 对象，reply 为一句简短说明。cards 中每项仅有 kind、title、text 三个非空字符串，禁止其他字段。用中文引号标原句，避免未转义的双引号和字段内换行。标题最多 100 字，正文最多 4000 字。',
+          '标题沿用原文语言，私有道具保留确定的所属人，无法确认归属需注明。仅被提及、屏幕文字和未出场未发声的人物不要建卡。场景保留完整地点，去掉昼夜和内外景标记。',
+        ]
+      : []),
     '需要创作者补充输入、尚无可交付草稿时，使用空 cards 和明确的回复。单次画布命令最多含 100 张卡片。',
   ].join('\n');
 }

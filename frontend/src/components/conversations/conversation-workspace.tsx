@@ -91,11 +91,12 @@ export type ConversationWorkspaceHandle = ConversationComposerHandle & {
 export type PanelSkill = { builtinName: string; includePrompt?: boolean };
 type ChoosePrompt = (prompt: string, skill: PanelSkill) => void;
 
-// These edit the creator's next message. Only the Agent decides which tools to use.
+// A shortcut can open a review dialog or edit the next message. Never submit it.
 const productionPrompts = [
   [
     "资产拆解",
     "请按角色、场景和道具整理当前剧本的制作清单，标明出现的集数和出处。",
+    "bookAssets",
   ],
   ["制作进度", "我们上次做到哪里了？"],
   ["连戏审查", "请检查角色造型、道具和时间线的连贯性，引用对应原文。"],
@@ -163,6 +164,7 @@ export function ConversationWorkspace({
   onClearFilter,
   onLock,
   onUseReply,
+  onBookAssets,
   onOpenEpisode,
   onOpenCanvasScene,
   onAdoptResult,
@@ -204,6 +206,7 @@ export function ConversationWorkspace({
   onClearFilter?: () => void;
   onLock?: (locked: boolean) => void;
   onUseReply?: (text: string) => void;
+  onBookAssets?: () => void;
   onOpenEpisode?: (id: string) => void;
   onOpenCanvasScene?: (scene: ConversationCanvasSceneSync) => void;
   onAdoptResult?: (
@@ -971,18 +974,23 @@ export function ConversationWorkspace({
               aria-label="制作追问"
               className="mb-1 grid w-full grid-cols-[repeat(4,minmax(3.625rem,1fr))] flex-nowrap justify-start gap-1.5 overflow-x-auto overscroll-x-contain px-1.5 py-1"
             >
-              {productionPrompts.map(([label, prompt]) => (
-                <EmptyStateSuggestion
-                  key={label}
-                  className="min-h-8 animate-none px-1 py-1.5 text-xs whitespace-nowrap text-muted-foreground transition-colors duration-150 hover:translate-y-0 hover:bg-accent hover:text-accent-foreground focus-visible:ring-ring"
-                  onClick={() => {
-                    appendConversationDraft(c, prompt);
-                    composer.current?.focusPrompt();
-                  }}
-                >
-                  {label}
-                </EmptyStateSuggestion>
-              ))}
+              {productionPrompts.map(([label, prompt, action]) => {
+                const open = action === "bookAssets" ? onBookAssets : undefined;
+                return (
+                  <EmptyStateSuggestion
+                    key={label}
+                    aria-haspopup={open ? "dialog" : undefined}
+                    className="min-h-8 animate-none px-1 py-1.5 text-xs whitespace-nowrap text-muted-foreground transition-colors duration-150 hover:translate-y-0 hover:bg-accent hover:text-accent-foreground focus-visible:ring-ring"
+                    onClick={() => {
+                      if (open) return open();
+                      appendConversationDraft(c, prompt);
+                      composer.current?.focusPrompt();
+                    }}
+                  >
+                    {label}
+                  </EmptyStateSuggestion>
+                );
+              })}
             </EmptyStateSuggestions>
           )}
         {c.modelCatalogError && !alternateComposer && (

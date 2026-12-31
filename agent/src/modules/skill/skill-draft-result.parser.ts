@@ -97,9 +97,9 @@ export const draftResult = z
 // A new storyboard turn must supply the editable shot fields.
 const storyboardResult = draftResult.extend({cards: z.array(shot).max(100)});
 
-// A storyboard may start with one short sentence on a separate line.
+// A storyboard or an asset list may start with one short sentence on a separate line.
 // Never search arbitrary prose for a JSON fragment or splice multiple results.
-function storyboardSource(raw: string) {
+function sourceWithoutPreface(raw: string) {
   const text = raw.trimStart();
   const end = text.indexOf('\n');
   if (end < 1 || end > 256 || /[{}[\]`<>]/u.test(text.slice(0, end)))
@@ -110,7 +110,7 @@ function storyboardSource(raw: string) {
 // During generation expose only a complete leading reply string, never the
 // serialized cards. Committing the draft still requires the full strict schema.
 export function storyboardPreview(raw: string) {
-  const start = storyboardSource(raw).replace(/^```(?:json)?\s*/i, '');
+  const start = sourceWithoutPreface(raw).replace(/^```(?:json)?\s*/i, '');
   const quoted = /^\{\s*"reply"\s*:\s*("(?:[^"\\]|\\.)*")/u.exec(start)?.[1];
   if (!quoted) return;
   try {
@@ -178,28 +178,37 @@ export function parseDraftResult(
   allowed: ReadonlySet<z.infer<typeof kinds>>,
   shape?: 'storyboard',
 ) {
-  const source = shape === 'storyboard' ? storyboardSource(raw) : raw;
+  return inspectDraft(raw, allowed, shape).draft;
+}
+
+function inspectDraft(
+  raw: string,
+  allowed: ReadonlySet<z.infer<typeof kinds>>,
+  shape?: 'storyboard',
+) {
+  const assets =
+    allowed.size === 3 &&
+    allowed.has('character') &&
+    allowed.has('scene') &&
+    allowed.has('prop');
+  const source =
+    shape === 'storyboard' || assets ? sourceWithoutPreface(raw) : raw;
   const json =
     /^\s*```(?:json)?\s*([\s\S]*?)\s*```\s*$/i.exec(source)?.[1] ?? source;
+  let value: unknown;
   try {
-    const schema = shape === 'storyboard' ? storyboardResult : draftResult;
-    const result = schema.safeParse(JSON.parse(json));
-    if (
-      !result.success ||
-      result.data.cards.some(card => !allowed.has(card.kind))
-    )
-      return;
-    if (
-      allowed.size === 3 &&
-      allowed.has('character') &&
-      allowed.has('scene') &&
-      allowed.has('prop')
-    )
-      result.data.cards = assetLocations(result.data.cards);
-    return result.data;
+    value = JSON.parse(json);
   } catch {
-    return undefined;
+    return {reason: '模型没有返回完整的卡片 JSON，未写入画布。'};
   }
+  const schema = shape === 'storyboard' ? storyboardResult : draftResult;
+  const result = schema.safeParse(value);
+  if (!result.success)
+    return {reason: '卡片字段缺失、超长或格式不符，未写入画布。'};
+  if (result.data.cards.some(item => !allowed.has(item.kind)))
+    return {reason: '返回的卡片类型不在当前技能范围内，未写入画布。'};
+  if (assets) result.data.cards = assetLocations(result.data.cards);
+  return {draft: result.data};
 }
 
 export interface CanonicalDeliveryValidation {
@@ -276,9 +285,12 @@ export function validateDeliveryOutput(
         (k): k is z.infer<typeof kinds> => kinds.safeParse(k).success,
       ),
     );
-    const parsed = parseDraftResult(output, allowedKinds);
+    const {draft: parsed, reason} = inspectDraft(output, allowedKinds);
     if (!parsed || parsed.cards.length === 0) {
-      return {valid: false, reason: 'Expected valid canvas draft cards'};
+      return {
+        valid: false,
+        reason: reason ?? '未返回可写入的卡片，请核对选文。',
+      };
     }
     if (spec.count !== undefined && parsed.cards.length !== spec.count) {
       return {
