@@ -1403,3 +1403,26 @@ it('never lets an unsupported title suffix suppress a verbatim object', async ()
     expect(result[1]?.text).toContain('物主待核对');
   }
 });
+
+it('locates invalid asset fields without returning any model content or accepting a partial batch', async () => {
+  const {validateDeliveryOutput} =
+    await import('@/modules/skill/skill-draft-result.parser.js');
+  const valid = {kind: 'prop', title: 'watch', text: 'private text'};
+  const invalid = [
+    [{...valid, title: ''}, '标题'],
+    [{...valid, text: []}, '说明'],
+    [{...valid, kind: 'private kind'}, '类型'],
+    [{...valid, privateField: 'private'}, '字段'],
+    [{...valid, title: 'private'.repeat(15)}, '标题'],
+  ] as const;
+  for (const [item, field] of invalid) {
+    const result = validateDeliveryOutput(
+      JSON.stringify({reply: 'ok', cards: [valid, item]}),
+      {type: 'canvas-cards', kinds: ['character', 'scene', 'prop']},
+    );
+    expect(result).toEqual({
+      valid: false,
+      reason: '第 2 张卡的' + field + '格式不符，未写入画布。',
+    });
+  }
+});

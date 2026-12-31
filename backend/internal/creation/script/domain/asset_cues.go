@@ -108,6 +108,22 @@ func headingPlaces(raw string) []string {
 	return placeSeparator.Split(value, -1)
 }
 
+// A named vehicle interior can be both a reusable setting and a physical
+// prop. Keep the entire possessive phrase and require a complete place, not
+// a partial match such as a car park or a showroom.
+var (
+	interiorPrefix = regexp.MustCompile(`^(?i:INT\.?/EXT\.|I/E\.|INT\.)\s+`)
+	ownedVehicle   = regexp.MustCompile(`^([A-Z][a-zA-Z-]+(?: [A-Z][a-zA-Z-]+)?)['’][sS] (?i:(?:[a-z-]+ ){0,2}(?:car|truck|plane|boat|jet|bike|motorcycle|van|bus|shuttle|vehicle|taxi|helicopter|ship))$`)
+)
+
+func vehicleInterior(raw, place string) bool {
+	if !interiorPrefix.MatchString(displayLine(raw)) {
+		return false
+	}
+	match := ownedVehicle.FindStringSubmatch(strings.TrimSpace(place))
+	return match != nil && !nonOwner.MatchString(match[1])
+}
+
 // ScreenplayAssetCues only handles one headed episode. Partial selections
 // continue to use the explicit selection workflow without supplementation.
 func ScreenplayAssetCues(body string) []AssetCue {
@@ -137,6 +153,9 @@ func ScreenplayAssetCues(body string) []AssetCue {
 		case "heading":
 			for _, place := range headingPlaces(line.Text) {
 				add("scene", "heading", place, line.Text)
+				if vehicleInterior(line.Text, place) {
+					add("prop", "owner", strings.TrimSpace(place), strings.TrimSpace(place))
+				}
 			}
 		case "dialogue", "voiceover", "inner":
 			name, cue := speakingName(line.Text)

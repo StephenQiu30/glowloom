@@ -6,6 +6,8 @@ import {
   evidenceForEpisode,
   assetFailure,
   sameRoleNames,
+  processBookGroups,
+  sameQuotedProp,
   bookPlan,
   bookAssetManifest,
   checkedNodes,
@@ -488,4 +490,161 @@ it("区分读选段失败与画布缺少回执，不回显内部错误", () => {
   expect(
     assetFailure("domain_dependency_unavailable", "剧本选段 secret"),
   ).not.toContain("secret");
+});
+
+it("已入库的画布可先派下一集，同时最多三集且按原顺序串行入库", async () => {
+  const occupied = new Set<number>();
+  const archived: number[] = [];
+  let writing = false;
+  let peak = 0;
+  let resumed = false;
+  let release!: () => void;
+  const slower = new Promise<void>((done) => {
+    release = done;
+  });
+  const done = processBookGroups(
+    32,
+    new AbortController().signal,
+    async (index, group) => {
+      expect(occupied.has(group)).toBe(false);
+      expect(group).toBe(index - (index % 10));
+      occupied.add(group);
+      peak = Math.max(peak, occupied.size);
+      if (index === 20) await slower;
+      if (index === 1) resumed = true;
+      return index;
+    },
+    async (index) => {
+      expect(writing).toBe(false);
+      writing = true;
+      await Promise.resolve();
+      archived.push(index);
+      expect(occupied.delete(index - (index % 10))).toBe(true);
+      writing = false;
+      return true;
+    },
+  );
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const beforeSlow = [...archived];
+  const overlapping = resumed;
+  release();
+  await done;
+  expect(beforeSlow).toEqual([0, 10]);
+  expect(overlapping).toBe(true);
+  expect(archived).toEqual([
+    ...Array.from({ length: 10 }, (_, i) => [i, i + 10, i + 20]).flat(),
+    30,
+    31,
+  ]);
+  expect(peak).toBe(3);
+  expect(occupied.size).toBe(0);
+});
+it("整批失败不继续派发，失败后仅在出现明确成功时才补位", async () => {
+  for (const previousSuccess of [false, true]) {
+    const started: number[] = [];
+    const archived: number[] = [];
+    await processBookGroups(
+      21,
+      new AbortController().signal,
+      async (index) => {
+        started.push(index);
+        return index;
+      },
+      async (index) => {
+        archived.push(index);
+        if (index === 20) expect(started).toEqual([0, 10, 20]);
+        return previousSuccess && index === 20;
+      },
+    );
+    expect(started).toEqual(previousSuccess ? [0, 10, 20, 1, 11] : [0, 10, 20]);
+    expect(archived).toEqual(started);
+  }
+});
+it("暂停后不再派发，不采用排队中的回执", async () => {
+  const started: number[] = [];
+  const archived: number[] = [];
+  const controller = new AbortController();
+  await expect(
+    processBookGroups(
+      30,
+      controller.signal,
+      async (index) => {
+        started.push(index);
+        return index;
+      },
+      async (index) => {
+        archived.push(index);
+        controller.abort();
+        return true;
+      },
+    ),
+  ).rejects.toMatchObject({ name: "AbortError" });
+  expect(started).toEqual([0, 10, 20]);
+  expect(archived).toEqual([0]);
+});
+it("仅回显可识别的卡片校验失败类型，隔离模型原文", () => {
+  const code = "domain_contract_mismatch";
+  expect(assetFailure(code, "第 2 张卡的标题格式不符，未写入画布。")).toContain(
+    "第 2 张卡的标题",
+  );
+  expect(
+    assetFailure(code, "模型没有返回完整的卡片 JSON，未写入画布。"),
+  ).toContain("JSON");
+  expect(
+    assetFailure(code, "第 2 张卡的标题格式不符，未写入画布。原文内容"),
+  ).not.toContain("原文内容");
+});
+
+it("只对已关联的具名道具去掉同一句话内唯一物件的泛称", () => {
+  const name = "toy train";
+  const quote = "Mae rolls her toy train.";
+  const accepted = { name: "Mae's toy train", quote };
+  expect(sameQuotedProp(name, quote, [accepted])).toBe(true);
+  expect(sameQuotedProp(name, quote, [])).toBe(false);
+  expect(
+    sameQuotedProp(name, quote, [
+      { ...accepted, quote: "Mae takes her toy train." },
+    ]),
+  ).toBe(false);
+  expect(
+    sameQuotedProp(name, quote, [
+      { ...accepted, name: "unconfirmed toy train" },
+    ]),
+  ).toBe(false);
+  expect(
+    sameQuotedProp(name, quote, [accepted, { name: "Leo's toy train", quote }]),
+  ).toBe(false);
+  expect(sameQuotedProp("Leo’s toy train", quote, [accepted])).toBe(false);
+  const two = "Mae rolls her toy train past the other toy train.";
+  expect(sameQuotedProp(name, two, [{ ...accepted, quote: two }])).toBe(false);
+  expect(
+    sameQuotedProp(name, "Mae rolls her toy trains.", [
+      { ...accepted, quote: "Mae rolls her toy trains." },
+    ]),
+  ).toBe(false);
+});
+
+it("分组末尾不足三集以及跨组时不重发、不跳过、不越界", async () => {
+  for (const count of [
+    0, 1, 9, 10, 11, 19, 20, 21, 23, 29, 30, 31, 41, 58, 59, 60, 61,
+  ]) {
+    const seen: number[] = [];
+    const ordered: number[] = [];
+    await processBookGroups(
+      count,
+      new AbortController().signal,
+      async (index) => {
+        seen.push(index);
+        return index;
+      },
+      async (index) => {
+        ordered.push(index);
+        return true;
+      },
+    );
+    expect(seen).toEqual(ordered);
+    expect([...seen].sort((a, b) => a - b)).toEqual(
+      Array.from({ length: count }, (_, i) => i),
+    );
+  }
 });

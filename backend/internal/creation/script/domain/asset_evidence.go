@@ -69,8 +69,11 @@ func ScreenplayAssetEvidence(book, body, kind, name string) string {
 		}
 		switch line.Suggested {
 		case "heading":
-			if kind == "location" || kind == "scene" {
+			if kind == "location" || kind == "scene" || kind == "prop" {
 				for _, place := range headingPlaces(raw) {
+					if kind == "prop" && !vehicleInterior(raw, place) {
+						continue
+					}
 					if key := evidenceKey(place); key != "" && key == evidenceKey(name) {
 						return visible
 					}

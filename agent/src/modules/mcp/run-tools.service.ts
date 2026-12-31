@@ -808,6 +808,13 @@ export async function openRunTools(options: RunToolOptions) {
           runId,
           signal,
           agent: goMcpSession?.canvasAgent,
+          onTargetVerified: durationMs => {
+            // A completed internal, read-only target check is distinct from a
+            // remote review, the MCP write, and subsequent paid generation.
+            const name = 'a2a.canvas.resolve-image-target';
+            options.logger.info({runId, durationMs}, name);
+            options.trace?.recordSpan(name, {metadata: {durationMs, ok: true}});
+          },
           inspect: canStage ? rawTools.canvas_inspect : undefined,
           create: canStage ? rawTools.canvas_create_scene : undefined,
           reserveRead: () => reserveToolStep(harnessOptions, 'canvas_inspect'),

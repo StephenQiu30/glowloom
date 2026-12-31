@@ -79,6 +79,58 @@ function SessionLink({
   );
 }
 
+export function BookReviewList({
+  pid,
+  rows,
+}: {
+  pid: string;
+  rows: EpisodeResult[];
+}) {
+  const issues = rows
+    .filter((row) => row.review.length || row.error)
+    .sort((a, b) => Number(Boolean(b.error)) - Number(Boolean(a.error)));
+  if (!issues.length) return null;
+  const toCheck = issues.filter((row) => row.review.length);
+  return (
+    <section aria-label="核对清单" className="grid min-w-0 gap-2 text-sm">
+      {toCheck.length > 0 && (
+        <Typeset variant="muted" className="tabular-nums">
+          待核对 {toCheck.reduce((total, row) => total + row.review.length, 0)}{" "}
+          张卡 · 涉及 {toCheck.length} 集
+        </Typeset>
+      )}
+      <div className="grid max-h-48 min-w-0 gap-3 overflow-y-auto pr-1">
+        {issues.map((row) => (
+          <div key={row.no} className="grid min-w-0 gap-1 wrap-anywhere">
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+              <span className="font-medium tabular-nums">
+                第 {row.no} 集
+                {row.error
+                  ? " · 未完成"
+                  : " · " + row.review.length + " 张待核对"}
+              </span>
+              <SessionLink pid={pid} row={row} />
+            </div>
+            {row.error && (
+              <Typeset className="text-destructive">{row.error}</Typeset>
+            )}
+            {row.review.length > 0 && (
+              <ul
+                aria-label={"第 " + row.no + " 集待核对卡片"}
+                className="list-disc space-y-0.5 pl-5 text-muted-foreground"
+              >
+                {row.review.map((name, i) => (
+                  <li key={i}>{name}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function TaskHistory({ pid, tasks }: { pid: string; tasks: BookTask[] }) {
   if (!tasks.length)
     return (
@@ -172,7 +224,6 @@ export function BookAssetsDialog({
   const total = episodes.length;
   const done = rows.filter((r) => r.linked).length;
   const failures = rows.filter((r) => r.error).length;
-  const reviews = rows.filter((r) => r.review.length || r.error);
   const model = models.data?.find((m) => m.key === choice);
   const needsScript = !version || !total;
   const ready = canvas && digest && version && model?.key && !models.error;
@@ -364,16 +415,7 @@ export function BookAssetsDialog({
                   继续时会复用已完成的写卡回执。仅重试已核对的失败任务，重试及尚未解析的分集按实际用量计费。
                 </Typeset>
               )}
-              {reviews.length > 0 && (
-                <div className="grid max-h-44 gap-2 overflow-y-auto text-sm">
-                  {reviews.map((r) => (
-                    <div key={r.no} className="wrap-anywhere">
-                      第 {r.no} 集 · {r.error ?? "待核对"} {r.review.join("、")}{" "}
-                      <SessionLink pid={pid} row={r} />
-                    </div>
-                  ))}
-                </div>
-              )}
+              <BookReviewList pid={pid} rows={rows} />
               {done > 0 && (
                 <Collapsible className="min-w-0 text-sm">
                   <CollapsibleTrigger asChild>

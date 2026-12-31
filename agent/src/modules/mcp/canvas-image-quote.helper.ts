@@ -145,6 +145,7 @@ interface CanvasImageOptions {
   runId: string;
   signal: AbortSignal;
   agent: CanvasImageAgent | undefined;
+  onTargetVerified?: (durationMs: number) => void;
   inspect: unknown;
   create: unknown;
   reserveRead: () => Promise<void>;
@@ -288,6 +289,7 @@ async function stageImage(
   )
     throw new Error('canvas_scene_unconfirmed');
   await options.reserveRead();
+  const started = performance.now();
   const target = await agent.resolve(
     canvasId,
     confirmed.op,
@@ -303,6 +305,7 @@ async function stageImage(
     target.receiptId !== confirmed.id
   )
     throw new Error('canvas_agent_target_mismatch');
+  options.onTargetVerified?.(Math.round(performance.now() - started));
   return {
     canvas_id: canvasId,
     node_id: target.nodeId,

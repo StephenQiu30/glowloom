@@ -146,7 +146,7 @@ func TestScreenplayAssetCuesPreserveEvidenceAndSeparateOwners(t *testing.T) {
 		require.Contains(t, body, v.Quote)
 		got = append(got, v.Kind+"/"+v.Basis+"/"+v.Name)
 	}
-	require.ElementsMatch(t, []string{"scene/heading/RIVER ROAD", "scene/heading/LEO’S CAR", "character/speech/RIN", "prop/owner/Leo’s wristband", "prop/owner/Leo's wrist terminal", "prop/owner/Rin's phone"}, got)
+	require.ElementsMatch(t, []string{"scene/heading/RIVER ROAD", "scene/heading/LEO’S CAR", "prop/owner/LEO’S CAR", "character/speech/RIN", "prop/owner/Leo’s wristband", "prop/owner/Leo's wrist terminal", "prop/owner/Rin's phone"}, got)
 	require.Empty(t, domain.ScreenplayAssetCues("**RIN**\n\nGo."))
 	require.Empty(t, domain.ScreenplayAssetCues("## EPISODE 4\n\nHe holds her phone. The museum displays a watch. Leo tells Mira about his phone. She smiles.\n**MOMENTS LATER**\n\nRain falls."))
 }
@@ -252,5 +252,47 @@ func TestUnownedObjectInMotionUsesOnlyTheNounPhrase(t *testing.T) {
 			require.Equal(t, []domain.AssetCue{{Kind: "prop", Basis: "object", Name: tc.object, Quote: tc.object}}, cues)
 			require.Contains(t, domain.ScreenplayAssetEvidence(body, body, "prop", tc.object), tc.object)
 		})
+	}
+}
+
+func TestVehicleInteriorUsesOnlyTheExactNamedVehicle(t *testing.T) {
+	for _, tc := range []struct {
+		header, name string
+		want         bool
+	}{
+		{"INT. LEO'S ELECTRIC CAR – NIGHT", "LEO'S ELECTRIC CAR", true},
+		{"I/E. MAIN ROAD / MIRA’S RACING BIKE – DAY", "MIRA’S RACING BIKE", true},
+		{"INT. LEO'S ELECTRIC CAR SHOWROOM – DAY", "LEO'S ELECTRIC CAR", false},
+		{"INT. LEO'S ELECTRIC CAR – DAY", "MIRA'S ELECTRIC CAR", false},
+		{"EXT. LEO'S ELECTRIC CAR – DAY", "LEO'S ELECTRIC CAR", false},
+		{"INT. HIS ELECTRIC CAR – DAY", "HIS ELECTRIC CAR", false},
+		{"INT. NORA'S PRIVATE JET – DAY", "NORA'S PRIVATE JET", true},
+		{"INT. MIRA'S CAR PARK – DAY", "MIRA'S CAR PARK", false},
+	} {
+		body := "## EPISODE 6\n### " + tc.header + "\n"
+		cues := domain.ScreenplayAssetCues(body)
+		var vehicle, place bool
+		for _, c := range cues {
+			if c.Name != tc.name {
+				continue
+			}
+			switch c.Kind {
+			case "scene":
+				place = true
+			case "prop":
+				require.Equal(t, "owner", c.Basis)
+				require.Equal(t, tc.name, c.Quote)
+				vehicle = true
+			}
+		}
+		require.Equal(t, tc.want, vehicle, tc.header)
+		if tc.want {
+			require.True(t, place, tc.header)
+		}
+		quote := domain.ScreenplayAssetEvidence(body, body, "prop", tc.name)
+		require.Equal(t, tc.want, quote != "", tc.header)
+		if tc.want {
+			require.Contains(t, body, quote)
+		}
 	}
 }

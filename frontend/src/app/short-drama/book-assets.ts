@@ -646,6 +646,14 @@ export function requiresReview(
 export function assetFailure(code: unknown, reason?: unknown) {
   switch (code) {
     case "domain_contract_mismatch":
+      if (
+        reason === "模型没有返回完整的卡片 JSON，未写入画布。" ||
+        (typeof reason === "string" &&
+          /^第 (?:[1-9][0-9]?|100) 张卡的(?:标题|说明|类型|字段)格式不符，未写入画布。$/u.test(
+            reason,
+          ))
+      )
+        return reason;
       return "卡片格式或内容未通过校验，未入库。";
     case "domain_dependency_unavailable":
       if (typeof reason === "string" && reason.startsWith("剧本选段"))
@@ -823,6 +831,31 @@ export function evidenceForEpisode(
     : undefined;
 }
 
+// A bare title can repeat an owner's object in the same passage. Require a
+// unique match among props already linked by this episode, never a suffix
+// match against unverified model output.
+type QuotedProp = { name: string; quote: string };
+export function sameQuotedProp(
+  name: string,
+  quote: string,
+  linked: QuotedProp[],
+) {
+  const noun = sourceWords(name);
+  if (!noun || noun.includes("'s ") || noun.includes(" of ")) return false;
+  const owners = new Set(
+    linked.flatMap((item) => {
+      if (item.quote !== quote) return [];
+      const owned = /^(.+?)'s (.+)$/u.exec(sourceWords(item.name));
+      return owned?.[2] === noun ? [owned[1]] : [];
+    }),
+  );
+  if (owners.size !== 1) return false;
+  const line = " " + sourceWords(quote) + " ";
+  const target = " " + noun + " ";
+  const first = line.indexOf(target);
+  return first !== -1 && first === line.lastIndexOf(target);
+}
+
 async function archive(
   input: BookInput,
   part: Part,
@@ -857,6 +890,11 @@ async function archive(
       )),
     );
   }
+  const linkedProps: QuotedProp[] = [];
+  // Check explicit owners before bare names regardless of model order.
+  const priority = (node: Node) =>
+    Number(node.kind === "prop" && !sourceWords(node.title).includes("'s "));
+  previews.sort((a, b) => priority(a) - priority(b));
   for (const { kind, title, node, params, p } of previews) {
     signal.throwIfAborted();
     check(
@@ -877,6 +915,16 @@ async function archive(
       out.review.push(title);
       continue;
     }
+    const quoted =
+      kind === "prop" && evidence && p.script_evidence
+        ? { name: p.name, quote: p.script_evidence }
+        : undefined;
+    if (
+      !p.entry_id &&
+      quoted &&
+      sameQuotedProp(quoted.name, quoted.quote, linkedProps)
+    )
+      continue;
     const list = entries.get(kind)!;
     const matches = matchingAssets(
       kind,
@@ -904,6 +952,7 @@ async function archive(
         out.review.push(title);
         continue;
       }
+      if (quoted) linkedProps.push(quoted);
       refs.push({
         kind,
         entry_id: head.id,
@@ -946,6 +995,7 @@ async function archive(
         current_version_id: version_id,
       },
     });
+    if (quoted) linkedProps.push(quoted);
     refs.push({ kind, entry_id, version_id });
     out.created++;
   }
@@ -1063,6 +1113,47 @@ export async function inspectBookTasks(
   return rows;
 }
 
+// A group owns one canvas. Refill it only after its preceding episode is
+// archived. Keep project writes ordered, even when the model finishes late on
+// another canvas. No lookahead is allowed until this row has a success.
+export async function processBookGroups<T>(
+  count: number,
+  signal: AbortSignal,
+  prepare: (index: number, group: number) => Promise<T>,
+  commit: (task: T) => Promise<boolean>,
+) {
+  function start(group: number, offset: number) {
+    signal.throwIfAborted();
+    // A later group may reject before its turn to commit (for example on
+    // pause). Observe it immediately without allowing it to jump the queue.
+    return Promise.allSettled([prepare(group + offset, group)] as const);
+  }
+  for (let first = 0; first < count; first += groupSize * batchWidth) {
+    const groups = Array.from(
+      { length: batchWidth },
+      (_, n) => first + n * groupSize,
+    ).filter((group) => group < count);
+    let current = groups.map((group) => start(group, 0));
+    for (let offset = 0; current.length; offset++) {
+      const next: typeof current = [];
+      let succeeded = false;
+      for (const [i, pending] of current.entries()) {
+        const [result] = await pending;
+        signal.throwIfAborted();
+        if (result.status === "rejected") throw result.reason;
+        if (await commit(result.value)) succeeded = true;
+        signal.throwIfAborted();
+        if (!succeeded || offset + 1 >= groupSize) continue;
+        while (next.length <= i && groups[next.length]! + offset + 1 < count) {
+          next.push(start(groups[next.length]!, offset + 1));
+        }
+      }
+      if (!succeeded) return;
+      current = next;
+    }
+  }
+}
+
 export async function analyzeBook(
   input: BookInput,
   completed: EpisodeResult[],
@@ -1085,77 +1176,57 @@ export async function analyzeBook(
   const canvases = new Map<number, string>([[0, input.canvas]]);
   const publish = () =>
     report([...results.values()].sort((a, b) => a.no - b.no));
-  for (let first = 0; first < plan.length; first += groupSize * batchWidth) {
-    for (let offset = 0; offset < groupSize; offset++) {
-      signal.throwIfAborted();
-      const pending = Array.from(
-        { length: batchWidth },
-        (_, n) => first + n * groupSize,
-      ).filter((group) => plan[group + offset]);
-      const batch = await Promise.all(
-        pending.map(async (group) => {
-          const part = plan[group + offset]!;
-          const last = results.get(part.no);
-          if (last?.canvas) canvases.set(group, last.canvas);
-          if (last?.linked) return;
-          const out: EpisodeResult = {
-            no: part.no,
-            created: last?.created ?? 0,
-            cards: 0,
-            linked: 0,
-            review: [],
-          };
-          try {
-            if (offset && !canvases.has(group))
-              throw new Error("待本组画布创建后继续。");
-            const nodes = await runEpisode(
-              input,
-              part,
-              canvases.get(group),
-              text.slice(part.pin.start, part.pin.end).join(""),
-              names,
-              out,
-              retry,
-            );
-            out.cards = nodes.length;
-            return { part, nodes, out };
-          } catch (cause) {
-            signal.throwIfAborted();
-            out.error = issue(cause);
-            results.set(part.no, out);
-          } finally {
-            if (out.canvas) canvases.set(group, out.canvas);
-          }
-        }),
-      );
-      // Only model inference overlaps. Serialize adoption to resolve cross-episode
-      // duplicates against the latest confirmed project versions.
-      for (const task of batch) {
-        if (!task) continue;
-        const { part, nodes, out } = task;
+  await processBookGroups(
+    plan.length,
+    signal,
+    async (index, group) => {
+      const part = plan[index]!;
+      const last = results.get(part.no);
+      if (last?.canvas) canvases.set(group, last.canvas);
+      if (last?.linked) return { part, out: last };
+      const out: EpisodeResult = {
+        no: part.no,
+        created: last?.created ?? 0,
+        cards: 0,
+        linked: 0,
+        review: [],
+      };
+      try {
+        if (index !== group && !canvases.has(group))
+          throw new Error("待本组画布创建后继续。");
+        const body = text.slice(part.pin.start, part.pin.end).join("");
+        const nodes = await runEpisode(
+          input,
+          part,
+          canvases.get(group),
+          body,
+          names,
+          out,
+          retry,
+        );
+        out.cards = nodes.length;
+        return { part, out, nodes, body };
+      } catch (cause) {
+        signal.throwIfAborted();
+        out.error = issue(cause);
+        return { part, out };
+      } finally {
+        if (out.canvas) canvases.set(group, out.canvas);
+      }
+    },
+    async (task) => {
+      const { part, out } = task;
+      if (task.nodes) {
         try {
-          await archive(
-            input,
-            part,
-            nodes,
-            out,
-            names,
-            text.slice(part.pin.start, part.pin.end).join(""),
-            places,
-          );
+          await archive(input, part, task.nodes, out, names, task.body, places);
         } catch (cause) {
           signal.throwIfAborted();
           out.error = issue(cause);
         }
-        results.set(part.no, out);
-        publish();
       }
+      results.set(part.no, out);
       publish();
-      if (
-        pending.length &&
-        pending.every((group) => results.get(plan[group + offset]!.no)?.error)
-      )
-        return;
-    }
-  }
+      return !out.error;
+    },
+  );
 }

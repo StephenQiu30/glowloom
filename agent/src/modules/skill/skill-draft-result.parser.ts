@@ -203,8 +203,36 @@ function inspectDraft(
   }
   const schema = shape === 'storyboard' ? storyboardResult : draftResult;
   const result = schema.safeParse(value);
-  if (!result.success)
+  if (!result.success) {
+    // Only reveal a bounded card number and a fixed field label. A Zod
+    // diagnostic can include the author's text or arbitrary model keys.
+    const [root, index] = result.error.issues[0]?.path ?? [];
+    if (
+      assets &&
+      root === 'cards' &&
+      typeof index === 'number' &&
+      index < 100
+    ) {
+      const item = (value as {cards: unknown[]}).cards[index];
+      const checked = card.safeParse(item);
+      if (!checked.success) {
+        const key = checked.error.issues[0]?.path[0];
+        const label =
+          key === 'title'
+            ? '标题'
+            : key === 'text'
+              ? '说明'
+              : key === 'kind'
+                ? '类型'
+                : '字段';
+        return {
+          reason:
+            '第 ' + (index + 1) + ' 张卡的' + label + '格式不符，未写入画布。',
+        };
+      }
+    }
     return {reason: '卡片字段缺失、超长或格式不符，未写入画布。'};
+  }
   if (result.data.cards.some(item => !allowed.has(item.kind)))
     return {reason: '返回的卡片类型不在当前技能范围内，未写入画布。'};
   if (assets) result.data.cards = assetLocations(result.data.cards);

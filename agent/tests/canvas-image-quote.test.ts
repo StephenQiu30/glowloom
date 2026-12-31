@@ -37,6 +37,7 @@ function setup(
     operationId = randomUUID();
   const controller = new AbortController();
   const log: string[] = [];
+  const verified = jest.fn();
   const target = {
     canvasId,
     nodeId,
@@ -165,6 +166,7 @@ function setup(
       runId: randomUUID(),
       signal: controller.signal,
       agent,
+      onTargetVerified: verified,
       ...(reference
         ? {
             readReference: () => ({
@@ -194,6 +196,7 @@ function setup(
       context: unknown = {linkCanvasImage: true},
     ) => call.execute(body, context),
     log,
+    verified,
     agent,
     inspect,
     create,
@@ -208,6 +211,7 @@ function setup(
 it('only requests a new quote and approval for a re-inspected empty image', async () => {
   const s = setup(0, {revision: 11, text: input.prompt}, false, 'valid');
   await s.execute();
+  expect(s.verified).not.toHaveBeenCalled();
   expect(s.log).toEqual(['budget', 'card', 'inspect', 'quote', 'propose']);
   expect(s.quote.mock.calls[0]![0]).toMatchObject({
     source: {node_id: s.target.nodeId, revision: 11},
@@ -260,6 +264,7 @@ it('draws a pending image at the approved pixel aspect before generating it', as
 it('stages one correctly framed pair and proposes only its owner-verified original quote', async () => {
   const s = setup();
   await s.execute();
+  expect(s.verified.mock.calls).toEqual([[expect.any(Number)]]);
   expect(s.log).toEqual([
     'budget',
     'card',
@@ -357,6 +362,7 @@ it('does not accept a model supplied source, a stale agent result or a substitut
   expect(s.inspect).not.toHaveBeenCalled();
   s.agent.resolve.mockResolvedValueOnce({...s.target, commitSeq: 11});
   await expect(s.execute()).rejects.toThrow('canvas_agent_target_mismatch');
+  expect(s.verified).not.toHaveBeenCalled();
   await expect(s.execute()).rejects.toThrow();
   expect(s.create).toHaveBeenCalledTimes(1);
   expect(s.quote).not.toHaveBeenCalled();
