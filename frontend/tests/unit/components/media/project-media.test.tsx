@@ -131,6 +131,9 @@ it.each([
       );
       await act(async () => {});
       expect(enter).toBeDefined();
+      expect(
+        container.querySelector('[data-deferred] [data-slot="skeleton"]'),
+      ).toBeTruthy();
       expect(api.library).not.toHaveBeenCalled();
       expect(container.querySelector("img, video")).toBeNull();
       expect(
@@ -145,6 +148,13 @@ it.each([
         thumbnail,
       );
       expect(container.querySelector("video")).toBeNull();
+      expect(container.querySelector("[data-deferred]")).toBeNull();
+      const image = container.querySelector("img")!;
+      expect(container.querySelector('[data-slot="skeleton"]')).toBeTruthy();
+      fireEvent.load(image);
+      await waitFor(() =>
+        expect(container.querySelector('[data-slot="skeleton"]')).toBeNull(),
+      );
       expect(api.preview).not.toHaveBeenCalled();
 
       render(preview(kind));

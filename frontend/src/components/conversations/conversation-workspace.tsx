@@ -73,6 +73,7 @@ import {
   EmptyStateSuggestions,
 } from "@/components/ui/assistant-ui/elements/empty-state";
 import { ConnectionState } from "@/components/ui/assistant-ui/elements/connection-state";
+import { ConversationHistorySkeleton } from "@/components/layout/loading-state";
 import { ConversationPending } from "./conversation-activity";
 import { pendingInteraction } from "./conversation-live";
 import { ComposerSend } from "@/components/ui/assistant-ui/elements/composer";
@@ -845,8 +846,11 @@ export function ConversationWorkspace({
           }}
         />
       ) : c.historyLoading ? (
-        <div className="mx-auto flex w-full max-w-[var(--conversation-column,100%)] flex-1 items-start py-6">
-          <ConversationPending label="正在读取对话" />
+        <div className="mx-auto flex min-h-0 w-full max-w-[var(--conversation-column,100%)] flex-1 items-start overflow-hidden">
+          <Typeset as="span" className="sr-only" role="status">
+            正在读取对话
+          </Typeset>
+          <ConversationHistorySkeleton />
         </div>
       ) : !embedded ? (
         options.generationKind && skillSuggestions ? (

@@ -61,7 +61,7 @@ export function StudioHighlights({
       <SpotlightCard className="rounded-xl p-0 [--spotlight-card-surface:transparent]">
         <Button asChild variant="ghost" className={styles.spotlight}>
           <Link href="#short-drama-featured">
-            <ReferenceCover image="moonlit-opera" />
+            <ReferenceCover image="moonlit-opera" loading="eager" />
             <span className={styles.spotlightCaption}>
               <Typeset as="strong">短剧作品与选题</Typeset>
               <span>

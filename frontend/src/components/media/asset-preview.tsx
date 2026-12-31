@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import Image from "next/image";
+import { PreviewImage, PreviewSkeleton } from "./preview-image";
 import { File, ImageIcon, Music, Video, RotateCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { previewLibraryMediaAsset } from "@/api/media";
@@ -125,7 +125,7 @@ function LibraryMediaPreview({
     );
   if (url && (kind === "image" || (!large && kind === "video")))
     return (
-      <Image
+      <PreviewImage
         src={url}
         alt={large ? item.title : ""}
         fill
@@ -156,10 +156,5 @@ function LibraryMediaPreview({
         onError={() => setFailed(true)}
       />
     );
-  return (
-    <span className="asset-placeholder">
-      <Icon size={36} strokeWidth={1.2} />
-      <span className={large ? undefined : "sr-only"}>加载预览…</span>
-    </span>
-  );
+  return <PreviewSkeleton inline={!large} />;
 }

@@ -212,11 +212,7 @@ export function CanvasSidePanel({
       className="canvas-asset-panel flex min-h-0 flex-1 flex-col"
     >
       <StaggerSection
-        trigger="mount"
-        distance={12}
         direction="horizontal"
-        duration={0.36}
-        initialOpacity={0.4}
         stagger={0}
         className="canvas-panel-header"
       >

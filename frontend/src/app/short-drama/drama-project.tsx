@@ -107,7 +107,8 @@ import { createStudioDraft, productReference } from "./studio-draft";
 import { CommerceVersion } from "./commerce-version";
 import { useBriefs } from "@/components/studios/product";
 import { useStudioReferenceCopy } from "./use-studio-reference-copy";
-import { LoadingState } from "@/components/layout/loading-state";
+import { CanvasRefreshShell } from "@/components/canvas-editor/editor/canvas-refresh-shell";
+import { PageLoading } from "@/components/layout/loading-state";
 
 const ConversationWorkspace = dynamic(
   () =>
@@ -116,7 +117,11 @@ const ConversationWorkspace = dynamic(
     ),
   {
     loading: () => (
-      <LoadingState className="p-4">正在打开短剧 Agent…</LoadingState>
+      <PageLoading
+        layout="conversation"
+        className="p-4"
+        message="正在打开短剧 Agent…"
+      />
     ),
   },
 );
@@ -128,7 +133,7 @@ const ProjectCanvas = dynamic(
     ),
   {
     ssr: false,
-    loading: () => <ContentState state="loading" title="正在打开画布" />,
+    loading: () => <CanvasRefreshShell message="正在打开画布" />,
   },
 );
 const stages = [
@@ -1167,7 +1172,11 @@ function ProjectWorkspace(
               }
             />
           ) : (
-            <ContentState state="loading" title="正在读取分集剧本" />
+            <ContentState
+              state="loading"
+              loadingLayout="detail"
+              title="正在读取分集剧本"
+            />
           )
         }
       />
@@ -1628,7 +1637,7 @@ function ProjectWorkspace(
       {canvasMode &&
         !mainCanvasID &&
         (canvases.isLoading ? (
-          <ContentState state="loading" title="正在读取画布" />
+          <CanvasRefreshShell message="正在读取画布" />
         ) : (
           <ContentState
             state="error"
@@ -1992,7 +2001,11 @@ function ProjectWorkspace(
                   onLock={setScriptLocked}
                 />
               ) : (
-                <ContentState state="loading" title="正在读取剧本" />
+                <ContentState
+                  state="loading"
+                  loadingLayout="detail"
+                  title="正在读取剧本"
+                />
               )}
             </div>
           </div>

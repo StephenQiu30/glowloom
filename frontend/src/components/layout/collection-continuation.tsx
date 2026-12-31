@@ -1,10 +1,9 @@
 "use client";
 
-import { Typeset } from "@/components/ui/typeset";
 import { useEffect, useEffectEvent, useRef } from "react";
 import { inView } from "motion";
 import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
+import { LoadingState } from "./loading-state";
 import { ContentState } from "./content-state";
 
 export function CollectionContinuation({
@@ -37,11 +36,15 @@ export function CollectionContinuation({
     )
       return;
     let active = true;
-    const stop = inView(tail.current, () => {
-      if (!active) return;
-      active = false;
-      continueRead();
-    });
+    const stop = inView(
+      tail.current,
+      () => {
+        if (!active) return;
+        active = false;
+        continueRead();
+      },
+      { margin: "0px 0px 160px 0px" },
+    );
     return () => {
       active = false;
       stop();
@@ -50,17 +53,14 @@ export function CollectionContinuation({
 
   if (!cursor) return null;
   return (
-    <div ref={tail} className="min-h-1" data-slot="collection-continuation">
-      {loading && (
-        <Typeset
-          role="status"
-          className="flex items-center justify-center gap-2 text-muted-foreground"
-        >
-          <Spinner aria-hidden="true" />
-          正在加载更多记录
-        </Typeset>
-      )}
-      {error && (
+    <div
+      ref={tail}
+      className="flex min-h-11 items-center justify-center"
+      data-slot="collection-continuation"
+    >
+      {loading ? (
+        <LoadingState>正在加载更多记录</LoadingState>
+      ) : error ? (
         <ContentState
           state="error"
           title="暂时无法加载更多记录"
@@ -75,6 +75,16 @@ export function CollectionContinuation({
             </Button>
           }
         />
+      ) : (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          disabled={disabled}
+          onClick={onContinue}
+        >
+          加载更多
+        </Button>
       )}
     </div>
   );

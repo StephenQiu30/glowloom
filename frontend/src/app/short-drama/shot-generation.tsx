@@ -4,9 +4,8 @@ import { Typeset } from "@/components/ui/typeset";
 import useSWR from "swr";
 import { readStyle } from "@/components/styles/style-api";
 import { studioStyleText } from "./studio-input";
-import dynamic from "next/dynamic";
+import { RichGeneration } from "@/components/generation/lazy-rich-generation";
 import { useRef, useState } from "react";
-import { LoadingState } from "@/components/layout/loading-state";
 import { isProjectID } from "@/components/projects/project";
 import { Button } from "@/components/ui/button";
 import {
@@ -18,20 +17,6 @@ import {
 import { listMediaAssets } from "@/api/media";
 import type { Project } from "@/components/projects/project";
 import { RequestError } from "@/lib/request";
-
-const RichGeneration = dynamic(
-  () =>
-    import("@/components/generation/rich-generation").then(
-      (m) => m.RichGeneration,
-    ),
-  {
-    loading: () => (
-      <LoadingState className="min-h-40 justify-center">
-        正在打开生成工具…
-      </LoadingState>
-    ),
-  },
-);
 
 type ShotMediaKind = "image" | "video";
 type ShotGenerationJob = { draftID?: string; operationID?: string };

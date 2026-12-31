@@ -10,6 +10,7 @@ import {
   PageLoading,
   type LoadingLayout,
 } from "./loading-state";
+import { PageLayout } from "./page-layout";
 import type { Screen } from "./routes";
 
 /** Shared full-page boundary for session, route and editor startup states. */
@@ -73,7 +74,7 @@ export function ApplicationLoading({
   screen?: Screen;
   sidebarOpen?: boolean;
 }) {
-  if (sidebarOpen === undefined)
+  if (sidebarOpen === undefined || !screen)
     return (
       <main className={layout === "canvas" ? undefined : "application-state"}>
         <PageLoading
@@ -89,7 +90,7 @@ export function ApplicationLoading({
     <main
       className="product-shell application-loading"
       data-sidebar-open={sidebarOpen}
-      data-loading-view={screen ?? layout}
+      data-loading-view={screen}
     >
       <div className="application-loading-sidebar" aria-hidden="true">
         <div className="application-loading-brand">
@@ -122,13 +123,13 @@ export function ApplicationLoading({
           </div>
         </div>
         <div className="product-main application-loading-body">
-          <div className="workspace-page" data-page={screen}>
+          <PageLayout screen={screen}>
             <PageLoading
               message={message}
               layout={layout}
               heading={layout !== "home" && layout !== "explore"}
             />
-          </div>
+          </PageLayout>
         </div>
       </div>
     </main>

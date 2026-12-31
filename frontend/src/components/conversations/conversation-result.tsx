@@ -63,7 +63,7 @@ export function ConversationResults({
         <NearViewport
           key={projectID + "/" + id}
           placeholder={
-            <Skeleton className="h-36 w-full max-w-sm" aria-label="生成结果" />
+            <Skeleton className="h-36 w-full max-w-sm" aria-hidden />
           }
         >
           <TaskDetail

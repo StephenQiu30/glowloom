@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import dynamic from "next/dynamic";
+import { RichGeneration } from "@/components/generation/lazy-rich-generation";
 import { SlidersHorizontal } from "lucide-react";
 import {
   creationCapability,
@@ -37,12 +37,6 @@ import {
   ComposerSend,
   ComposerAttachments,
 } from "@/components/ui/assistant-ui/elements/composer";
-
-const RichGeneration = dynamic(() =>
-  import("@/components/generation/rich-generation").then(
-    (m) => m.RichGeneration,
-  ),
-);
 
 export type DirectReferenceTarget = Pick<
   ConversationComposerHandle,

@@ -23,7 +23,10 @@ type Props = {
 
 export function ResultImageGallery(props: Props) {
   return (
-    <NearViewport className="min-h-32">
+    <NearViewport
+      className="min-h-32"
+      placeholder={<Skeleton aria-hidden className="h-32 w-full" />}
+    >
       <AuthorizedGallery {...props} />
     </NearViewport>
   );

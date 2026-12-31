@@ -4,10 +4,9 @@ import { Typeset } from "@/components/ui/typeset";
 import styles from "./project-workspace.module.css";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
-import { LoadingState } from "@/components/layout/loading-state";
 
 import Link from "next/link";
-import dynamic from "next/dynamic";
+import { RichGeneration } from "@/components/generation/lazy-rich-generation";
 import { useEffect, useRef, useState } from "react";
 import useSWR from "swr";
 import useSWRInfinite from "swr/infinite";
@@ -37,18 +36,6 @@ import { useScriptWrite } from "./use-script-write";
 import { TranslationFields } from "./studio-translation";
 import { redrawMarkets, type Translation } from "./studio-input";
 import { VideoSegmentFields, type SegmentIntent } from "./video-segment";
-
-const RichGeneration = dynamic(
-  () =>
-    import("@/components/generation/rich-generation").then(
-      (m) => m.RichGeneration,
-    ),
-  {
-    loading: () => (
-      <LoadingState className="py-4">正在读取模型和生成配置…</LoadingState>
-    ),
-  },
-);
 
 const referenceInstruction =
   "根据参考视频制作新版本。尽量保持主体、动作和叙事顺序，请按以下要求调整：";

@@ -15,7 +15,7 @@ import type { Transaction } from "@tiptap/pm/state";
 import { TextIntentInput } from "./text-intent-input";
 
 import { toast } from "@/components/feedback/notification";
-import { LoadingState } from "@/components/layout/loading-state";
+import { CreationComposerSkeleton } from "./composer-skeleton";
 import { ErrorState } from "@/components/ui/assistant-ui/elements/error-state";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -426,22 +426,25 @@ export function RichGeneration(props: Props) {
   if (
     !ready &&
     (props.presentation === "conversation" || props.presentation === "home")
-  )
+  ) {
+    if (!error)
+      return (
+        <CreationComposerSkeleton
+          label="正在加载创作编辑器"
+          headerActions={props.headerActions}
+        />
+      );
     return (
       <ComposerBar role="group" className="min-w-0">
-        {error ? (
-          <ErrorState
-            title="无法加载编辑器"
-            detail={error}
-            retrying={false}
-            onRetry={() => {
-              setError("");
-              setRetry((n) => n + 1);
-            }}
-          />
-        ) : (
-          <LoadingState className="py-4">正在加载编辑器</LoadingState>
-        )}
+        <ErrorState
+          title="无法加载编辑器"
+          detail={error}
+          retrying={false}
+          onRetry={() => {
+            setError("");
+            setRetry((n) => n + 1);
+          }}
+        />
         <ComposerToolbar
           role="group"
           className="creation-tools"
@@ -451,6 +454,7 @@ export function RichGeneration(props: Props) {
         </ComposerToolbar>
       </ComposerBar>
     );
+  }
   if (!ready && error && props.presentation)
     return (
       <FeedbackToast

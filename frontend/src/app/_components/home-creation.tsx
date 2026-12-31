@@ -55,6 +55,7 @@ import {
   type PromptDraft,
 } from "@/components/generation/prompt-document";
 
+import { RichGeneration } from "@/components/generation/lazy-rich-generation";
 import { CreationComposerSkeleton } from "@/components/generation/composer-skeleton";
 
 const ConversationWorkspace = dynamic(
@@ -67,15 +68,6 @@ const ConversationWorkspace = dynamic(
   },
 );
 
-const RichGeneration = dynamic(
-  () =>
-    import("@/components/generation/rich-generation").then(
-      (module) => module.RichGeneration,
-    ),
-  {
-    loading: () => <CreationComposerSkeleton label="正在加载创作编辑器" />,
-  },
-);
 import {
   creationTypes,
   creationCapability,

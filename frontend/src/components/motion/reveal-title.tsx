@@ -16,11 +16,11 @@ export function RevealTitle({
       text={text}
       trigger="load"
       animateBy="letters"
-      delay={32}
+      delay={12}
       direction="bottom"
-      distance={14}
-      blur={5}
-      stepDuration={0.19}
+      distance={6}
+      blur={0}
+      stepDuration={0.1}
       className={className}
     />
   );

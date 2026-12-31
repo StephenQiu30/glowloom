@@ -14,12 +14,14 @@ import { resolveAdminSection, resolveScreen, type Screen } from "./routes";
 
 export function ScreenLoading({
   screen,
+  pathname,
   message,
 }: {
   screen: Screen;
+  pathname?: string;
   message?: string;
 }) {
-  const layout = loadingLayoutForScreen(screen);
+  const layout = loadingLayoutForScreen(screen, pathname);
   return (
     <PageLayout screen={layout === "home" ? "home" : screen}>
       {layout === "explore" && (
@@ -48,5 +50,5 @@ export function RouteLoading() {
   if (screen === "canvas")
     return <ApplicationLoading layout="canvas" message="正在打开画布…" />;
   if (!screen || screen === "reset-password") return <ApplicationLoading />;
-  return <ScreenLoading screen={screen} />;
+  return <ScreenLoading screen={screen} pathname={pathname} />;
 }

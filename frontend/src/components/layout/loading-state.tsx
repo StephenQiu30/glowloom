@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { cn } from "cn";
+import { Typeset } from "@/components/ui/typeset";
 import { Spinner } from "@/components/ui/spinner";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CreationComposerSkeleton } from "@/components/generation/composer-skeleton";
@@ -24,13 +25,16 @@ export function LoadingState({
       )}
     >
       <Spinner role="presentation" aria-hidden="true" />
-      <span className="min-w-0 break-words">{children}</span>
+      <Typeset as="span" className="min-w-0 break-words">
+        {children}
+      </Typeset>
     </div>
   );
 }
 
 export type LoadingLayout =
   | "home"
+  | "studio"
   | "explore"
   | "grid"
   | "table"
@@ -40,7 +44,10 @@ export type LoadingLayout =
   | "conversation"
   | "canvas";
 
-export function loadingLayoutForScreen(screen: Screen): LoadingLayout {
+export function loadingLayoutForScreen(
+  screen: Screen,
+  pathname?: string,
+): LoadingLayout {
   switch (screen) {
     case "home":
     case "login":
@@ -51,12 +58,14 @@ export function loadingLayoutForScreen(screen: Screen): LoadingLayout {
     case "assets":
     case "canvas-home":
     case "ai-tools":
-    case "motion-studio":
-    case "marketing-studio":
     case "billing":
       return "grid";
-    case "conversations":
+    case "motion-studio":
+    case "marketing-studio":
+      return "studio";
     case "short-drama":
+      return pathname?.startsWith("/short-drama/") ? "conversation" : "studio";
+    case "conversations":
       return "conversation";
     case "canvas":
       return "canvas";
@@ -69,6 +78,7 @@ export function loadingLayoutForScreen(screen: Screen): LoadingLayout {
     case "providers":
     case "analytics":
     case "platform/analytics":
+    case "platform/billing":
     case "platform/logs":
     case "platform/teams":
     case "platform/notifications":
@@ -104,6 +114,22 @@ function MediaGrid() {
           <Skeleton className="h-3 w-2/5" />
         </div>
       ))}
+    </div>
+  );
+}
+
+export function ConversationHistorySkeleton() {
+  return (
+    <div
+      aria-hidden="true"
+      className="flex min-h-0 w-full flex-col gap-6 overflow-hidden pt-4"
+    >
+      <Skeleton className="ml-auto h-10 w-2/5 max-w-xs rounded-2xl" />
+      <div className="flex flex-col gap-2.5">
+        <Skeleton className="h-4 w-3/4 max-w-lg" />
+        <Skeleton className="h-4 w-2/3 max-w-md" />
+        <Skeleton className="h-4 w-1/2 max-w-sm" />
+      </div>
     </div>
   );
 }
@@ -190,6 +216,17 @@ function LoadingBody({ layout }: { layout: Exclude<LoadingLayout, "canvas"> }) {
           </div>
         </div>
       );
+    case "studio":
+      return (
+        <div className="flex min-w-0 flex-col gap-6 pt-4 md:gap-8 md:pt-10">
+          <Skeleton className="mx-auto h-9 w-72 max-w-full" />
+          <div className="flex flex-col gap-2">
+            <Skeleton className="h-9 w-60 max-w-full" />
+            <Skeleton className="h-64 w-full rounded-3xl" />
+          </div>
+          <MediaGrid />
+        </div>
+      );
     case "grid":
       return <MediaGrid />;
     case "table":
@@ -240,15 +277,8 @@ function LoadingBody({ layout }: { layout: Exclude<LoadingLayout, "canvas"> }) {
       );
     case "conversation":
       return (
-        <div className="mx-auto flex min-h-[min(60dvh,32rem)] w-full max-w-3xl flex-col justify-between gap-10">
-          <div className="flex flex-col gap-6 pt-4">
-            <Skeleton className="ml-auto h-10 w-2/5 max-w-xs rounded-2xl" />
-            <div className="flex flex-col gap-2.5">
-              <Skeleton className="h-4 w-3/4 max-w-lg" />
-              <Skeleton className="h-4 w-2/3 max-w-md" />
-              <Skeleton className="h-4 w-1/2 max-w-sm" />
-            </div>
-          </div>
+        <div className="mx-auto flex min-h-0 w-full max-w-(--conversation-column) flex-1 flex-col justify-between gap-4">
+          <ConversationHistorySkeleton />
           <CreationComposerSkeleton />
         </div>
       );
@@ -294,13 +324,26 @@ export function PageLoading({
   return (
     <div
       data-loading-layout={layout}
-      className={cn("w-full min-w-0", className)}
+      className={cn(
+        "w-full min-w-0",
+        layout === "conversation" && "h-full",
+        className,
+      )}
     >
-      <span role="status" className="sr-only">
+      <Typeset as="span" role="status" className="sr-only">
         {message}
-      </span>
-      <div aria-busy="true" aria-hidden="true" className="flex flex-col gap-6">
-        {heading && <Skeleton className="h-8 w-40 max-w-full md:h-9" />}
+      </Typeset>
+      <div
+        aria-busy="true"
+        aria-hidden="true"
+        className={cn(
+          "flex flex-col gap-6",
+          layout === "conversation" && "h-full",
+        )}
+      >
+        {heading && layout !== "studio" && (
+          <Skeleton className="h-8 w-40 max-w-full md:h-9" />
+        )}
         <LoadingBody layout={layout} />
       </div>
     </div>

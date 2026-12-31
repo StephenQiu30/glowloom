@@ -575,12 +575,7 @@ export function AssetCanvasList({
             }
           />
         )}
-      <FadeReveal
-        trigger="mount"
-        duration={0.45}
-        initialOpacity={0.35}
-        className="resource-card-grid"
-      >
+      <FadeReveal className="resource-card-grid">
         {!recent &&
           writable &&
           !!page &&

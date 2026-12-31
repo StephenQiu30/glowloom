@@ -266,13 +266,7 @@ export function ExploreReferenceExamples({
   const galleryId = useId();
   return (
     <section aria-label="作品列表">
-      <FadeReveal
-        trigger="mount"
-        duration={0.52}
-        initialOpacity={0.28}
-        className={styles.grid}
-        data-dense={dense || undefined}
-      >
+      <FadeReveal className={styles.grid} data-dense={dense || undefined}>
         {items.map((item, index) => (
           <SpotlightCard
             key={item.image}

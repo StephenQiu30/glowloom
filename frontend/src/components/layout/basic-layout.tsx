@@ -95,7 +95,13 @@ function Shell({
     );
   const page = (
     <SpaceGate
-      loading={<ScreenLoading screen={screen} message="正在确认创作归属…" />}
+      loading={
+        <ScreenLoading
+          screen={screen}
+          pathname={contentKey}
+          message="正在确认创作归属…"
+        />
+      }
     >
       {children}
     </SpaceGate>
@@ -231,7 +237,7 @@ export function BasicLayout({
       loading={
         <ApplicationLoading
           message="正在验证登录状态…"
-          layout={loadingLayoutForScreen(screen)}
+          layout={loadingLayoutForScreen(screen, contentKey)}
           screen={screen}
           sidebarOpen={sidebarOpen}
         />

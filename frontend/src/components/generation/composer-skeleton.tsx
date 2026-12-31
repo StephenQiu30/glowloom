@@ -1,16 +1,31 @@
+import type { ReactNode } from "react";
+import { Typeset } from "@/components/ui/typeset";
 import { Skeleton } from "@/components/ui/skeleton";
 
 /** Structured shadcn Skeleton placeholder matching the hero composer footprint and rows. */
-export function CreationComposerSkeleton({ label }: { label?: string }) {
+export function CreationComposerSkeleton({
+  label,
+  headerActions,
+}: {
+  label?: string;
+  headerActions?: ReactNode;
+}) {
   return (
     <div
       data-slot="composer-bar"
-      role={label ? "status" : undefined}
-      aria-busy={label ? "true" : undefined}
-      aria-label={label}
-      aria-hidden={label ? undefined : true}
       className="flex min-h-(--home-composer-height) w-full flex-col justify-between gap-2 rounded-[24px] border border-(--creation-border) bg-card p-3"
     >
+      {label && (
+        <Typeset
+          as="span"
+          role="status"
+          aria-label={label}
+          aria-busy="true"
+          className="sr-only"
+        >
+          {label}
+        </Typeset>
+      )}
       <div
         aria-hidden="true"
         className="flex min-h-[4.75rem] items-start gap-3"
@@ -25,14 +40,26 @@ export function CreationComposerSkeleton({ label }: { label?: string }) {
       </div>
       <div
         data-slot="composer-toolbar"
-        aria-hidden="true"
-        className="flex flex-nowrap items-center gap-2 overflow-hidden"
+        className="@container flex flex-nowrap items-center gap-2"
       >
-        <Skeleton className="h-(--toolbar-control-size) w-20 shrink-0 rounded-lg" />
-        <Skeleton className="h-(--toolbar-control-size) w-28 shrink-0 rounded-lg" />
-        <Skeleton className="h-(--toolbar-control-size) w-24 shrink-0 rounded-lg" />
-        <Skeleton className="hidden h-(--toolbar-control-size) w-16 shrink-0 rounded-lg sm:block" />
-        <Skeleton className="ml-auto size-(--toolbar-control-size) shrink-0 rounded-full" />
+        {headerActions ?? (
+          <Skeleton
+            aria-hidden
+            className="h-(--toolbar-control-size) w-20 rounded-lg"
+          />
+        )}
+        <Skeleton
+          aria-hidden
+          className="h-(--toolbar-control-size) w-28 min-w-0 rounded-lg"
+        />
+        <Skeleton
+          aria-hidden
+          className="hidden h-(--toolbar-control-size) w-24 rounded-lg @sm:block"
+        />
+        <Skeleton
+          aria-hidden
+          className="ml-auto size-(--toolbar-control-size) shrink-0 rounded-full"
+        />
       </div>
     </div>
   );

@@ -1,28 +1,25 @@
-@keyframes skeleton-shimmer {
-  from {
-    transform: translateX(-100%);
-  }
-  to {
-    transform: translateX(100%);
+@keyframes skeleton-pulse {
+  50% {
+    opacity: 0.65;
   }
 }
 
-/* Keep the first frame readable and leave structural entrance animations to React Bits wrappers. */
+@keyframes preview-reveal {
+  from {
+    opacity: 0.65;
+  }
+}
+
+/* Reserve space immediately. Short reads finish before the first pulse. */
 @media (prefers-reduced-motion: no-preference) {
-  [data-slot="skeleton"]:not(.animate-none)::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    background: linear-gradient(
-      90deg,
-      transparent 0%,
-      color-mix(in srgb, var(--foreground) 7%, transparent) 50%,
-      transparent 100%
-    );
-    transform: translateX(-100%);
-    animation: skeleton-shimmer 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-    will-change: transform;
+  [data-slot="skeleton"]:not(.animate-none, [data-deferred] *) {
+    animation: skeleton-pulse var(--ui-motion-duration-pulse) ease-in-out
+      var(--ui-motion-duration-layout) infinite;
+  }
+
+  [data-slot="preview-image"][data-ready="true"] {
+    animation: preview-reveal var(--ui-motion-duration-standard)
+      var(--ui-motion-ease-out);
   }
 
   @layer components {
@@ -123,6 +120,12 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  /* Motion still animates opacity when its transform animations are disabled. */
+  .rb-title span {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
   *,
   *::before,
   *::after {

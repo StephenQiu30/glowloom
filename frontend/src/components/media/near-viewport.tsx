@@ -2,7 +2,7 @@
 
 import { inView } from "motion";
 import { useCallback, useState, type ReactNode } from "react";
-import { Skeleton } from "@/components/ui/skeleton";
+import { PreviewSkeleton } from "./preview-image";
 
 /** Keep the reserved space while deferring private reads and player mounts. */
 export function NearViewport({
@@ -10,13 +10,7 @@ export function NearViewport({
   className,
   inline = false,
   releaseOnExit = false,
-  placeholder = inline ? (
-    <Skeleton asChild className="block size-full rounded-[inherit]" aria-hidden>
-      <span />
-    </Skeleton>
-  ) : (
-    <Skeleton className="size-full rounded-[inherit]" aria-hidden />
-  ),
+  placeholder = <PreviewSkeleton inline />,
 }: {
   children: ReactNode;
   placeholder?: ReactNode;
@@ -45,7 +39,11 @@ export function NearViewport({
   );
   const Container = inline ? "span" : "div";
   return (
-    <Container ref={observe} className={className}>
+    <Container
+      ref={observe}
+      className={className}
+      data-deferred={!ready || undefined}
+    >
       {ready ? children : placeholder}
     </Container>
   );

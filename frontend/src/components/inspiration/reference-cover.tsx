@@ -3,7 +3,7 @@ import Image from "next/image";
 /** Fixed artwork shared by the workbench, galleries and studio templates. */
 export function ReferenceCover({
   image,
-  loading = "eager",
+  loading = "lazy",
 }: {
   image: string;
   loading?: "eager" | "lazy";

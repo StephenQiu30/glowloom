@@ -69,6 +69,7 @@ import {
 } from "./lib/canvas-operation-result";
 import type { Task } from "@/components/generation/contracts";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
+import { PageLoading } from "@/components/layout/loading-state";
 import { CanvasPending } from "@/components/canvas-editor/editor/canvas-refresh-shell";
 // The receiver mounts for every workspace. Loading it on the first editable
 // render would suspend the whole canvas even when nothing is being transferred.
@@ -202,8 +203,9 @@ const CanvasConversationPanel = dynamic(
     ),
   {
     loading: () => (
-      <CanvasPending
-        className="canvas-conversation-panel canvas-conversation-pending absolute inset-0 z-[60]"
+      <PageLoading
+        layout="conversation"
+        className="canvas-conversation-panel canvas-conversation-pending absolute inset-0 z-[60] p-4"
         message="正在打开 AI 对话…"
       />
     ),

@@ -86,6 +86,7 @@
   --ui-motion-duration-standard: 150ms;
   --ui-motion-duration-layout: 200ms;
   --ui-motion-duration-emphasis: 320ms;
+  --ui-motion-duration-pulse: 1.8s;
   --ui-motion-ease: ease;
   --ui-motion-ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
   --ui-motion-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
@@ -112,6 +113,7 @@
     --ui-motion-duration-standard: 0ms;
     --ui-motion-duration-layout: 0ms;
     --ui-motion-duration-emphasis: 0ms;
+    --ui-motion-duration-pulse: 0ms;
   }
 }
 

@@ -98,20 +98,13 @@ export function HomePage({
               </Link>
             </Button>
           </div>
-          <StaggerSection
-            trigger="mount"
-            distance={22}
-            duration={0.58}
-            initialOpacity={0.3}
-            stagger={0.09}
-            className="home-destination-grid"
-          >
+          <StaggerSection className="home-destination-grid">
             <SpotlightCard className="home-feature rounded-2xl p-0 [--spotlight-card-surface:var(--muted)]">
               <Link
                 href="/explore"
                 className="relative block h-full w-full rounded-[inherit] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               >
-                <ReferenceCover image="amber-perfume" />
+                <ReferenceCover image="amber-perfume" loading="eager" />
                 <span className="absolute inset-x-0 bottom-0 flex items-center justify-between bg-linear-to-t from-black/80 to-transparent px-5 pt-12 pb-4 text-lg font-medium text-white">
                   探索创作灵感
                   <ArrowUpRight aria-hidden="true" className="size-5" />

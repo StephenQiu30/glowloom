@@ -76,9 +76,10 @@ export function ConversationPlayer({
       className="min-w-0"
       style={
         kind === "video"
-          ? {
+          ? ({
               maxWidth: `min(var(--conversation-media-width, 36rem), ${52 * aspect}dvh)`,
-            }
+              "--preview-aspect": aspect,
+            } as React.CSSProperties)
           : undefined
       }
     >
@@ -91,9 +92,15 @@ export function ConversationPlayer({
               className="w-full"
               style={{ aspectRatio: aspect }}
             />
-          ) : undefined
+          ) : (
+            <Skeleton aria-hidden className="h-16 w-full" />
+          )
         }
-        className={kind === "video" ? "min-h-32" : "min-h-16"}
+        className={
+          kind === "video"
+            ? "min-h-32 [&_[data-slot=skeleton]]:aspect-(--preview-aspect) [&_[data-slot=skeleton]]:h-auto"
+            : "min-h-16 [&_[data-slot=skeleton]]:h-16"
+        }
       >
         <ProjectMediaPreview
           projectID={projectID}

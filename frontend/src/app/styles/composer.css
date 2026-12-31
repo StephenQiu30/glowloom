@@ -20,6 +20,7 @@
   --composer-desktop-control-size: var(--ui-control-size-standard);
 }
 [data-conversation-welcome],
+[data-loading-layout="conversation"],
 [data-conversation-reading] {
   --conversation-column: 50rem;
 }

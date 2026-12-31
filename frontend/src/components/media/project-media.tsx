@@ -1,6 +1,6 @@
 "use client";
 import { Typeset } from "@/components/ui/typeset";
-import Image from "next/image";
+import { PreviewImage, PreviewSkeleton } from "./preview-image";
 import { useCallback, useMemo, useState } from "react";
 import { FileText, ImageIcon, RotateCw, Video } from "lucide-react";
 import { downloadDocumentAsset } from "@/api/media";
@@ -22,7 +22,6 @@ import {
   VideoPlayer,
 } from "@/components/ui/assistant-ui/elements/media-player";
 import { ErrorState } from "@/components/ui/assistant-ui/elements/error-state";
-import { Skeleton } from "@/components/ui/skeleton";
 import dynamic from "next/dynamic";
 type PreviewProps = {
   projectID: string;
@@ -151,21 +150,6 @@ function AuthorizedProjectMedia({
   );
 }
 
-function PreviewSkeleton({ inline = false }: { inline?: boolean }) {
-  if (inline)
-    return (
-      <Skeleton asChild className="block size-full" aria-hidden>
-        <span />
-      </Skeleton>
-    );
-  return (
-    <div className="size-full" role="status">
-      <Skeleton className="size-full" aria-hidden="true" />
-      <span className="sr-only">正在读取预览…</span>
-    </div>
-  );
-}
-
 function PlayableProjectPreview({
   context,
   signal,
@@ -211,7 +195,6 @@ function PlayableProjectPreview({
     },
     [bindSource, readOnly],
   );
-  const [decoded, setDecoded] = useState(false);
   if (error && conversationPlayer)
     return (
       <ErrorState
@@ -238,13 +221,7 @@ function PlayableProjectPreview({
         />
         <span className={compact ? "sr-only" : undefined}>预览暂不可用</span>
         {large && (
-          <Button
-            variant="ghost"
-            onClick={() => {
-              setDecoded(false);
-              retry();
-            }}
-          >
+          <Button variant="ghost" onClick={retry}>
             <RotateCw />
             重试
           </Button>
@@ -319,25 +296,17 @@ function PlayableProjectPreview({
       />
     );
   return (
-    <>
-      {!decoded && (
-        <Skeleton asChild className="absolute inset-0" aria-hidden>
-          <span />
-        </Skeleton>
-      )}
-      <Image
-        ref={bindSource}
-        src={url}
-        onLoad={() => setDecoded(true)}
-        alt={thumbnailKind ? "" : "素材预览"}
-        fill
-        loading={thumbnailKind ? "lazy" : undefined}
-        sizes={large ? "80vw" : "280px"}
-        unoptimized
-        className={fit === "contain" ? "object-contain" : "object-cover"}
-        onError={fail}
-      />
-    </>
+    <PreviewImage
+      ref={bindSource}
+      src={url}
+      alt={thumbnailKind ? "" : "素材预览"}
+      fill
+      loading={thumbnailKind ? "lazy" : undefined}
+      sizes={large ? "80vw" : "280px"}
+      unoptimized
+      className={fit === "contain" ? "object-contain" : "object-cover"}
+      onError={fail}
+    />
   );
 }
 const AssetDialog = dynamic(() =>
