@@ -2,10 +2,13 @@
 import { Typeset } from "@/components/ui/typeset";
 import { useEffect, useState } from "react";
 import useSWR from "swr";
+import { useAnalysisDialogFocus } from "./use-analysis-dialog-focus";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
+  DialogHeader,
+  DialogFooter,
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
@@ -16,6 +19,11 @@ import {
 } from "@/api/script";
 import { readErrorMessage } from "@/lib/read-error";
 import { useScriptWrite } from "./use-script-write";
+import {
+  NativeSelect,
+  NativeSelectOption,
+} from "@/components/ui/native-select";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Progress } from "@/components/ui/progress";
 import { useStudioEvents } from "@/components/conversations/use-studio-events";
 import { partition, inspectBook, readBook } from "./script-analysis";
@@ -42,15 +50,16 @@ function AnalysisStatus({
   vid: string;
 }) {
   const events = useStudioEvents(owner, pid, undefined, ignoreTask, ignoreTask);
-  return (
-    <span role="status">
-      {events?.denied
-        ? "解析进度不可用"
-        : events?.parsed?.version === vid
-          ? events.parsed.text
-          : "正在核对解析进度…"}
-    </span>
-  );
+  const status = events?.denied
+    ? "解析进度不可用"
+    : events?.parsed?.version === vid
+      ? events.parsed.text
+      : undefined;
+  return status ? (
+    <Typeset as="span" role="status">
+      {status}
+    </Typeset>
+  ) : null;
 }
 type Book = ReturnType<typeof inspectBook>;
 export function ScriptAnalysisDialog({
@@ -63,6 +72,7 @@ export function ScriptAnalysisDialog({
   refresh,
   proceed,
 }: Props) {
+  const dialogFocus = useAnalysisDialogFocus();
   const split = useSWR([owner, pid, vid, "episode-split"], () =>
     listScriptEpisodes({ pid, version_id: vid }),
   );
@@ -107,6 +117,35 @@ export function ScriptAnalysisDialog({
   const live = head.adopted_version_id === vid;
   const confirmed = !!view?.head?.confirmed_split_set_id;
   const replaces = !!head.adopted_version_id && !live;
+  function sourceLine(
+    key: string | number,
+    at: number,
+    label: string | number,
+    text: string,
+  ) {
+    return (
+      <Button
+        key={key}
+        variant={at === line ? "secondary" : "ghost"}
+        aria-pressed={at === line}
+        size="sm"
+        type="button"
+        className="h-auto min-h-9 w-full items-start justify-start gap-2 py-2 text-left whitespace-normal"
+        touch
+        onClick={() => select(at)}
+      >
+        <Typeset
+          as="span"
+          className="shrink-0 text-muted-foreground tabular-nums"
+        >
+          {label}
+        </Typeset>
+        <Typeset as="span" className="min-w-0 wrap-anywhere">
+          {text}
+        </Typeset>
+      </Button>
+    );
+  }
   function submit() {
     if (
       !view ||
@@ -153,20 +192,28 @@ export function ScriptAnalysisDialog({
         if (!v && !write.pending) close();
       }}
     >
-      <DialogContent className="flex max-h-[92dvh] min-w-0 flex-col gap-4 overflow-y-auto sm:max-w-5xl">
-        <DialogTitle>剧本解析</DialogTitle>
-        <DialogDescription aria-live="polite">
-          {book
-            ? book.length +
-              " 集 · " +
-              book.reduce((n, r) => n + r.scenes.length, 0) +
-              " 个场标 · " +
-              (live ? "已采用" : confirmed ? "分集已确认" : "待核对")
-            : "读取原文 · " + progress + "%"}
-        </DialogDescription>
+      <DialogContent
+        {...dialogFocus}
+        className={
+          book
+            ? "flex min-w-0 flex-col overflow-hidden sm:max-w-xl md:max-w-4xl"
+            : undefined
+        }
+        showCloseButton={!write.pending}
+      >
+        <DialogHeader className="flex-row flex-wrap items-center gap-x-3 pr-8">
+          <DialogTitle>剧本解析</DialogTitle>
+          <DialogDescription aria-live="polite">
+            {error
+              ? "读取失败"
+              : book
+                ? `${book.length} 集 · ${live ? "已采用" : confirmed ? "分集已确认" : "待核对"}`
+                : `读取原文 ${progress}%`}
+          </DialogDescription>
+        </DialogHeader>
         {error ? (
-          <div role="alert">
-            {error}{" "}
+          <div className="grid gap-3">
+            <Typeset role="alert">{error}</Typeset>
             <Button
               onClick={() => {
                 set(undefined);
@@ -186,86 +233,92 @@ export function ScriptAnalysisDialog({
                 按连续正文保留原稿。如需分集，请先在原稿中补充分集边界。
               </Typeset>
             )}
-            <div className="grid min-h-0 grid-cols-1 gap-4 md:grid-cols-[10rem_minmax(0,1fr)_minmax(0,1.15fr)]">
-              <nav
-                aria-label="分集核对"
-                className="flex max-h-[52dvh] min-h-10 gap-1 overflow-auto md:flex-col"
-              >
-                {book.map(({ row, scenes }, i) => (
-                  <Button
-                    key={row.span_start}
-                    title={row.title}
-                    className="shrink-0 justify-between pointer-coarse:min-h-11"
-                    size="sm"
-                    variant={i === index ? "secondary" : "ghost"}
-                    aria-pressed={i === index}
-                    onClick={() => {
-                      pick(i);
-                      select(0);
-                    }}
-                  >
-                    第 {i + 1} 集{" "}
-                    <Typeset as="span" className="text-muted-foreground">
-                      {scenes.length} 场标
-                    </Typeset>
-                  </Button>
-                ))}
-              </nav>
-              <div className="max-h-[52dvh] min-w-0 space-y-3 overflow-auto">
-                <Typeset as="h3" className="font-medium">
-                  {layoutLine(current.row.title ?? "正文")}
-                </Typeset>
-                {current.scenes.map((at, i) => (
-                  <Button
-                    variant="outline"
-                    type="button"
-                    key={at}
-                    className="block h-auto w-full p-3 text-left text-sm break-words whitespace-normal"
-                    onClick={() => select(at)}
-                  >
-                    <Typeset as="span" className="mr-2 text-muted-foreground">
-                      {i + 1}
-                    </Typeset>
-                    {layoutLine(current.lines[at]!)}
-                  </Button>
-                ))}
-                {!current.scenes.length && (
-                  <Typeset variant="muted">
-                    未识别独立场标，保留正文供精读。
-                  </Typeset>
-                )}
-                <Typeset as="h4" variant="muted">
-                  候选设定 · 点击核对原文
-                </Typeset>
-                <div className="flex flex-wrap gap-1">
-                  {current.assets.map((a) => (
-                    <Button
-                      key={a.kind + a.name}
-                      size="sm"
-                      variant="outline"
-                      className="h-auto min-h-8 max-w-full py-1 text-left whitespace-normal pointer-coarse:min-h-11"
-                      onClick={() => select(a.sourceLine)}
-                    >
-                      <Typeset
-                        as="small"
-                        className="shrink-0 text-muted-foreground"
-                      >
-                        {a.voiceOnly ? "画外音" : assetLabels[a.kind]}
-                      </Typeset>
-                      <Typeset as="span" className="min-w-0 wrap-anywhere">
-                        {a.name}
-                      </Typeset>
-                    </Button>
+            <div className="grid min-h-0 grid-cols-1 gap-4 overflow-y-auto md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+              <div className="flex min-w-0 flex-col gap-3">
+                <NativeSelect
+                  aria-label="分集核对"
+                  className="w-full min-w-0"
+                  value={index}
+                  onChange={(event) => {
+                    pick(Number(event.target.value));
+                    select(0);
+                  }}
+                >
+                  {book.map(({ row }, i) => (
+                    <NativeSelectOption key={row.span_start} value={i}>
+                      第 {i + 1} 集
+                    </NativeSelectOption>
                   ))}
-                  {!current.assets.length && "暂无明确标注"}
-                </div>
+                </NativeSelect>
+                <Tabs defaultValue="scenes" className="min-h-0">
+                  <TabsList variant="line" aria-label="本集解析">
+                    <TabsTrigger value="scenes">
+                      场景 {current.scenes.length}
+                    </TabsTrigger>
+                    <TabsTrigger value="assets">
+                      候选设定 {current.assets.length}
+                    </TabsTrigger>
+                  </TabsList>
+                  <TabsContent
+                    key={`scenes-${index}`}
+                    value="scenes"
+                    className="h-[22dvh] flex-none overflow-y-auto md:h-[42dvh]"
+                  >
+                    <div className="grid gap-1">
+                      {current.scenes.map((at, i) =>
+                        sourceLine(
+                          at,
+                          at,
+                          i + 1,
+                          layoutLine(current.lines[at]!),
+                        ),
+                      )}
+                      {!current.scenes.length && (
+                        <Typeset variant="muted">未识别到独立场景</Typeset>
+                      )}
+                    </div>
+                  </TabsContent>
+                  <TabsContent
+                    key={`assets-${index}`}
+                    value="assets"
+                    className="h-[22dvh] flex-none overflow-y-auto md:h-[42dvh]"
+                  >
+                    <div className="grid gap-1">
+                      {current.assets.map((a) =>
+                        sourceLine(
+                          a.kind + a.name,
+                          a.sourceLine,
+                          a.voiceOnly ? "画外音" : assetLabels[a.kind],
+                          a.name,
+                        ),
+                      )}
+                      {!current.assets.length && (
+                        <Typeset variant="muted">暂无候选设定</Typeset>
+                      )}
+                    </div>
+                  </TabsContent>
+                </Tabs>
               </div>
-              <div className="min-w-0 rounded-xl bg-muted/40 p-4 text-sm leading-6">
-                <Typeset as="h4" className="mb-2 text-muted-foreground">
-                  本集原文 · 第 {line + 1} 行
-                </Typeset>
-                <div
-                  className="max-h-[44dvh] overflow-auto break-words whitespace-pre-wrap"
+              <div className="min-w-0 rounded-xl bg-muted/40 p-3">
+                <div className="mb-2 flex min-h-7 items-center justify-between gap-2">
+                  <Typeset
+                    as="h3"
+                    variant="muted"
+                    className="min-w-0 truncate"
+                    title={current.row.title}
+                  >
+                    {layoutLine(current.row.title || "本集原文")} · 第{" "}
+                    {line + 1} 行
+                  </Typeset>
+                  {line > 0 && (
+                    <Button size="sm" variant="link" onClick={() => select(0)}>
+                      回到集首
+                    </Button>
+                  )}
+                </div>
+                <Typeset
+                  as="div"
+                  className="h-[31dvh] overflow-y-auto leading-6 wrap-anywhere whitespace-pre-wrap md:h-[46dvh]"
                   key={index + "-" + line}
                 >
                   <mark className="bg-primary/15 text-foreground">
@@ -280,23 +333,17 @@ export function ScriptAnalysisDialog({
                       继续阅读
                     </Button>
                   )}
-                </div>
-                {line > 0 && (
-                  <Button variant="link" onClick={() => select(0)}>
-                    回到集首
-                  </Button>
-                )}
+                </Typeset>
               </div>
             </div>
-            <div className="flex flex-wrap items-center justify-end gap-2 border-t pt-3">
-              <Typeset as="span" variant="caption" className="mr-auto">
+            <DialogFooter className="shrink-0 flex-wrap">
+              <Typeset
+                as="span"
+                variant="caption"
+                className="mr-auto self-center"
+              >
                 {live ? (
-                  <>
-                    <AnalysisStatus pid={pid} owner={owner} vid={vid} /> ·
-                    {writable
-                      ? "当前为原文候选，使用「全剧拆解」生成并入库"
-                      : "当前为原文候选"}
-                  </>
+                  <AnalysisStatus pid={pid} owner={owner} vid={vid} />
                 ) : replaces ? (
                   "已有采用版本，请在出场核对中审阅替换影响"
                 ) : confirmed ? (
@@ -345,7 +392,7 @@ export function ScriptAnalysisDialog({
                       : "确认分集"}
                 </Button>
               ) : null}
-            </div>
+            </DialogFooter>
           </>
         )}
       </DialogContent>

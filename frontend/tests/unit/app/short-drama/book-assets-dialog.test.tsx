@@ -7,12 +7,76 @@ import {
   within,
 } from "@testing-library/react";
 import {
+  BookProgress,
   BookReviewList,
   TaskHistory,
 } from "@/app/short-drama/book-assets-dialog";
 import type { EpisodeResult } from "@/app/short-drama/book-assets";
 
 afterEach(cleanup);
+it("解析时仅显示本次进度和待处理数量，展开后查看统计、卡名与会话", () => {
+  const first = {
+    no: 1,
+    cards: 20,
+    linked: 17,
+    created: 0,
+    review: ["门卡", "钱包"],
+    sid: "session",
+    canvas: "board",
+  };
+  const progress = (rows: EpisodeResult[]) => (
+    <BookProgress pid="pid" rows={rows} prior={17} total={60} />
+  );
+  const { rerender } = render(progress([first]));
+  expect(screen.getByRole("status").textContent).toContain("1 / 60 集");
+  expect(
+    screen.getByRole("progressbar").getAttribute("aria-valuetext"),
+  ).toContain("1 / 60 集");
+  const details = screen.getByRole("button", { name: /2 张待核对/ });
+  expect(details.getAttribute("aria-expanded")).toBe("false");
+  expect(screen.queryByText("门卡")).toBeNull();
+  expect(screen.queryByRole("link")).toBeNull();
+  fireEvent.click(details);
+  expect(screen.getByText("门卡")).toBeTruthy();
+  expect(screen.getByText(/已有 17 集/)).toBeTruthy();
+  expect(screen.getByRole("link", { name: "查看第 1 集会话" })).toBeTruthy();
+  rerender(
+    progress([
+      first,
+      { ...first, no: 2, linked: 0, error: "连接中断", review: [] },
+    ]),
+  );
+  expect(details.getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByText("连接中断")).toBeTruthy();
+  fireEvent.click(details);
+  expect(details.textContent).toContain("1 集未完成");
+  expect(screen.queryByText("连接中断")).toBeNull();
+});
+
+it("续跑前的引用不计入本次进度，正常完成的分集仅在明细显示一次", () => {
+  const { rerender } = render(
+    <BookProgress pid="pid" rows={[]} prior={17} total={60} />,
+  );
+  expect(screen.getByRole("status").textContent).toContain("0 / 60 集");
+  fireEvent.click(screen.getByRole("button", { name: "解析详情" }));
+  expect(screen.getByText(/已有 17 集/)).toBeTruthy();
+  const row = {
+    no: 2,
+    cards: 5,
+    linked: 3,
+    created: 1,
+    review: [],
+    sid: "s",
+    canvas: "c",
+  };
+  rerender(<BookProgress pid="pid" rows={[row]} prior={17} total={60} />);
+  expect(screen.getByRole("status").textContent).toContain("1 / 60 集");
+  expect(
+    screen.getByRole("link", { name: "查看第 2 集会话" }).getAttribute("href"),
+  ).toBe("/short-drama/pid?tab=assets&session=s&canvas=c");
+  expect(screen.queryByRole("region", { name: "核对清单" })).toBeNull();
+});
+
 it("用真实卡数汇总待核对清单，标题中的顿号不拆卡，失败集置顶", () => {
   const row: EpisodeResult = {
     no: 3,
@@ -93,10 +157,10 @@ it("引用核对超时不计作零条，已核实为零的集数仍展示零条"
       ]}
     />,
   );
-  expect(
-    screen.getByText(/其中 1 集已有引用，共 10 次.*另有 1 集的引用未核实/),
-  ).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "查看任务明细" }));
+  expect(screen.getByText(/1 集引用未核实/)).toBeTruthy();
+  expect(screen.queryByText(/第 20 集/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /任务明细/ }));
+  expect(screen.getByText(/1 集已有引用，共 10 次/)).toBeTruthy();
   expect(screen.getByText(/第 20 集 .*10 条引用/)).toBeTruthy();
   expect(screen.getByText(/第 21 集 .*引用未核实/)).toBeTruthy();
   expect(screen.getByText(/第 22 集 .* 0 条引用/)).toBeTruthy();
