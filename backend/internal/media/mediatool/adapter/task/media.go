@@ -27,17 +27,39 @@ func execID(j taskruntime.Job, epoch int64) uuid.UUID {
 // ExportStore owns durable export delivery and launch facts.
 type ExportStore interface {
 	application.WorkerStore
+	ActiveExportExecution(context.Context, application.WorkID) (uuid.UUID, error)
 	FailWorkflow(context.Context, application.WorkID) error
+}
+
+// A replacement can lose its lease before reaching the export. Check the
+// recorded execution against this task's earlier epochs in memory, then let
+// Release compare that exact worker again under the current SQL fence.
+func reclaimExport(ctx context.Context, j taskruntime.Job, id application.WorkID, store ExportStore) error {
+	claim, ok := taskruntime.CurrentJob(ctx)
+	if !ok || claim.Kind != Export || j.Kind != claim.Kind || claim.BusinessID != j.BusinessID || claim.Epoch != j.Epoch || claim.Owner != j.Owner {
+		return taskruntime.ErrLeaseLost
+	}
+	active, err := store.ActiveExportExecution(ctx, id)
+	if err != nil || active == uuid.Nil {
+		return err
+	}
+	for epoch := j.Epoch - 1; epoch > 0; epoch-- {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if execID(j, epoch) == active {
+			id.ExecutionID = active
+			return store.Release(ctx, id)
+		}
+	}
+	return application.ErrWorkerBusy
 }
 
 // ExportHandler executes admitted export work using its original task reference.
 func ExportHandler(worker *application.Worker, store ExportStore) taskruntime.Handler {
 	return taskruntime.WithReference(12*time.Hour, func(ctx context.Context, j taskruntime.Job, id application.WorkID) (err error) {
-		// The current SQL epoch fences all domain writes from the abandoned
-		// process; reclaim only the exact previous execution of this task.
 		if j.Epoch > 1 {
-			id.ExecutionID = execID(j, j.Epoch-1)
-			if err := store.Release(ctx, id); err != nil && !errors.Is(err, application.ErrConflict) {
+			if err := reclaimExport(ctx, j, id, store); err != nil {
 				return err
 			}
 		}

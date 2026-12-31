@@ -14,7 +14,7 @@ import {
   formatBillingMicros,
   generationNotSent,
 } from "@/components/billing/billing-outcome";
-import { generationStatusLabel, type Task } from "./contracts";
+import { generationStatusLabel, terminalTask, type Task } from "./contracts";
 import { RequestError } from "@/lib/request";
 
 function valid(value: unknown): value is number {
@@ -67,6 +67,7 @@ type Receipt = {
   media: ThreadMedia[];
   charge?: string;
   status: string;
+  ended: boolean;
   label: string;
 };
 
@@ -160,6 +161,7 @@ export function usePublishReceipt(task: Task | null, canReference: boolean) {
       media,
       charge: taskCharge(task),
       status: generationStatusLabel(task) ?? "待核对",
+      ended: terminalTask(task.status),
       label,
     };
     update((prev) => new Map(prev).set(task.id, receipt));
@@ -171,6 +173,16 @@ export function usePublishReceipt(task: Task | null, canReference: boolean) {
         return next;
       });
   }, [task, projectID, update, canReference]);
+}
+
+// A matching task can wake another reader. It cannot authorize adopting an image.
+export function useThreadTaskEnded(projectID: string, operationID?: string) {
+  const context = useContext(Context);
+  return (
+    context?.projectID === projectID &&
+    !!operationID &&
+    context.receipts.get(operationID)?.ended === true
+  );
 }
 
 export function useThreadMedia(projectID?: string) {

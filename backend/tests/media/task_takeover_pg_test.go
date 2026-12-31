@@ -42,6 +42,13 @@ func (unavailableTaskObjects) PutIfAbsent(context.Context, string, io.Reader, in
 // A process may disappear after the domain claim commits. The next SQL epoch
 // must recover that same attempt; a dead active_worker cannot block it forever.
 func TestExportTaskRecoversAbandonedDomainOwner(t *testing.T) {
+	t.Run("immediate", func(t *testing.T) { checkExportTakeover(t, 0, false) })
+	t.Run("interrupted_reclaims", func(t *testing.T) { checkExportTakeover(t, 3, false) })
+	t.Run("unrelated_owner", func(t *testing.T) { checkExportTakeover(t, 3, true) })
+}
+
+func checkExportTakeover(t *testing.T, missed int, foreign bool) {
+	t.Helper()
 	db := mediaStoreDB(t)
 	actor, project := mediaStoreProject(t, db)
 	timeline := exportTimeline(t)
@@ -63,16 +70,31 @@ func TestExportTaskRecoversAbandonedDomainOwner(t *testing.T) {
 	if err := db.Raw("SELECT business_id FROM infra.task_work WHERE kind=? AND reference @> ?::jsonb", tooltask.Export, `{"job_id":"`+job.ID.String()+`"}`).Scan(&businessID).Error; err != nil || businessID == "" {
 		t.Fatal(businessID, err)
 	}
-	lease, err := taskruntime.NewStore(db).ForBusiness(businessID).Claim(t.Context(), []string{tooltask.Export}, "lost-process", time.Minute)
+	jobs := taskruntime.NewStore(db).ForBusiness(businessID)
+	lease, err := jobs.Claim(t.Context(), []string{tooltask.Export}, "lost-process", time.Minute)
 	if err != nil || lease == nil {
 		t.Fatal(lease, err)
 	}
-	oldID := uuid.NewSHA1(uuid.NameSpaceOID, []byte(lease.Kind+"/"+lease.BusinessID+"/"+strconv.FormatInt(lease.Epoch, 10)))
+	owner := lease.BusinessID
+	if foreign {
+		owner = uuid.NewString()
+	}
+	oldID := uuid.NewSHA1(uuid.NameSpaceOID, []byte(lease.Kind+"/"+owner+"/"+strconv.FormatInt(lease.Epoch, 10)))
 	if _, err := store.Claim(t.Context(), toolapp.WorkID{JobID: job.ID, Attempt: 1, ExecutionID: oldID}); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Exec("UPDATE infra.task_work SET lease_until=clock_timestamp()-interval '1 second' WHERE kind=? AND business_id=?", tooltask.Export, businessID).Error; err != nil {
-		t.Fatal(err)
+	// Simulate a replacement process losing its lease before it even
+	// reaches the renderer. No intermediate claim touches the export.
+	for i := 0; i <= missed; i++ {
+		if err := db.Exec("UPDATE infra.task_work SET lease_until=clock_timestamp()-interval '1 second' WHERE kind=? AND business_id=?", tooltask.Export, businessID).Error; err != nil {
+			t.Fatal(err)
+		}
+		if i < missed {
+			next, err := jobs.Claim(t.Context(), []string{tooltask.Export}, "interrupted-takeover", time.Minute)
+			if err != nil || next == nil || next.Epoch != lease.Epoch+int64(i)+1 {
+				t.Fatalf("takeover %d: %v %v", i, next, err)
+			}
+		}
 	}
 	renderer, err := toolff.NewRenderer(mediaflow.FFProber{})
 	if err != nil {
@@ -91,6 +113,15 @@ func TestExportTaskRecoversAbandonedDomainOwner(t *testing.T) {
 	})
 	select {
 	case err := <-observed:
+		if foreign {
+			if !errors.Is(err, toolapp.ErrWorkerBusy) {
+				t.Fatalf("unexpected takeover of unrelated execution: %v", err)
+			}
+			if _, err := store.Claim(t.Context(), toolapp.WorkID{JobID: job.ID, Attempt: 1, ExecutionID: uuid.New()}); !errors.Is(err, toolapp.ErrWorkerBusy) {
+				t.Fatalf("unrelated execution was released: %v", err)
+			}
+			return
+		}
 		if !errors.Is(err, errTakeoverStorage) {
 			t.Fatalf("recovered attempt did not reach its original storage phase: %v", err)
 		}

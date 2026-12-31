@@ -1,6 +1,13 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { afterEach, expect, it, jest } from "@jest/globals";
 import { SWRConfig } from "swr";
+import type { Task } from "@/components/generation/contracts";
 import { mockFn } from "../../../test-mocks";
 const read = mockFn(),
   adopt = mockFn(),
@@ -19,6 +26,8 @@ const { readOperationBatch } =
   require("@/components/conversations/conversation-state") as typeof import("@/components/conversations/conversation-state");
 const { TurnaroundCandidate, TurnaroundResults } =
   require("@/components/conversations/turnaround-candidate") as typeof import("@/components/conversations/turnaround-candidate");
+const { ThreadReceipts, usePublishReceipt } =
+  require("@/components/generation/thread-receipts") as typeof import("@/components/generation/thread-receipts");
 const { CharacterTurnaround, BatchTurnaround } =
   require("@/app/short-drama/character-turnaround") as typeof import("@/app/short-drama/character-turnaround");
 const id = (n: number) => "50000000-0000-4000-8000-00000000000" + n;
@@ -109,6 +118,91 @@ function choose() {
 afterEach(() => {
   cleanup();
   jest.resetAllMocks();
+});
+function ResultStatus({ task }: { task: Task }) {
+  usePublishReceipt(task, false);
+  return null;
+}
+function withOrder(
+  status: Task["status"],
+  order = ready.operation_id,
+  project = params.pid,
+) {
+  return (
+    <SWRConfig value={{ provider: () => new Map(), isVisible: () => false }}>
+      <ThreadReceipts projectID={params.pid}>
+        <ResultStatus task={{ id: order, project_id: project, status }} />
+        <TurnaroundCandidate
+          params={params}
+          owner="actor/scope"
+          target={target}
+          writable
+          shownOrders={[ready.operation_id]}
+        />
+      </ThreadReceipts>
+    </SWRConfig>
+  );
+}
+it("同单图片完成后即使页面在后台也回读三视图，不自动采用或重下单", async () => {
+  read
+    .mockResolvedValueOnce({
+      status: "submitted",
+      target,
+      operation_id: ready.operation_id,
+    })
+    .mockResolvedValue(ready);
+  const { rerender } = render(withOrder("submitted"));
+  await screen.findByRole("region", { name: "角色三视图" });
+  rerender(withOrder("completed", id(2)));
+  rerender(withOrder("completed", ready.operation_id, id(3)));
+  rerender(withOrder("ingesting"));
+  expect(read).toHaveBeenCalledTimes(1);
+  rerender(withOrder("completed"));
+  await screen.findByRole("button", { name: "采用三视图" });
+  rerender(withOrder("completed"));
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(read).toHaveBeenLastCalledWith(params);
+  expect(adopt).not.toHaveBeenCalled();
+  expect(screen.queryByText("预览整图")).toBeNull();
+});
+it("终态只触发一次核对，目标版本不符不得开放采用", async () => {
+  read
+    .mockResolvedValueOnce({
+      status: "succeeded",
+      target,
+      operation_id: ready.operation_id,
+    })
+    .mockResolvedValue({ ...ready, target: { ...target, look_id: id(9) } });
+  render(withOrder("completed"));
+  await screen.findByRole("alert");
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole("button", { name: "采用三视图" })).toBeNull();
+  expect(adopt).not.toHaveBeenCalled();
+});
+it("三视图沿用生成任务处理状态，接收后继续查到候选即停止", async () => {
+  jest.useFakeTimers();
+  try {
+    read
+      .mockResolvedValueOnce({
+        status: "succeeded",
+        target,
+        operation_id: ready.operation_id,
+      })
+      .mockResolvedValue(ready);
+    show();
+    await screen.findByText(/正在处理结果/);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(5200);
+    });
+    expect(screen.getByRole("button", { name: "采用三视图" })).toBeTruthy();
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(16000);
+    });
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(adopt).not.toHaveBeenCalled();
+  } finally {
+    jest.useRealTimers();
+  }
 });
 it("重开订单只认原图，丢失采用回执后仅回读", async () => {
   read.mockResolvedValueOnce(ready).mockResolvedValueOnce(saved);

@@ -61,6 +61,8 @@ export const activeTask = (s?: string) =>
     "reconciling",
     "cancelling",
   ].includes(s);
+export const terminalTask = (status: string) =>
+  ["completed", "failed", "cancelled", "expired"].includes(status);
 export type Task = API.TaskDetail & {
   id: string;
   project_id: string;

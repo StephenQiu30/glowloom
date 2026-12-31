@@ -361,6 +361,25 @@ func (s *Store) FailWorkflow(ctx context.Context, id application.WorkID) error {
 	})
 }
 
+// ActiveExportExecution reads only the worker on the original attempt. The
+// snapshot is not authority to release it. Release performs the locked check.
+func (s *Store) ActiveExportExecution(ctx context.Context, id application.WorkID) (uuid.UUID, error) {
+	if s == nil || s.db == nil {
+		return uuid.Nil, application.ErrUnavailable
+	}
+	row, err := readJob(s.db.WithContext(ctx).Select("id", "attempt", "active_worker"), uuid.Nil, id.JobID, false)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	if row.Attempt != id.Attempt {
+		return uuid.Nil, application.ErrConflict
+	}
+	if row.ActiveWorker == nil {
+		return uuid.Nil, nil
+	}
+	return *row.ActiveWorker, nil
+}
+
 // Release confirms this worker has actually returned before a storage retry claims
 // the same attempt. It cannot release or cancel another active execution.
 func (s *Store) Release(ctx context.Context, id application.WorkID) error {

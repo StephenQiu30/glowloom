@@ -56,6 +56,7 @@ import {
   interruptedTaskRead,
   requireTask,
   requiresReferenceQuote,
+  terminalTask,
   usableTextOutput,
   type Task,
 } from "./contracts";
@@ -654,7 +655,7 @@ function ScopedTaskDetail({
     inThread &&
     task?.editor_draft &&
     onReuse &&
-    ["completed", "failed", "cancelled", "expired"].includes(task.status) &&
+    terminalTask(task.status) &&
     task.billing_outcome?.regenerate !== "blocked" ? (
       <>
         <Button
@@ -983,7 +984,7 @@ function ScopedTaskDetail({
       (presentation === "workspace" ||
         task.billing_outcome?.charge_state === "pending" ||
         task.billing_outcome?.reconciliation_required) &&
-      ["completed", "failed", "cancelled", "expired"].includes(task.status) &&
+      terminalTask(task.status) &&
       (!generationSettled(task) ||
         task.billing_outcome?.reconciliation_required);
     const status = task ? taskStatus : "正在读取结果";

@@ -2,13 +2,15 @@
 
 import { Typeset } from "@/components/ui/typeset";
 import { readTurnaroundTargets } from "./conversation-state";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import useSWR from "swr";
 import { getCharacterTurnaround, adoptCharacterTurnaround } from "@/api/agent";
 import { isProjectID } from "@/components/projects/project";
 import { useRefreshDefinitions } from "@/components/projects/use-refresh-definitions";
 import { ProjectMediaPreview } from "@/components/media/project-media";
 import { Button } from "@/components/ui/button";
+import { activeTask, taskLabels } from "@/components/generation/contracts";
+import { useThreadTaskEnded } from "@/components/generation/thread-receipts";
 import { readErrorMessage } from "@/lib/read-error";
 
 class ReceiptMismatch extends Error {}
@@ -90,19 +92,7 @@ export function TurnaroundCandidate({
     [owner, params.pid, "turnaround-result", params.sid, params.rid, target],
     async () => checked(await getCharacterTurnaround(params), target),
     {
-      refreshInterval: (d) =>
-        d &&
-        [
-          "queued",
-          "pending",
-          "running",
-          "ingesting",
-          "submitted",
-          "accepted",
-          "processing",
-        ].includes(d.status ?? "")
-          ? 5000
-          : 0,
+      refreshInterval: (d) => (activeTask(d?.status) ? 5000 : 0),
       shouldRetryOnError: false,
     },
   );
@@ -110,6 +100,18 @@ export function TurnaroundCandidate({
   const sending = useRef(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
+  const pendingOrder =
+    !error &&
+    activeTask(data?.status) &&
+    (!expectedOrder || expectedOrder === data?.operation_id)
+      ? data?.operation_id
+      : undefined;
+  const ended = useThreadTaskEnded(params.pid, pendingOrder);
+  // SWR pauses polling in background tabs. Once the task card has received
+  // a terminal state, read the role-specific receipt even in a hidden tab.
+  useEffect(() => {
+    if (ended && pendingOrder) void mutate();
+  }, [ended, pendingOrder, mutate]);
   async function confirm() {
     if (
       !writable ||
@@ -201,11 +203,17 @@ export function TurnaroundCandidate({
             ? "三视图已写入角色新版本。"
             : "采用后将替换该造型的主图和三视图，并确认新版本。"}
         </Typeset>
+      ) : activeTask(data?.status) ? (
+        <Typeset variant="muted" role="status">
+          {ended ? "正在核对三视图…" : taskLabels[data?.status ?? ""]}
+        </Typeset>
       ) : (
         <Typeset variant="muted">
           {data?.status === "not_ordered"
             ? "尚无已确认的三视图订单。"
-            : data?.status === "failed" || data?.status === "cancelled"
+            : data?.status === "failed" ||
+                data?.status === "cancelled" ||
+                data?.status === "expired"
               ? "原任务已结束，没有可采用的图片。"
               : "原任务暂未交付可用的三视图。"}
         </Typeset>
