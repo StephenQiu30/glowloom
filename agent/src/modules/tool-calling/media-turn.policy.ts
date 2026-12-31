@@ -5,6 +5,16 @@ import {
   isBillableTool,
 } from '@/modules/tool-calling/tool-capability.policy.js';
 
+const preference = z.strictObject({
+  model_key: z.string().min(1).max(200).optional(),
+  release_id: z.uuid().optional(),
+  params: z.record(z.string(), z.string().min(1).max(200)).optional(),
+});
+export const mediaPreferences = z.strictObject({
+  image: preference.optional(),
+  video: preference.optional(),
+});
+
 export type MediaRead = 'draft' | 'estimate' | 'status' | 'pause';
 
 export type TurnLimit =
@@ -54,6 +64,14 @@ function unquotedGoal(goal: string) {
   return goal.replace(
     /“[^”]*”|‘[^’]*’|「[^」]*」|『[^』]*』|"[^"]*"|'[^']*'|`[^`]*`/gu,
     '',
+  );
+}
+
+// A pinned target alone cannot authorize a quote for a discussion or a
+// rewritten task. This host path only handles the single-sheet preset.
+export function singleTurnaroundRequest(goal: string) {
+  return /^(?:请)?(?:为)?生成一张(?:正面、侧面、背面并排的)?角色三视图[。.!！]?$/u.test(
+    unquotedGoal(goal).replace(/\s+/gu, ''),
   );
 }
 
@@ -586,7 +604,14 @@ export function turnLimit(
     return 'draft';
 
   const negative =
-    /(?:别再?|不要再?|暂时?不|先不|不用|不需要|无需|禁止|(?:^|[，,。.!！?？；;])不)(?:直接|实际|真的|自动|立即|马上|给我|为我|帮我){0,2}(?:生图|出图|生成(?:任何|这段|这张|这个|该)?(?:新的?)?(?:图片|图像|视频|成片|内容|剧照)?|做成?视频|出视频|提交生成)(?=了|[，,。.!！?？；;]|$)/gu;
+    /(?:别再?|不要再?|暂时?不|先不|不用|不需要|无需|禁止|(?:^|[，,。.!！?？；;])不)(?:直接|实际|真的|自动|立即|马上|给我|为我|帮我){0,2}(?:生图|出图|生成(?:任何|这段|这张|这个|该)?(?:新的?)?(?:内容|(?:图片|图像|视频|音频|成片|剧照)(?:[、和或及](?:图片|图像|视频|音频|成片|剧照)){0,5})?|做成?视频|出视频|提交生成)(?=了|[，,。.!！?？；;]|$)/gu;
+  // A blanket ban on media applies to a pending sheet or image too.
+  if (
+    /(?:别再?|不要再?|暂时?不|先不|不用|不需要|无需|禁止|(?:^|[，,。.!！?？；;])不)(?:直接|实际|自动|立即|马上){0,2}生成(?:任何)?(?:新的?)?媒体(?:内容|资源|素材|文件)?(?=了|[，,。.!！?？；;]|$)/u.test(
+      text,
+    )
+  )
+    return 'draft';
   const remaining = text
     .replace(negative, '')
     .replace(

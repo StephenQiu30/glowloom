@@ -57,6 +57,18 @@ const args = z.strictObject({
   output_count: z.literal(1).optional(),
 });
 const selection = {capability: 'image.generate', mode: 'text2image'} as const;
+export function availableImageModels(result: unknown) {
+  const directory = catalog.parse(receipt(result));
+  return (directory.Models ?? []).flatMap(model =>
+    model.available &&
+    model.Capability === selection.capability &&
+    model.CurrentVersion &&
+    model.mode_availability?.some(v => v.mode === selection.mode && v.available)
+      ? [{Key: model.Key, CurrentVersion: model.CurrentVersion}]
+      : [],
+  );
+}
+
 export const canvasImageDraft = args.pick({
   model_key: true,
   prompt: true,
@@ -114,22 +126,13 @@ export function canvasImagePlanner(
   const lookup = async (input: unknown, context: unknown) => {
     signal.throwIfAborted();
     const result = await read.execute(input, context);
-    const directory = catalog.parse(receipt(result));
+    const modelsInScope = availableImageModels(result);
     signal.throwIfAborted();
     known.clear();
-    const models = (directory.Models ?? []).flatMap<{
+    const models = modelsInScope.flatMap<{
       model_key: string;
       params: Record<string, unknown>;
     }>(m => {
-      if (
-        !m.available ||
-        m.Capability !== selection.capability ||
-        !m.CurrentVersion ||
-        !m.mode_availability?.some(
-          v => v.mode === selection.mode && v.available,
-        )
-      )
-        return [];
       const params = Object.fromEntries(
         (m.CurrentVersion.ParamSchema ?? []).map(p => [
           p.field,

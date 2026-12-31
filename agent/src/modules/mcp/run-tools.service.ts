@@ -32,6 +32,8 @@ import {AgentError} from '@/common/errors/agent.errors.js';
 import {resolveJsonSchema} from '@/common/json-schema.helper.js';
 import {
   allowedInTurn,
+  mediaPreferences,
+  singleTurnaroundRequest,
   permitsCanvasWrite,
   permitsTurnInput,
   requestsMedia,
@@ -953,6 +955,22 @@ export async function openRunTools(options: RunToolOptions) {
       modelTools,
       mediaRead,
       single: ceiling,
+      ...(options.characterSheet &&
+      !options.characterBatch &&
+      options.handOff &&
+      !options.shotProduction &&
+      !options.workflow &&
+      !hasCanvasReferences &&
+      !domain &&
+      !explicitlySelected &&
+      limit === 'media-only' &&
+      singleTurnaroundRequest(options.goal ?? '')
+        ? {
+            turnaround:
+              mediaPreferences.parse(options.mediaPreferences ?? {}).image ??
+              {},
+          }
+        : {}),
       imageReference,
       revisionChoice,
       limit,

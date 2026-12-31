@@ -119,6 +119,7 @@ describe('Zero-hardcoding Dynamic SkillModule & DeliveryModule', () => {
     const continuity = skills.find(
       s => s.name === 'episode-continuity-review',
     )!;
+    expect(continuity.runtime.version).toBe('1.0.1');
     expect(continuity.runtime.deliveryKind).toBe('evidence-review');
     expect(continuity.runtime.deliveryMinEpisodes).toBe(2);
     expect(continuity.runtime.role).toBe('continuity_reviewer');
@@ -194,7 +195,9 @@ describe('Zero-hardcoding Dynamic SkillModule & DeliveryModule', () => {
       '请帮我做跨集连戏检查',
       '435dce0c-b3f3-4af8-a668-72c2cd56fc47',
     );
-    expect(devMatch.matched?.skill.runtime.version).toBe('1.0.0');
+    expect(devMatch.matched?.skill.runtime.version).toBe(
+      baseContinuity.runtime.version,
+    );
   });
 
   it.each([false, true])(

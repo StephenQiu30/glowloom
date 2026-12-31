@@ -200,6 +200,15 @@ func (idx SubjectIndex) SuggestionsAfter(lines []SceneLine, decided SceneDecisio
 				continue
 			}
 			if n.Kind != "character" {
+				if n.Kind == "prop" && separatorIsDeclarative(text, hi) {
+					if r, ok := idx.shortPropAction(names[:i], n, text, q); ok {
+						count := len(out)
+						add(r.actor, r.kind, n.ID, "positive", q)
+						if len(out) > count {
+							out[count].Quotes = append(out[count].Quotes, r.antecedent)
+						}
+					}
+				}
 				continue
 			}
 			if startsWithAny(after, "走进", "走出", "跑进", "站在", "坐在", "出现在", "推门", "转身", "握住", "拿起", "接过", "递给", "打开", "冲进", "入场", "离开") {
@@ -264,6 +273,35 @@ func (idx SubjectIndex) SuggestionsAfter(lines []SceneLine, decided SceneDecisio
 		}
 	}
 	return out
+}
+
+// A shortened subject can operate an exact prop in the next sentence. Use
+// both quotations for review without registering an alias or naming an owner.
+func (idx SubjectIndex) shortPropAction(prior []storyName, prop storyName, text []rune, q SceneQuote) (interpretation, bool) {
+	if q.Start == 0 || text[q.Start-1] != '.' || len(text) > 360 || strings.ContainsAny(string(text), `"“”「」『』`) {
+		return interpretation{}, false
+	}
+	cue, verb, ok := strings.Cut(strings.TrimSpace(string(text[q.Start:prop.start])), " ")
+	name := subjectKey(cue)
+	ids := idx.shortCues[name]
+	if !ok || len(ids) != 1 || len(idx.ids[name]) != 0 || nonOwner.MatchString(name) || !isLatinName(cue) {
+		return interpretation{}, false
+	}
+	relation := englishAction(verb, prop.Kind, "")
+	if relation == "" {
+		return interpretation{}, false
+	}
+	for _, n := range prior {
+		if n.ID != ids[0] || n.end >= q.Start || strings.ContainsAny(string(text[n.end:q.Start-1]), ".!?;\n") {
+			continue
+		}
+		full := string(text[n.start:n.end])
+		if strings.EqualFold(n.Name, full) {
+			quote := SceneQuote{LineKey: q.LineKey, Field: "text", Start: n.start, End: n.end, Text: full}
+			return interpretation{actor: n.SceneSubject, kind: relation, antecedent: quote}, true
+		}
+	}
+	return interpretation{}, false
 }
 
 // Keep suggestions local to explicit, declarative action clauses. An owner

@@ -1348,3 +1348,37 @@ it('keeps a verified voice marker as context without creating a second character
   );
   expect(supplementAssetCards([speaker], unrelated)[0]).toEqual(speaker);
 });
+
+it('keeps the visual object distinct from an unverified owner and rejects unsupported evidence', async () => {
+  const {readAssetCues, supplementAssetCards} =
+    await import('@/modules/delivery/screenplay-assets.helper.js');
+  const body = "CLOSE ON: an antique gold watch. Leo's pendant.";
+  const sample = {
+    kind: 'prop',
+    basis: 'object',
+    name: 'antique gold watch',
+    quote: 'antique gold watch',
+  };
+  const cues = readAssetCues(
+    [
+      sample,
+      {...sample, name: 'lit watch'},
+      {...sample, quote: 'lost watch', name: 'lost watch'},
+      {...sample, quote: "Leo's pendant", name: "Leo's pendant"},
+      {...sample, kind: 'character'},
+    ],
+    body,
+  );
+  expect(cues).toEqual([sample]);
+  const card = {
+    kind: 'prop' as const,
+    title: "Leo's antique gold watch",
+    text: 'Unverified owner.',
+  };
+  expect(supplementAssetCards([card], cues).map(x => x.title)).toEqual([
+    card.title,
+    sample.name,
+  ]);
+  const direct = {...card, title: 'Antique gold watch'};
+  expect(supplementAssetCards([direct], cues)).toEqual([direct]);
+});

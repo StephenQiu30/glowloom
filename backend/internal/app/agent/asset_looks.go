@@ -68,6 +68,8 @@ func ownsEpisodeSpan(project, split uuid.UUID, pin scriptExcerptPin, episodes []
 	return found
 }
 
+const lookCuePrefix = "原文造型线索 “"
+
 func scopedLooks(cues []script.LookCue) []bible.LookInput {
 	var looks []bible.LookInput
 	index := map[string]int{}
@@ -80,7 +82,7 @@ func scopedLooks(cues []script.LookCue) []bible.LookInput {
 			}
 			i = len(looks)
 			index[key] = i
-			looks = append(looks, bible.LookInput{Name: cue.Name, Description: "原文造型线索 “" + cue.Quote + "”。待核对参考图。"})
+			looks = append(looks, bible.LookInput{Name: cue.Name, Description: lookCuePrefix + cue.Quote + "”。"})
 		}
 		look := &looks[i]
 		if n := len(look.AppliesTo); n == 0 || look.AppliesTo[n-1].EpisodeID != cue.EpisodeID {

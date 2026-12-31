@@ -245,3 +245,34 @@ it('reports absent episode passages without asking the model to infer from Markd
   );
   expect(ledger.sources).toHaveLength(0);
 });
+
+it('keeps verified comparisons while withholding an unsupported side claim and still rejects any invented source', async () => {
+  const {ledger, read} = fixture();
+  await prepareReview('核对第1、9集', read, () => 32);
+  const combined = (citation: string) =>
+    JSON.stringify({
+      findings: [
+        {
+          judgment: 'supported',
+          statement: '场景在两集均出现',
+          citations: ['E1', 'E3'],
+        },
+        {
+          judgment: 'contradicted',
+          statement: '不能展示的单集推断',
+          citations: [citation],
+        },
+        {
+          judgment: 'insufficient',
+          statement: '尚未核实中间的转移',
+          citations: ['E2'],
+        },
+      ],
+    });
+  const checked = ledger.review(combined('E4'), 2);
+  expect(checked).toContain('有据支持 · 场景在两集均出现 [E1] [E3]');
+  expect(checked).toContain('证据不足 · 第 2 项');
+  expect(checked).toContain('尚未核实中间的转移');
+  expect(checked).not.toContain('不能展示的单集推断');
+  expect(() => ledger.review(combined('E42'), 2)).toThrow(/未打开/);
+});

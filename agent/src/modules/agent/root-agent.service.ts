@@ -1,3 +1,4 @@
+import {prepareTurnaroundQuote} from '@/modules/agent/studio-turnaround.helper.js';
 import {randomUUID} from 'node:crypto';
 import {isMcpToolError} from '@/common/mcp-envelope.helper.js';
 import {executable} from '@/modules/mcp/media-result-reference.helper.js';
@@ -108,6 +109,7 @@ interface RootOptions {
     | 'evidence'
   > & {
     limit?: RunTools['limit'];
+    turnaround?: RunTools['turnaround'];
     activate?: RunTools['activate'];
     imageReference?: RunTools['imageReference'];
     revisionChoice?: RunTools['revisionChoice'];
@@ -640,8 +642,38 @@ export class RootAgent {
       this.options.model.supportsPiTools === false &&
       !tools.linkCanvasImage &&
       tools.limit === 'media-only'
-    )
+    ) {
+      if (
+        tools.turnaround &&
+        !delegated &&
+        !explicitlySelected &&
+        !this.options.domain &&
+        !this.options.flow &&
+        !this.options.pipelineId &&
+        !this.options.resumedPlan &&
+        !this.options.hasDeliveryTarget &&
+        !this.options.hasMediaPins &&
+        this.options.hasSelection &&
+        !this.options.resumedAdvice
+      ) {
+        const {identity, signal, policy, publish, budget, waitingApproval} =
+          this.options;
+        return prepareTurnaroundQuote(
+          {
+            runId: identity.runId,
+            signal,
+            budget,
+            publish,
+            waitingApproval,
+            tools: policy.filterTools(tools.forProducer('producer'), {
+              role: 'producer',
+            }),
+          },
+          tools.turnaround,
+        );
+      }
       return '当前模型只支持对话。请换用支持工具的模型再试，尚未创建画面或提交生成。';
+    }
     if (
       this.options.model.supportsPiTools === false &&
       !delegated &&

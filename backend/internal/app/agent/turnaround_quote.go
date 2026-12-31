@@ -23,16 +23,28 @@ func turnaroundPrompt(ctx context.Context, tx *gorm.DB, s domain.Scope, t app.Tu
 	if err != nil {
 		return "", "", businessError(err)
 	}
-	c := version.Character
+	return turnaroundText(version.Character, t.LookID)
+}
+
+func turnaroundText(c *setting.CharacterContent, lookID *uuid.UUID) (string, string, error) {
 	if c == nil {
 		return "", "", domain.ErrConflict
 	}
 	name := ""
+	description := c.Description
 	title := c.Name
-	if t.LookID != nil {
+	if lookID != nil {
 		for _, l := range c.Looks {
-			if l.ID == *t.LookID {
-				name = l.Name + " " + l.Description
+			if l.ID == *lookID {
+				detail := l.Description
+				// Earlier imports stored a temporary UI status with the cue.
+				// A scoped wardrobe quote takes precedence over the separate
+				// action used to establish that the character appears.
+				if len(l.AppliesTo) > 0 && strings.HasPrefix(detail, lookCuePrefix) && (strings.HasSuffix(detail, "”。") || strings.HasSuffix(detail, "”。待核对参考图。")) {
+					detail = strings.TrimSuffix(detail, "待核对参考图。")
+					description = ""
+				}
+				name = l.Name + " " + detail
 				if l.Name != "" {
 					title += " · " + l.Name
 				}
@@ -45,7 +57,7 @@ func turnaroundPrompt(ctx context.Context, tx *gorm.DB, s domain.Scope, t app.Tu
 	} else if len(c.Looks) > 0 {
 		return "", "", domain.ErrConflict
 	}
-	lines := []string{"角色三视图，同一角色的正面、侧面、背面并排在一张整图，服装、体态和比例一致。", c.Name, c.Description, c.Definition.Appearance, c.Definition.Physique, c.Definition.Clothing, c.Definition.ConsistencyPrompt, c.Definition.MultiViewPrompt, name}
+	lines := []string{"角色三视图，同一角色的正面、侧面、背面并排在一张整图，服装、体态和比例一致。", c.Name, description, c.Definition.Appearance, c.Definition.Physique, c.Definition.Clothing, c.Definition.ConsistencyPrompt, c.Definition.MultiViewPrompt, name}
 	var parts []string
 	for _, line := range lines {
 		if strings.TrimSpace(line) != "" {

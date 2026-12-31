@@ -1,5 +1,6 @@
 "use client";
 
+import { toast } from "@/components/feedback/notification";
 import { Typeset } from "@/components/ui/typeset";
 import Link from "next/link";
 import { cn } from "cn";
@@ -965,51 +966,27 @@ function ProjectWorkspace(
             window.history.replaceState(null, "", url);
           }}
           onGenerate={(prompt, intent) => {
-            setProduct(undefined);
-            if (intent) {
-              const input = structuredClone(draft);
-              input.document.content = [
-                ...input.document.content.filter((p) => p.content?.length),
-                {
-                  type: "paragraph",
-                  content: [{ type: "text", text: prompt }],
-                },
-              ];
-              setDraft(input);
-              setCanvasSelection(undefined);
-              setNewConversation(true);
-              setSessionID(undefined);
-              setLinkedSession(undefined);
-              setMethod(undefined);
-              setSegment(undefined);
-              setEpisodeTask(undefined);
-              setExcerpt(undefined);
-              setChooseSkill(false);
-              setSheet(intent);
-              setAssistantOpen(true);
-              window.history.replaceState(null, "", tabURL(tab, false));
+            if (locked) {
+              toast.info("请等当前操作结束，再准备新的制作任务。");
               return;
             }
-            setDraft((current) => ({
-              ...current,
-              document: {
-                ...current.document,
-                content: [
-                  ...current.document.content.filter((p) => p.content?.length),
-                  {
-                    type: "paragraph",
-                    content: [{ type: "text", text: prompt }],
-                  },
-                ],
-              },
-            }));
-            setMethod(undefined);
-            setSegment(undefined);
-            setSheet(undefined);
-            setEpisodeTask(undefined);
-            setExcerpt(undefined);
-            setChooseSkill(false);
             setAssistantOpen(true);
+            requestPromptFocus((n) => n + 1);
+            if (
+              draft.references.length ||
+              draft.document.content.some((p) => p.content?.length)
+            ) {
+              toast.info("输入区还有未发送的内容，请先处理草稿再准备设定图。");
+              return;
+            }
+            // Never append an asset order to another run, reference or draft.
+            switchConversation();
+            const input = emptyPromptDraft();
+            input.document.content = [
+              { type: "paragraph", content: [{ type: "text", text: prompt }] },
+            ];
+            setDraft(input);
+            setSheet(intent);
           }}
           active={tab === "assets" && assetView === "list"}
           category={assetCategory}

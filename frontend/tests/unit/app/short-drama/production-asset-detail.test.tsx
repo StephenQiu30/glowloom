@@ -4,6 +4,9 @@ import { SWRConfig } from "swr";
 import { mockFn } from "../../../test-mocks";
 const read = mockFn();
 jest.doMock("@/api/bible", () => ({ getBibleEntry: read }));
+jest.doMock("@/components/media/project-media", () => ({
+  ProjectMediaPreview: ({ id }: { id: string }) => <span>图片 {id}</span>,
+}));
 const { AssetDetail } =
   require("@/app/short-drama/production-asset-detail") as typeof import("@/app/short-drama/production-asset-detail");
 const entry = {
@@ -101,3 +104,79 @@ it("打开角色仅预览，选择造型后再显式进入对应三视图或画�
   expect(sheet).toHaveBeenCalledWith("second");
   expect(open).not.toHaveBeenCalled();
 });
+
+it("同一造型共用的主图和三视图只预览一次，保留两种用途与其他参考图", async () => {
+  read.mockResolvedValue({
+    head: entry.head,
+    current: {
+      ...current,
+      character: {
+        looks: [
+          {
+            ...current.character.looks[1],
+            description:
+              "原文造型线索 “Robin puts on a red jacket”。待核对参考图。",
+            references: [
+              { role: "primary", media: { asset_id: "red", revision: 1 } },
+              {
+                role: "turnaround_sheet",
+                media: { asset_id: "red", revision: 1 },
+              },
+              { role: "side", media: { asset_id: "other", revision: 1 } },
+            ],
+          },
+        ],
+      },
+    },
+  });
+  mount();
+  expect(await screen.findByText("主图 · 三视图")).toBeTruthy();
+  expect(screen.getAllByText("图片 red")).toHaveLength(1);
+  expect(screen.getByText("图片 other")).toBeTruthy();
+  expect(screen.getByText("侧面")).toBeTruthy();
+  expect(
+    screen.getByText(/Robin puts on a red jacket/).textContent,
+  ).not.toContain("待核对");
+});
+
+it.each(["location", "prop"] as const)(
+  "为 %s 准备单张设定图时保留已核对版本的原文，不自动提交",
+  async (kind) => {
+    const item = { ...entry, name: "Hall", head: { ...entry.head, kind } };
+    read.mockResolvedValue({
+      head: item.head,
+      current: {
+        id: "v1",
+        [kind]: { name: "Hall", description: "INT. HALL – DAY。内有「公告」" },
+      },
+    });
+    const generate = mockFn();
+    render(
+      <SWRConfig value={{ provider: () => new Map() }}>
+        <AssetDetail
+          owner="actor"
+          pid="project"
+          kind={kind}
+          entry={item}
+          episodes={[]}
+          close={() => {}}
+          generate={generate}
+        />
+      </SWRConfig>,
+    );
+    const action = await screen.findByRole("button", {
+      name: "准备生成设定图",
+    });
+    expect(generate).not.toHaveBeenCalled();
+    fireEvent.click(action);
+    const arg = String(generate.mock.calls[0]?.[0]);
+    expect(arg).toContain(
+      "请为「Hall」生成一张" +
+        (kind === "location" ? "场景" : "道具") +
+        "设定图",
+    );
+    expect(arg).toContain("INT. HALL – DAY");
+    expect(arg).not.toContain("「公告」");
+    expect(generate).toHaveBeenCalledTimes(1);
+  },
+);

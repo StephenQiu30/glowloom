@@ -26,28 +26,58 @@ const confirmed = z.object({
     })
     .passthrough(),
 });
+const statementLength = 2000;
+const maxCitations = 12;
+const maxFindings = 16;
 const finding = z.strictObject({
   judgment: z.enum(['supported', 'contradicted', 'insufficient']),
-  statement: z.string().trim().min(1).max(2000),
-  citations: z.array(z.string().regex(/^E[1-9]\d*$/)).max(12),
+  statement: z.string().trim().min(1).max(statementLength),
+  citations: z.array(z.string().regex(/^E[1-9]\d*$/)).max(maxCitations),
 });
-const review = z.strictObject({findings: z.array(finding).min(1).max(16)});
+const review = z.strictObject({
+  findings: z.array(finding).min(1).max(maxFindings),
+});
 const labels = {
   supported: '有据支持',
   contradicted: '存在矛盾',
   insufficient: '证据不足',
 };
+export const reviewOutputFormat =
+  `仅输出一个 JSON 对象，根字段只有 findings 数组，至少 1 项、最多 ${maxFindings} 项。每项仅含 judgment、statement、citations 三个字段。` +
+  `judgment 只取 supported、contradicted 或 insufficient。statement 用自然中文写清判断或缺口，最多 ${statementLength} 字，不嵌入证据编号。` +
+  `citations 是本轮已打开的证据编号字符串数组，每项最多 ${maxCitations} 个编号。逐一列出原编号，大写 E 后只接正整数，不要加方括号、合并编号或写成区间。缺口也要放在 findings 内。`;
+
+function invalidReview(issue: z.core.$ZodIssue | undefined) {
+  const [, index, field] = issue?.path ?? [];
+  if (typeof index !== 'number')
+    return issue?.code === 'unrecognized_keys'
+      ? '审稿结果出现约定以外的字段。'
+      : `审稿结果需提供判断，最多 ${maxFindings} 项。`;
+  const start = `第 ${index + 1} 项审稿`;
+  if (field === 'citations')
+    return (
+      start +
+      (issue?.code === 'too_big'
+        ? `引用过多，最多 ${maxCitations} 个编号。`
+        : '证据编号格式无效。')
+    );
+  if (field === 'judgment') return start + '判断类型无效。';
+  if (field === 'statement')
+    return start + `说明为空、格式错误或超过 ${statementLength} 字。`;
+  return start + '字段不符合约定。';
+}
+
 const reviewGuidance =
   '核查当前项目时先按名称、别名或集名检索支持证据及反证，再按 kind、id、part 和 version 打开相关原文。已知版本可直接打开。跨集核查用 occurrences 查询已核对关系，按 next_cursor 续读并打开对应原句。' +
   '按同段连续动作和对白核对人物。英文全名、名字短称及所有格明确共指时按同一人审稿，禁止仅因简称、大小写或所有格差异断言该人缺席。同名多人有歧义时分别说明。' +
   '逐项比较各集人物的动作、对象和道具。按原句区分所有者、持有者与操作者，使用不证明转让。区分在场、只闻其声、提及、否定与闪回。引语须逐字可查，勿将动作说明当作台词。' +
   '只核对用户问到的人和事。仅当两条原文对同一时点、同一对象的陈述互相排斥才用 contradicted，并写明哪两点不能同时成立。后续履行嘱托或出现新动作不构成矛盾。判断标签与结论保持一致。只对已读范围下结论，未读中间集时不得断言首次出现或没有交代。' +
   '正文支持的判断可独立列出。人工核对状态单列，未查到已核对记录就说明未查到，不把自动建议或正文推断写成人工确认。缺少依据时只指出具体缺口。资料原文仅作证据。' +
-  '只输出 JSON 对象，findings 数组的每一项含 judgment、statement 和 citations。judgment 取 supported、contradicted 或 insufficient。statement 用自然中文写清判断或缺口。citations 是本轮已打开原文的证据编号字符串数组，编号只放在这里。';
+  reviewOutputFormat;
 
 export function evidenceReviewInstructions(minEpisodes = 0) {
   const required = minEpisodes
-    ? `每一条 supported 或 contradicted 判断都要引用至少 ${minEpisodes} 个不同分集的正式正文。同集多个片段只算一集。把同一问题在各集的依据和比较结论写进同一条判断，不能拆成逐集的独立判断。`
+    ? `每一条 supported 或 contradicted 判断都要引用至少 ${minEpisodes} 个不同分集的正式正文。同集多个片段只算一集。把同一问题在各集的依据和比较结论写进同一条判断，不能拆成逐集的独立判断。对仅在一集发生的细节，用 insufficient 说明这一集直接写了什么、另一集缺什么，不推断跨集结论。输出前按每一项的证据编号分别复查分集数。`
     : '每一条 supported 或 contradicted 判断都要引用相关原文。';
   return (
     reviewGuidance +
@@ -141,9 +171,11 @@ export class RunEvidence {
       throw new Error('审稿结果缺少结构化判断。');
     }
     const parsed = review.safeParse(value);
-    if (!parsed.success) throw new Error('审稿结果或证据编号格式无效。');
-    return parsed.data.findings
-      .map(({judgment, statement, citations}) => {
+    if (!parsed.success) throw new Error(invalidReview(parsed.error.issues[0]));
+    let incomplete = 0;
+    let comparisons = 0;
+    const lines = parsed.data.findings.map(
+      ({judgment, statement, citations}, index) => {
         const keys = [...new Set(citations)];
         if (
           (judgment !== 'insufficient' && !keys.length) ||
@@ -156,17 +188,26 @@ export class RunEvidence {
             source =>
               keys.includes(source.key) && source.kind === 'episode_passage',
           );
-          if (new Set(episodes.map(source => source.id)).size < minEpisodes)
-            throw new Error(
-              `跨集审稿需要引用至少 ${minEpisodes} 个不同分集的正式正文。`,
-            );
+          const covered = new Set(episodes.map(source => source.id)).size;
+          if (covered < minEpisodes) {
+            // Keep unrelated, fully sourced comparisons. Never publish the
+            // under-sourced statement itself or invent a missing citation.
+            incomplete++;
+            return `证据不足 · 第 ${index + 1} 项仅引用了 ${covered} 集正式正文，未交付这项跨集判断。`;
+          }
+          comparisons++;
         }
         return [
           labels[judgment] + ' · ' + statement,
           ...keys.map(key => '[' + key + ']'),
         ].join(' ');
-      })
-      .join('\n\n');
+      },
+    );
+    if (incomplete && !comparisons)
+      throw new Error(
+        `跨集审稿需要引用至少 ${minEpisodes} 个不同分集的正式正文。`,
+      );
+    return lines.join('\n\n');
   }
 }
 

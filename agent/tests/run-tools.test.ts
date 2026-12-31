@@ -1,3 +1,4 @@
+import {prepareTurnaroundQuote} from '@/modules/agent/studio-turnaround.helper.js';
 import {prepareRunInput} from '@/modules/session/run-input.helper.js';
 import {randomUUID} from 'node:crypto';
 import {prepareStudioCanvas} from '@/modules/agent/studio-canvas-delivery.helper.js';
@@ -157,6 +158,9 @@ it.each([
   '只改一下生图提示词，保留人物',
   '先讨论画面，不要做视频',
   '不要生成任何内容，先解释流程',
+  '跨集审稿，核查第2集和第3集。不要写入项目，不生成媒体。',
+  '核查角色关系，不生成任何新媒体素材。',
+  '比较两集场景，禁止生成图片、视频或音频，也不要写入画布。',
   '用第二张做五秒视频，先不要直接下单',
   '生成两张图，但是别实际提交',
   '不要自动生成这段视频',
@@ -230,6 +234,7 @@ it.each([
   '不生成视频，改为生成三张分镜图',
   '用刚才生成的图片做视频',
   '生成一张写着「不生成」的海报',
+  '生成一张写着「不生成媒体」的海报',
   '上次生成的视频没问题，再来一版',
   '先解释文生图和图生图的区别，然后帮我生成图片',
   '帮我生成一张显示“先停一下”的提示牌',
@@ -842,6 +847,130 @@ function imageFollowup(goal = '用第二张做五秒视频', state = 'matched') 
   });
   return {...fixture, lookup, submit, ref, operation_id};
 }
+
+it.each([
+  'approved-target',
+  'unavailable',
+  'invalid-receipt',
+  'unselected',
+  'cancelled',
+  'budget',
+] as const)(
+  'hands only the quoted, pinned character sheet to the existing approval workflow: %s',
+  async scenario => {
+    const {options, lookup, submit, handOff, operation_id, controller} =
+      imageFollowup(
+        '为「林舟 · 日常」生成一张正面、侧面、背面并排的角色三视图。',
+      );
+    const model_key = 'one-image';
+    const params = {size: '2K'};
+    lookup.mockResolvedValue(
+      imageReceipt({
+        Models: [
+          {
+            Key: scenario === 'unavailable' ? 'another' : model_key,
+            Capability: 'image.generate',
+            available: true,
+            mode_availability: [{mode: 'text2image', available: true}],
+            CurrentVersion: {
+              ParamSchema: [{field: 'size', enum: ['1K', '2K']}],
+            },
+          },
+        ],
+      }),
+    );
+    if (scenario === 'invalid-receipt')
+      submit.mockResolvedValue(imageReceipt({operation_id: 'not-an-id'}));
+    const run = await openRunTools({
+      ...options,
+      characterSheet: true,
+      mediaPreferences:
+        scenario === 'unselected'
+          ? {}
+          : {image: {model_key, params, release_id: randomUUID()}},
+    });
+    try {
+      expect(run.limit).toBe('media-only');
+      expect(run.linkCanvasImage).toBe(false);
+      expect(run.turnaround).toBeDefined();
+      const tools = options.policy.filterTools(run.forProducer('producer'), {
+        role: 'producer',
+      });
+      expect(
+        Object.keys(tools)
+          .map(k => k.replace('glowloom_', ''))
+          .sort(),
+      ).toEqual(['catalog_models', 'operation_propose', 'operation_quote']);
+      const publish = jest.fn();
+      if (scenario === 'cancelled') controller.abort();
+      const job = prepareTurnaroundQuote(
+        {
+          runId: options.identity.runId,
+          signal: options.signal,
+          budget: new RunLoopBudget(1, scenario === 'budget' ? 2 : 3),
+          tools,
+          publish,
+        },
+        run.turnaround!,
+      );
+      if (scenario === 'cancelled' || scenario === 'invalid-receipt')
+        await expect(job).rejects.toThrow();
+      else await job;
+      if (scenario === 'approved-target') {
+        expect(lookup.mock.calls[0]?.[0]).toEqual({
+          capability: 'image.generate',
+          mode: 'text2image',
+          model_key,
+        });
+        expect(submit).toHaveBeenCalledTimes(1);
+        expect(submit.mock.calls[0]?.[0]).toEqual({
+          model_key,
+          params,
+          capability: 'image.generate',
+          mode: 'text2image',
+          output_count: 1,
+          prompt: expect.stringContaining('全身'),
+        });
+        expect(handOff).toHaveBeenCalledTimes(1);
+        expect(handOff.mock.calls[0]?.[0]).toEqual({operation_id});
+        expect(publish.mock.calls.map(x => x[0])).toEqual(
+          Array(3).fill(['tool.started', 'tool.completed']).flat(),
+        );
+      } else {
+        expect(handOff).not.toHaveBeenCalled();
+        if (scenario !== 'invalid-receipt')
+          expect(submit).not.toHaveBeenCalled();
+      }
+    } finally {
+      await run.close();
+    }
+  },
+);
+it.each([
+  {goal: '生成一张角色三视图。不要生成媒体。'},
+  {goal: '请别生成角色三视图。'},
+  {goal: '为角色生成三视图，只讨论。'},
+  {goal: '为角色生成三视图。', characterBatch: true},
+  {goal: '为角色生成三视图。', characterSheet: false},
+  {goal: '为角色生成三视图。', explicitlySelected: true},
+])(
+  'never infers a single character quote from an incompatible turn: %j',
+  async example => {
+    const {options, handOff, submit} = imageFollowup();
+    const run = await openRunTools({
+      ...options,
+      characterSheet: true,
+      ...example,
+    });
+    try {
+      expect(run.turnaround).toBeUndefined();
+      expect(submit).not.toHaveBeenCalled();
+      expect(handOff).not.toHaveBeenCalled();
+    } finally {
+      await run.close();
+    }
+  },
+);
 
 it('pins the approved second image through single quoting and handoff, never from model supplied ids', async () => {
   const {options, lookup, submit, handOff, ref, operation_id} = imageFollowup();

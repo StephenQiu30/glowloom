@@ -128,6 +128,17 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
   );
   function reviewResult(tool: string, args: Record<string, unknown>) {
     reviewCalls.push(tool);
+    if (args.occurrences)
+      return {
+        status: 'ok',
+        items: [],
+        occurrences: {
+          script_version_id: episode.version_id,
+          revision: '1',
+          coverage: {complete: false},
+          items: [],
+        },
+      };
     const first =
       args.query === '第59集' ||
       [args.id, args.query].includes(otherEpisode.episode_id);
@@ -774,41 +785,53 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
       unsubscribe?.();
     }
   }, 15000);
-  it('grounds the selected cross-episode Skill through two MCP version reads before the model request', async () => {
-    const owner = identity();
-    const start = sendTo(owner, await draft(owner));
-    const before = modelInputs.length;
-    reviewing = true;
-    try {
-      const view = await start(
-        '跨集审稿。比较第59集和第60集所在地点。只读。',
-        0,
-        {supports_pi_tools: false, studio_context: {}},
-      );
-      expect(reviewCalls).toEqual(
-        Array.from({length: 2}, () => [
-          'search_project_evidence',
-          'search_project_evidence',
-          'read_project_evidence',
-        ]).flat(),
-      );
-      expect(
-        view.events.find(e => e.event_type === 'skill.applied'),
-      ).toBeDefined();
-      expect(
-        view.events.find(e => e.event_type === 'delegation.completed')?.payload,
-      ).toMatchObject({role: 'continuity_reviewer', status: 'completed'});
-      expect(modelInputs.length - before).toBe(1);
-      expect(modelInputs.at(-1)).toContain(otherEpisode.body);
-      expect(modelInputs.at(-1)).toContain(episode.body);
-      expect(modelInputs.at(-1)).not.toContain('搜索摘要不可作为正文');
-      expect(
-        view.messages_page.items.find(m => m.kind === 'assistant')?.content,
-      ).toContain('[E1] [E2]');
-    } finally {
-      reviewing = false;
-    }
-  }, 25000);
+  it.each([
+    '只读。',
+    '区分已核对和自动建议，列出未读范围。不要写入项目，不生成媒体。',
+  ])(
+    'grounds the selected cross-episode Skill through two MCP version reads before the model request: %s',
+    async constraint => {
+      const owner = identity();
+      const start = sendTo(owner, await draft(owner));
+      const before = modelInputs.length;
+      reviewCalls.length = 0;
+      reviewing = true;
+      try {
+        const view = await start(
+          '跨集审稿。比较第59集和第60集所在地点。' + constraint,
+          0,
+          {supports_pi_tools: false, studio_context: {}},
+        );
+        expect(reviewCalls).toEqual([
+          ...Array.from({length: 2}, () => [
+            'search_project_evidence',
+            'search_project_evidence',
+            'read_project_evidence',
+          ]).flat(),
+          ...(constraint.includes('已核对')
+            ? ['search_project_evidence', 'search_project_evidence']
+            : []),
+        ]);
+        expect(
+          view.events.find(e => e.event_type === 'skill.applied'),
+        ).toBeDefined();
+        expect(
+          view.events.find(e => e.event_type === 'delegation.completed')
+            ?.payload,
+        ).toMatchObject({role: 'continuity_reviewer', status: 'completed'});
+        expect(modelInputs.length - before).toBe(1);
+        expect(modelInputs.at(-1)).toContain(otherEpisode.body);
+        expect(modelInputs.at(-1)).toContain(episode.body);
+        expect(modelInputs.at(-1)).not.toContain('搜索摘要不可作为正文');
+        expect(
+          view.messages_page.items.find(m => m.kind === 'assistant')?.content,
+        ).toContain('[E1] [E2]');
+      } finally {
+        reviewing = false;
+      }
+    },
+    25000,
+  );
   it('routes a chat-only run through real local Pi assignments and never simulates a quote or remote work', async () => {
     const owner = identity();
     const start = sendTo(owner, await draft(owner));

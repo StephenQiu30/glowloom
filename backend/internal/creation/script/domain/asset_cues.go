@@ -29,6 +29,41 @@ var (
 
 const personalObject = `(?i:(?:(?:smart|mobile|cell|wrist|positioning|holographic|digital|gold|silver|pocket|wedding|engagement|ID|key)\s+){0,2}(?:phone|smartphone|terminal|wristband|watch|bracelet|necklace|pendant|ring|wallet|handbag|passport|badge|keys?|keycard|laptop|tablet|camera|earpiece|radio|device))`
 
+// A close-up or a checking gesture can establish an object even when
+// naming its owner would require resolving a pronoun. Preserve modifiers
+// to avoid merging visually distinct objects under a generic noun.
+const visualAccessory = `(?:[a-z-]+ ){0,2}(?:gold|silver|diamond|pearl|wedding|engagement|digital|pocket|smart) (?:watch|bracelet|necklace|pendant|ring|earpiece)`
+
+var (
+	closeUp       = regexp.MustCompile(`(?i)(?:^|[.!]\s+)close (?:on|up)[:：]\s*`)
+	visualItem    = regexp.MustCompile(`(?i)^(?:(?:an?|the) )?(` + visualAccessory + `)$`)
+	checkedItem   = regexp.MustCompile(`(?i)\b(?:checks|to check|checking) (?:his|her|their) (` + visualAccessory + `)(?:[.,!]|$)`)
+	uncertainItem = regexp.MustCompile(`(?i)\b(?:no|not|never|without|if|unless|might|could|should|would|may|must|pretends?|pretending|wants?|wishes?|hopes?|plans?|imagines?|refuses?|tries|fails?|missing|lost|absent|instead|like)\b|["“”「」?]`)
+)
+
+func visualObject(action string) string {
+	if uncertainItem.MatchString(action) {
+		return ""
+	}
+	if pos := closeUp.FindStringIndex(action); pos != nil {
+		phrases := strings.SplitN(action[pos[1]:], ".", 3)
+		for _, phrase := range phrases[:min(2, len(phrases))] {
+			if m := visualItem.FindStringSubmatch(strings.TrimSpace(phrase)); m != nil && !nonOwner.MatchString(m[1]) {
+				return m[1]
+			}
+		}
+	}
+	if m := checkedItem.FindStringSubmatch(action); m != nil && !nonOwner.MatchString(m[1]) {
+		for _, owner := range subjectObject.FindAllStringSubmatch(action, -1) {
+			if !nonOwner.MatchString(owner[1]) && strings.EqualFold(m[1], owner[2]) {
+				return ""
+			}
+		}
+		return m[1]
+	}
+	return ""
+}
+
 func headedAssetLines(body string) []SourceLine {
 	count := utf8.RuneCountInString(body)
 	if count == 0 || count > 8000 {
@@ -110,7 +145,11 @@ func ScreenplayAssetCues(body string) []AssetCue {
 			}
 			add("character", basis, name, cue)
 		case "action":
-			if isDirection(displayLine(line.Text)) {
+			visible := displayLine(line.Text)
+			if name := visualObject(visible); name != "" {
+				add("prop", "object", name, name)
+			}
+			if isDirection(visible) {
 				continue
 			}
 			for _, pattern := range []*regexp.Regexp{possessiveObject, subjectObject} {

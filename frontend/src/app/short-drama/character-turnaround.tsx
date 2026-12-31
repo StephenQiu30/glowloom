@@ -129,7 +129,7 @@ export function CharacterTurnaround({
             {entry.name}的三视图
           </DialogTitle>
           <DialogDescription>
-            用一张正面、侧面、背面整图作为主图和三视图，保留其余参考图。
+            用一张正面、侧面、背面整图作为主图和三视图。生成时请在「模型与偏好」选择图片模型，确认报价后才会提交。
           </DialogDescription>
         </DialogHeader>
         {isLoading ? (

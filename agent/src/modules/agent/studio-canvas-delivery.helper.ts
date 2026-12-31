@@ -1,24 +1,18 @@
 import {z} from 'zod';
-import {isMcpToolError} from '@/common/mcp-envelope.helper.js';
-import {findToolByCanonicalName} from '@/modules/tool-calling/tool-capability.policy.js';
-import {runIdentifier} from '@/infrastructure/identity/run-identifier.helper.js';
 import {canvasImageDraft} from '@/modules/mcp/canvas-image-planner.helper.js';
 import {canvasTextDraft} from '@/modules/mcp/canvas-text-planner.helper.js';
-import {executable} from '@/modules/mcp/media-result-reference.helper.js';
-import type {RunLoopBudget} from '@/modules/pi/run-loop-budget.service.js';
 import {canvasReadData} from '@/modules/tool-calling/canvas-read-projection.helper.js';
 import {canvasSceneContext} from '@/modules/tool-calling/canvas-receipt.helper.js';
 
-type StudioCanvas = {
-  runId: string;
+import {
+  studioTool,
+  type StudioToolContext,
+} from '@/modules/agent/studio-tool.helper.js';
+
+type StudioCanvas = StudioToolContext & {
   canvasId: string;
   kind: 'text' | 'continuation' | 'image' | 'verbatim';
   studioDraftTitle?: string | undefined;
-  signal: AbortSignal;
-  budget: RunLoopBudget;
-  tools: Record<string, unknown>;
-  publish: (event: string, data: Record<string, unknown>) => void;
-  waitingApproval?: () => boolean;
 };
 type Output = {text: string; truncated?: boolean};
 export type StudioCanvasPlan = {
@@ -80,47 +74,8 @@ function manuscript(result: Output, title?: string) {
 export async function prepareStudioCanvas(
   input: StudioCanvas,
 ): Promise<StudioCanvasPlan | {reply: string}> {
-  const {kind, tools, signal, budget, publish, runId, canvasId} = input;
-  const attempt = runIdentifier(runId, 'studio:canvas');
-  const tool = (name: string) => {
-    const found = findToolByCanonicalName(tools, name);
-    const key = found?.key ?? name;
-    const fn = found?.tool;
-    if (!executable(fn) || ('requireApproval' in fn && fn.requireApproval))
-      throw new Error('studio_tool_unavailable');
-    return async (data: unknown, extra: Record<string, unknown> = {}) => {
-      signal.throwIfAborted();
-      if (!budget.takeToolCall()) throw new Error('plan_step_budget_exhausted');
-      const id = runIdentifier(runId, 'studio:' + key);
-      const event = {
-        role: 'producer',
-        attempt,
-        message_id: attempt,
-        tool_call_id: id,
-        tool_name: key,
-      };
-      let failed = true;
-      const start = Date.now();
-      publish('tool.started', event);
-      try {
-        const output = await fn.execute(data, {
-          toolCallId: id,
-          abortSignal: signal,
-          ...extra,
-        });
-        signal.throwIfAborted();
-        if (isMcpToolError(output)) throw new Error('studio_tool_failed');
-        failed = false;
-        return output;
-      } finally {
-        publish('tool.completed', {
-          ...event,
-          is_error: failed && !input.waitingApproval?.(),
-          duration_ms: Date.now() - start,
-        });
-      }
-    };
-  };
+  const {kind, canvasId} = input;
+  const tool = studioTool(input);
   if (kind === 'text' || kind === 'continuation') {
     const append = kind === 'continuation';
     const write = tool(append ? 'canvas_patch_nodes' : 'canvas_create_scene');

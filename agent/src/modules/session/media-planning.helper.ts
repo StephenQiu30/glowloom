@@ -1,16 +1,8 @@
 import {canonicalToolName} from '@/modules/tool-calling/tool-capability.policy.js';
-import {z} from 'zod';
-import type {MediaRead} from '@/modules/tool-calling/media-turn.policy.js';
-
-const preference = z.strictObject({
-  model_key: z.string().min(1).max(200).optional(),
-  release_id: z.uuid().optional(),
-  params: z.record(z.string(), z.string().min(1).max(200)).optional(),
-});
-const mediaPreferences = z.strictObject({
-  image: preference.optional(),
-  video: preference.optional(),
-});
+import {
+  mediaPreferences,
+  type MediaRead,
+} from '@/modules/tool-calling/media-turn.policy.js';
 
 // Go validates the creator's pins against the published project catalog and
 // enforces them again for every quote. The planner chooses the remaining fields.

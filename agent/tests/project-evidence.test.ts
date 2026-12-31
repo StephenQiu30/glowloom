@@ -1,5 +1,8 @@
 import {expect, it} from '@jest/globals';
-import {RunEvidence} from '@/modules/context/run-evidence.store.js';
+import {
+  RunEvidence,
+  evidenceReviewInstructions,
+} from '@/modules/context/run-evidence.store.js';
 
 const pin = {
   kind: 'prop',
@@ -67,4 +70,47 @@ it('requires opened original passages from distinct adopted episodes for each co
   expect(run.review(finding('contradicted', ['E1', 'E4']), 2)).toContain(
     '[E1] [E4]',
   );
+});
+
+it('teaches the same finding limits as delivery and never exposes rejected content', () => {
+  const guidance = evidenceReviewInstructions(2);
+  expect(guidance).toContain('最多 16 项');
+  expect(guidance).toContain('最多 12 个');
+  expect(guidance).toContain('2000');
+  const run = new RunEvidence();
+  run.observe('read_project_evidence', receipt('ok', [item]));
+  expect(() => run.review(finding('supported', Array(13).fill('E1')))).toThrow(
+    /第 1 项.*最多 12/,
+  );
+  expect(() => run.review(finding('supported', ['[E1]']))).toThrow(
+    /第 1 项.*编号/,
+  );
+  expect(() => run.review(finding('other', ['E1']))).toThrow(
+    /第 1 项.*判断类型/,
+  );
+  expect(() =>
+    run.review(
+      JSON.stringify({
+        findings: [
+          {
+            judgment: 'supported',
+            statement: 'secret',
+            citations: ['E1'],
+            secret: true,
+          },
+        ],
+      }),
+    ),
+  ).toThrow(/^第 1 项.*字段[^a-z]*$/);
+  expect(() =>
+    run.review(
+      JSON.stringify({
+        findings: Array(17).fill({
+          judgment: 'insufficient',
+          statement: '缺少正文',
+          citations: [],
+        }),
+      }),
+    ),
+  ).toThrow(/最多 16/);
 });

@@ -3,7 +3,7 @@ import type {draftResult} from '@/modules/skill/skill-draft-result.parser.js';
 
 const cue = z.strictObject({
   kind: z.enum(['character', 'scene', 'prop']),
-  basis: z.enum(['speech', 'voice', 'heading', 'owner']),
+  basis: z.enum(['speech', 'voice', 'heading', 'owner', 'object']),
   name: z
     .string()
     .trim()
@@ -45,6 +45,12 @@ export function readAssetCues(raw: unknown, text: string): AssetCue[] {
         : [];
     if (kind === 'scene')
       return basis === 'heading' && quote.includes(name) ? [checked.data] : [];
+    if (basis === 'object')
+      return name === quote &&
+        !key(name).includes("'s ") &&
+        !key(name).includes(' of ')
+        ? [checked.data]
+        : [];
     if (basis !== 'owner') return [];
     const parts = key(name).split("'s ");
     return parts.length === 2 &&
@@ -63,6 +69,7 @@ const labels = {
   voice: '声音标签，未判定出镜',
   heading: '场头',
   owner: '物品归属',
+  object: '可见物件，物主待核对',
 };
 
 // Preserve the original model batch, including all conflicting candidates.
@@ -128,7 +135,12 @@ export function supplementAssetCards(cards: Cards, cues: AssetCue[]): Cards {
       names.some(n => n.startsWith(target + ' '))
     )
       continue;
-    if (kind === 'prop') {
+    if (
+      basis === 'object' &&
+      names.some(n => !n.includes("'s ") && n.endsWith(' ' + target))
+    )
+      continue;
+    if (basis === 'owner') {
       const [owner, object] = target.split("'s ");
       if (
         names.some(n => {

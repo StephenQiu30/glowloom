@@ -160,3 +160,61 @@ func TestScreenplayAssetCuesAvoidCrossEpisodeAndNonHumanSpeakers(t *testing.T) {
 	require.Equal(t, "阿夏", cues[1].Name)
 	require.Empty(t, domain.ScreenplayAssetCues(body+"\n第2集\n小白：早。"))
 }
+
+func TestShortActionRequiresFullActorInSameParagraph(t *testing.T) {
+	a, b, p := uuid.New(), uuid.New(), uuid.New()
+	subjects := []domain.SceneSubject{
+		{ID: a, VersionID: uuid.New(), Kind: "character", Name: "LEO PARK"},
+		{ID: b, VersionID: uuid.New(), Kind: "character", Name: "MAE PARK"},
+		{ID: p, VersionID: uuid.New(), Kind: "prop", Name: "Leo’s positioning wristband"},
+	}
+	idx, err := domain.IndexSubjects(subjects)
+	require.NoError(t, err)
+	intro := "LEO PARK uses his small shoulders to hoist MAE PARK upward. "
+	use := "Mae frantically taps on Leo's positioning wristband, sobbing."
+	line := domain.SceneLine{Key: uuid.New(), Type: "action", Text: intro + use}
+	facts := idx.Suggestions([]domain.SceneLine{line}, domain.SceneDecision{})
+	require.Len(t, facts, 2)
+	require.Equal(t, "protects", facts[0].Relation)
+	require.Equal(t, "uses", facts[1].Relation)
+	require.Equal(t, b, facts[1].SubjectID)
+	require.Equal(t, &p, facts[1].ObjectID)
+	require.Len(t, facts[1].Quotes, 2)
+	for _, q := range facts[1].Quotes {
+		require.True(t, line.CheckQuote(q))
+	}
+	require.Equal(t, "MAE PARK", facts[1].Quotes[1].Text)
+	for _, text := range []string{use, intro + "If " + use, intro + "Mae never taps on Leo's positioning wristband.", intro + "Mae taps on Leo's positioning wristband?", intro + `Mae says "` + use + `"`, intro + "Mae Parkes taps on Leo's positioning wristband."} {
+		line.Text = text
+		for _, f := range idx.Suggestions([]domain.SceneLine{line}, domain.SceneDecision{}) {
+			require.NotEqual(t, "uses", f.Relation, text)
+		}
+	}
+	line.Text = intro + use
+	ambig, err := domain.IndexSubjects(append(subjects, domain.SceneSubject{ID: uuid.New(), VersionID: uuid.New(), Kind: "character", Name: "Mae Hart"}))
+	require.NoError(t, err)
+	for _, f := range ambig.Suggestions([]domain.SceneLine{line}, domain.SceneDecision{}) {
+		require.NotEqual(t, "uses", f.Relation)
+	}
+}
+
+func TestVisualObjectCuesDoNotAssignOwnership(t *testing.T) {
+	body := "## EPISODE 2\nMara stands by a mirror. CLOSE ON: Tailored suit and belt. Antique gold watch.\nHe lifts his arm to check his antique gold watch.\nCLOSE ON: a silver pendant.\n"
+	cues := domain.ScreenplayAssetCues(body)
+	require.Len(t, cues, 2)
+	for i, want := range []string{"Antique gold watch", "silver pendant"} {
+		require.Equal(t, domain.AssetCue{Kind: "prop", Basis: "object", Name: want, Quote: want}, cues[i])
+		require.Contains(t, domain.ScreenplayAssetEvidence(body, body, "prop", want), want)
+	}
+	for _, line := range []string{"He adjusts his collar and raises his wrist to check his antique gold watch.", "She checks her antique gold watch."} {
+		cue := domain.ScreenplayAssetCues("## EPISODE 1\n" + line + "\n")
+		require.Len(t, cue, 1)
+		require.Equal(t, "antique gold watch", cue[0].Name)
+		require.Equal(t, "object", cue[0].Basis)
+	}
+	for _, line := range []string{"Mara checks her silver watch.", "She never checks her gold watch.", "He decides not to check his silver watch.", "If she checks her silver watch, call me.", "CLOSE ON: no gold watch.", "Mara says \"CLOSE ON: a gold watch.\"", "CLOSE ON: Leo's gold watch.", "A diamond ring would be nice.", "**JUNE**\n\nCheck his silver watch.", "He should check his silver watch."} {
+		for _, c := range domain.ScreenplayAssetCues("## EPISODE 1\n" + line + "\n") {
+			require.NotEqual(t, "object", c.Basis, line)
+		}
+	}
+}
