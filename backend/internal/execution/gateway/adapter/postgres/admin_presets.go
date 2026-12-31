@@ -115,7 +115,7 @@ func readModelPresetDocuments(tx *gorm.DB, key string, forAccount bool) ([]json.
   COALESCE(reviewed.unit,price.unit) AS unit,COALESCE(reviewed.rule,price.rule) AS rule,
   COALESCE(reviewed.currency::text,price.currency) AS currency,
   COALESCE(reviewed.source_url,price.source_url) AS source_url,
-  (reviewed.unit IS NOT NULL OR price.executable_until IS NULL OR price.executable_until>=CURRENT_DATE) AS current
+  (reviewed.unit IS NOT NULL OR price.executable_until IS NULL OR price.executable_until > (now() AT TIME ZONE 'Asia/Shanghai')::date) AS current
  ) tariff`).
 		Joins(`LEFT JOIN LATERAL (
   SELECT rate_to_cny,observed_on,source_url

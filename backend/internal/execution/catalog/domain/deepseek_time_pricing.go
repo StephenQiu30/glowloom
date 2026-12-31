@@ -46,3 +46,21 @@ func deepSeekOffPeak(beijing time.Time, holiday bool) bool {
 	hour := beijing.Hour()
 	return hour < 9 || hour >= 12 && hour < 14 || hour >= 18
 }
+
+// IsDeepSeekCalendar accepts only the reviewed snapshot identifiers.
+func IsDeepSeekCalendar(schedule string) bool {
+	return schedule == DeepSeekCN2026 || schedule == DeepSeekCNThrough2027
+}
+
+// DeepSeekOffPeak resolves the calendar frozen on the quote or release.
+// A new schedule must never extend the executable lifetime of older snapshots.
+func DeepSeekOffPeak(schedule string, at time.Time) (bool, error) {
+	switch schedule {
+	case DeepSeekCN2026:
+		return DeepSeekOffPeak2026(at)
+	case DeepSeekCNThrough2027:
+		return DeepSeekOffPeakThrough2027(at)
+	default:
+		return false, ErrInvalidPriceRule
+	}
+}

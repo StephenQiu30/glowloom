@@ -255,11 +255,11 @@ WITH sources AS (
     UNION ALL SELECT 'deepseek', 'deepseek-flash', 'CNY', deepseek,
            ARRAY['每百万 Token（未命中输入 / 命中输入 / 输出）',
                  '高峰 ¥2 / ¥0.04 / ¥8；空闲 ¥1 / ¥0.02 / ¥4'], 'per_1k_tokens',
-           '{"input_micros_per_1k":2000,"cached_input_micros_per_1k":40,"output_micros_per_1k":8000,"time_pricing":"deepseek_cn_2026"}', DATE '2027-01-01' FROM sources
+           '{"input_micros_per_1k":2000,"cached_input_micros_per_1k":40,"output_micros_per_1k":8000,"time_pricing":"deepseek_cn_through_2027"}', DATE '2028-01-01' FROM sources
     UNION ALL SELECT 'deepseek', 'deepseek-v4-pro', 'CNY', deepseek,
            ARRAY['每百万 Token（未命中输入 / 命中输入 / 输出）',
                  '高峰 ¥9 / ¥0.30 / ¥27；空闲 ¥4.50 / ¥0.15 / ¥13.50'], 'per_1k_tokens',
-           '{"input_micros_per_1k":9000,"cached_input_micros_per_1k":300,"output_micros_per_1k":27000,"time_pricing":"deepseek_cn_2026"}', DATE '2027-01-01' FROM sources
+           '{"input_micros_per_1k":9000,"cached_input_micros_per_1k":300,"output_micros_per_1k":27000,"time_pricing":"deepseek_cn_through_2027"}', DATE '2028-01-01' FROM sources
     UNION ALL SELECT 'openai', id, 'USD', openai,
            ARRAY['标准档，每百万 Token：文本输入 $5、图片输入 $8、图片输出 $30',
                  '缓存输入：文本 $1.25、图片 $2'], NULL, NULL, NULL
@@ -343,9 +343,9 @@ FROM (VALUES
     ('volcengine_ark','doubao-seed-2-1-pro-260915',
      '{"per_million_tokens":{"input":6,"cache_read":1.20,"output":30},"cache_storage_per_million_tokens_per_hour":0.017}'::jsonb),
     ('deepseek','deepseek-flash',
-     '{"per_million_tokens":{"peak":{"input":2,"cache_read":0.04,"output":8},"off_peak":{"input":1,"cache_read":0.02,"output":4}},"schedule":"deepseek_cn_2026"}'::jsonb),
+     '{"per_million_tokens":{"peak":{"input":2,"cache_read":0.04,"output":8},"off_peak":{"input":1,"cache_read":0.02,"output":4}},"schedule":"deepseek_cn_through_2027"}'::jsonb),
     ('deepseek','deepseek-v4-pro',
-     '{"per_million_tokens":{"peak":{"input":9,"cache_read":0.30,"output":27},"off_peak":{"input":4.5,"cache_read":0.15,"output":13.5}},"schedule":"deepseek_cn_2026"}'::jsonb),
+     '{"per_million_tokens":{"peak":{"input":9,"cache_read":0.30,"output":27},"off_peak":{"input":4.5,"cache_read":0.15,"output":13.5}},"schedule":"deepseek_cn_through_2027"}'::jsonb),
     ('openai','gpt-6.2-sol',
      '{"standard_short_per_million_tokens":{"input":2,"cache_read":0.10,"output":10,"cache_write_30m":2.5,"cache_write_12h":5},"long_context":{"over_input_tokens":272000,"input_multiplier":2,"output_multiplier":1.5}}'::jsonb),
     ('openai','gpt-6.1-sol',
@@ -421,8 +421,8 @@ SET currency=EXCLUDED.currency,source_url=EXCLUDED.source_url,reference_lines=EX
 -- https://openrouter.ai/docs/guides/overview/models#pricing-overrides
 WITH text_rates(adapter_key, model_id, tariff) AS (
     VALUES
-    ('deepseek','deepseek-flash','{"tiers":[{"from_input":0,"input":"2","cache_read":"0.04","cache_write":"2","output":"8"}],"schedule":"deepseek_cn_2026","off_peak":{"input":"1","cache_read":"0.02","cache_write":"1","output":"4"}}'::jsonb),
-    ('deepseek','deepseek-v4-pro','{"tiers":[{"from_input":0,"input":"9","cache_read":"0.3","cache_write":"9","output":"27"}],"schedule":"deepseek_cn_2026","off_peak":{"input":"4.5","cache_read":"0.15","cache_write":"4.5","output":"13.5"}}'::jsonb),
+    ('deepseek','deepseek-flash','{"tiers":[{"from_input":0,"input":"2","cache_read":"0.04","cache_write":"2","output":"8"}],"schedule":"deepseek_cn_through_2027","off_peak":{"input":"1","cache_read":"0.02","cache_write":"1","output":"4"}}'::jsonb),
+    ('deepseek','deepseek-v4-pro','{"tiers":[{"from_input":0,"input":"9","cache_read":"0.3","cache_write":"9","output":"27"}],"schedule":"deepseek_cn_through_2027","off_peak":{"input":"4.5","cache_read":"0.15","cache_write":"4.5","output":"13.5"}}'::jsonb),
     ('openai','gpt-6.2-astra','{"tiers":[{"from_input":0,"input":"8","cache_read":"0.4","cache_write":"10","output":"40"},{"from_input":272001,"input":"16","cache_read":"0.8","cache_write":"20","output":"60"}]}'::jsonb),
     ('openai','gpt-6-astra','{"tiers":[{"from_input":0,"input":"10","cache_read":"1","cache_write":"12.5","output":"50"},{"from_input":272001,"input":"20","cache_read":"2","cache_write":"25","output":"75"}]}'::jsonb),
     ('openai','gpt-6-luna','{"tiers":[{"from_input":0,"input":"0.1","cache_read":"0.01","cache_write":"0.125","output":"0.5"},{"from_input":272001,"input":"0.2","cache_read":"0.02","cache_write":"0.25","output":"0.75"}]}'::jsonb),
@@ -854,7 +854,7 @@ BEGIN
  LOOP
    SELECT gateway_text_tariff INTO STRICT rates FROM catalog.model_price_preset
    WHERE adapter_key='deepseek' AND provider_model_id=item.upstream AND currency='CNY'
-     AND source_url=pricing AND gateway_text_tariff->>'schedule'='deepseek_cn_2026'
+     AND source_url=pricing AND gateway_text_tariff->>'schedule'='deepseek_cn_through_2027'
      AND jsonb_array_length(gateway_text_tariff->'tiers')=1;
    INSERT INTO catalog.upstream_model AS current_row(id,provider,protocol,region,upstream_id,display_name,base_url,is_alias)
    VALUES(item.model,'deepseek','openai_chat','cn',item.upstream,item.name,'https://api.deepseek.com/v1',true)

@@ -72,7 +72,7 @@ func (t TextTariff) valid() bool {
 	if t.Schedule == "" {
 		return t.OffPeak == nil
 	}
-	if len(t.Tiers) != 1 || t.OffPeak == nil || t.Schedule != arkWeekdaySchedule && t.Schedule != catalog.DeepSeekCN2026 && t.Schedule != catalog.DeepSeekCNThrough2027 {
+	if len(t.Tiers) != 1 || t.OffPeak == nil || t.Schedule != arkWeekdaySchedule && !catalog.IsDeepSeekCalendar(t.Schedule) {
 		return false
 	}
 	_, ok := t.OffPeak.parse()
@@ -110,11 +110,8 @@ func (t TextTariff) offPeak(u Usage) (bool, error) {
 		return false, ErrUnknown
 	}
 	at := func(stamp time.Time) (bool, error) {
-		if t.Schedule == catalog.DeepSeekCNThrough2027 {
-			return catalog.DeepSeekOffPeakThrough2027(stamp)
-		}
-		if t.Schedule == catalog.DeepSeekCN2026 {
-			return catalog.DeepSeekOffPeak2026(stamp)
+		if t.Schedule != arkWeekdaySchedule {
+			return catalog.DeepSeekOffPeak(t.Schedule, stamp)
 		}
 		beijing := stamp.UTC().Add(8 * time.Hour)
 		hour := beijing.Hour()

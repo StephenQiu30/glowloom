@@ -2,6 +2,7 @@ package operation_test
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -108,5 +109,42 @@ func TestDeepSeekProTimePricingAndUnreviewedQuote(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, int64(14520), got)
 	_, err = application.CalculateQuote(price, application.PricingInput{QuotedAt: time.Date(2027, 1, 4, 1, 0, 0, 0, time.UTC), EstimatedInputTokens: 1000, MaxOutputTokens: 1000})
+	require.Error(t, err)
+}
+
+func TestDeepSeekNewCalendarKeepsFrozenVersionBoundaries(t *testing.T) {
+	old := pricingRule(catalogdomain.PricePer1KTokens, deepSeekTimeRule, "CNY", "")
+	renewed := pricingRule(catalogdomain.PricePer1KTokens, strings.Replace(deepSeekTimeRule, catalogdomain.DeepSeekCN2026, catalogdomain.DeepSeekCNThrough2027, 1), "CNY", "")
+	usage, err := application.ParseBillableUsage(json.RawMessage(`{"input_tokens":1000,"cached_input_tokens":800,"output_tokens":1000}`))
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		start string
+		want  int64
+	}{
+		{"2026-12-31T23:59:59+08:00", 4216},
+		{"2027-01-01T10:00:00+08:00", 4216},
+		{"2027-01-04T10:00:00+08:00", 8432},
+		{"2027-01-04T12:00:00+08:00", 4216},
+	} {
+		start, err := time.Parse(time.RFC3339, tc.start)
+		require.NoError(t, err)
+		input := application.PricingInput{QuotedAt: start, EstimatedInputTokens: 1000, MaxOutputTokens: 1000}
+		amount, detail, err := application.CalculateQuoteDetailed(renewed, input)
+		require.NoError(t, err, tc.start)
+		require.Equal(t, int64(10000), amount)
+		require.Equal(t, catalogdomain.DeepSeekCNThrough2027, detail.TimePricing)
+		got, err := application.CalculateActualCostDuring(renewed, usage, "text_to_text", "", start, start.Add(time.Second))
+		require.NoError(t, err, tc.start)
+		require.Equal(t, tc.want, got, tc.start)
+		_, err = application.CalculateActualCostDuring(old, usage, "text_to_text", "", start, start.Add(time.Second))
+		require.Error(t, err, tc.start)
+	}
+	for _, stamp := range []string{"2027-01-04T11:59:59+08:00", "2027-12-31T23:59:59+08:00", "2028-01-01T10:00:00+08:00"} {
+		start, err := time.Parse(time.RFC3339, stamp)
+		require.NoError(t, err)
+		_, err = application.CalculateActualCostDuring(renewed, usage, "text_to_text", "", start, start.Add(time.Second))
+		require.Error(t, err, stamp)
+	}
+	_, err = application.CalculateQuote(renewed, application.PricingInput{QuotedAt: time.Date(2027, 12, 31, 16, 0, 0, 0, time.UTC), EstimatedInputTokens: 1000, MaxOutputTokens: 1000})
 	require.Error(t, err)
 }

@@ -38,7 +38,7 @@ func (s *Store) admitManagedDispatch(ctx context.Context, tx *gorm.DB, identity 
 		return fmt.Errorf("read dispatch binding: %w", r.Error)
 	}
 	if row.TimePricing != "" {
-		if _, err := catalogdomain.DeepSeekOffPeak2026(row.CheckedAt); err != nil || row.AdapterKey != "deepseek" || row.TimePricing != catalogdomain.DeepSeekCN2026 {
+		if _, err := catalogdomain.DeepSeekOffPeak(row.TimePricing, row.CheckedAt); err != nil || row.AdapterKey != "deepseek" {
 			return application.ErrWorkflowModelUnavailable
 		}
 	}

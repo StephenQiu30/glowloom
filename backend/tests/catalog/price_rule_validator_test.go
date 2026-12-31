@@ -28,6 +28,7 @@ func TestPriceRuleValidatorChecksBillableRuleShape(t *testing.T) {
 		{"second base", domain.PricePerSecond, `{"base_micros":123456}`, true},
 		{"character base", domain.PricePer1KChars, `{"base_micros":9007199254740991}`, true},
 		{"DeepSeek annual time tariff", domain.PricePer1KTokens, `{"input_micros_per_1k":2000,"cached_input_micros_per_1k":40,"output_micros_per_1k":8000,"time_pricing":"deepseek_cn_2026"}`, true},
+		{"DeepSeek reviewed calendar through 2027", domain.PricePer1KTokens, `{"input_micros_per_1k":2000,"cached_input_micros_per_1k":40,"output_micros_per_1k":8000,"time_pricing":"deepseek_cn_through_2027"}`, true},
 		{"unreviewed time tariff", domain.PricePer1KTokens, `{"input_micros_per_1k":2000,"cached_input_micros_per_1k":40,"output_micros_per_1k":8000,"time_pricing":"deepseek_cn_2027"}`, false},
 		{"null time tariff", domain.PricePer1KTokens, `{"input_micros_per_1k":2000,"cached_input_micros_per_1k":40,"output_micros_per_1k":8000,"time_pricing":null}`, false},
 		{"time tariff needs cache price", domain.PricePer1KTokens, `{"input_micros_per_1k":2000,"output_micros_per_1k":8000,"time_pricing":"deepseek_cn_2026"}`, false},

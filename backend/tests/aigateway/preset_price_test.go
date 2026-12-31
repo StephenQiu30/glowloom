@@ -7,6 +7,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	catalog "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
+
 	pg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
@@ -110,4 +112,19 @@ func TestSeedanceSupplierSnapshotsAreSpecificToThePublishedVideoResolution(t *te
 	require.NotEmpty(t, p.ByResolution["1080p"])
 	require.NotEqual(t, p.Snapshot, p.ByResolution["1080p"])
 	require.NotContains(t, p.ByResolution, "8k")
+}
+
+func TestDirectDeepSeekPresetsShareReviewedCalendar(t *testing.T) {
+	db, _, _, _ := fixture(t)
+	var rows []struct{ Upstream, Schedule, Gateway, Official, Until string }
+	require.NoError(t, db.Raw(`SELECT provider_model_id AS upstream, rule->>'time_pricing' AS schedule,
+        gateway_text_tariff->>'schedule' AS gateway, official_price->>'schedule' AS official, executable_until::text AS until
+        FROM catalog.model_price_preset WHERE adapter_key='deepseek' AND provider_model_id IN ('deepseek-flash','deepseek-v4-pro')`).Scan(&rows).Error)
+	require.Len(t, rows, 2)
+	for _, row := range rows {
+		require.Equal(t, catalog.DeepSeekCNThrough2027, row.Schedule, row.Upstream)
+		require.Equal(t, row.Schedule, row.Gateway, row.Upstream)
+		require.Equal(t, row.Schedule, row.Official, row.Upstream)
+		require.Equal(t, "2028-01-01", row.Until, row.Upstream)
+	}
 }

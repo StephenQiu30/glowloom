@@ -189,7 +189,7 @@ func CalculateQuoteDetailed(price catalogdomain.PriceRuleVersion, input PricingI
 		return 0, QuoteCostDetail{}, err
 	}
 	if rule.timePricing != "" {
-		if _, err := catalogdomain.DeepSeekOffPeak2026(input.QuotedAt); err != nil {
+		if _, err := catalogdomain.DeepSeekOffPeak(rule.timePricing, input.QuotedAt); err != nil {
 			return 0, QuoteCostDetail{}, ErrInvalidPricingInput
 		}
 	}
@@ -266,11 +266,11 @@ func CalculateActualCostDuring(price catalogdomain.PriceRuleVersion, usage Billa
 			return 0, ErrInvalidPricingInput
 		}
 		var err error
-		offPeak, err = catalogdomain.DeepSeekOffPeak2026(startedAt)
+		offPeak, err = catalogdomain.DeepSeekOffPeak(rule.timePricing, startedAt)
 		if err != nil {
 			return 0, ErrInvalidPricingInput
 		}
-		endOffPeak, err := catalogdomain.DeepSeekOffPeak2026(receivedAt)
+		endOffPeak, err := catalogdomain.DeepSeekOffPeak(rule.timePricing, receivedAt)
 		if err != nil || offPeak != endOffPeak {
 			return 0, ErrInvalidPricingInput
 		}
@@ -481,7 +481,7 @@ func parsePrice(price catalogdomain.PriceRuleVersion) (parsedPriceRule, *big.Rat
 			switch name {
 			case "input_micros_per_1k", "output_micros_per_1k":
 			case "time_pricing":
-				if json.Unmarshal(raw, &rule.timePricing) != nil || rule.timePricing != catalogdomain.DeepSeekCN2026 || price.Currency != "CNY" || fields["cached_input_micros_per_1k"] == nil || fields["by_resolution"] != nil || rule.inputMicros == 0 {
+				if json.Unmarshal(raw, &rule.timePricing) != nil || !catalogdomain.IsDeepSeekCalendar(rule.timePricing) || price.Currency != "CNY" || fields["cached_input_micros_per_1k"] == nil || fields["by_resolution"] != nil || rule.inputMicros == 0 {
 					return parsedPriceRule{}, nil, ErrInvalidPricingRule
 				}
 			case "cached_input_micros_per_1k":
