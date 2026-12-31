@@ -165,3 +165,33 @@ it("引用核对超时不计作零条，已核实为零的集数仍展示零条"
   expect(screen.getByText(/第 21 集 .*引用未核实/)).toBeTruthy();
   expect(screen.getByText(/第 22 集 .* 0 条引用/)).toBeTruthy();
 });
+
+it("重开任务明细可按集查未通过原文核对的卡片，未读到回执的集数单独显示", () => {
+  const row = {
+    sid: "s",
+    canvas: "c",
+    status: "已写卡",
+    currentReferences: 1,
+    cards: 3,
+  };
+  render(
+    <TaskHistory
+      pid="p"
+      tasks={[
+        { ...row, no: 1, review: ["手杖、腰带", "长衫"] },
+        { ...row, no: 2, review: [] },
+        { ...row, no: 3 },
+        { ...row, no: 4, cards: 0, status: "处理中" },
+      ]}
+    />,
+  );
+  const toggle = screen.getByRole("button", { name: /任务明细/ });
+  expect(toggle.textContent).toContain("2 张待核对");
+  fireEvent.click(toggle);
+  expect(screen.getByText(/1 集卡片未核实/)).toBeTruthy();
+  const list = screen.getByRole("list", { name: "第 1 集待核对卡片" });
+  expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+  expect(within(list).getByText("手杖、腰带")).toBeTruthy();
+  expect(screen.getByText(/第 3 集 .*卡片未核实/)).toBeTruthy();
+  expect(screen.queryByRole("list", { name: "第 2 集待核对卡片" })).toBeNull();
+});

@@ -296,3 +296,35 @@ func TestVehicleInteriorUsesOnlyTheExactNamedVehicle(t *testing.T) {
 		}
 	}
 }
+
+func TestHandledToyAndContentsUseTheVerbatimStageAction(t *testing.T) {
+	for _, tc := range []struct {
+		line string
+		want []string
+	}{
+		{"Mira opens a window. Jo climbs onto a chair and plays with her rocket-car toy.", []string{"Jo's rocket-car toy"}},
+		{"Jo Fox sits by the door, rolling her toy truck back and forth.", []string{"Jo Fox's toy truck"}},
+		{"Ray plays with a toy steam-train.", []string{"toy steam-train"}},
+		{"Ann rolls her eyes, pulls a few SILVER COINS from her wallet, then flings them away!", []string{"SILVER COINS", "wallet"}},
+		{"Mira takes cash out of a purse.", []string{"cash", "purse"}},
+		{"Lee never plays with his toy truck.", nil},
+		{"Jo watches Alice playing with her toy truck.", []string{"toy truck"}},
+		{"If Mira pulls cash from her purse, stop her.", nil},
+		{"Mira reads “He takes a coin from his wallet.”", nil},
+		{"Jo rolls her toy train ticket into a tube.", nil},
+		{"Jo plays with her toy truck driver.", nil},
+		{"**MIRA**\n\nHe takes a coin from his wallet.", nil},
+	} {
+		body := "## EPISODE 2\n" + tc.line + "\n"
+		var got []string
+		for _, cue := range domain.ScreenplayAssetCues(body) {
+			if cue.Kind != "prop" {
+				continue
+			}
+			got = append(got, cue.Name)
+			require.Contains(t, tc.line, cue.Quote)
+			require.NotEmpty(t, domain.ScreenplayAssetEvidence(body, body, "prop", cue.Name), tc.line)
+		}
+		require.ElementsMatch(t, tc.want, got, tc.line)
+	}
+}

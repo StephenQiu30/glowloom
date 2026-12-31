@@ -30,7 +30,14 @@ const statementLength = 2000;
 const maxCitations = 12;
 const maxFindings = 16;
 const finding = z.strictObject({
-  judgment: z.enum(['supported', 'contradicted', 'insufficient']),
+  judgment: z.enum(['supported', 'contradicted', 'insufficient']).or(
+    z
+      .string()
+      .trim()
+      .min(1)
+      .max(64)
+      .transform(() => null),
+  ),
   statement: z.string().trim().min(1).max(statementLength),
   citations: z.array(z.string().regex(/^E[1-9]\d*$/)).max(maxCitations),
 });
@@ -44,7 +51,7 @@ const labels = {
 };
 export const reviewOutputFormat =
   `仅输出一个 JSON 对象，根字段只有 findings 数组，至少 1 项、最多 ${maxFindings} 项。每项仅含 judgment、statement、citations 三个字段。` +
-  `judgment 只取 supported、contradicted 或 insufficient。statement 用自然中文写清判断或缺口，最多 ${statementLength} 字，不嵌入证据编号。` +
+  `judgment 只取 supported、contradicted 或 insufficient。未读范围、缺少人工核对、归属不清均用 insufficient。statement 用自然中文写清判断或缺口，最多 ${statementLength} 字，不嵌入证据编号。` +
   `citations 是本轮已打开的证据编号字符串数组，每项最多 ${maxCitations} 个编号。逐一列出原编号，大写 E 后只接正整数，不要加方括号、合并编号或写成区间。缺口也要放在 findings 内。`;
 
 function invalidReview(issue: z.core.$ZodIssue | undefined) {
@@ -174,15 +181,24 @@ export class RunEvidence {
     if (!parsed.success) throw new Error(invalidReview(parsed.error.issues[0]));
     let incomplete = 0;
     let comparisons = 0;
+    let invalidVerdict = '';
     const lines = parsed.data.findings.map(
       ({judgment, statement, citations}, index) => {
         const keys = [...new Set(citations)];
         if (
-          (judgment !== 'insufficient' && !keys.length) ||
+          (judgment !== null && judgment !== 'insufficient' && !keys.length) ||
           keys.some(key => !this.sources.some(source => source.key === key)) ||
           /\[E\d+\]/.test(statement)
         )
           throw new Error('审稿判断引用了本轮未打开的来源。');
+        if (judgment === null) {
+          // Never publish an unknown verdict, its text, or its source labels.
+          // Only a separate, fully grounded comparison can survive this error.
+          const reason = `第 ${index + 1} 项审稿判断类型无效。`;
+          if (minEpisodes < 2) throw new Error(reason);
+          invalidVerdict ||= reason;
+          return reason + '已略过该项，请单独复核。';
+        }
         if (judgment !== 'insufficient' && minEpisodes) {
           const episodes = this.sources.filter(
             source =>
@@ -203,6 +219,7 @@ export class RunEvidence {
         ].join(' ');
       },
     );
+    if (invalidVerdict && !comparisons) throw new Error(invalidVerdict);
     if (incomplete && !comparisons)
       throw new Error(
         `跨集审稿需要引用至少 ${minEpisodes} 个不同分集的正式正文。`,

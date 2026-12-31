@@ -29,6 +29,34 @@ var (
 
 const personalObject = `(?i:(?:(?:smart|mobile|cell|wrist|positioning|holographic|digital|gold|silver|pocket|wedding|engagement|ID|key)\s+){0,2}(?:phone|smartphone|terminal|wristband|watch|bracelet|necklace|pendant|ring|wallet|handbag|passport|badge|keys?|keycard|laptop|tablet|camera|earpiece|radio|device))`
 
+const toyModel = `(?:[a-z]+-)?(?:car|train|plane|truck|boat|robot|rocket|bus|ship)`
+
+// A visible action can establish a prop without establishing ownership.
+var (
+	handledToy    = regexp.MustCompile(`(?i)\b(?:plays with|playing with|rolls|rolling|clutches|clutching|holds|holding) (?:his|her|their|the|an?) ((?:toy (?:` + toyModel + `|doll)|` + toyModel + ` toy))(?:[,.!]|$| (?:back and forth|around|across|along|down|on|in|while|and)\b)`)
+	actionSubject = regexp.MustCompile(`^[A-Z][a-zA-Z'-]+(?: [A-Z][a-zA-Z'-]+)?\b`)
+	removedItems  = regexp.MustCompile(`(?i)\b(?:takes|pulls|draws|retrieves|removes|extracts)(?: out)? (?:a few |a handful of |some |an? )?((?:(?:credit|silver|gold|paper|bank|casino|poker) )?(?:chips?|coins?|bills?|notes?|cash|tokens?|cards?)) (?:from|out of) (?:his|her|their|the|a) (wallet|purse|handbag|pocketbook)(?:[,.!]|$| (?:and|before|while)\b)`)
+)
+
+func handledObjects(line string, add func(kind, basis, name, quote string)) {
+	for _, match := range removedItems.FindAllStringSubmatch(line, -1) {
+		for _, noun := range match[1:] {
+			add("prop", "object", noun, noun)
+		}
+	}
+	for _, pos := range handledToy.FindAllStringSubmatchIndex(line, -1) {
+		noun := line[pos[2]:pos[3]]
+		start := strings.LastIndexAny(line[:pos[0]], ".!?;:") + 1
+		quote := strings.TrimSpace(line[start:pos[3]])
+		actor := actionSubject.FindString(quote)
+		if actor != "" && !nonOwner.MatchString(actor) && singleActorUse(quote, evidenceKey(actor), evidenceKey(noun)) {
+			add("prop", "owner", actor+"'s "+noun, quote)
+		} else {
+			add("prop", "object", noun, noun)
+		}
+	}
+}
+
 // A close-up or a checking gesture can establish an object even when
 // naming its owner would require resolving a pronoun. Preserve modifiers
 // to avoid merging visually distinct objects under a generic noun.
@@ -176,6 +204,7 @@ func ScreenplayAssetCues(body string) []AssetCue {
 				continue
 			}
 			if !uncertainItem.MatchString(visible) {
+				handledObjects(visible, add)
 				for _, m := range movingItem.FindAllStringSubmatch(visible, -1) {
 					if !indirectObject.MatchString(m[1]) {
 						add("prop", "object", m[1], m[1])

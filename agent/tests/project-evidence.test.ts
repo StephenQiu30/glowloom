@@ -114,3 +114,42 @@ it('teaches the same finding limits as delivery and never exposes rejected conte
     ),
   ).toThrow(/最多 16/);
 });
+
+it('withholds an invalid cross-episode verdict without losing independently verified findings', () => {
+  const run = new RunEvidence();
+  const first = {...item, kind: 'episode_passage'};
+  const other = {...first, id: '50849d36-40ee-4377-8228-716772505455'};
+  for (const source of [first, other])
+    run.observe('read_project_evidence', receipt('ok', [source]));
+  const valid = {
+    judgment: 'supported',
+    statement: '两个片段都提到红箱。',
+    citations: ['E1', 'E2'],
+  };
+  const gap = {
+    judgment: 'insufficient',
+    statement: '中间集未读。',
+    citations: [],
+  };
+  const malformed = {
+    judgment: 'unverified',
+    statement: '不可发布的判断',
+    citations: ['E1'],
+  };
+  const check = (findings: unknown[], minimum = 2) =>
+    run.review(JSON.stringify({findings}), minimum);
+  const reply = check([gap, valid, gap, malformed]);
+  expect(reply).toContain('两个片段都提到红箱。 [E1] [E2]');
+  expect(reply).toContain('第 4 项审稿判断类型无效');
+  expect(reply).not.toMatch(/不可发布|unverified/);
+  expect(() => check([malformed, valid], 0)).toThrow(/判断类型无效/);
+  expect(() => check([malformed, gap])).toThrow(/判断类型无效/);
+  expect(() => check([valid, {...malformed, citations: ['E99']}])).toThrow(
+    /未打开/,
+  );
+  expect(() => check([valid, {...malformed, statement: '引用 [E3]'}])).toThrow(
+    /未打开/,
+  );
+  expect(() => check([valid, {...malformed, extra: true}])).toThrow();
+  expect(() => check([valid, {...malformed, citations: ['E1-3']}])).toThrow();
+});

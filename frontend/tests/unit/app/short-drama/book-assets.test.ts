@@ -15,6 +15,7 @@ import {
   bookAssetManifest,
   checkedNodes,
   checkedAssetPreviews,
+  cardNeedsReview,
   mergeReferences,
   reuseFromScript,
 } from "@/app/short-drama/book-assets";
@@ -636,6 +637,7 @@ it("仅回显可识别的卡片校验失败类型，隔离模型原文", () => {
     "第 2 张卡的标题",
   );
   for (const reason of [
+    "未返回可写入的卡片，请核对选文。",
     "缺少有效的制作说明，未写入画布。",
     "卡片列表缺失或格式不符，未写入画布。",
     "返回了多余字段，未写入画布。",
@@ -867,4 +869,28 @@ it("同批预览必须完整匹配回执，再允许逐卡确认", () => {
     ].map((change) => [rows[0]!, { ...rows[1]!, ...change }]),
   ])
     expect(() => preview(bad)).toThrow(RequestError);
+});
+
+it("重开时原文证据与自动入库共用判定，保留未核实的卡片与被编辑的旧采用记录", () => {
+  const quote = "Jo checks her watch.";
+  const p: API.AssetDraft = {
+    kind: "prop",
+    name: "watch",
+    description: "手表",
+    script_evidence: quote,
+    script_evidence_digest: "a".repeat(64),
+    digest: "b".repeat(64),
+  };
+  const pending = (data: API.AssetDraft, text = quote) =>
+    cardNeedsReview("prop", "watch", data, text, []);
+  expect(pending(p)).toBe(false);
+  expect(pending(p, "Jo reads a book.")).toBe(true);
+  expect(pending({ ...p, script_evidence_digest: undefined })).toBe(true);
+  expect(pending({ ...p, description: "仅提及" })).toBe(true);
+  expect(pending({ ...p, entry_id: id(5), adopted_digest: p.digest }, "")).toBe(
+    false,
+  );
+  expect(
+    pending({ ...p, entry_id: id(5), adopted_digest: "d".repeat(64) }),
+  ).toBe(true);
 });

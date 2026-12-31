@@ -698,6 +698,7 @@ export function assetFailure(code: unknown, reason?: unknown) {
   switch (code) {
     case "domain_contract_mismatch":
       if (
+        reason === "未返回可写入的卡片，请核对选文。" ||
         reason === "模型没有返回完整的卡片 JSON，未写入画布。" ||
         reason === "缺少有效的制作说明，未写入画布。" ||
         reason === "卡片列表缺失或格式不符，未写入画布。" ||
@@ -943,6 +944,39 @@ export function checkedAssetPreviews(
   });
 }
 
+async function readCardBatch(
+  pid: string,
+  sid: string,
+  rid: string,
+  canvas: string,
+  nodes: Node[],
+  signal: AbortSignal,
+) {
+  check(nodes.length);
+  const rows = await readBookReceipt(signal, () =>
+    previewAgentAssetDraftBatch(
+      { pid, sid, rid, node: nodes[0]!.node },
+      { signal },
+    ),
+  );
+  return checkedAssetPreviews(nodes, canvas, rows);
+}
+
+export function cardNeedsReview(
+  kind: AssetKind,
+  title: string,
+  preview: API.AssetDraft,
+  body: string,
+  names: string[],
+) {
+  if (preview.entry_id)
+    return !preview.digest || preview.adopted_digest !== preview.digest;
+  return (
+    !evidenceForEpisode(preview, body) ||
+    requiresReview(kind, title, preview.description ?? "", body, names)
+  );
+}
+
 async function archive(
   input: BookInput,
   part: Part,
@@ -970,11 +1004,14 @@ async function archive(
   // the receipt before the first adoption is allowed.
   check(out.canvas && out.sid && out.rid && nodes.length);
   const params = { pid, sid: out.sid, rid: out.rid };
-  const anchor = nodes[0]!.node;
-  const rows = await readBookReceipt(signal, () =>
-    previewAgentAssetDraftBatch({ ...params, node: anchor }, { signal }),
+  const previews = await readCardBatch(
+    pid,
+    out.sid,
+    out.rid,
+    out.canvas,
+    nodes,
+    signal,
   );
-  const previews = checkedAssetPreviews(nodes, out.canvas, rows);
   const linkedProps: QuotedProp[] = [];
   // Check explicit owners before bare names regardless of model order.
   const priority = (node: Node) => {
@@ -986,14 +1023,11 @@ async function archive(
   previews.sort((a, b) => priority(a) - priority(b));
   for (const { kind, title, node, p } of previews) {
     signal.throwIfAborted();
-    const evidence = evidenceForEpisode(p, body);
-    if (
-      !p.entry_id &&
-      (!evidence || requiresReview(kind, title, p.description!, body, names))
-    ) {
+    if (cardNeedsReview(kind, title, p, body, names)) {
       out.review.push(title);
       continue;
     }
+    const evidence = evidenceForEpisode(p, body);
     const quoted =
       kind === "prop" && evidence && p.script_evidence
         ? { name: p.name, quote: p.script_evidence }
@@ -1113,6 +1147,8 @@ export type BookTask = {
   canvas: string;
   cards: number;
   currentReferences?: number;
+  // Undefined means we could not verify this batch, not an empty checklist.
+  review?: string[];
   status: string;
   retryRun?: string;
 };
@@ -1143,6 +1179,18 @@ export async function inspectBookTasks(
   const known = plan.filter((p) => sessions.has(p.eid));
   const rows: BookTask[] = [];
   report(0, known.length);
+  if (!known.length) return rows;
+  const text = await readBook(
+    pid,
+    input.version,
+    plan.at(-1)!.pin.end,
+    signal,
+    () => {},
+  ).catch(() => {
+    signal.throwIfAborted();
+    return undefined;
+  });
+  const names = text ? scriptCast(text.join("")) : [];
   for (let i = 0; i < known.length; i += batchWidth) {
     signal.throwIfAborted();
     const batch = await Promise.all(
@@ -1166,7 +1214,29 @@ export async function inspectBookTasks(
           if (!snapshot) return row;
           const { state } = snapshot;
           if (state.status === "completed") {
-            row.cards = receiptNodes(snapshot, canvas, part).length;
+            const nodes = receiptNodes(snapshot, canvas, part);
+            row.cards = nodes.length;
+            // Recheck the pinned excerpt independently of the saved plan. A
+            // failed preview must not lose its references or enable a retry.
+            if (text && snapshot.root_run_id) {
+              const previews = await readCardBatch(
+                pid,
+                sid,
+                snapshot.root_run_id,
+                canvas,
+                nodes,
+                signal,
+              ).catch(() => {
+                signal.throwIfAborted();
+                return undefined;
+              });
+              const body = text.slice(part.pin.start, part.pin.end).join("");
+              row.review = previews
+                ?.filter(({ kind, title, p }) =>
+                  cardNeedsReview(kind, title, p, body, names),
+                )
+                .map(({ title }) => title);
+            }
             const production = await readBookReceipt(signal, () =>
               getAgentEpisodeProduction({ pid, eid: part.eid }, { signal }),
             );

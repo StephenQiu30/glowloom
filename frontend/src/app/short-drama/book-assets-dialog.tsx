@@ -78,6 +78,24 @@ function SessionLink({
   );
 }
 
+function ReviewTitles({ no, titles }: { no: number; titles?: string[] }) {
+  if (!titles?.length) return null;
+  return (
+    <ul
+      aria-label={"第 " + no + " 集待核对卡片"}
+      className="grid min-w-0 list-disc gap-0.5 pl-5 wrap-anywhere"
+    >
+      {titles.map((name, i) => (
+        <li key={i}>
+          <Typeset as="span" variant="muted">
+            {name}
+          </Typeset>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function BookReviewList({
   pid,
   rows,
@@ -123,20 +141,7 @@ export function BookReviewList({
             {row.error && (
               <Typeset className="text-destructive">{row.error}</Typeset>
             )}
-            {row.review.length > 0 && (
-              <ul
-                aria-label={"第 " + row.no + " 集待核对卡片"}
-                className="grid list-disc gap-0.5 pl-5"
-              >
-                {row.review.map((name, i) => (
-                  <li key={i}>
-                    <Typeset as="span" variant="muted">
-                      {name}
-                    </Typeset>
-                  </li>
-                ))}
-              </ul>
-            )}
+            <ReviewTitles no={row.no} titles={row.review} />
           </div>
         ))}
       </div>
@@ -162,6 +167,8 @@ export function TaskHistory({
     (t) => t.currentReferences === undefined,
   ).length;
   const retryable = tasks.filter((t) => t.retryRun).length;
+  const pending = written.reduce((n, t) => n + (t.review?.length ?? 0), 0);
+  const unread = written.filter((t) => t.review === undefined).length;
   return (
     <Collapsible className="grid min-w-0 gap-2">
       <CollapsibleTrigger asChild>
@@ -174,6 +181,7 @@ export function TaskHistory({
             任务明细 · {tasks.length} 集
             {retryable ? " · " + retryable + " 集失败" : ""}
             {unverified ? " · " + unverified + " 集引用未核实" : ""}
+            {pending ? " · " + pending + " 张待核对" : ""}
           </Typeset>
           <ChevronRight aria-hidden data-icon="inline-end" />
         </Button>
@@ -186,25 +194,35 @@ export function TaskHistory({
           集已有引用，共{" "}
           {written.reduce((n, t) => n + (t.currentReferences ?? 0), 0)}{" "}
           次（含手动添加）。
+          {unread ? unread + " 集卡片未核实。" : ""}
         </Typeset>
-        <ol className="grid gap-1 tabular-nums">
+        {pending > 0 && (
+          <Typeset variant="caption">
+            已按本版原文重新核对。点击「查看会话」检查对应卡片。
+          </Typeset>
+        )}
+        <ol className="grid min-w-0 gap-2 tabular-nums">
           {tasks.map((t) => (
-            <li
-              key={t.no}
-              className="flex flex-wrap items-center justify-between gap-1"
-            >
-              <Typeset as="span" className="wrap-anywhere">
-                第 {t.no} 集 · {t.status}
-                {t.cards
-                  ? " · " +
-                    t.cards +
-                    " 张卡 · " +
-                    (t.currentReferences === undefined
-                      ? "引用未核实"
-                      : t.currentReferences + " 条引用")
-                  : ""}
-              </Typeset>
-              <SessionLink pid={pid} row={t} />
+            <li key={t.no} className="grid min-w-0 gap-1">
+              <div className="flex flex-wrap items-center justify-between gap-1">
+                <Typeset as="span" className="wrap-anywhere">
+                  第 {t.no} 集 · {t.status}
+                  {t.cards
+                    ? " · " +
+                      t.cards +
+                      " 张卡 · " +
+                      (t.currentReferences === undefined
+                        ? "引用未核实"
+                        : t.currentReferences + " 条引用")
+                    : ""}
+                  {t.cards && !t.review ? " · 卡片未核实" : ""}
+                  {t.review?.length
+                    ? " · " + t.review.length + " 张待核对"
+                    : ""}
+                </Typeset>
+                <SessionLink pid={pid} row={t} />
+              </div>
+              <ReviewTitles no={t.no} titles={t.review} />
             </li>
           ))}
         </ol>
