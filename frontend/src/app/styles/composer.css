@@ -188,8 +188,8 @@
     scrollbar-gutter: auto;
   }
 }
-@media (max-width: 480px) {
-  [data-conversation-workspace]
+@media (max-width: 512px) {
+  :is([data-conversation-workspace], .creation-hero .conversation-composer)
     [data-slot="composer-actions"]
     [data-model-picker-trigger]:has(> :first-child:not(.truncate)) {
     width: var(--ui-control-size-touch);
@@ -223,7 +223,7 @@
   }
 }
 @media (max-width: 359px) {
-  [data-conversation-workspace] .conversation-composer {
+  :is([data-conversation-workspace], .creation-hero) .conversation-composer {
     & [data-slot="composer-toolbar"],
     & [data-slot="composer-actions"] {
       gap: 0;
@@ -520,7 +520,8 @@
     [data-reference-label] {
     display: none;
   }
-  .conversation-composer[data-compact-entry] .conversation-model-trigger {
+  .conversation-composer[data-compact-entry]
+    .conversation-model-trigger:not(.canvas-conversation-panel *) {
     width: 64px;
     padding-inline: 4px;
   }

@@ -104,7 +104,7 @@ export function ModelSelectorList({
               data-checked={model.id === value}
               aria-current={model.id === value || undefined}
               onSelect={() => onValueChange(model.id)}
-              className="min-h-9 gap-2 py-2 data-[checked=true]:bg-accent pointer-coarse:min-h-11"
+              className="min-h-9 gap-2 py-2 data-[checked=true]:bg-accent max-md:min-h-(--ui-control-size-touch) pointer-coarse:min-h-(--ui-control-size-touch)"
             >
               {model.icon}
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">

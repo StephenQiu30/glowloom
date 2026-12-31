@@ -584,7 +584,11 @@ export function ConversationComposer({
     />
   );
   const mobile = useIsMobile();
-  const sideTools = mobile && standalone && !inlineReferences && !drama;
+  const inlineModel = homeEntry && !mobile;
+  const sideTools =
+    mobile &&
+    !drama &&
+    (panel === "canvas" || ((standalone || homeEntry) && !inlineReferences));
   const mentionAction = actionsAtEnd && (
     <ComposerToolbarButton
       type="button"
@@ -786,7 +790,7 @@ export function ConversationComposer({
                     : "输入想法，/ 选技能，@ 引用素材"
               }
               placeholderContent={
-                sideTools ? (
+                sideTools && !canvasComposer ? (
                   "输入想法或剧本"
                 ) : c.methodFixed ? (
                   "输入想法，或用 @ 引用素材"
@@ -1028,7 +1032,7 @@ export function ConversationComposer({
             {drama && preferences}
             {!sideTools && mentionAction}
             {homeGeneration && projectControl}
-            {homeEntry && actionsAtEnd && !drama && modelPicker}
+            {inlineModel && actionsAtEnd && !drama && modelPicker}
           </div>
           <ComposerActions
             role="group"
@@ -1037,7 +1041,7 @@ export function ConversationComposer({
           >
             {!sideTools && usage}
             <span className="sr-only">对话模型</span>
-            {!homeEntry && !drama && actionsAtEnd && modelPicker}
+            {!inlineModel && !drama && actionsAtEnd && modelPicker}
             {!sideTools && estimate}
             {needsRecovery && recoveryInNotice ? null : needsRecovery ? (
               <ComposerToolbarButton

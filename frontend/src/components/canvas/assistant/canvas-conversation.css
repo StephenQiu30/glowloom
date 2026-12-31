@@ -115,10 +115,17 @@
 }
 
 .canvas-conversation-panel .conversation-model-trigger {
-  max-width: 7.5rem;
-  gap: var(--assistant-gutter);
-  padding-inline: calc(var(--assistant-gutter) * 2);
+  max-width: 8.75rem;
+  padding-inline: var(--assistant-gutter);
   font-size: var(--text-xs);
+}
+
+@container composer (width < 24rem) {
+  .canvas-conversation-panel
+    .conversation-model-trigger
+    > [data-icon="inline-end"] {
+    display: none;
+  }
 }
 
 .canvas-conversation-panel

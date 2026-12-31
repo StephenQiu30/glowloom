@@ -153,7 +153,8 @@ export function ContextRing({
           type="button"
           data-context-usage=""
           size="icon"
-          className="gap-1.5 text-xs text-muted-foreground tabular-nums @min-[45rem]/composer:w-auto @min-[45rem]/composer:px-2"
+          touch
+          className="gap-1.5 text-xs text-muted-foreground tabular-nums @min-[45rem]/composer:w-auto @min-[45rem]/composer:px-2 pointer-coarse:min-h-(--ui-control-size-touch) pointer-coarse:min-w-(--ui-control-size-touch)"
           variant="ghost"
           aria-label={label}
           title={label}
@@ -164,9 +165,9 @@ export function ContextRing({
             <CircleHelp aria-hidden="true" />
           )}
           {data?.percent && (
-            <span className="hidden @min-[45rem]/composer:inline">
+            <Typeset as="span" className="hidden @min-[45rem]/composer:inline">
               {data.percent.replace("不足 ", "<").replace("超过 ", ">")}
-            </span>
+            </Typeset>
           )}
         </Button>
       </PopoverTrigger>

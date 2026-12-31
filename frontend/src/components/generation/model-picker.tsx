@@ -343,6 +343,9 @@ export function ModelPicker({
   }
   const current = options.find((choice) => choice.id === value);
   const automatic = autoMode?.active && !!current;
+  const displayName = automatic
+    ? "自动模式"
+    : (current?.name ?? (choices.size ? "选择模型" : unavailableLabel));
   if (autoMode && choices.size)
     options.unshift({
       id: automaticOption,
@@ -371,9 +374,11 @@ export function ModelPicker({
       trigger={
         <ComposerToolbarButton
           aria-label={label}
+          aria-description={displayName}
+          touch
           data-model-picker-trigger=""
           className={cn(
-            "max-w-56 gap-1.5 rounded-lg",
+            "max-w-56 gap-1.5 rounded-lg pointer-coarse:min-h-(--ui-control-size-touch)",
             (compact || textTrigger) && "bg-muted/50 hover:bg-muted",
             triggerClassName,
           )}
@@ -385,12 +390,7 @@ export function ModelPicker({
                 : (current?.icon ??
                   (!compact && <Box aria-hidden data-icon="inline-start" />))
             }
-            name={
-              automatic
-                ? "自动模式"
-                : (current?.name ??
-                  (choices.size ? "选择模型" : unavailableLabel))
-            }
+            name={displayName}
           />
           <ChevronDown
             aria-hidden="true"

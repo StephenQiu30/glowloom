@@ -460,11 +460,6 @@
   .assistantContent :global([data-slot="composer-actions"]) {
     gap: 0;
   }
-  /* Keep the five primary targets at full size. Only the usage meter shrinks. */
-  .assistantContent :global([data-context-usage]) {
-    width: clamp(1.5rem, 100cqi - 5 * var(--toolbar-control-size), 2rem);
-    height: var(--toolbar-control-size);
-  }
 }
 .content:has(> [data-canvas-asset-library]) {
   position: relative;
