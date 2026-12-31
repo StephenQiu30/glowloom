@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import { PreviewImage } from "@/components/canvas/runtime/components/media/preview-image";
 import { Button } from "@/components/ui/button";
 import {
@@ -89,7 +90,9 @@ export function CanvasNodeUpscaleDialog({
         <div>
           <div className="flex flex-col gap-5">
             <div>
-              <h2 className="text-xl font-semibold">{"图片放大"}</h2>
+              <Typeset as="h2" className="text-xl font-semibold">
+                {"图片放大"}
+              </Typeset>
             </div>
             <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-2 2xl:grid-cols-2">
               <Card>
@@ -107,9 +110,9 @@ export function CanvasNodeUpscaleDialog({
                   </div>
                   <div className="mt-3 flex items-center justify-between text-sm">
                     <span className="opacity-60">{"源图"}</span>
-                    <span className="font-semibold">
+                    <Typeset as="span" className="font-semibold">
                       {image ? `${image.width} x ${image.height} px` : "读取中"}
-                    </span>
+                    </Typeset>
                   </div>
                 </CardContent>
               </Card>
@@ -190,12 +193,12 @@ export function CanvasNodeUpscaleDialog({
                         value: algorithm,
                         label: (
                           <span className="flex min-h-12 flex-col justify-center text-left leading-5">
-                            <span className="font-medium">
+                            <Typeset as="span" className="font-medium">
                               {algorithmLabels[algorithm][0]}
-                            </span>
-                            <span className="text-xs opacity-55">
+                            </Typeset>
+                            <Typeset as="span" className="text-xs opacity-55">
                               {algorithmLabels[algorithm][1]}
-                            </span>
+                            </Typeset>
                           </span>
                         ),
                       }))

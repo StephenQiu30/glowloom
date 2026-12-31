@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { useId, useState, type ReactNode } from "react";
 import {
   ChevronLeft,
@@ -226,9 +227,9 @@ export function ProductionStoryboards(props: Props) {
       menu: (
         <>
           {board.episode && !bound(board) && (
-            <span className="truncate text-xs text-muted-foreground">
+            <Typeset as="span" variant="caption" className="truncate">
               原剧本版本
-            </span>
+            </Typeset>
           )}
           {menu(board)}
         </>
@@ -288,8 +289,12 @@ export function ProductionStoryboards(props: Props) {
           {!version && (
             <div className="flex flex-wrap items-end justify-between gap-3">
               <header className={styles.documentHeading}>
-                <h2>分镜</h2>
-                <p>共 {boards.length} 集</p>
+                <Typeset as="h2" className="text-2xl font-semibold">
+                  分镜
+                </Typeset>
+                <Typeset variant="caption" className="mt-2">
+                  共 {boards.length} 集
+                </Typeset>
               </header>
               <div className="flex gap-2">
                 <Button
@@ -322,7 +327,11 @@ export function ProductionStoryboards(props: Props) {
           }, create)}
           {!props.detail && !!independent.length && (
             <section className="grid min-w-0 gap-4" aria-label="分镜故事板列表">
-              {version && <h3 className="text-sm font-medium">其他故事板</h3>}
+              {version && (
+                <Typeset as="h3" variant="label">
+                  其他故事板
+                </Typeset>
+              )}
               <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,23rem),1fr))] gap-4">
                 {independent.map((board) => (
                   <EpisodeTile key={board.id} {...tile(board)}>

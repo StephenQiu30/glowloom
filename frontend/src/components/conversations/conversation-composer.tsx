@@ -1,6 +1,9 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { QuoteReply } from "@/components/ui/assistant-ui/elements/quote-reply";
+import { FieldTitle } from "@/components/ui/field";
 import { Badge } from "@/components/ui/badge";
 import {
   ComposerBar,
@@ -440,7 +443,9 @@ export function ConversationComposer({
             onClick={() => removeSkill(pin.skill_id)}
           >
             <WandSparkles aria-hidden data-icon="inline-start" />
-            <span className="truncate">{title}</span>
+            <Typeset as="span" className="truncate">
+              {title}
+            </Typeset>
             <X aria-hidden data-icon="inline-end" />
           </Button>
         );
@@ -534,7 +539,7 @@ export function ConversationComposer({
         </PopoverTitle>
         {drama && (
           <div className="flex items-center justify-between gap-2">
-            <span className="text-sm">对话模型</span>
+            <FieldTitle>对话模型</FieldTitle>
             {modelPicker}
           </div>
         )}
@@ -644,28 +649,27 @@ export function ConversationComposer({
       >
         {c.quote || c.quotePending ? (
           <div className="flex min-w-0 items-center gap-2 rounded-lg bg-muted/60 px-2 text-sm">
-            <div className="min-w-0 flex-1 border-l-2 border-muted-foreground/50 pl-2">
-              <p className="sr-only">引用回复</p>
-              <p
-                className={
-                  c.quote?.ref.shot
-                    ? "line-clamp-2 wrap-anywhere text-muted-foreground"
-                    : "line-clamp-1 wrap-anywhere text-muted-foreground"
-                }
-              >
-                {c.quotePending ? (
-                  <span role="status">正在读取引用…</span>
-                ) : (
-                  c.quote && (
-                    <ReplyQuote
-                      text={c.quote.text}
-                      shot={c.quote.ref.shot}
-                      round={c.quote.round}
-                    />
-                  )
-                )}
-              </p>
-            </div>
+            <QuoteReply
+              aria-label="引用回复"
+              className={cn(
+                "flex-1",
+                c.quote?.ref.shot ? "line-clamp-2" : "line-clamp-1",
+              )}
+            >
+              {c.quotePending ? (
+                <Typeset as="span" role="status">
+                  正在读取引用…
+                </Typeset>
+              ) : (
+                c.quote && (
+                  <ReplyQuote
+                    text={c.quote.text}
+                    shot={c.quote.ref.shot}
+                    round={c.quote.round}
+                  />
+                )
+              )}
+            </QuoteReply>
             <Button
               variant="ghost"
               size="icon-sm"
@@ -690,9 +694,9 @@ export function ConversationComposer({
               onClick={() => setFlowEditor(contextKey)}
               disabled={!c.canStartSubmission}
             >
-              <span className="truncate">
+              <Typeset as="span" className="truncate">
                 创作流程 · {c.creationFlow.flow.nodes.length} 步
-              </span>
+              </Typeset>
             </Button>
             <Button
               type="button"
@@ -1090,9 +1094,9 @@ export function ConversationComposer({
                 session?.editor.commands.focus();
               }}
             >
-              <span className="truncate">
+              <Typeset as="span" className="truncate">
                 切换到 {modelPickerLabel(alternative)}
-              </span>
+              </Typeset>
             </Button>
           )}
           {showBlockedReason &&

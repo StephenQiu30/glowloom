@@ -47,7 +47,7 @@
   gap: 10px;
 }
 .parameterLabel {
-  font-size: 0.875rem;
+  font-size: var(--ui-text-prompt);
   font-weight: 400;
   color: var(--muted-foreground);
 }

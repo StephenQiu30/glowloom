@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { ChevronRight, CircleCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -48,7 +49,7 @@ export function ScriptEpisodeDirectory({
         return (
           <SidebarMenuSubItem key={ep.id} className="min-w-0">
             <SidebarMenuButton
-              className="h-8 gap-1 rounded-sm px-1 text-[13px] text-muted-foreground data-[active=true]:bg-transparent data-[active=true]:text-foreground"
+              className="h-8 gap-1 rounded-sm px-1 text-sm text-muted-foreground data-[active=true]:bg-transparent data-[active=true]:text-foreground"
               ref={picked ? selected : undefined}
               isActive={picked}
               aria-current={picked ? "page" : undefined}
@@ -56,14 +57,22 @@ export function ScriptEpisodeDirectory({
               title={[label, title].filter(Boolean).join(" · ")}
               onClick={() => select(ep.id)}
             >
-              <span className="shrink-0 tabular-nums">{label}</span>
+              <Typeset as="span" className="shrink-0 tabular-nums">
+                {label}
+              </Typeset>
               {!title && (
-                <span aria-hidden="true" className="text-muted-foreground">
+                <Typeset
+                  as="span"
+                  aria-hidden="true"
+                  className="text-muted-foreground"
+                >
                   . 未命名
-                </span>
+                </Typeset>
               )}
               {title && (
-                <span className="truncate text-muted-foreground">{title}</span>
+                <Typeset as="span" className="truncate text-muted-foreground">
+                  {title}
+                </Typeset>
               )}
             </SidebarMenuButton>
           </SidebarMenuSubItem>
@@ -77,7 +86,7 @@ export function ScriptEpisodeDirectory({
         <CollapsibleTrigger asChild>
           <SidebarMenuButton>
             <CircleCheck className="fill-primary text-primary-foreground" />
-            <span>剧本正文</span>
+            <Typeset as="span">剧本正文</Typeset>
             <ChevronRight className="ml-auto group-data-[state=open]/menu-button:rotate-90" />
           </SidebarMenuButton>
         </CollapsibleTrigger>

@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useState } from "react";
 import { Check, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -86,7 +87,9 @@ export function FlowEditor({
             return (
               <FieldSet key={node.id} className="min-w-0 gap-2">
                 <div className="flex items-center gap-2">
-                  <span className="shrink-0 text-sm font-medium">{step}</span>
+                  <Typeset as="span" variant="label" className="shrink-0">
+                    {step}
+                  </Typeset>
                   <Input
                     value={node.title}
                     maxLength={80}
@@ -156,9 +159,9 @@ export function FlowEditor({
                   ))}
                 </NativeSelect>
                 {skill?.required_input === "single_image_flow" && (
-                  <p className="text-xs text-muted-foreground">
+                  <Typeset variant="caption">
                     请在本轮消息里写明只生成一张图片。批准报价后才会生成。
-                  </p>
+                  </Typeset>
                 )}
                 <Textarea
                   aria-label={step + "任务"}
@@ -176,7 +179,9 @@ export function FlowEditor({
                     aria-label={step + "前置步骤"}
                     className="flex flex-wrap items-center gap-1 text-xs"
                   >
-                    <span className="text-muted-foreground">前置步骤</span>
+                    <Typeset as="span" className="text-muted-foreground">
+                      前置步骤
+                    </Typeset>
                     {nodes.map((target, k) => {
                       if (target.id === node.id) return null;
                       const selected = node.after.includes(target.id);
@@ -197,9 +202,9 @@ export function FlowEditor({
                           }
                         >
                           {selected && <Check aria-hidden="true" />}
-                          <span className="truncate">
+                          <Typeset as="span" className="truncate">
                             {k + 1} · {target.title}
-                          </span>
+                          </Typeset>
                         </Button>
                       );
                     })}
@@ -222,9 +227,9 @@ export function FlowEditor({
           </Button>
         </div>
         {(checked || issue) && error && (
-          <p role="alert" className="text-sm text-destructive">
+          <Typeset variant="body" role="alert" className="text-destructive">
             {error}
-          </p>
+          </Typeset>
         )}
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose}>

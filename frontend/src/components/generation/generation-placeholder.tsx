@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { Progress as ObservableProgress } from "@ui-sdk/react/progress";
 import { cn } from "cn";
 import { TaskStatusIcon } from "@/components/feedback/task-status-icon";
@@ -52,7 +53,9 @@ export function GenerationStatusBadge(props: Pending) {
   return (
     <Badge variant="secondary" className="max-w-full">
       <GenerationStatusIcon {...props} />
-      <span className="truncate">{progressLabel(props)}</span>
+      <Typeset as="span" className="truncate">
+        {progressLabel(props)}
+      </Typeset>
     </Badge>
   );
 }

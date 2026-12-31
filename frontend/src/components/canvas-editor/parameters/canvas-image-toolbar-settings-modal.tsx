@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -220,7 +221,9 @@ function PreviewToolbarItem({
         >
           {tool.icon}
           {showLabels ? (
-            <span className="whitespace-nowrap">{tool.label}</span>
+            <Typeset as="span" className="whitespace-nowrap">
+              {tool.label}
+            </Typeset>
           ) : null}
         </Badge>
       </TooltipTrigger>

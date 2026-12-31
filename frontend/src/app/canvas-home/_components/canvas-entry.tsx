@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import type { ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useOptionalSession } from "@/components/auth/session";
@@ -31,16 +32,18 @@ export function CanvasEntry({ decoration }: { decoration?: ReactNode }) {
   if (session && space?.kind === "team" && !space.writable)
     return (
       <>
-        <h1 id="canvas-home-title">团队画布</h1>
+        <Typeset as="h1" id="canvas-home-title">
+          团队画布
+        </Typeset>
         <ReadOnlyTeamState space={space} view="canvas" />
       </>
     );
 
   return (
     <>
-      <h1 id="canvas-home-title">
+      <Typeset as="h1" id="canvas-home-title">
         用<ShineText variant="keyword">画布</ShineText>，开始创作
-      </h1>
+      </Typeset>
       <div className="grid gap-[clamp(var(--layout-gap),3cqi,var(--ui-control-size-standard))] [&>button]:min-h-[clamp(calc(var(--ui-control-size-touch)*2.5),15cqi,calc(var(--ui-control-size-default)*3.8))]">
         <NewCanvasTile decoration={decoration} />
         <div className="min-w-0 [--conversation-column:100%]">

@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import Link from "next/link";
 import { useRef, useState } from "react";
 import {
@@ -113,8 +114,12 @@ function StudioWorkspace() {
                     <Icon aria-hidden="true" className="hidden sm:block" />
                     {id === "redraw" ? (
                       <>
-                        <span className="@xl:hidden">出海/复刻</span>
-                        <span className="hidden @xl:inline">{label}</span>
+                        <Typeset as="span" className="@xl:hidden">
+                          出海/复刻
+                        </Typeset>
+                        <Typeset as="span" className="hidden @xl:inline">
+                          {label}
+                        </Typeset>
                       </>
                     ) : (
                       label
@@ -176,12 +181,14 @@ function StudioWorkspace() {
         className={recentStyles.recent}
       >
         <div className={styles.sectionHeading}>
-          <h2
+          <Typeset
+            as="h2"
+            variant="section"
             id="short-drama-projects"
-            className="scroll-mt-20 text-section font-medium"
+            className="scroll-mt-20"
           >
             {selected?.kind === "team" ? "最近短剧" : "我的短剧"}
-          </h2>
+          </Typeset>
           <Button asChild variant="ghost" size="sm">
             <Link href={allDramas}>全部</Link>
           </Button>
@@ -209,9 +216,9 @@ function StudioWorkspace() {
               className="size-(--ui-icon-size) text-muted-foreground"
               aria-hidden="true"
             />
-            <p className="flex-1 text-sm text-muted-foreground">
+            <Typeset variant="muted" className="flex-1">
               登录查看你的短剧
-            </p>
+            </Typeset>
             <Button size="sm" variant="outline" onClick={login}>
               登录 / 注册
             </Button>

@@ -5,11 +5,11 @@ import { useMessagePartText } from "@assistant-ui/react";
 import {
   MarkdownTextPrimitive,
   memoizeMarkdownComponents,
-  useIsMarkdownCodeBlock,
   type CodeHeaderProps,
 } from "@assistant-ui/react-markdown";
 import { cn } from "cn";
-import { Copy } from "lucide-react";
+import { Typeset } from "@/components/ui/typeset";
+import { MessageCopy } from "./message-actions";
 import type { Nodes, PhrasingContent, Root } from "mdast";
 import {
   createContext,
@@ -18,8 +18,6 @@ import {
   type ReactNode,
 } from "react";
 import ReactMarkdown, { type Options } from "react-markdown";
-import { toast } from "@/components/feedback/notification";
-import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Table,
@@ -135,34 +133,23 @@ function ReplyBlock(
 ) {
   const blocks = useContext(BlockContent);
   const offset = props["data-reply-offset"];
-  return offset === undefined ? <div {...props} /> : blocks?.get(offset);
+  return offset === undefined ? (
+    <div {...props} />
+  ) : (
+    <div data-not-typeset="">{blocks?.get(offset)}</div>
+  );
 }
 
 function CodeHeader({ code, language }: CodeHeaderProps) {
   const { status } = useMessagePartText();
   const incomplete = useContext(Incomplete);
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(code);
-      toast.success("已复制代码");
-    } catch {
-      toast.error("复制未完成，请选择代码复制");
-    }
-  }
   return (
     <div className="mt-3 flex min-h-10 items-center justify-between gap-3 rounded-t-lg border-b bg-muted px-3 text-xs text-muted-foreground [&+pre]:mt-0 [&+pre]:rounded-t-none">
-      <span className="truncate font-mono">{language || "代码"}</span>
+      <Typeset as="span" className="truncate font-mono">
+        {language || "代码"}
+      </Typeset>
       {!incomplete && status.type === "complete" && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="xs"
-          aria-label="复制代码"
-          onClick={copy}
-        >
-          <Copy />
-          复制
-        </Button>
+        <MessageCopy text={code} kind="代码" />
       )}
     </div>
   );
@@ -171,34 +158,9 @@ function CodeHeader({ code, language }: CodeHeaderProps) {
 const components = memoizeMarkdownComponents({
   div: ReplyBlock,
   span: CitationMarker,
-  h1: (props) => (
-    <h1 className="mt-6 mb-3 text-xl leading-snug font-semibold" {...props} />
-  ),
-  h2: (props) => (
-    <h2 className="mt-5 mb-2 text-lg leading-snug font-semibold" {...props} />
-  ),
-  h3: (props) => (
-    <h3 className="mt-4 mb-2 text-base leading-snug font-semibold" {...props} />
-  ),
-  h4: (props) => <h4 className="mt-4 mb-2 font-semibold" {...props} />,
-  h5: (props) => <h5 className="mt-3 mb-1 text-sm font-semibold" {...props} />,
-  h6: (props) => (
-    <h6
-      className="mt-3 mb-1 text-sm font-semibold text-muted-foreground"
-      {...props}
-    />
-  ),
-  p: (props) => <p className="my-2 whitespace-pre-line" {...props} />,
-  strong: (props) => <strong className="font-semibold" {...props} />,
   a: ({ href, children, ...props }) =>
     href ? (
-      <a
-        href={href}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="underline underline-offset-2 hover:text-muted-foreground"
-        {...props}
-      >
+      <a href={href} target="_blank" rel="noopener noreferrer" {...props}>
         {children}
       </a>
     ) : (
@@ -206,28 +168,6 @@ const components = memoizeMarkdownComponents({
     ),
   // Only project media components may fetch and display images.
   img: ({ alt }) => alt || null,
-  blockquote: (props) => (
-    <blockquote
-      className="my-3 border-s-2 ps-3 text-muted-foreground"
-      {...props}
-    />
-  ),
-  hr: (props) => <hr className="my-5" {...props} />,
-  ol: ({ className, ...props }) => (
-    <ol className={cn("my-2 list-decimal ps-6", className)} {...props} />
-  ),
-  ul: ({ className, ...props }) => (
-    <ul className={cn("my-2 list-disc ps-6", className)} {...props} />
-  ),
-  li: ({ className, ...props }) => (
-    <li
-      className={cn(
-        "my-1 ps-0.5 [&.task-list-item]:-ms-6 [&.task-list-item]:list-none [&>ol]:my-1 [&>p]:my-1 [&>ul]:my-1",
-        className,
-      )}
-      {...props}
-    />
-  ),
   input: ({ checked }) => (
     <Checkbox
       className="inline-flex align-middle disabled:opacity-100"
@@ -274,24 +214,6 @@ const components = memoizeMarkdownComponents({
       {...props}
     />
   ),
-  pre: (props) => (
-    <pre
-      className="my-3 max-w-full overflow-x-auto rounded-lg bg-muted p-3 font-mono text-sm leading-relaxed [&>code]:bg-transparent [&>code]:p-0 [&>code]:text-sm"
-      {...props}
-    />
-  ),
-  code: function Code({ className, ...props }) {
-    const block = useIsMarkdownCodeBlock();
-    return (
-      <code
-        className={cn(
-          !block && "rounded bg-muted px-1 py-0.5 font-mono text-[0.9em]",
-          className,
-        )}
-        {...props}
-      />
-    );
-  },
   CodeHeader,
 });
 
@@ -332,7 +254,7 @@ export function MarkdownText({
           }
           defer={false}
           smooth={false}
-          className="min-w-0 text-[15px] leading-[1.7] wrap-anywhere [&>:first-child]:mt-0 [&>:last-child]:mb-0"
+          className="typeset typeset-chat min-w-0 wrap-anywhere [&>p]:whitespace-pre-line"
         />
       </BlockContent.Provider>
     </Incomplete.Provider>

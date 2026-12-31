@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { type ComponentProps } from "react";
 import {
   ArrowUpIcon,
@@ -99,9 +100,9 @@ export function ComposerAttachmentChip({
         <Icon className="size-4" />
       </span>
       <span className="flex flex-col">
-        <span className="max-w-36 truncate text-xs font-medium">
+        <Typeset as="span" className="max-w-36 truncate text-xs font-medium">
           {attachment.name}
-        </span>
+        </Typeset>
         <span
           className={cn(
             "text-[11px]",

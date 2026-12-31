@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowLeft, FileImage, Upload, Video } from "lucide-react";
 import { cn } from "cn";
@@ -205,7 +206,9 @@ export function ToolImportDialog({
                   />
                 )}
                 <div className="flex min-w-0 items-center justify-between gap-2">
-                  <span className="truncate text-sm">{source.title}</span>
+                  <Typeset as="span" variant="body" className="truncate">
+                    {source.title}
+                  </Typeset>
                   <Button
                     ref={primaryAction}
                     variant="ghost"
@@ -228,7 +231,7 @@ export function ToolImportDialog({
                   readLocal(event.dataTransfer.files);
                 }}
               >
-                <p className="text-sm font-medium">将文件拖至此处添加</p>
+                <Typeset variant="label">将文件拖至此处添加</Typeset>
                 <div className="flex flex-wrap justify-center gap-2">
                   <Button
                     ref={primaryAction}

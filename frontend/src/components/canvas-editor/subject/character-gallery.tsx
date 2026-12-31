@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import Image from "next/image";
 import { useRef, useState, type ReactNode } from "react";
 import {
@@ -111,7 +112,9 @@ export function CharacterCard({
             />
           )}
         </span>
-        <span className="w-full truncate text-left">{role.name}</span>
+        <Typeset as="span" className="w-full truncate text-left">
+          {role.name}
+        </Typeset>
       </Button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
@@ -166,7 +169,7 @@ export function CharacterTemplates({
   return (
     <section aria-label="从模板创建">
       <div className="canvas-character-filters">
-        <h3>从模板创建</h3>
+        <Typeset as="h3">从模板创建</Typeset>
         {filters.map(({ key, label, values }) => (
           <DropdownMenu key={key}>
             <DropdownMenuTrigger asChild>
@@ -210,7 +213,7 @@ export function CharacterTemplates({
           ))}
         </div>
       ) : (
-        <p role="status">没有符合条件的模板</p>
+        <Typeset role="status">没有符合条件的模板</Typeset>
       )}
     </section>
   );
@@ -295,7 +298,7 @@ export function CharacterDetail({
           />
         )}
         {visuals[index]}
-        {index > 0 && <span>{name}</span>}
+        {index > 0 && <Typeset as="span">{name}</Typeset>}
       </Button>
     );
   }
@@ -366,9 +369,12 @@ export function CharacterDetail({
               </div>
             )}
             {own && role.description && (
-              <p className="text-sm break-words whitespace-pre-wrap">
+              <Typeset
+                variant="body"
+                className="break-words whitespace-pre-wrap"
+              >
                 {role.description}
-              </p>
+              </Typeset>
             )}
             <div className="canvas-character-actions">
               {children}
@@ -458,7 +464,7 @@ export function NewCharacterTile({
           variant="secondary"
         >
           <Plus />
-          <span>新建角色</span>
+          <Typeset as="span">新建角色</Typeset>
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent

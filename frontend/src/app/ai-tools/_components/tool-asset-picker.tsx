@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { ListPagination } from "@/components/layout/list-pagination";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
@@ -241,7 +242,9 @@ export function ToolAssetPicker({
                 title={item.title}
                 className="w-full justify-start"
               >
-                <span className="truncate">{item.title}</span>
+                <Typeset as="span" className="truncate">
+                  {item.title}
+                </Typeset>
               </Button>
             </li>
           ))}
@@ -268,9 +271,9 @@ export function ToolAssetPicker({
       )}
       {confirmError && <FeedbackToast message={confirmError} />}
       <div className="flex items-center justify-between gap-2">
-        <span role="status" className="text-sm text-muted-foreground">
+        <Typeset as="span" variant="muted" role="status">
           已选择 {selected ? 1 : 0} 个素材
-        </span>
+        </Typeset>
         <Button
           disabled={!selected || confirming}
           onClick={() => void confirm()}

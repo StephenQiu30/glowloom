@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { useEffect, useRef, useState } from "react";
 import { Search, Star, X } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -338,7 +339,7 @@ export function CanvasSubjectImport({
                     label={subject.name}
                   />
                 </div>
-                <span>{subject.name}</span>
+                <Typeset as="span">{subject.name}</Typeset>
                 <Checkbox
                   aria-label={`选择主体 ${subject.name}`}
                   disabled={
@@ -372,7 +373,7 @@ export function CanvasSubjectImport({
               </Button>
             </div>
           ))}
-          {listing.loading && <p role="status">正在读取主体…</p>}
+          {listing.loading && <Typeset role="status">正在读取主体…</Typeset>}
           {listing.failure && <FeedbackToast message="暂时无法读取主体库" />}
           {listing.page?.total === 0 && (
             <Empty>
@@ -387,9 +388,9 @@ export function CanvasSubjectImport({
         </div>
         {error && <FeedbackToast message={error} />}
         <DialogFooter>
-          <span className="mr-auto text-sm text-muted-foreground">
+          <Typeset as="span" variant="muted" className="mr-auto">
             已选择 {selected.length} 个素材
-          </span>
+          </Typeset>
           {(page > 1 || (listing.page?.total ?? 0) > pageSize) && (
             <>
               <PageSizeSelect

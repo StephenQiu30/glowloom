@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { SimpleTable } from "@/components/layout/simple-table";
 import { useRef, useState } from "react";
 import useSWR from "swr";
@@ -229,7 +230,7 @@ export function EvalsPanel() {
                 })}
               </SimpleTable>
             ) : (
-              <p className="text-sm text-muted-foreground">暂无用例</p>
+              <Typeset variant="muted">暂无用例</Typeset>
             )}
           </Panel>
           <Panel
@@ -288,7 +289,7 @@ export function EvalsPanel() {
                 </Button>
               </div>
             ) : (
-              <p className="text-sm text-muted-foreground">暂无套件</p>
+              <Typeset variant="muted">暂无套件</Typeset>
             )}
           </Panel>
           {suite &&

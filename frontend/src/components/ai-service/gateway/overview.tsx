@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { count, duration } from "./presentation";
@@ -55,13 +56,13 @@ export function Overview({
     >
       {panels.map(([Icon, title, value, details]) => (
         <div key={title} className="min-w-0 p-4 @3xl:p-5">
-          <h2 className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Typeset as="h2" variant="muted" className="flex items-center gap-2">
             <Icon className="size-4" />
             {title}
-          </h2>
-          <p className="mt-2 text-xl font-semibold tracking-tight wrap-anywhere @3xl:text-2xl">
+          </Typeset>
+          <Typeset className="mt-2 text-xl font-semibold tracking-tight wrap-anywhere @3xl:text-2xl">
             {value}
-          </p>
+          </Typeset>
           {details}
         </div>
       ))}

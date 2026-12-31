@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -39,7 +40,9 @@ export function ExploreSearchResults({
   };
   return (
     <PageLayout screen="explore" search={{ ...search, mode: "hidden" }}>
-      <h1 className="sr-only">搜索结果</h1>
+      <Typeset as="h1" className="sr-only">
+        搜索结果
+      </Typeset>
       <div className="mb-6 flex items-center gap-3 max-md:gap-2 max-md:[&_form]:w-0 max-md:[&_form]:flex-1">
         <Button asChild variant="ghost" size="icon-lg">
           <Link href="/explore" aria-label="返回探索">

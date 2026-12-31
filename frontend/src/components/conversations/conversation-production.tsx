@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 
 import { useEffect, useRef, useState } from "react";
@@ -76,10 +77,10 @@ export function ConversationProduction({
   return (
     <div className="space-y-3">
       {validCost && (
-        <p className="text-xs text-muted-foreground">
+        <Typeset variant="caption">
           已结算 {money(Number(cost!.settled_charge))} · 待结算{" "}
           {money(Number(cost!.pending_commitment))}
-        </p>
+        </Typeset>
       )}
       {deliveries.map((item) => (
         <section
@@ -87,7 +88,9 @@ export function ConversationProduction({
           aria-label="单镜交付"
           className="space-y-3 rounded-xl border p-4"
         >
-          <h3 className="font-medium">单镜交付</h3>
+          <Typeset as="h3" className="font-medium">
+            单镜交付
+          </Typeset>
           {[item.video_export_id, item.project_export_id].map((id) => (
             <DeliveryFile
               key={`${rootRunID}/${id}`}
@@ -290,7 +293,7 @@ function DeliveryFile({
   const title = artifactKind(job?.output_kind) ? "剪辑工程" : "成片";
   return (
     <div className="space-y-2">
-      <p className="text-sm">
+      <Typeset variant="body">
         {title} ·{" "}
         {job?.status === MediaExportStatus.Succeeded
           ? "已确认"
@@ -300,7 +303,7 @@ function DeliveryFile({
                 job?.status === MediaExportStatus.Cancelled
               ? "制作未完成，请核对原任务"
               : "制作中"}
-      </p>
+      </Typeset>
       {currentPreview && !artifactKind(job?.output_kind) && (
         <video
           key={version}

@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import {
   useId,
   useImperativeHandle,
@@ -300,9 +301,9 @@ export function ChoiceFilter({
             title={`${label} · ${selected}`}
             className="max-w-full min-w-0 gap-1 px-1.5 max-md:gap-0.5 max-md:px-0"
           >
-            <span className="truncate">
+            <Typeset as="span" className="truncate">
               {active ? (compact ? selected : `${title} · ${selected}`) : title}
-            </span>
+            </Typeset>
             <ChevronDown className="max-md:size-3.5 @max-2xl/query:hidden" />
           </Button>
         )}
@@ -376,7 +377,9 @@ export function TextFilter({
           {Icon ? (
             <Icon aria-hidden="true" />
           ) : (
-            <span className="truncate">{title}</span>
+            <Typeset as="span" className="truncate">
+              {title}
+            </Typeset>
           )}
         </Button>
       </PopoverTrigger>
@@ -552,7 +555,7 @@ export function DateRangeFilter({
               />
               <FieldError id={id + "-error"}>{error}</FieldError>
             </Field>
-            {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+            {hint && <Typeset variant="caption">{hint}</Typeset>}
             <div className="flex items-center justify-between">
               <Button
                 type="button"

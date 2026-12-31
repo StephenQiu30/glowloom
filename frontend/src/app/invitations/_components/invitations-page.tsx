@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -313,23 +314,23 @@ export function InvitationsPage() {
             <>
               <div className="grid gap-1">
                 {preview.team_name && (
-                  <p className="font-medium wrap-anywhere">
+                  <Typeset className="font-medium wrap-anywhere">
                     {preview.team_name}
-                  </p>
+                  </Typeset>
                 )}
-                <p>
+                <Typeset>
                   {preview.kind === "team"
                     ? preview.canvas_invitation && !session
                       ? "团队画布邀请"
                       : `团队邀请 · ${teamRoleLabel(preview.team_role ?? "member")}`
                     : "账号邀请"}
-                </p>
+                </Typeset>
                 {preview.canvas_invitation &&
                   session &&
                   !preview.already_accepted && (
-                    <p className="text-muted-foreground">
+                    <Typeset className="text-muted-foreground">
                       接受后成为普通成员，可查看和编辑团队共享的项目、画布与素材。
-                    </p>
+                    </Typeset>
                   )}
                 {openError && (
                   <FeedbackToast
@@ -338,10 +339,10 @@ export function InvitationsPage() {
                   />
                 )}
                 {preview.expires_at && (
-                  <p className="text-muted-foreground">
+                  <Typeset className="text-muted-foreground">
                     有效期至{" "}
                     {new Date(preview.expires_at).toLocaleString("zh-CN")}
-                  </p>
+                  </Typeset>
                 )}
               </div>
               <div className="flex flex-wrap justify-end gap-2">

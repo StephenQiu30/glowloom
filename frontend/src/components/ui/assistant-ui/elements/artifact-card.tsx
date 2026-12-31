@@ -1,6 +1,7 @@
 "use client";
 
 // assistant-ui Elements · Artifact Card, with explicit navigation actions.
+import { Typeset } from "@/components/ui/typeset";
 import type { ComponentProps, ReactNode } from "react";
 import { FileTextIcon } from "lucide-react";
 import { cn } from "cn";
@@ -28,18 +29,21 @@ export function ArtifactCard({
       )}
       {...props}
     >
-      <span
+      <Typeset
+        as="span"
         aria-hidden
         className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-foreground/[0.05] text-muted-foreground @max-[14rem]/artifact:hidden"
       >
         {icon}
-      </span>
+      </Typeset>
       <div className="min-w-0 flex-1">
-        <p title={title} className="truncate text-[13.5px] font-medium">
+        <Typeset title={title} variant="label" className="truncate">
           {title}
-        </p>
+        </Typeset>
         {meta && (
-          <p className="truncate text-xs text-muted-foreground">{meta}</p>
+          <Typeset variant="caption" className="truncate">
+            {meta}
+          </Typeset>
         )}
       </div>
       {children}

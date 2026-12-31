@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import Image from "next/image";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Check, FolderOpen, Upload, X } from "lucide-react";
@@ -118,10 +119,16 @@ export function CharacterVoices({
                   aria-pressed={choice === id}
                   onClick={() => setChoice(id)}
                 >
-                  <span className="truncate">{voice.name}</span>
-                  <span className="ml-auto truncate text-xs text-muted-foreground">
+                  <Typeset as="span" className="truncate">
+                    {voice.name}
+                  </Typeset>
+                  <Typeset
+                    as="span"
+                    variant="caption"
+                    className="ml-auto truncate"
+                  >
                     {model.display_name}
-                  </span>
+                  </Typeset>
                   {choice === id && <Check />}
                 </Button>
               ))}
@@ -149,7 +156,7 @@ export function CharacterVoices({
             </>
           )}
           {unavailable || owner.phase === "options" ? (
-            owner.error && <p role="status">{owner.error}</p>
+            owner.error && <Typeset role="status">{owner.error}</Typeset>
           ) : (
             <UnifiedSubjectVoiceControls owner={owner} disabled={disabled} />
           )}
@@ -315,7 +322,7 @@ export function CharacterStyleOptions({
                 draggable={false}
               />
             </span>
-            <span>{title}</span>
+            <Typeset as="span">{title}</Typeset>
           </Button>
         ))}
         <Button
@@ -350,9 +357,9 @@ export function CharacterStyleOptions({
         </Button>
       )}
       {unsupported && (
-        <p role="status" className="text-center text-xs text-muted-foreground">
+        <Typeset variant="caption" role="status" className="text-center">
           暂无支持当前参考的模型
-        </p>
+        </Typeset>
       )}
       <Button
         variant="secondary"

@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { ContentState } from "@/components/layout/content-state";
@@ -200,9 +201,9 @@ export function ProjectList({
                   />
                   选择本页
                 </Label>
-                <span role="status" className="text-sm text-muted-foreground">
+                <Typeset as="span" variant="muted" role="status">
                   已选择 {chosen.length} 项
-                </span>
+                </Typeset>
               </>
             ) : (
               <>
@@ -430,8 +431,14 @@ function ProjectCard({
           <div className="canvas-tile-preview">
             <Grid2X2 size={28} strokeWidth={1} />
           </div>
-          <h3>{project.name}</h3>
-          <p>
+          <Typeset
+            as="h3"
+            variant="section"
+            className="truncate pt-3 pr-12 pb-1 pl-3 font-normal"
+          >
+            {project.name}
+          </Typeset>
+          <Typeset variant="caption" className="pr-12 pl-3">
             {project.is_delete
               ? "回收站 · "
               : project.status === "archived"
@@ -453,12 +460,20 @@ function ProjectCard({
             ) : (
               `${new Date(date).toLocaleDateString("zh-CN")} ${label}`
             )}
-          </p>
+          </Typeset>
         </Link>
       ) : (
         <>
-          <h3>{project.name}</h3>
-          <p>主画布关联不可用</p>
+          <Typeset
+            as="h3"
+            variant="section"
+            className="truncate pt-3 pr-12 pb-1 pl-3 font-normal"
+          >
+            {project.name}
+          </Typeset>
+          <Typeset variant="caption" className="pr-12 pl-3">
+            主画布关联不可用
+          </Typeset>
         </>
       )}
       <DropdownMenu>

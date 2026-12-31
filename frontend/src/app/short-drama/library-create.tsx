@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { useEffect, useRef, useState } from "react";
 import { Plus, X, Upload, FolderOpen, PanelsTopLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -84,8 +85,8 @@ export function LibraryCreate({
       onClick={hasOptions ? undefined : create}
     >
       <span className={styles.assetCover}>{expanded ? <X /> : <Plus />}</span>
-      <span>{name}</span>
-      {caption && <span>{caption}</span>}
+      <Typeset as="span">{name}</Typeset>
+      {caption && <Typeset as="span">{caption}</Typeset>}
     </Button>
   );
   if (uploading) {
@@ -94,7 +95,7 @@ export function LibraryCreate({
         <span className={styles.assetCover}>
           <Spinner aria-hidden="true" />
         </span>
-        <span>上传中…</span>
+        <Typeset as="span">上传中…</Typeset>
       </div>
     );
   }
@@ -145,12 +146,13 @@ export function LibraryCreate({
           上传本地文件
         </Button>
         {autoUpload && (
-          <p
+          <Typeset
+            variant="caption"
             id={`${id ?? name}-upload-notice`}
-            className="px-2 pb-2 text-xs text-muted-foreground"
+            className="px-2 pb-2"
           >
             选图即上传，并确认你有使用权且无需补充真人授权。
-          </p>
+          </Typeset>
         )}
         <Button
           variant="ghost"

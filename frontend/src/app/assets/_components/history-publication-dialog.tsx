@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { publishHistoryResults } from "@/api/operations";
@@ -192,9 +193,9 @@ export function HistoryPublicationDialog({
         >
           <section aria-label="所选发布结果" className="grid gap-2 text-sm">
             {cards.map((card) => (
-              <p className="break-words" key={card.key}>
+              <Typeset className="break-words" key={card.key}>
                 {historyCardTitle(card)} · {card.outputs.length}个结果
-              </p>
+              </Typeset>
             ))}
           </section>
           <FieldGroup>
@@ -242,10 +243,10 @@ export function HistoryPublicationDialog({
               aria-live="polite"
               className="grid gap-2"
             >
-              <p>
+              <Typeset>
                 已发布{published.length}项，失败
                 {results.length - published.length}项。
-              </p>
+              </Typeset>
               {results.map((item) => (
                 <div
                   key={`${item.operation_id}:${item.output_id}`}
@@ -272,7 +273,7 @@ export function HistoryPublicationDialog({
                       </Link>
                     </Button>
                   ) : (
-                    <span>该结果未能发布，请重试。</span>
+                    <Typeset as="span">该结果未能发布，请重试。</Typeset>
                   )}
                 </div>
               ))}

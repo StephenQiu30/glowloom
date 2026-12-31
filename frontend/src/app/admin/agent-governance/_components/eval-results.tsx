@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { SimpleTable } from "@/components/layout/simple-table";
 import useSWR from "swr";
 import { getEvalRun } from "@/api/agentGovernance";
@@ -71,7 +72,7 @@ export function Results({
           ))}
         </SimpleTable>
       ) : (
-        <p className="text-sm text-muted-foreground">暂无评测记录</p>
+        <Typeset variant="muted">暂无评测记录</Typeset>
       )}
     </Panel>
   );
@@ -103,13 +104,13 @@ export function EvalDetails({ id, close }: { id: string; close: () => void }) {
           <QueryState error={error} retry={mutate} />
         ) : (
           <div className="grid min-w-0 gap-4 px-4 pb-4">
-            <p className="text-sm">
+            <Typeset variant="body">
               {status[data.run.status]} · {date(data.run.createdAt)}
-            </p>
+            </Typeset>
             {gate.abortReason && (
-              <p role="alert" className="text-sm text-destructive">
+              <Typeset variant="body" role="alert" className="text-destructive">
                 {problems[gate.abortReason] ?? "评测中止，请核对用例和配置"}
-              </p>
+              </Typeset>
             )}
             {gate.checks.length > 0 && (
               <SimpleTable headers={["指标", "实际值", "阈值", "结果"]}>
@@ -126,9 +127,9 @@ export function EvalDetails({ id, close }: { id: string; close: () => void }) {
               </SimpleTable>
             )}
             {data.run.baselineRunId && (
-              <p className="text-sm break-all text-muted-foreground">
+              <Typeset variant="muted" className="break-all">
                 基线 {data.run.baselineRunId}
-              </p>
+              </Typeset>
             )}
             {gate.diff?.length ? (
               <SimpleTable headers={["用例", "变化", "原分", "本次", "差值"]}>
@@ -157,9 +158,9 @@ export function EvalDetails({ id, close }: { id: string; close: () => void }) {
                     <TableCell>{item.passed ? "通过" : "未通过"}</TableCell>
                     <TableCell>
                       {Object.entries(item.scores).map(([name, score]) => (
-                        <p key={name}>
+                        <Typeset key={name}>
                           {name} {pct(score)}
-                        </p>
+                        </Typeset>
                       ))}
                     </TableCell>
                     <TableCell>{item.totalTokens}</TableCell>

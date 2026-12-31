@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useCallback, useRef, useState } from "react";
 import { Upload } from "lucide-react";
 import { cn } from "cn";
@@ -101,12 +102,12 @@ export function UploadDropzone({
             !disabled && "pointer-events-none",
           )}
         >
-          <span className="min-w-0 truncate" title={file.name}>
+          <Typeset as="span" className="min-w-0 truncate" title={file.name}>
             {file.name}
-          </span>
-          <span className="shrink-0 whitespace-nowrap">
+          </Typeset>
+          <Typeset as="span" className="shrink-0 whitespace-nowrap">
             {(file.size / 1024 / 1024).toFixed(2)} MB
-          </span>
+          </Typeset>
         </div>
       ) : null}
     </Empty>
@@ -129,9 +130,9 @@ function LocalImagePreview({ file }: { file: File }) {
   );
   if (failedFile === file) {
     return (
-      <p className="pointer-events-none text-sm text-muted-foreground">
+      <Typeset variant="muted" className="pointer-events-none">
         无法预览此图片
-      </p>
+      </Typeset>
     );
   }
   return (

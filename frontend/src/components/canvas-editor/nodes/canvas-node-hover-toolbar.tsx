@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import { useCanvasPreviewOnly } from "../lib/canvas-media-context.ts";
 import { ToolbarGroup } from "@/components/ui/toolbar";
 import {
@@ -720,7 +721,8 @@ export function CanvasNodeInfoModal({
                   ) : null}
                 </div>
               ) : (
-                <pre
+                <Typeset
+                  as="pre"
                   className="thin-scrollbar h-full overflow-auto rounded-lg border p-3 text-xs leading-5"
                   style={{
                     background: theme.node.fill,
@@ -729,7 +731,7 @@ export function CanvasNodeInfoModal({
                   }}
                 >
                   {json}
-                </pre>
+                </Typeset>
               )}
             </div>
           ) : null}
@@ -761,7 +763,7 @@ function ToolbarAction({
           aria-label={title}
         >
           {icon}
-          {hasText ? <span>{label}</span> : null}
+          {hasText ? <Typeset as="span">{label}</Typeset> : null}
         </Button>
       </TooltipTrigger>
       <TooltipContent side="top">{title}</TooltipContent>
@@ -772,8 +774,12 @@ function ToolbarAction({
 function InfoRow({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="grid-cols-info-field grid gap-3">
-      <span className="opacity-50">{label}</span>
-      <span className="min-w-0 break-words whitespace-pre-wrap">{value}</span>
+      <Typeset as="span" className="opacity-50">
+        {label}
+      </Typeset>
+      <Typeset as="span" className="min-w-0 break-words whitespace-pre-wrap">
+        {value}
+      </Typeset>
     </div>
   );
 }

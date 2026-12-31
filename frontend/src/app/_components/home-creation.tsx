@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { ModeSegment, RevealTitle } from "@/components/motion";
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -348,13 +349,13 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
   );
   return (
     <section className="creation-hero" data-mode={mode} aria-label="开始创作">
-      <h1>
+      <Typeset as="h1">
         <RevealTitle
           text={
             mode === "canvas" ? "用画布，即刻造梦" : "你好，今天想要创作什么？"
           }
         />
-      </h1>
+      </Typeset>
       {inputRecovery.notice}
       {error || scope.error ? (
         <FeedbackToast message={error || "创作空间暂不可用，请重试。"} />
@@ -382,7 +383,9 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
         {mode === "canvas" && (
           <div className="home-canvas-launch">
             <div className="flex justify-end">
-              <h2 className="sr-only">最近画布</h2>
+              <Typeset as="h2" className="sr-only">
+                最近画布
+              </Typeset>
               <Button asChild size="sm" variant="ghost" className="max-md:h-11">
                 <Link href="/assets?view=canvas" aria-label="全部画布">
                   全部
@@ -628,9 +631,9 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
                           </div>
                           <ComposerActions role="group">
                             {!supported && (
-                              <span className="text-xs text-muted-foreground">
+                              <Typeset as="span" variant="caption">
                                 暂未开放
-                              </span>
+                              </Typeset>
                             )}
                             <ComposerSend
                               type="submit"

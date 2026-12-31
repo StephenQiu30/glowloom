@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import { CanvasPluginActions } from "./canvas-plugin-actions";
 import { useIsMobile } from "@/hooks/use-mobile";
 import {
@@ -765,7 +766,7 @@ export function CanvasToolbar({
                   className="canvas-conversation-launcher max-md:size-(--ui-control-size-touch)"
                 >
                   <Sparkles data-icon="inline-start" />
-                  {!isMobile && <span>与 AI 对话</span>}
+                  {!isMobile && <Typeset as="span">与 AI 对话</Typeset>}
                 </Button>
               </span>
             </TooltipTrigger>

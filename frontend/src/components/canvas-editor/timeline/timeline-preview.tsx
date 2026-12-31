@@ -1,6 +1,7 @@
 "use client";
 /* Timeline sources are short-lived authorized media URLs; Next image optimization must not cache them. */
 /* eslint-disable @next/next/no-img-element */
+import { Typeset } from "@/components/ui/typeset";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   firstTimelineVisual,
@@ -193,7 +194,9 @@ export function TimelinePreview({
       }}
     >
       {!visible && !timeline.clips.length && (
-        <p className="text-[13px] text-foreground/30">没有媒体可供预览</p>
+        <Typeset className="text-sm text-foreground/30">
+          没有媒体可供预览
+        </Typeset>
       )}
       {caption && (
         <div
@@ -235,9 +238,12 @@ export function TimelinePreview({
             />
           </div>
         ) : (
-          <p key={clip.id} className="absolute text-xs text-foreground/40">
+          <Typeset
+            key={clip.id}
+            className="absolute text-xs text-foreground/40"
+          >
             正在读取 {clip.title}
-          </p>
+          </Typeset>
         );
       })}
     </div>

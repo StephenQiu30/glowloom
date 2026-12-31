@@ -1,4 +1,5 @@
 export { createDramaStartNode } from "./drama-nodes";
+import { Typeset } from "@/components/ui/typeset";
 import { useState } from "react";
 import {
   ChevronLeft,
@@ -107,9 +108,12 @@ export function DramaStart({
         >
           <X />
         </Button>
-        <h2 className="mb-8 text-center text-xl font-medium sm:text-2xl">
+        <Typeset
+          as="h2"
+          className="mb-8 text-center text-xl font-medium sm:text-2xl"
+        >
           选择起点，开启短剧创作
-        </h2>
+        </Typeset>
         <div className="grid gap-3 @2xl:grid-cols-3">
           {groups.map((group) => (
             <Card
@@ -139,9 +143,9 @@ export function DramaStart({
           </div>
         </div>
         <div className="mt-8 flex items-center gap-1">
-          <h3 className="mr-auto text-sm text-muted-foreground">
+          <Typeset as="h3" variant="muted" className="mr-auto">
             试试这些工具
-          </h3>
+          </Typeset>
           <Button
             variant="ghost"
             size="icon-sm"
@@ -178,9 +182,13 @@ export function DramaStart({
               />
               <span className="min-w-0">
                 {label}
-                <span className="block truncate text-xs font-normal text-muted-foreground">
+                <Typeset
+                  as="span"
+                  variant="caption"
+                  className="block truncate font-normal"
+                >
                   {prompt}
-                </span>
+                </Typeset>
               </span>
             </Button>
           ))}

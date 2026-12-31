@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { useEffect, useRef, useState } from "react";
 import { AudioLines } from "lucide-react";
 import { toast } from "@/components/feedback/notification";
@@ -279,9 +280,9 @@ function RecognitionForm({
       {review && (
         <>
           {!!review.skipped.length && (
-            <p className="text-sm text-muted-foreground">
+            <Typeset variant="muted">
               未识别出语音的片段有 {review.skipped.join("、")}
-            </p>
+            </Typeset>
           )}
           <FieldGroup className="min-h-0 gap-3 overflow-y-auto p-1">
             {rows.map((cue, index) => (

@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import {
   DataTable,
   type DataTableColumn,
@@ -484,7 +485,9 @@ function DiagnosticsContent() {
   return (
     <PageLayout screen="platform/logs" hideSearch>
       <section className="admin-page">
-        <h1 className="sr-only">运行诊断</h1>
+        <Typeset as="h1" className="sr-only">
+          运行诊断
+        </Typeset>
         <DiagnosticsPanel showHeaderNavigation />
       </section>
     </PageLayout>

@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import type { ReactNode } from "react";
 import { useRef, useState } from "react";
 import Link from "next/link";
@@ -180,10 +181,13 @@ export function DramaAccountToolbar({
                       router.replace("/short-drama");
                   }}
                 >
-                  <span className="min-w-0 flex-1 truncate text-left">
+                  <Typeset
+                    as="span"
+                    className="min-w-0 flex-1 truncate text-left"
+                  >
                     {item.name}
                     {!item.writable && "（只读）"}
-                  </span>
+                  </Typeset>
                   {item.id === space.selected?.id && (
                     <Check aria-label="当前空间" />
                   )}

@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { PageSizeSelect } from "@/components/ui/page-size-select";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -205,18 +206,23 @@ function ProjectAssets({
   }
   return (
     <section aria-label="当前项目素材">
-      <h4>
-        我的 <span className="text-muted-foreground">· 当前项目</span>
-      </h4>
-      {loading && items.length === 0 && <p role="status">正在加载素材…</p>}
+      <Typeset as="h4">
+        我的{" "}
+        <Typeset as="span" className="text-muted-foreground">
+          · 当前项目
+        </Typeset>
+      </Typeset>
+      {loading && items.length === 0 && (
+        <Typeset role="status">正在加载素材…</Typeset>
+      )}
       {!loading && !error && items.length === 0 && (
-        <p className="director-library-empty">
+        <Typeset className="director-library-empty">
           {search
             ? "没有匹配的素材"
             : kind === "model"
               ? "暂无模型，可导入本地模型或从项目选择。"
               : "暂无背景图片，可从项目或画布选择。"}
-        </p>
+        </Typeset>
       )}
       <div className="director-library-grid">
         {items.map((asset) => (
@@ -236,7 +242,9 @@ function ProjectAssets({
               onClick={() => void select(asset)}
             >
               <span>{asset.file_name || "未命名素材"}</span>
-              <small>{kind === "model" ? "3D 模型" : "图片"}</small>
+              <Typeset as="small">
+                {kind === "model" ? "3D 模型" : "图片"}
+              </Typeset>
             </Button>
           </div>
         ))}
@@ -244,7 +252,7 @@ function ProjectAssets({
       {error && (
         <Alert role="alert">
           <AlertDescription>
-            <p>{error}</p>
+            <Typeset>{error}</Typeset>
             <Button
               size="sm"
               variant="outline"

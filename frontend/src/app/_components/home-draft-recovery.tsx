@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -139,7 +140,9 @@ export function useHomeDraftRecovery(
       <>
         {contextKey && recovery?.key === contextKey ? (
           <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-            <span>此类型的上次文字可恢复，参考素材与生成设置需重新选择。</span>
+            <Typeset as="span">
+              此类型的上次文字可恢复，参考素材与生成设置需重新选择。
+            </Typeset>
             <Button
               type="button"
               variant="outline"
@@ -150,9 +153,9 @@ export function useHomeDraftRecovery(
           </div>
         ) : null}
         {contextKey && unavailable === contextKey ? (
-          <p className="text-sm text-muted-foreground">
+          <Typeset variant="muted">
             文字恢复暂不可用，当前输入仍可编辑。
-          </p>
+          </Typeset>
         ) : null}
       </>
     ),

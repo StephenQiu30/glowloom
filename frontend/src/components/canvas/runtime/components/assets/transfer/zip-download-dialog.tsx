@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useRef, useState, type MouseEvent } from "react";
 import useSWR from "@/components/canvas/runtime/lib/use-live-query";
 import * as api from "@/components/canvas/runtime/api/asset-zip-bff";
@@ -256,9 +257,9 @@ export function ZipDownloadDialog({
                 placeholder="例如：创作素材.zip"
                 onChange={(event) => setArchiveName(event.target.value)}
               />
-              <p className="text-xs text-muted-foreground">
+              <Typeset variant="caption">
                 完整上传批次沿用原ZIP名；单项采用原文件名。混合素材需填写包名。
-              </p>
+              </Typeset>
             </Field>
             {texts.map((text, index) => (
               <Field key={index}>
@@ -285,9 +286,9 @@ export function ZipDownloadDialog({
         )}
         {current && (
           <>
-            <p role="status" className="text-sm">
+            <Typeset variant="body" role="status">
               {labels[current.status ?? ""] ?? "状态待核对"}
-            </p>
+            </Typeset>
             <Table aria-label="独立ZIP下载包">
               <TableHeader>
                 <TableRow>
@@ -334,10 +335,14 @@ export function ZipDownloadDialog({
           </>
         )}
         {busy && (
-          <p role="status" className="flex items-center gap-2 text-sm">
+          <Typeset
+            variant="body"
+            role="status"
+            className="flex items-center gap-2"
+          >
             <Spinner />
             正在提交或读取ZIP任务…
-          </p>
+          </Typeset>
         )}
         <DialogFooter className="flex-wrap sm:justify-center sm:[&>button]:w-40">
           <Button variant="outline" onClick={onClose}>

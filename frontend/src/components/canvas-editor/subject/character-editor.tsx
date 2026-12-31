@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useEffect, useRef, useState } from "react";
 import {
   AudioLines,
@@ -604,7 +605,7 @@ function ImageEditor({
               aria-label={compare ? "原图" : "角色精修预览"}
               hidden={!frame}
             />
-            {status && <p role="status">{status}</p>}
+            {status && <Typeset role="status">{status}</Typeset>}
             {error && !frames.length && (
               <Button
                 onClick={() => {
@@ -659,16 +660,16 @@ function ImageEditor({
                   </Tabs>
                 )}
                 {!status && !available && (
-                  <p role="status">
+                  <Typeset role="status">
                     未识别到清晰的{faceMode ? "面部" : "身体"}，请更换图片。
-                  </p>
+                  </Typeset>
                 )}
                 {controls.map(({ label, min, max }) => {
                   const value = values[label] ?? 0;
                   return (
                     <div key={label} className="canvas-character-control">
                       <div>
-                        <span>{label}</span>
+                        <Typeset as="span">{label}</Typeset>
                         <Button
                           variant="ghost"
                           size="sm"

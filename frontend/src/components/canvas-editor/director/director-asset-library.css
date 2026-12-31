@@ -5,7 +5,7 @@
 }
 .director-asset-library h4 {
   margin: 12px 0 8px;
-  font-size: 12px;
+  font-size: var(--ui-text-caption);
   font-weight: 500;
 }
 .director-library-actions {
@@ -54,7 +54,7 @@
   min-width: 0;
   gap: 3px;
   padding: 8px;
-  font-size: 12px;
+  font-size: var(--ui-text-caption);
   text-align: left;
 }
 .director-library-card-label > span {
@@ -70,6 +70,6 @@
 }
 .director-library-empty {
   padding: 16px 4px;
-  font-size: 12px;
+  font-size: var(--ui-text-caption);
   color: var(--muted-foreground);
 }

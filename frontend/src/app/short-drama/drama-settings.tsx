@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { useState } from "react";
 import { Paintbrush, Ratio } from "lucide-react";
 import { toast } from "@/components/feedback/notification";
@@ -90,9 +91,9 @@ export function DramaSettings({
           title={style.data?.name ?? "风格库"}
         >
           <Paintbrush data-icon="inline-start" />
-          <span className="hidden max-w-24 truncate md:inline">
+          <Typeset as="span" className="hidden max-w-24 truncate md:inline">
             {style.data?.name ?? "风格库"}
-          </span>
+          </Typeset>
         </Button>
       </StyleLibraryPopover>
       <DropdownMenu>

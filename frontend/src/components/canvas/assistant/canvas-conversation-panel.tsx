@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { hasCanvasOverlay, isImeComposing } from "@glowloom/canvas";
 import {
@@ -154,14 +155,15 @@ export function CanvasConversationPanel({
       />
       <div className="flex h-full min-h-0 flex-col">
         <header className="canvas-conversation-heading">
-          <h2
+          <Typeset
+            as="h2"
             id="canvas-conversation-heading"
             ref={heading}
             tabIndex={-1}
             className="sr-only"
           >
             AI 对话
-          </h2>
+          </Typeset>
           <CanvasConversationMenu
             actorID={actorID}
             canvasID={canvasID}
@@ -275,9 +277,9 @@ export function CanvasConversationPanel({
                 }
               />
             ) : (
-              <p role="status" className="px-2 text-sm text-muted-foreground">
+              <Typeset variant="muted" role="status" className="px-2">
                 正在查找画布对话…
-              </p>
+              </Typeset>
             )
           ) : (
             <ConversationWorkspace
@@ -311,9 +313,13 @@ export function CanvasConversationPanel({
             />
           )}
           {session !== undefined && writable && (
-            <small className="canvas-conversation-attribution">
+            <Typeset
+              as="small"
+              variant="caption"
+              className="block flex-none p-(--assistant-gutter) text-center"
+            >
               以上内容由 AI 生成
-            </small>
+            </Typeset>
           )}
         </div>
       </div>

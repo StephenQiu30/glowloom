@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import type { DirectorNodePoses } from "./director-workspaces.ts";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -412,7 +413,7 @@ export function DirectorViewport(props: Props) {
       {lostViewport === viewportKey && (
         <Alert role="alert">
           <AlertDescription>
-            <p>三维视口暂时中断，场景数据已保留</p>
+            <Typeset>三维视口暂时中断，场景数据已保留</Typeset>
             <Button
               onClick={() => {
                 setRecoveryEpoch((value) => value + 1);

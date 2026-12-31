@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import type { ComponentProps } from "react";
 import { CheckIcon, CloudOffIcon } from "lucide-react";
 import { cn } from "cn";
@@ -40,7 +41,9 @@ export function ConnectionState({
       {phase === "dropped" && (
         <>
           <CloudOffIcon className="size-3.5 shrink-0 text-muted-foreground" />
-          <span className="min-w-0 flex-1 text-[13px]">消息连接已断开</span>
+          <Typeset as="span" variant="body" className="min-w-0 flex-1">
+            消息连接已断开
+          </Typeset>
           <Button
             type="button"
             variant="ghost"
@@ -60,16 +63,19 @@ export function ConnectionState({
             aria-hidden="true"
             className="size-3.5 shrink-0 text-muted-foreground"
           />
-          <span className="min-w-0 flex-1 text-[13px]">正在恢复消息连接…</span>
+          <Typeset as="span" variant="body" className="min-w-0 flex-1">
+            正在恢复消息连接…
+          </Typeset>
           {attempt !== undefined && (
-            <span
+            <Typeset
+              as="span"
               className={cn(
                 mono,
                 "shrink-0 text-muted-foreground tabular-nums",
               )}
             >
               第 {attempt} 次
-            </span>
+            </Typeset>
           )}
         </>
       )}
@@ -77,16 +83,19 @@ export function ConnectionState({
       {phase === "resumed" && (
         <>
           <CheckIcon className="size-3.5 shrink-0 text-primary" />
-          <span className="min-w-0 flex-1 text-[13px]">消息连接已恢复</span>
+          <Typeset as="span" variant="body" className="min-w-0 flex-1">
+            消息连接已恢复
+          </Typeset>
           {resumedTokens !== undefined && (
-            <span
+            <Typeset
+              as="span"
               className={cn(
                 mono,
                 "shrink-0 text-muted-foreground tabular-nums",
               )}
             >
               +{resumedTokens} tokens
-            </span>
+            </Typeset>
           )}
         </>
       )}

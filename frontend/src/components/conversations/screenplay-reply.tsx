@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { GenerativeUIRender } from "@assistant-ui/react";
 import { ChevronDown, Clapperboard } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -60,10 +61,12 @@ function SceneRow({
             title={scene.id}
             className="group/scene min-w-0 flex-1 justify-start gap-2 px-1.5 font-normal text-muted-foreground"
           >
-            <span className="text-xs tabular-nums">
+            <Typeset as="span" className="text-xs tabular-nums">
               {String(number).padStart(2, "0")}
-            </span>
-            <span className="truncate">{scene.name}</span>
+            </Typeset>
+            <Typeset as="span" className="truncate">
+              {scene.name}
+            </Typeset>
             <ChevronDown
               aria-hidden
               className="size-3.5 shrink-0 group-data-[state=open]/scene:rotate-180"
@@ -84,18 +87,18 @@ function SceneRow({
           </Button>
         )}
       </div>
-      <CollapsibleContent className="space-y-2 px-1.5 pt-1 pb-3 text-[15px] leading-relaxed wrap-anywhere">
+      <CollapsibleContent className="typeset typeset-chat space-y-2 px-1.5 pt-1 pb-3 wrap-anywhere">
         {scene.body.split("\n").map((line, index) => {
           const speech = /^([^：:\[\]。！？]{1,22})[：:]\s*(.+)$/u.exec(line);
           return speech ? (
-            <p key={index}>
-              <span className="mr-2 text-sm text-muted-foreground">
+            <Typeset key={index}>
+              <Typeset as="span" variant="muted" className="mr-2">
                 {speech[1]}
-              </span>
+              </Typeset>
               {speech[2]}
-            </p>
+            </Typeset>
           ) : (
-            <p key={index}>{line}</p>
+            <Typeset key={index}>{line}</Typeset>
           );
         })}
       </CollapsibleContent>
@@ -118,9 +121,12 @@ export function ScreenplayReply({
   }));
   return (
     <section aria-label="剧本场次" className="min-w-0">
-      <h4 className="px-1.5 pt-1 pb-1 text-base font-medium wrap-anywhere">
+      <Typeset
+        as="h4"
+        className="px-1.5 pt-1 pb-1 text-base font-medium wrap-anywhere"
+      >
         {script.title}
-      </h4>
+      </Typeset>
       <GenerativeUIRender components={components} spec={{ root }} />
     </section>
   );

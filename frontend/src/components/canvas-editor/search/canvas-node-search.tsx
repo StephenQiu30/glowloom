@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import {
   createContext,
   useContext,
@@ -180,9 +181,9 @@ export function CanvasNodeSearch({
               className="max-h-[min(340px,calc(100dvh-180px))] min-h-0 overflow-y-auto px-2"
               data-canvas-wheel-scroll
             >
-              <p role="status" className="sr-only">
+              <Typeset role="status" className="sr-only">
                 {results.length} 个结果，共 {nodes.length} 个节点
-              </p>
+              </Typeset>
               <ul aria-label="画布搜索结果">
                 {results.map((node, index) => {
                   const Icon = icons[canvasSearchType(node.type, node)];
@@ -201,21 +202,32 @@ export function CanvasNodeSearch({
                           aria-hidden="true"
                           className="relative flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground"
                         >
-                          <span className="absolute top-0 left-0 z-1 rounded-br-md bg-popover/80 px-1 text-[10px] leading-4 tabular-nums">
+                          <Typeset
+                            as="span"
+                            className="absolute top-0 left-0 z-1 rounded-br-md bg-popover/80 px-1 text-[10px] leading-4 tabular-nums"
+                          >
                             {index + 1}
-                          </span>
+                          </Typeset>
                           <CanvasNodeThumbnail
                             node={node}
                             fallback={<Icon className="size-5" />}
                           />
                         </span>
                         <span className="grid min-w-0 flex-1 gap-1">
-                          <span className="truncate text-sm font-normal">
+                          <Typeset
+                            as="span"
+                            variant="body"
+                            className="truncate font-normal"
+                          >
                             {names.get(node.id)}
-                          </span>
-                          <span className="truncate text-xs font-normal text-muted-foreground">
+                          </Typeset>
+                          <Typeset
+                            as="span"
+                            variant="caption"
+                            className="truncate font-normal"
+                          >
                             {canvasSearchDescription(node)}
-                          </span>
+                          </Typeset>
                         </span>
                       </Button>
                     </li>
@@ -223,11 +235,11 @@ export function CanvasNodeSearch({
                 })}
               </ul>
               {!results.length && (
-                <p className="py-6 text-center text-sm text-muted-foreground">
+                <Typeset variant="muted" className="py-6 text-center">
                   {nodes.length
                     ? "没有找到节点，请调整名称或类型筛选。"
                     : "当前画布暂无节点。"}
-                </p>
+                </Typeset>
               )}
             </TabsContent>
           </Tabs>

@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import {
   DirectorTimelineKey,
@@ -207,9 +208,9 @@ export function DirectorTimeline({
         >
           +
         </Button>
-        <span>
+        <Typeset as="span">
           {Math.round(time * fps)} / {Math.round(duration * fps)} 帧
-        </span>
+        </Typeset>
       </div>
       {!collapsed && (
         <div className="director-track-scroll">
@@ -301,9 +302,9 @@ export function DirectorTimeline({
                   "motion_clips" in entity &&
                   entity.motion_clips?.map((clip) => (
                     <div key={clip.id} className="director-track-row">
-                      <span className="director-track-label">
+                      <Typeset as="span" className="director-track-label">
                         {entity.name} · 动作
-                      </span>
+                      </Typeset>
                       <div className="director-track-lane">
                         <DirectorTimelineClip
                           clip={clip}

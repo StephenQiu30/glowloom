@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useEffect, useEffectEvent, useRef } from "react";
 import { inView } from "motion";
 import { Button } from "@/components/ui/button";
@@ -51,13 +52,13 @@ export function CollectionContinuation({
   return (
     <div ref={tail} className="min-h-1" data-slot="collection-continuation">
       {loading && (
-        <p
+        <Typeset
           role="status"
           className="flex items-center justify-center gap-2 text-muted-foreground"
         >
           <Spinner aria-hidden="true" />
           正在加载更多记录
-        </p>
+        </Typeset>
       )}
       {error && (
         <ContentState

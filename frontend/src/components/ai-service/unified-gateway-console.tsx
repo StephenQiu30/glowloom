@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { Overview, bars } from "./gateway/overview";
 import { Layers, ChartColumn, Network } from "lucide-react";
 import {
@@ -394,7 +395,9 @@ export function UnifiedGatewayConsole({
   );
   return (
     <div ref={ref} className="admin-page @container">
-      <h1 className="sr-only">AI 网关</h1>
+      <Typeset as="h1" className="sr-only">
+        AI 网关
+      </Typeset>
 
       {/* TAB 1: PROVIDERS / CHANNELS */}
       {(entry === "providers" || entry === "suppliers") && (
@@ -727,15 +730,15 @@ export function UnifiedGatewayConsole({
                         iconOnly
                         adapterKey={modelBrand(item.model_code)}
                       />
-                      <code className="text-xs wrap-anywhere">
+                      <Typeset as="code" className="text-xs wrap-anywhere">
                         {item.model_code}
-                      </code>
+                      </Typeset>
                     </span>
                     {compact && (
-                      <span className="text-xs text-muted-foreground">
+                      <Typeset as="span" variant="caption">
                         {formatTime(item.created_at ?? "")} ·{" "}
                         {item.total_latency_ms ?? "—"} ms
-                      </span>
+                      </Typeset>
                     )}
                   </div>
                 ),
@@ -921,7 +924,9 @@ export function UnifiedGatewayConsole({
           <DialogHeader className="shrink-0 pr-8">
             <DialogTitle>请求链路详情</DialogTitle>
             <DialogDescription>
-              <code className="text-xs">{selectedRequest?.id}</code>
+              <Typeset as="code" className="text-xs">
+                {selectedRequest?.id}
+              </Typeset>
             </DialogDescription>
           </DialogHeader>
           {selectedRequest && (
@@ -930,18 +935,24 @@ export function UnifiedGatewayConsole({
                 <Card size="sm" className="shrink-0">
                   <CardContent className="grid grid-cols-2 gap-3 text-xs">
                     <div>
-                      <span className="text-muted-foreground">模型：</span>
-                      <code>{selectedRequest.model_code}</code>
+                      <Typeset as="span" className="text-muted-foreground">
+                        模型：
+                      </Typeset>
+                      <Typeset as="code">{selectedRequest.model_code}</Typeset>
                     </div>
                     <div>
-                      <span className="text-muted-foreground">状态：</span>
+                      <Typeset as="span" className="text-muted-foreground">
+                        状态：
+                      </Typeset>
                       {selectedRequest.state
                         ? (stateLabels[selectedRequest.state] ??
                           selectedRequest.state)
                         : "—"}
                     </div>
                     <div className="tabular-nums">
-                      <span className="text-muted-foreground">总耗时：</span>
+                      <Typeset as="span" className="text-muted-foreground">
+                        总耗时：
+                      </Typeset>
                       {selectedRequest.total_latency_ms} ms
                     </div>
                     <RequestCredits request={selectedRequest} />
@@ -957,7 +968,9 @@ export function UnifiedGatewayConsole({
                   </Alert>
                 )}
                 <div className="flex flex-col gap-2">
-                  <div className="text-sm font-medium">上游尝试记录</div>
+                  <Typeset as="div" variant="label">
+                    上游尝试记录
+                  </Typeset>
                   {(selectedRequest.attempts ?? []).map((att) => (
                     <Card key={att.id} size="sm" className="shrink-0">
                       <CardHeader>
@@ -975,8 +988,11 @@ export function UnifiedGatewayConsole({
                       </CardHeader>
                       <CardContent className="flex flex-col gap-1.5 text-xs">
                         <div className="text-muted-foreground tabular-nums">
-                          上游模型：<code>{att.resolved_upstream_model}</code> ·
-                          耗时 {att.latency_ms} ms
+                          上游模型：
+                          <Typeset as="code">
+                            {att.resolved_upstream_model}
+                          </Typeset>{" "}
+                          · 耗时 {att.latency_ms} ms
                           {(att.ttft_ms ?? 0) > 0
                             ? ` · 首字 ${att.ttft_ms} ms`
                             : ""}

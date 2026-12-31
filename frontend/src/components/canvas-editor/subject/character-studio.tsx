@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Image from "next/image";
@@ -381,9 +382,9 @@ export function CharacterStudio({
           </Label>
         )}
         {loading && (
-          <p role="status">
+          <Typeset role="status">
             {submitted ? "正在确认画布保存…" : "正在读取角色素材…"}
-          </p>
+          </Typeset>
         )}
         {error && <FeedbackToast message={error} />}
       </CharacterDetail>
@@ -428,7 +429,9 @@ export function CharacterStudio({
       >
         <header>
           <DialogTitle>角色造型室</DialogTitle>
-          <span className="canvas-character-notice">包含 AI 生成内容</span>
+          <Typeset as="span" className="canvas-character-notice">
+            包含 AI 生成内容
+          </Typeset>
           <div className="canvas-subject-search">
             <Search aria-hidden />
             <Input
@@ -452,7 +455,7 @@ export function CharacterStudio({
         </header>
         <section className="canvas-character-library">
           <section aria-label="我的角色库">
-            <h3>我的角色库</h3>
+            <Typeset as="h3">我的角色库</Typeset>
             {showIntro && (
               <div className="canvas-character-intro">
                 <div className="canvas-character-portraits" aria-hidden>
@@ -469,8 +472,10 @@ export function CharacterStudio({
                     </span>
                   ))}
                 </div>
-                <h2>角色造型</h2>
-                <p>从面容、体态到发型穿搭，自由塑造独一无二的角色形象</p>
+                <Typeset as="h2">角色造型</Typeset>
+                <Typeset>
+                  从面容、体态到发型穿搭，自由塑造独一无二的角色形象
+                </Typeset>
                 <div className="flex flex-wrap gap-2">
                   <Button
                     disabled={loading}
@@ -494,10 +499,12 @@ export function CharacterStudio({
                 </div>
               </div>
             )}
-            {listing.loading && <p role="status">正在读取角色…</p>}
-            {listing.failure && <p role="alert">暂时无法读取角色库</p>}
+            {listing.loading && <Typeset role="status">正在读取角色…</Typeset>}
+            {listing.failure && (
+              <Typeset role="alert">暂时无法读取角色库</Typeset>
+            )}
             {query && listing.page?.total === 0 && (
-              <p role="status">没有找到相关角色</p>
+              <Typeset role="status">没有找到相关角色</Typeset>
             )}
             {!!listing.page?.total && (
               <div className="canvas-character-grid">

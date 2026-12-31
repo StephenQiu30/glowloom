@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import {
   Collapsible,
   CollapsibleTrigger,
@@ -20,14 +21,14 @@ export function StudioSceneProgress({
         role="status"
         className="flex flex-wrap items-center justify-between gap-2"
       >
-        <strong className="font-medium">
+        <Typeset as="strong" className="font-medium">
           {r.complete ? "整集分镜已齐备" : "本轮分镜写入"}
-        </strong>
-        <span className="text-xs text-muted-foreground tabular-nums">
+        </Typeset>
+        <Typeset as="span" variant="caption" className="tabular-nums">
           {r.complete
             ? `全集 ${r.total} 场 · 新增 ${r.written} 场`
             : `${r.scenes.length} 场 · ${r.shots} 镜`}
-        </span>
+        </Typeset>
       </div>
       {!r.complete && (
         <Progress
@@ -44,13 +45,19 @@ export function StudioSceneProgress({
             <ol className="mt-2 max-h-44 space-y-1 overflow-y-auto overscroll-contain">
               {r.scenes.map((s) => (
                 <li key={s.scene} className="flex items-center gap-2">
-                  <span className="shrink-0">第 {s.scene} 场</span>
-                  <span className="flex-1 truncate" title={s.title}>
+                  <Typeset as="span" className="shrink-0">
+                    第 {s.scene} 场
+                  </Typeset>
+                  <Typeset
+                    as="span"
+                    className="flex-1 truncate"
+                    title={s.title}
+                  >
                     {s.title}
-                  </span>
-                  <span className="text-xs text-muted-foreground">
+                  </Typeset>
+                  <Typeset as="span" variant="caption">
                     {s.shots} 镜
-                  </span>
+                  </Typeset>
                 </li>
               ))}
             </ol>

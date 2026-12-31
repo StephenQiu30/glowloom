@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import Link from "next/link";
@@ -43,7 +44,9 @@ export default async function Page({
             </AvatarFallback>
           </Avatar>
           <CardTitle>
-            <h1 className="wrap-anywhere">{profile.display_name}</h1>
+            <Typeset as="h1" className="wrap-anywhere">
+              {profile.display_name}
+            </Typeset>
           </CardTitle>
         </CardHeader>
         {profile.bio && (

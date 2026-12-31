@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 
 import { useEffect, useRef, useState } from "react";
@@ -169,9 +170,9 @@ export function CanvasSaveAssetDialog({
             </Alert>
           )}
           {pending && (
-            <p role="status" className="mb-4 text-sm text-muted-foreground">
+            <Typeset variant="muted" role="status" className="mb-4">
               保存结果尚未确认，名称已保留。请先核对保存结果。
-            </p>
+            </Typeset>
           )}
           <DialogFooter>
             <Button

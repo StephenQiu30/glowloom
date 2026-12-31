@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FieldLabel } from "@/components/ui/field";
@@ -350,7 +351,7 @@ export function AvatarEditor({
           恢复默认头像
         </Button>
       ) : null}
-      {pending ? <p role="status">正在保存头像…</p> : null}
+      {pending ? <Typeset role="status">正在保存头像…</Typeset> : null}
       {error ? <FeedbackToast message={error} /> : null}
       {notice ? <FeedbackToast message={notice} tone="info" /> : null}
     </section>

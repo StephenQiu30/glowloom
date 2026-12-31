@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useState } from "react";
 import { ShieldCheck } from "lucide-react";
 import useSWRInfinite from "swr/infinite";
@@ -127,7 +128,11 @@ export function NotificationApprovals({
 
   return (
     <section aria-label="待我确认" className="grid gap-2">
-      {!!items.length && <h3 className="px-2 text-sm font-medium">待我确认</h3>}
+      {!!items.length && (
+        <Typeset as="h3" variant="label" className="px-2">
+          待我确认
+        </Typeset>
+      )}
       {items.map((item) => (
         <Item key={item.id} size="sm" className="items-start">
           <ItemMedia variant="icon" className="rounded-full">
@@ -140,9 +145,9 @@ export function NotificationApprovals({
             </ItemTitle>
             {item.reason && <ItemDescription>{item.reason}</ItemDescription>}
             {item.expires_at && (
-              <p className="text-xs text-muted-foreground">
+              <Typeset variant="caption">
                 有效期至 {notificationDate(item.expires_at)}
-              </p>
+              </Typeset>
             )}
             <div className="flex flex-wrap gap-2">
               <Button

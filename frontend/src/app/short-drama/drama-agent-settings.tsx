@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import { useId, useRef, useState } from "react";
 import useSWR from "swr";
 import {
@@ -88,18 +89,20 @@ function ReminderSettings({ actorID }: { actorID: string }) {
   }
   return (
     <Card size="sm" className="gap-4 p-4">
-      <h3 className="font-medium">积分提醒</h3>
+      <Typeset as="h3" className="font-medium">
+        积分提醒
+      </Typeset>
       {error ? (
         <div className="flex items-center justify-between gap-2">
-          <p role="alert">{readErrorMessage(error)}</p>
+          <Typeset role="alert">{readErrorMessage(error)}</Typeset>
           <Button variant="secondary" size="sm" onClick={() => void mutate()}>
             重试
           </Button>
         </div>
       ) : !data ? (
-        <p role="status" className="text-muted-foreground">
+        <Typeset role="status" className="text-muted-foreground">
           正在读取设置…
-        </p>
+        </Typeset>
       ) : (
         <>
           <Field orientation="horizontal">

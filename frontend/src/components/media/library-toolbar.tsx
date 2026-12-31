@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { CollectionFilterBar } from "@/components/layout/collection-filter-bar";
 import type { ReactNode } from "react";
@@ -280,8 +281,12 @@ export function LibraryToolbar({
               onClick={onUpload}
             >
               <Upload data-icon="inline-start" />
-              <span className="library-upload-label">上传素材</span>
-              <span className="library-upload-short-label">上传</span>
+              <Typeset as="span" className="library-upload-label">
+                上传素材
+              </Typeset>
+              <Typeset as="span" className="library-upload-short-label">
+                上传
+              </Typeset>
             </Button>
           </>
         )}

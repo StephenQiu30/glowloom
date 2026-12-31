@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import { Box } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
 import { Select, SelectItem, SelectTrigger } from "@/components/ui/select";
@@ -102,9 +103,12 @@ export function ModelPicker({
             className="size-4 shrink-0 text-muted-foreground"
           />
         )}
-        <span className="canvas-model-picker-text min-w-0 flex-1 truncate text-left">
+        <Typeset
+          as="span"
+          className="canvas-model-picker-text min-w-0 flex-1 truncate text-left"
+        >
           {current ? modelOptionLabel(config, current) : pickerPlaceholder}
-        </span>
+        </Typeset>
       </SelectTrigger>
       <ModelSelectList
         compact

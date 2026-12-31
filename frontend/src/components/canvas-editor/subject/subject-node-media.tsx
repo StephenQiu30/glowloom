@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import Image from "next/image";
 import { useLayoutEffect, type RefObject } from "react";
 import {
@@ -125,7 +126,7 @@ function ProjectSubjectMedia({
       </div>
     );
   }
-  if (!url) return <p role="status">正在读取素材…</p>;
+  if (!url) return <Typeset role="status">正在读取素材…</Typeset>;
   if (kind === "audio" && voicePreview)
     return (
       <SubjectAudio

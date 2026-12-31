@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { ComposerAttachmentChip } from "@/components/ui/assistant-ui/elements/composer";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import dynamic from "next/dynamic";
@@ -1047,7 +1048,7 @@ export function ReferenceControls({
       </div>
       <Field>
         <FieldLabel htmlFor={`${formFieldId}-field-2`}>
-          <span>新参考角色</span>
+          <Typeset as="span">新参考角色</Typeset>
         </FieldLabel>
         <Select
           value={role}
@@ -1143,10 +1144,12 @@ export function ReferenceControls({
             className="flex min-w-0 flex-col gap-3"
           >
             <div className="flex items-center justify-between">
-              {!compact ? <strong>{displayLabel(ref.id)}</strong> : null}
-              <span className="text-xs text-muted-foreground">
+              {!compact ? (
+                <Typeset as="strong">{displayLabel(ref.id)}</Typeset>
+              ) : null}
+              <Typeset as="span" variant="caption">
                 {mentioned.has(ref.id) ? "已提及" : "全局参考"}
-              </span>
+              </Typeset>
             </div>
             {authorized && ref.source.kind === "media" && (
               <div
@@ -1169,12 +1172,12 @@ export function ReferenceControls({
             {authorized &&
               (ref.source.kind === "subject" ||
                 ref.source.kind === "canvas_subject") && (
-                <p className="text-sm">
+                <Typeset variant="body">
                   {ref.source.description} · {ref.source.media.length} 个素材
-                </p>
+                </Typeset>
               )}
             {!authorized && ref.source.kind !== "pending_upload" && (
-              <p className="text-sm">来源待核验；确认权限前隐藏内容。</p>
+              <Typeset variant="body">来源待核验；确认权限前隐藏内容。</Typeset>
             )}
             <Select
               disabled={disabled}
@@ -1205,11 +1208,11 @@ export function ReferenceControls({
             {ref.source.kind === "pending_upload" && (
               <div className="space-y-2 text-sm">
                 {fileChip(ref) ?? (
-                  <p>
+                  <Typeset>
                     {files.has(ref.id)
                       ? "待上传，草稿可保存"
                       : "请原位重选文件，引用编号会保留"}
-                  </p>
+                  </Typeset>
                 )}
                 <Button
                   disabled={disabled}
@@ -1349,7 +1352,7 @@ export function ReferenceControls({
         onCheckedChange={(e) => setReview(e === true)}
       />
       <FieldLabel htmlFor={`${formFieldId}-field-3`}>
-        <span>我已确认这些素材可以用于本次创作</span>
+        <Typeset as="span">我已确认这些素材可以用于本次创作</Typeset>
       </FieldLabel>
     </Field>
   ) : null;
@@ -1380,9 +1383,9 @@ export function ReferenceControls({
       }
     >
       {inline && mention ? (
-        <p className="px-2 py-1 text-xs text-muted-foreground">
+        <Typeset variant="caption" className="px-2 py-1">
           @{search || "引用参考"}
-        </p>
+        </Typeset>
       ) : (
         <CommandInput
           aria-label="搜索参考"
@@ -1468,9 +1471,13 @@ export function ReferenceControls({
                   onSelect={() => void addCanvasSubject(source, inline)}
                 >
                   <UserRound />
-                  <span className="truncate">{source.title}</span>
+                  <Typeset as="span" className="truncate">
+                    {source.title}
+                  </Typeset>
                   {readingSource === source.nodeID && (
-                    <span className="ml-auto">正在核验…</span>
+                    <Typeset as="span" className="ml-auto">
+                      正在核验…
+                    </Typeset>
                   )}
                 </CommandItem>
               ))}
@@ -1491,13 +1498,17 @@ export function ReferenceControls({
                   ) : (
                     <ImageIcon />
                   )}
-                  <span className="truncate">{source.title}</span>
+                  <Typeset as="span" className="truncate">
+                    {source.title}
+                  </Typeset>
                   {!source.assetID ? (
-                    <span className="ml-auto text-xs text-muted-foreground">
+                    <Typeset as="span" variant="caption" className="ml-auto">
                       内容为空
-                    </span>
+                    </Typeset>
                   ) : readingSource === source.nodeID ? (
-                    <span className="ml-auto">正在核验…</span>
+                    <Typeset as="span" className="ml-auto">
+                      正在核验…
+                    </Typeset>
                   ) : null}
                 </CommandItem>
               ))}
@@ -1660,7 +1671,7 @@ export function ReferenceControls({
             assistant && "canvas-assistant-reference",
           )}
         >
-          <p
+          <Typeset
             className={cn(
               "text-xs text-muted-foreground",
               compact && "sr-only",
@@ -1690,7 +1701,7 @@ export function ReferenceControls({
               0,
             )}{" "}
             处
-          </p>
+          </Typeset>
           {compact ? (
             <>
               <PopoverAnchor virtualRef={mentionAnchor} />
@@ -1931,14 +1942,14 @@ export function ReferenceControls({
                       >
                         <PopoverHeader>
                           <PopoverTitle>
-                            <span className="min-w-0 truncate">
+                            <Typeset as="span" className="min-w-0 truncate">
                               {attachment
                                 ? "确认上传素材"
                                 : ref.source.kind === "pending_upload"
                                   ? (files.get(ref.id)?.name ??
                                     displayLabel(ref.id))
                                   : displayLabel(ref.id)}
-                            </span>
+                            </Typeset>
                             {linked ? (
                               <Badge variant="secondary" className="ml-2">
                                 <Link2 data-icon="inline-start" />
@@ -2381,9 +2392,9 @@ export function ReferenceControls({
           )}
           {unavailablePaste !== null && (
             <div className="rounded border p-3">
-              <p>
+              <Typeset>
                 无法访问的引用将转为“[不可用引用]”文字，不携带素材身份、地址或主体描述。
-              </p>
+              </Typeset>
               <Button
                 disabled={disabled}
                 onClick={() => {
@@ -2490,7 +2501,7 @@ export function ReferenceControls({
                     }
                   />
                 ) : (
-                  <p>登录并选择创作空间后使用主体。</p>
+                  <Typeset>登录并选择创作空间后使用主体。</Typeset>
                 )}
               </DialogContent>
             </Dialog>
@@ -2597,7 +2608,7 @@ function CanvasReferenceMenu({
         collisionPadding={16}
         data-canvas-no-zoom
         data-canvas-shortcuts-ignore
-        className="z-[95] flex w-60 max-w-[calc(100vw-32px)] flex-col gap-1 rounded-xl bg-(--canvas-text-menu) text-(--canvas-reference-foreground) ring-0 [&_[role=menuitem]]:min-h-[38px] [&_[role=menuitem]]:gap-2 [&_[role=menuitem]]:px-3 [&_[role=menuitem]]:text-[13px] [&_[role=menuitem]]:leading-[22px]"
+        className="z-[95] flex w-60 max-w-[calc(100vw-32px)] flex-col gap-1 rounded-xl bg-(--canvas-text-menu) text-(--canvas-reference-foreground) ring-0 [&_[role=menuitem]]:min-h-[38px] [&_[role=menuitem]]:gap-2 [&_[role=menuitem]]:px-3 [&_[role=menuitem]]:text-sm [&_[role=menuitem]]:leading-[22px]"
         onCloseAutoFocus={(event) => {
           if (transferFocus.current) event.preventDefault();
           transferFocus.current = false;
@@ -2651,7 +2662,9 @@ function ReferenceTileLabel({ children }: { children: string }) {
       variant="secondary"
       className="absolute inset-x-0.5 bottom-1 w-auto min-w-0 px-0.5"
     >
-      <span className="truncate">{children}</span>
+      <Typeset as="span" className="truncate">
+        {children}
+      </Typeset>
     </Badge>
   );
 }

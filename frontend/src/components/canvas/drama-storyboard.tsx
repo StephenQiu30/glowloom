@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import { createPortal } from "react-dom";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
@@ -319,10 +320,13 @@ export function DramaStoryboard({
   const prompt = (item: CanvasNodeData, index: number) => {
     if (!writable || selection || (stage && isFixedCanvasMedia(item)))
       return (
-        <p className="min-h-20 rounded-xl bg-muted p-3 text-sm whitespace-pre-wrap text-muted-foreground">
+        <Typeset
+          variant="muted"
+          className="min-h-20 rounded-xl bg-muted p-3 whitespace-pre-wrap"
+        >
           {clipText(item) ||
             (isFixedCanvasMedia(item) ? "已导入视频" : "暂无提示词")}
-        </p>
+        </Typeset>
       );
     // One active composer per video. Other cards only read their own saved draft.
     if (index === current && (full || selected)) return renderInput(item.id);
@@ -386,9 +390,9 @@ export function DramaStoryboard({
       >
         <div className="flex items-center gap-2 px-1">
           <Badge variant="secondary">{clipLabel(current)}</Badge>
-          <span className="truncate text-xs text-muted-foreground">
+          <Typeset as="span" variant="caption" className="truncate">
             {clip.title}
-          </span>
+          </Typeset>
         </div>
         {prompt(clip, current)}
       </div>
@@ -513,12 +517,12 @@ export function DramaStoryboard({
               >
                 {clipLabel(index)}
               </Button>
-              <span className="truncate text-xs text-muted-foreground">
+              <Typeset as="span" variant="caption" className="truncate">
                 {item.title}
-              </span>
-              <span className="text-xs text-muted-foreground">
+              </Typeset>
+              <Typeset as="span" variant="caption">
                 {duration(item)}
-              </span>
+              </Typeset>
             </CardTitle>
             <CardAction>
               {selection
@@ -627,9 +631,9 @@ export function DramaStoryboard({
             </DropdownMenuRadioGroup>
           </DropdownMenuContent>
         </DropdownMenu>
-        <span className="mr-auto text-xs text-muted-foreground">
+        <Typeset as="span" variant="caption" className="mr-auto">
           {clips.length} 个片段
-        </span>
+        </Typeset>
         {attach}
         {exportMenu}
         <Button

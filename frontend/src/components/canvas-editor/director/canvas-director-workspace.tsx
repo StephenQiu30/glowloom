@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { useCanvasPreviewOnly } from "../lib/canvas-media-context.ts";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { FieldError } from "@/components/ui/field";
@@ -1172,7 +1173,9 @@ function DirectorWorkspace({
       onDoubleClick={(e) => e.stopPropagation()}
     >
       <header className="director-header flex shrink-0 flex-wrap items-center gap-1 border-b bg-muted px-2 py-1.5 whitespace-nowrap lg:gap-3 lg:px-4">
-        <span className="font-medium">3D导演台</span>
+        <Typeset as="span" className="font-medium">
+          3D导演台
+        </Typeset>
         <Button
           variant="ghost"
           size="icon-sm"
@@ -1181,12 +1184,14 @@ function DirectorWorkspace({
         >
           <CircleHelp />
         </Button>
-        <span
+        <Typeset
+          as="span"
+          variant="caption"
           role="status"
-          className="text-xs text-muted-foreground max-sm:sr-only"
+          className="max-sm:sr-only"
         >
           {retained ? "编辑未保存" : view.phase}
-        </span>
+        </Typeset>
         {!compact && (
           <Tabs
             value={scene.mode ?? "static"}
@@ -1412,9 +1417,9 @@ function DirectorWorkspace({
       </header>
       {error && <FeedbackToast message={error} />}
       {recovery.status && (
-        <p role="status" className="px-3 text-xs">
+        <Typeset role="status" className="px-3 text-xs">
           {recovery.status}
-        </p>
+        </Typeset>
       )}
       {retained && (
         <div className="flex items-center gap-2 px-3 text-xs">
@@ -1556,7 +1561,7 @@ function DirectorWorkspace({
       <div className="director-main">
         {!compact && (
           <aside className="director-assets" hidden={!showAssets}>
-            <h3>资产</h3>
+            <Typeset as="h3">资产</Typeset>
             <Tabs value={tab} onValueChange={setTab} className="shrink-0">
               <TabsList
                 aria-label="资产分类"
@@ -1843,9 +1848,9 @@ function DirectorWorkspace({
 
                       {views.visible && !views.split && (
                         <div className="grid gap-2">
-                          <span className="text-xs text-muted-foreground">
+                          <Typeset as="span" variant="caption">
                             预览窗口大小
-                          </span>
+                          </Typeset>
                           <Slider
                             aria-label="预览窗口大小"
                             min={directorPreviewPercent.min}
@@ -1889,9 +1894,13 @@ function DirectorWorkspace({
             </div>
           )}
           {motionPreview && (
-            <div role="status" className="director-placement-banner">
+            <Typeset
+              as="div"
+              role="status"
+              className="director-placement-banner"
+            >
               动作预览尚未应用；结束预览后可拍摄或导出
-            </div>
+            </Typeset>
           )}
           {placement && (
             <div className="director-placement-banner" role="status">
@@ -2069,7 +2078,7 @@ function DirectorWorkspace({
         </div>
         {!compact && (
           <aside className="director-properties" hidden={!showProperties}>
-            <h3>对象</h3>
+            <Typeset as="h3">对象</Typeset>
             <div className="director-tree">
               {(
                 [
@@ -2152,7 +2161,7 @@ function DirectorWorkspace({
                 )),
               )}
             </div>
-            <h3>属性</h3>
+            <Typeset as="h3">属性</Typeset>
             {entity && selected && evaluated ? (
               <div className="director-fields">
                 <Label className="director-field">
@@ -2172,7 +2181,7 @@ function DirectorWorkspace({
                 </Label>
                 {(["position", "rotation", "scale"] as const).map((field) => (
                   <div key={field}>
-                    <span className="text-xs text-foreground/45">
+                    <Typeset as="span" className="text-xs text-foreground/45">
                       {
                         {
                           position: "位置",
@@ -2180,7 +2189,7 @@ function DirectorWorkspace({
                           scale: "缩放",
                         }[field]
                       }
-                    </span>
+                    </Typeset>
                     <div className="director-vector">
                       {["X", "Y", "Z"].map((axis, index) => (
                         <NumberField
@@ -2630,9 +2639,9 @@ function DirectorWorkspace({
                       save(applyDirectorEnvironment(scene, preset));
                   }}
                 />
-                <p className="text-xs text-muted-foreground">
+                <Typeset variant="caption">
                   应用预设会替换主光、补光和轮廓光。
-                </p>
+                </Typeset>
                 <Label className="director-field">
                   背景颜色
                   <Input
@@ -2918,9 +2927,9 @@ function DirectorWorkspace({
             >
               {playing ? <Pause /> : <Play />}
             </Button>
-            <span className="text-xs tabular-nums">
+            <Typeset as="span" className="text-xs tabular-nums">
               {currentTime.toFixed(2)} / {duration.toFixed(2)}
-            </span>
+            </Typeset>
             <Button
               size="sm"
               variant="outline"
@@ -2977,9 +2986,11 @@ function DirectorWorkspace({
           <DialogDescription>
             点击场景后使用键盘移动和旋转视角。
           </DialogDescription>
-          <p>Q 下降 · W 前进 · E 上升 · A 向左 · S 后退 · D 向右</p>
-          <p>I 上转 · J 左转 · K 下转 · L 右转 · Shift 加速</p>
-          <p>0 选择 · 1 移动 · 2 旋转 · 3 缩放 · G 落地 · Esc 取消拖拽</p>
+          <Typeset>Q 下降 · W 前进 · E 上升 · A 向左 · S 后退 · D 向右</Typeset>
+          <Typeset>I 上转 · J 左转 · K 下转 · L 右转 · Shift 加速</Typeset>
+          <Typeset>
+            0 选择 · 1 移动 · 2 旋转 · 3 缩放 · G 落地 · Esc 取消拖拽
+          </Typeset>
           <Button onClick={closeHelp}>知道了</Button>
         </DialogContent>
       </Dialog>
@@ -3092,7 +3103,9 @@ function DirectorWorkspace({
             {(view.document?.nodes ?? []).filter(
               (node) =>
                 node.type === "image" && node.serviceData?.media_ref?.asset_id,
-            ).length === 0 && <p className="text-sm">画布暂无可用图片</p>}
+            ).length === 0 && (
+              <Typeset variant="body">画布暂无可用图片</Typeset>
+            )}
             {(view.document?.nodes ?? [])
               .filter(
                 (node) =>

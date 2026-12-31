@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import { MetricValue } from "@/components/motion";
 import Link from "next/link";
 import { ArrowRight, BadgeCheck, CreditCard, RefreshCw } from "lucide-react";
@@ -49,13 +50,13 @@ function BillingOverview({
         <Card>
           <CardHeader>
             <CardTitle>
-              <h2>
+              <Typeset as="h2">
                 {member
                   ? wallet.history_available
                     ? "团队可用积分"
                     : "我可用的积分"
                   : walletMetrics.available.label}
-              </h2>
+              </Typeset>
             </CardTitle>
             <CardDescription role="status">
               {wallet ? payerLabel(wallet.payer) : status}
@@ -78,7 +79,9 @@ function BillingOverview({
                 </span>
               )}
               {wallet?.general_credits != null && (
-                <span className="text-muted-foreground">积分</span>
+                <Typeset as="span" className="text-muted-foreground">
+                  积分
+                </Typeset>
               )}
             </div>
             <Separator />
@@ -140,7 +143,7 @@ function BillingOverview({
           <Card>
             <CardHeader>
               <CardTitle>
-                <h2>余额构成</h2>
+                <Typeset as="h2">余额构成</Typeset>
               </CardTitle>
               <CardDescription>按积分用途及占用状态</CardDescription>
             </CardHeader>

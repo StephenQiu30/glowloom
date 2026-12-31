@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import Image from "next/image";
 import { useCallback, useMemo, useState } from "react";
 import { FileText, ImageIcon, RotateCw, Video } from "lucide-react";
@@ -118,8 +119,8 @@ function AuthorizedProjectMedia({
     return (
       <div className="flex size-full flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
         <FileText className="size-5" />
-        <span>小说文档</span>
-        {props.large && readOnly && <span>预览暂不可用</span>}
+        <Typeset as="span">小说文档</Typeset>
+        {props.large && readOnly && <Typeset as="span">预览暂不可用</Typeset>}
         {props.large && canRead && !readOnly && (
           <DownloadButton
             key={context.key}

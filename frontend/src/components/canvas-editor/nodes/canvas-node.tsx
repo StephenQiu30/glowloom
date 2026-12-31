@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import {
   isImeComposing,
   canvasNodeResizeRect,
@@ -673,7 +674,9 @@ export const CanvasNode = React.memo(function CanvasNode({
                     ) : (
                       (definition?.icon ?? <FileText />)
                     )}
-                    <span className="truncate">{heading}</span>
+                    <Typeset as="span" className="truncate">
+                      {heading}
+                    </Typeset>
                   </Button>
                 )}
                 <CanvasColorTagMarks tags={data.metadata?.colorTags} />

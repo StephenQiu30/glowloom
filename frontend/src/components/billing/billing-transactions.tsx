@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -144,7 +145,7 @@ export function BillingTransactions({
     <Card>
       <CardHeader>
         <CardTitle>
-          <h2>{title}</h2>
+          <Typeset as="h2">{title}</Typeset>
         </CardTitle>
         <CardDescription>{payerLabel(wallet.payer)} · 北京时间</CardDescription>
         {preview && (
@@ -198,9 +199,12 @@ export function BillingTransactions({
                         entry.source === "promotional" &&
                         !entry.grant_order_id &&
                         entry.id && (
-                          <p className="mt-1 text-xs wrap-anywhere text-muted-foreground">
+                          <Typeset
+                            variant="caption"
+                            className="mt-1 wrap-anywhere"
+                          >
                             流水号 {entry.id}
-                          </p>
+                          </Typeset>
                         )}
                     </TableCell>
                     <TableCell className="hidden text-muted-foreground tabular-nums sm:table-cell">
@@ -226,12 +230,9 @@ export function BillingTransactions({
       )}
       {!preview && (sizeControl || onPrevious || onNext) && (
         <CardFooter className="flex flex-wrap justify-between gap-2">
-          <p
-            className="text-sm text-muted-foreground tabular-nums"
-            role="status"
-          >
+          <Typeset variant="muted" className="tabular-nums" role="status">
             第 {page} 页 · 本页 {entries?.length ?? 0} 条
-          </p>
+          </Typeset>
           <div
             className="flex flex-wrap items-center gap-2"
             aria-label="积分流水分页"

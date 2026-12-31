@@ -1,9 +1,16 @@
+import { Typeset } from "@/components/ui/typeset";
+import {
+  ContextDisplayRing,
+  ContextDisplayBar,
+} from "@/components/ui/assistant-ui/elements/context-display";
+import { Separator } from "@/components/ui/separator";
 import { CircleHelp } from "lucide-react";
 import {
   Popover,
   PopoverTrigger,
   PopoverContent,
   PopoverTitle,
+  PopoverDescription,
 } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
 import { modelPickerLabel } from "@/components/generation/model-picker-label";
@@ -31,64 +38,63 @@ function Details({ data, model }: { data: Reading; model?: string }) {
   return (
     <>
       <div>
-        <div className="text-sm tabular-nums">{numbers}</div>
+        <PopoverTitle>{numbers}</PopoverTitle>
         {limit && ratio !== undefined ? (
-          <div
-            className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted-foreground/20"
-            role="meter"
+          <ContextDisplayBar
+            ratio={ratio}
             aria-label="上下文输入预算"
             aria-valuemin={0}
             aria-valuemax={limit}
             aria-valuenow={Math.min(used, limit)}
             aria-valuetext={numbers + "，" + percent}
-          >
-            <div
-              className="h-full rounded-full bg-foreground"
-              style={{ width: ratio * 100 + "%" }}
-            />
-          </div>
+          />
         ) : (
-          <p className="text-muted-foreground">输入预算未知</p>
+          <PopoverDescription>输入预算未知</PopoverDescription>
         )}
       </div>
-      <div className="space-y-1 border-t pt-2 text-sm">
-        <p>
+      <Separator />
+      <div className="flex flex-col gap-1">
+        <PopoverDescription>
           {history === undefined
             ? "历史范围未记录"
             : history === 0
               ? "未带入历史问答"
               : "带入 " + format(history) + " 轮问答"}
           {!!summaries && "，另含 " + format(summaries) + " 段摘要"}
-        </p>
+        </PopoverDescription>
         {data.trimmed && (
-          <p className="text-muted-foreground">部分历史问答未带入</p>
+          <PopoverDescription>部分历史问答未带入</PopoverDescription>
         )}
         {data.episodeVerified && (
-          <p className="text-muted-foreground">已核对本集原文</p>
+          <PopoverDescription>已核对本集原文</PopoverDescription>
         )}
         {!!data.cache && (
-          <p className="flex justify-between gap-2 text-muted-foreground">
-            其中缓存复用<span>{format(data.cache)} Token</span>
-          </p>
+          <PopoverDescription className="flex justify-between gap-2">
+            其中缓存复用<Typeset as="span">{format(data.cache)} Token</Typeset>
+          </PopoverDescription>
         )}
         {data.output !== undefined && (
-          <p className="flex justify-between gap-2 text-muted-foreground">
-            回复输出<span>{format(data.output)} Token</span>
-          </p>
+          <PopoverDescription className="flex justify-between gap-2">
+            回复输出<Typeset as="span">{format(data.output)} Token</Typeset>
+          </PopoverDescription>
         )}
         {model && (
-          <p className="flex justify-between gap-2 text-muted-foreground">
+          <PopoverDescription className="flex justify-between gap-2">
             模型
             <span className="min-w-0 flex-1 text-right wrap-anywhere">
               {model}
             </span>
-          </p>
+          </PopoverDescription>
         )}
       </div>
       {over ? (
-        <p>超出输入预算 {format(over)} Token</p>
+        <PopoverDescription>
+          超出输入预算 {format(over)} Token
+        </PopoverDescription>
       ) : (
-        data.recommend && <p>建议整理上下文后继续。</p>
+        data.recommend && (
+          <PopoverDescription>建议整理上下文后继续。</PopoverDescription>
+        )
       )}
     </>
   );
@@ -153,26 +159,7 @@ export function ContextRing({
           title={label}
         >
           {data?.ratio !== undefined ? (
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 20 20"
-              className="size-4 -rotate-90"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-            >
-              <circle cx="10" cy="10" r="8" opacity=".25" />
-              {data.ratio > 0 && (
-                <circle
-                  cx="10"
-                  cy="10"
-                  r="8"
-                  pathLength="100"
-                  strokeLinecap="round"
-                  strokeDasharray={String(100 * data.ratio) + " 100"}
-                />
-              )}
-            </svg>
+            <ContextDisplayRing ratio={data.ratio} />
           ) : (
             <CircleHelp aria-hidden="true" />
           )}
@@ -194,10 +181,11 @@ export function ContextRing({
         {data && <Details data={data} model={modelName(run)} />}
         {earlier && (
           <>
-            <p className="border-t pt-2">
+            <Separator />
+            <PopoverTitle>
               上次成功回答{earlier.estimated ? "预计输入" : "输入"}{" "}
               {earlier.percent}
-            </p>
+            </PopoverTitle>
             <Details data={earlier} model={modelName(previous)} />
           </>
         )}

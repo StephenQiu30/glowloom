@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import SpotlightCard from "@/components/ui/react-bits/SpotlightCard";
@@ -54,15 +55,15 @@ export function StudioHighlights({
       aria-labelledby="short-drama-highlights"
       className={styles.highlights}
     >
-      <h2 id="short-drama-highlights" className="sr-only">
+      <Typeset as="h2" id="short-drama-highlights" className="sr-only">
         亮点功能
-      </h2>
+      </Typeset>
       <SpotlightCard className="rounded-xl p-0 [--spotlight-card-surface:transparent]">
         <Button asChild variant="ghost" className={styles.spotlight}>
           <Link href="#short-drama-featured">
             <ReferenceCover image="moonlit-opera" />
             <span className={styles.spotlightCaption}>
-              <strong>短剧作品与选题</strong>
+              <Typeset as="strong">短剧作品与选题</Typeset>
               <span>
                 浏览剧本和创作参考 <ArrowUpRight className="inline size-4" />
               </span>
@@ -88,10 +89,10 @@ export function StudioHighlights({
                   <ToolCover tool={tool} />
                 </span>
                 <span className={styles.highlightText}>
-                  <span>{tool.name}</span>
-                  <span className="text-xs text-muted-foreground">
+                  <Typeset as="span">{tool.name}</Typeset>
+                  <Typeset as="span" variant="caption">
                     {tool.summary}
-                  </span>
+                  </Typeset>
                 </span>
               </Button>
             </SpotlightCard>
@@ -179,9 +180,9 @@ function HighlightContent({
             className="inline size-3 text-muted-foreground"
           />
         </span>
-        <span className="line-clamp-2 text-xs text-muted-foreground">
+        <Typeset as="span" variant="caption" className="line-clamp-2">
           {description}
-        </span>
+        </Typeset>
       </span>
     </>
   );

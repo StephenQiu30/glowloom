@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useId, useRef, useState, type ReactNode } from "react";
 import {
   ChevronDown,
@@ -68,24 +69,41 @@ export function ShotPreview({
     .join(" · ");
   return (
     <>
-      <span className="inline-flex min-h-8 min-w-9 shrink-0 items-center justify-center rounded-md bg-muted px-1.5 text-xs font-medium tabular-nums">
+      <Typeset
+        as="span"
+        className="inline-flex min-h-8 min-w-9 shrink-0 items-center justify-center rounded-md bg-muted px-1.5 text-xs font-medium tabular-nums"
+      >
         {number.padStart(2, "0")}
-      </span>
+      </Typeset>
       <span className="grid min-w-0 flex-1 gap-0.5 text-left font-normal whitespace-normal">
         {(meta || shot.duration) && (
-          <span className="flex flex-wrap items-center gap-x-2 text-xs leading-5 text-muted-foreground">
-            {meta && <span className="truncate">{meta}</span>}
+          <Typeset
+            as="span"
+            variant="caption"
+            className="flex flex-wrap items-center gap-x-2 leading-5"
+          >
+            {meta && (
+              <Typeset as="span" className="truncate">
+                {meta}
+              </Typeset>
+            )}
             {shot.duration && (
               <span className="inline-flex min-w-0 items-center gap-1 tabular-nums">
                 <Clock3 aria-hidden className="size-3" />
-                <span className="truncate">{shot.duration}</span>
+                <Typeset as="span" className="truncate">
+                  {shot.duration}
+                </Typeset>
               </span>
             )}
-          </span>
+          </Typeset>
         )}
-        <span className="line-clamp-2 text-sm leading-5 wrap-anywhere">
+        <Typeset
+          as="span"
+          variant="body"
+          className="line-clamp-2 leading-5 wrap-anywhere"
+        >
           {picture}
-        </span>
+        </Typeset>
       </span>
     </>
   );
@@ -142,7 +160,9 @@ function ShotDetail({ shot }: { shot: TableShot }) {
           </span>
         )}
       </div>
-      <p className="text-base leading-7 whitespace-pre-line">{shot.picture}</p>
+      <Typeset className="text-base leading-7 whitespace-pre-line">
+        {shot.picture}
+      </Typeset>
       {shot.details.length > 0 && (
         <dl className="mt-5 grid grid-cols-[minmax(3rem,auto)_minmax(0,1fr)] gap-x-4 gap-y-3 text-sm leading-6">
           {shot.details.map(([label, value]) => (

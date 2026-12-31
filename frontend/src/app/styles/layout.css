@@ -1001,13 +1001,6 @@
   gap: 8px;
   margin-bottom: 12px;
 }
-.workspace-section-heading > h2,
-.inspiration .workspace-section-heading > h2 {
-  margin: 0;
-  font-size: var(--ui-text-section);
-  line-height: var(--ui-leading-section);
-  font-weight: 500;
-}
 [data-slot="composer-bar"][data-storyboard-input] {
   --creation-prompt-min-height: 3rem;
 }
@@ -1033,20 +1026,6 @@
 .workspace-page-heading {
   min-width: 0;
 }
-.workspace-page-heading h1 {
-  margin: 0;
-  font-size: var(--ui-text-display);
-  font-weight: 500;
-  line-height: var(--ui-leading-display);
-  overflow-wrap: anywhere;
-}
-.workspace-page-description {
-  margin-top: calc(var(--spacing) * 2);
-  font-size: var(--ui-text-body);
-  line-height: var(--ui-leading-body);
-  color: var(--muted-foreground);
-}
-
 /* Admin workspace */
 .admin-workspace {
   display: flex;
@@ -1055,8 +1034,6 @@
   min-width: 0;
   flex-direction: column;
   width: 100%;
-  font-size: var(--ui-text-body);
-  line-height: var(--ui-leading-body);
 }
 .admin-workspace > .product-page {
   min-height: 0;
@@ -1073,10 +1050,6 @@
   font-size: var(--ui-text-section);
   line-height: var(--ui-leading-section);
   letter-spacing: normal;
-}
-.admin-heading .workspace-page-description {
-  font-size: var(--ui-text-body);
-  line-height: var(--ui-leading-body);
 }
 @media (width < 48rem), (pointer: coarse) {
   .product-content:has(.admin-workspace) {

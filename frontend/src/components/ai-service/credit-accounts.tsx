@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { CreditPeriod, DEFAULT_CREDIT_DAYS } from "./credit-period";
 import { QueryBar } from "@/components/governance/query-controls";
 import { DataTable } from "@/components/layout/data-table";
@@ -132,21 +133,24 @@ export function CreditAccounts({
                   meta: { cellClassName: "py-3 whitespace-normal" },
                   cell: ({ row: { original: account } }) => (
                     <>
-                      <div
+                      <Typeset
+                        as="div"
                         className="font-medium wrap-anywhere"
                         title={account.login || account.label}
                       >
                         {account.label}
-                      </div>
+                      </Typeset>
                       {account.login &&
                         account.login !== account.label &&
                         !generatedLogin.test(account.login) && (
-                          <div
-                            className="text-xs text-muted-foreground max-md:truncate md:wrap-anywhere"
+                          <Typeset
+                            as="div"
+                            variant="caption"
+                            className="max-md:truncate md:wrap-anywhere"
                             title={account.login}
                           >
                             {account.login}
-                          </div>
+                          </Typeset>
                         )}
                       {mobile && (
                         <Badge variant="outline">{accountState(account)}</Badge>
@@ -176,10 +180,12 @@ export function CreditAccounts({
                       )}
                       {mobile && account.scope_id && (
                         <div className="text-xs text-muted-foreground">
-                          <div>预占 {formatCredits(account.held)}</div>
-                          <div>
+                          <Typeset as="div">
+                            预占 {formatCredits(account.held)}
+                          </Typeset>
+                          <Typeset as="div">
                             {days} 天消耗 {formatCredits(account.spent)}
-                          </div>
+                          </Typeset>
                         </div>
                       )}
                     </>

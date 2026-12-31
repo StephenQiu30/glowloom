@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import {
   useRef,
   useState,
@@ -190,9 +191,9 @@ export function ReferenceStack({
                     <ImageIcon className="m-auto mt-5 size-4" />
                   )}
                 </ReferenceThumbnail>
-                <span className="w-full truncate text-[10px]">
+                <Typeset as="span" className="w-full truncate text-[10px]">
                   {entry.status ?? entry.label}
-                </span>
+                </Typeset>
               </Button>
               <Button
                 type="button"

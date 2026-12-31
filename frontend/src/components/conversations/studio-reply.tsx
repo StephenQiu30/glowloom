@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import {
   GenerativeUIRender,
   TextMessagePartProvider,
@@ -15,6 +16,8 @@ import {
 import { ElicitationForm } from "@/components/ui/assistant-ui/elements/elicitation-form";
 import { MarkdownText } from "@/components/ui/assistant-ui/elements/markdown-text";
 import { OptionList } from "@/components/ui/assistant-ui/elements/option-list";
+import { FieldTitle, FieldDescription } from "@/components/ui/field";
+import { CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
 import { Textarea } from "@/components/ui/textarea";
@@ -59,9 +62,11 @@ function Options({ field, value, disabled, change }: ControlProps) {
   return (
     <div className="grid min-w-0 grid-cols-1 gap-2">
       <div className="flex items-baseline justify-between gap-2">
-        <p className="font-medium">{field.label}</p>
+        <FieldTitle>{field.label}</FieldTitle>
         {hint && (
-          <span className="shrink-0 text-xs text-muted-foreground">{hint}</span>
+          <Typeset as="span" variant="caption" className="shrink-0">
+            {hint}
+          </Typeset>
         )}
       </div>
       <OptionList
@@ -87,12 +92,12 @@ function optionalDetail(field: StudioField) {
 }
 const controls = {
   Heading: ({ field }: ControlProps) => (
-    <h3 className="text-[15px] leading-6 font-semibold">{field.label}</h3>
+    <CardTitle role="heading" aria-level={3}>
+      {field.label}
+    </CardTitle>
   ),
   Note: ({ field }: ControlProps) => (
-    <p className="text-[13px] leading-relaxed text-muted-foreground">
-      {field.label}
-    </p>
+    <FieldDescription>{field.label}</FieldDescription>
   ),
   Choice: Options,
   Multi: Options,
@@ -202,9 +207,9 @@ function Surface({
     !!response && ("\n" + draft + "\n").includes("\n" + response + "\n");
   if (part.status === "invalid")
     return (
-      <p role="status" className="text-sm text-muted-foreground">
+      <FieldDescription role="status">
         交互内容不完整，请让助手重新生成。
-      </p>
+      </FieldDescription>
     );
   return (
     <ElicitationForm

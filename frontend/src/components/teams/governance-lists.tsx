@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { cn } from "cn";
 import styles from "@/components/teams/team-controls.module.css";
@@ -326,7 +327,7 @@ export function GovernanceLists({
         <section className="grid min-w-0 gap-3">
           <PageActionToolbar local filters={inviteFilter} />
           {canManage && !invitationEnabled ? (
-            <p className="text-sm text-muted-foreground">团队邀请已关闭。</p>
+            <Typeset variant="muted">团队邀请已关闭。</Typeset>
           ) : null}
           {inviteError ? (
             <ContentState

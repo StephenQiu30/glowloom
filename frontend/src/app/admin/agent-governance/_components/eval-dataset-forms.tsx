@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { useId } from "react";
 import {
   captureEvalRun,
@@ -208,9 +209,9 @@ export function CaptureForm({
         return captureEvalRun({ projectId, runId }, { datasetId });
       }}
     >
-      <p className="text-sm text-muted-foreground">
+      <Typeset variant="muted">
         只采集本人有权读取的失败或取消记录，保留状态与调用计数。样本默认停用，审核后另建用例。
-      </p>
+      </Typeset>
       <TextField label="项目 ID" name="project" required autoComplete="off" />
       <TextField label="运行 ID" name="run" required autoComplete="off" />
     </SaveForm>

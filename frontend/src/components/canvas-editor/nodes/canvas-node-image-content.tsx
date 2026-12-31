@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import type React from "react";
 import { useSyncExternalStore } from "react";
 import {
@@ -360,7 +361,9 @@ function ExpandedImageCard({
             onClick={(event) => (event.stopPropagation(), onDownload())}
           >
             <Download className="shrink-0" />
-            <span className="truncate">{"下载"}</span>
+            <Typeset as="span" className="truncate">
+              {"下载"}
+            </Typeset>
           </Button>
           <Button
             variant="outline"
@@ -370,7 +373,9 @@ function ExpandedImageCard({
             onClick={(event) => (event.stopPropagation(), onDuplicate())}
           >
             <Copy className="shrink-0" />
-            <span className="truncate">{"创建副本"}</span>
+            <Typeset as="span" className="truncate">
+              {"创建副本"}
+            </Typeset>
           </Button>
           <Button
             variant="outline"
@@ -380,7 +385,9 @@ function ExpandedImageCard({
             onClick={(event) => (event.stopPropagation(), onSetPrimary())}
           >
             <Star className="shrink-0" style={{ color: NODE_SELECTION_BLUE }} />
-            <span className="truncate">{"设为主图"}</span>
+            <Typeset as="span" className="truncate">
+              {"设为主图"}
+            </Typeset>
           </Button>
         </div>
       ) : null}
@@ -446,10 +453,13 @@ export function ImageInfoBar({ node }: { node: CanvasNodeData }) {
   const size = formatBytes(node.metadata?.bytes || 0);
   return (
     <div className="pointer-events-none absolute right-3 bottom-3 z-40 max-w-canvas-dialog">
-      <span className="bg-media-backdrop/55 text-media-foreground max-w-full truncate rounded-md px-2 py-1 text-xs leading-none font-medium backdrop-blur-sm">
+      <Typeset
+        as="span"
+        className="bg-media-backdrop/55 text-media-foreground max-w-full truncate rounded-md px-2 py-1 text-xs leading-none font-medium backdrop-blur-sm"
+      >
         {width} x {height}
         {size ? ` · ${size}` : ""}
-      </span>
+      </Typeset>
     </div>
   );
 }

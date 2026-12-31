@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import { PreviewImage } from "@/components/canvas/runtime/components/media/preview-image";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
@@ -185,9 +186,9 @@ export function CanvasNodeCropDialog({
                 </TooltipTrigger>
                 <TooltipContent side="top">{"放大"}</TooltipContent>
               </Tooltip>
-              <span className="ml-2 text-xs opacity-55">
+              <Typeset as="span" className="ml-2 text-xs opacity-55">
                 {"滚轮缩放 · 中键或空格+左键拖动画面"}
-              </span>
+              </Typeset>
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3 py-2">

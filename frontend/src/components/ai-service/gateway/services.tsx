@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { useState } from "react";
 import useSWR from "swr";
 import Link from "next/link";
@@ -117,9 +118,11 @@ function ServiceDetails({
           ["采样时间", stamp(s.sampled_at, true)],
         ]}
       />
-      <p className="text-sm text-muted-foreground">{guidance[state]}</p>
+      <Typeset variant="muted">{guidance[state]}</Typeset>
       <section className="space-y-3 border-t pt-4">
-        <h3 className="font-medium">最近一次执行</h3>
+        <Typeset as="h3" className="font-medium">
+          最近一次执行
+        </Typeset>
         <ValueList
           items={[
             ["近 5 分钟", recentOutcome(s)],
@@ -137,9 +140,7 @@ function ServiceDetails({
             ],
           ]}
         />
-        <p className="text-xs text-muted-foreground">
-          最近一次结果超过 5 分钟标为过期。
-        </p>
+        <Typeset variant="caption">最近一次结果超过 5 分钟标为过期。</Typeset>
         {s.sample_request ? (
           <Button asChild variant="link" className="h-auto p-0">
             <Link href={trafficHref({ request_id: s.sample_request })}>
@@ -150,7 +151,9 @@ function ServiceDetails({
         ) : null}
       </section>
       <section className="space-y-3 border-t pt-4">
-        <h3 className="font-medium">接入与影响</h3>
+        <Typeset as="h3" className="font-medium">
+          接入与影响
+        </Typeset>
         <ValueList
           items={[
             ["当前实例", runtime ? readyState(runtime) : "采样不可用"],
@@ -166,9 +169,9 @@ function ServiceDetails({
             ["窗口内最近一单", stamp(s.last_request, true)],
           ]}
         />
-        <p className="text-xs text-muted-foreground">
+        <Typeset variant="caption">
           上限按额度组去重。业务单和执行槽位分开计数，实时排队数据暂未采集。
-        </p>
+        </Typeset>
       </section>
       <div className="flex flex-wrap gap-2">
         <Button asChild variant="outline">
@@ -251,7 +254,9 @@ export function GatewayServices({
   const unavailable = services.error && !services.data;
   return (
     <div className="admin-page @container" ref={ref}>
-      <h1 className="sr-only">服务</h1>
+      <Typeset as="h1" className="sr-only">
+        服务
+      </Typeset>
       <PageActionToolbar
         label="AI 服务工具栏"
         filters={
@@ -318,9 +323,9 @@ export function GatewayServices({
           stale={Boolean(inspection.error)}
         />
       ) : inspection.error && !unavailable ? (
-        <p role="alert" className="text-sm text-destructive">
+        <Typeset variant="body" role="alert" className="text-destructive">
           无法读取网关实时状态，请刷新重试。
-        </p>
+        </Typeset>
       ) : null}
       {unavailable ? (
         <Retry
@@ -334,14 +339,14 @@ export function GatewayServices({
       ) : (
         <>
           {services.error ? (
-            <p className="text-sm text-destructive" role="alert">
+            <Typeset variant="body" className="text-destructive" role="alert">
               服务目录更新失败，当前显示上次的记录。
-            </p>
+            </Typeset>
           ) : null}
           {(selected || diagnosis) && !focused && services.data ? (
-            <p className="text-sm text-muted-foreground" role="status">
+            <Typeset variant="muted" role="status">
               所选服务已不在目录中。
-            </p>
+            </Typeset>
           ) : null}
           <DataTable
             fixed={compact}

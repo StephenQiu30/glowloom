@@ -4,18 +4,23 @@
 
 ## 已接入的部分
 
-| 官方条目                                                  | 取用部分与适配                                                                                                                                                       |
-| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Empty state、Connection state、Error state、Loading state | 标题、建议、断线恢复、明确失败重试、等待。对话消息不确定是否受理时沿用业务查询和重试。                                                                               |
-| Composer、Attachments                                     | 共用同一份 Composer 注册表源文件。外框、附件、工具栏、操作和发送按钮按需导入。Tiptap 负责草稿、中文输入法与引用。暂存的附件支持 pending，未上报进度时不展示百分比。  |
-| Chat panel                                                | 仅使用 ChatPanelUserMessage。历史分页、滚动锚点、多段回复、引文和交付卡仍由工作台负责。                                                                              |
-| Markdown text                                             | 2026-12-29 接入 MarkdownTextPrimitive 和 GFM。对话与画布共用 shadcn Table，分镜表保留原有交互。剧本预览复用同一套排版和链接规则。                                    |
-| Elicitation form、Option list                             | 2026-12-27 引入可编辑表单和受控选项列表。模型生成字段，GenerativeUIRender 渲染已校验的组件，条件分支与选项上限由对话模块管理。确认仅放入草稿，不自动发送或批准生图。 |
-| Artifact card                                             | 2026-12-27 引入作品卡。使用画布返回的标题与类型，定位和续写受实时版本、权限与可用动作限制。                                                                          |
-| Run activity、Task card                                   | 步骤按服务端顺序和状态展示，折叠复用 shadcn Collapsible。对话中已派发、受限且待核对的图片任务使用 waiting，提供原单查询和费用明细。                                  |
-| Approval card                                             | 单次批准与退回。生成前核对原稿、规格与额度。提交中锁定两种决定。保留反馈、编辑计划和取消入口。                                                                       |
-| Image gallery                                             | 使用 renderItem 将每张图的引用、下载等操作放回对应结果。打开灯箱不选中、不写入。                                                                                     |
-| Media player                                              | 同一份项目预览授权控制来源和续期。对话内的播放器由视口管理挂载与释放。                                                                                               |
+| 官方条目                                                  | 取用部分与适配                                                                                                                                                                     |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Empty state、Connection state、Error state、Loading state | 标题、建议、断线恢复、明确失败重试、等待。对话消息不确定是否受理时沿用业务查询和重试。                                                                                             |
+| Composer、Attachments                                     | 共用同一份 Composer 注册表源文件。外框、附件、工具栏、操作和发送按钮按需导入。Tiptap 负责草稿、中文输入法与引用。暂存的附件支持 pending，未上报进度时不展示百分比。                |
+| Chat panel、Quote reply                                   | 用户消息和助手回复使用 Chat Panel 消息槽，组合 shadcn Message 和 Bubble。引用预览复用 Quote Reply 的摘录区。MessageScroller 负责滚动，工作台负责历史分页和分镜版本。               |
+| Message actions                                           | 取用回复操作和复制反馈。回复与代码块共用复制按钮，引用、重新生成及项目操作保留原来的可用条件。                                                                                     |
+| Sources                                                   | 取用折叠列表。只接收当前回复已校验的 HTTPS 来源，不加载站外图标。                                                                                                                  |
+| Markdown text                                             | MarkdownTextPrimitive 与剧本预览共用 [shadcn Typeset](https://ui.shadcn.com/docs/typeset) 排版和安全链接规则。表格使用 shadcn Table，交互分镜和表单通过 data-not-typeset 隔离。    |
+| Model selector                                            | 取用 Standalone 的受控选择、搜索、列表和选项，复用项目的 Radix Popover、Command 和悬停逻辑。对话和直接生成使用弹出列表，媒体偏好内嵌同一列表。模型可用性、版本和参数由调用方提供。 |
+| Context display                                           | 取用圆环和用量条。工作台提供输入预算占比、实测或预估标记和历史范围，继续用可点击的 Popover 支持触屏和键盘。                                                                        |
+| Message queue                                             | 取用排队列表和撤回操作，复用 Collapsible。只展示已有排队事件，不重复展示运行中的消息。撤回确认后再移除。                                                                           |
+| Elicitation form、Option list                             | 2026-12-27 引入可编辑表单和受控选项列表。模型生成字段，GenerativeUIRender 渲染已校验的组件，条件分支与选项上限由对话模块管理。确认仅放入草稿，不自动发送或批准生图。               |
+| Artifact card                                             | 2026-12-27 引入作品卡。使用画布返回的标题与类型，定位和续写受实时版本、权限与可用动作限制。                                                                                        |
+| Run activity、Task card                                   | 步骤按服务端顺序和状态展示，折叠复用 shadcn Collapsible。对话中已派发、受限且待核对的图片任务使用 waiting，提供原单查询和费用明细。                                                |
+| Approval card                                             | 单次批准与退回。生成前核对原稿、规格与额度。提交中锁定两种决定。保留反馈、编辑计划和取消入口。                                                                                     |
+| Image gallery                                             | 使用 renderItem 将每张图的引用、下载等操作放回对应结果。打开灯箱不选中、不写入。                                                                                                   |
+| Media player                                              | 同一份项目预览授权控制来源和续期。对话内的播放器由视口管理挂载与释放。                                                                                                             |
 
 导入路径适配项目的 cn、Dialog 和 Collapsible。文案本地化，色彩采用 Neutral 语义令牌。仅保留以上使用的组合及直接依赖，未导入演示数据和独立对话运行时。上游没有项目字段的能力由业务目录组合，避免在本目录调用后端。
 
@@ -30,7 +35,12 @@
 | [elements-error-state](https://r.assistant-ui.com/elements-error-state.json)           | `bb3bc8503196a122b31399cf878d13c8a4ac7dd0aeb5a9cd1bb477935a18e3bd` |
 | [elements-loading-state](https://r.assistant-ui.com/elements-loading-state.json)       | `d31bb94d265bc3c2684671aff14c2b5b72d713258bc46a4c7b4f78e5c567091d` |
 | [elements-composer](https://r.assistant-ui.com/elements-composer.json)                 | `9db237c18f919699e5f633233b89a8baadb5c7bb56abaa9ea2ccde7d97f0e989` |
-| [elements-chat-panel](https://r.assistant-ui.com/elements-chat-panel.json)             | `dccc5905e3b13b93628e7d7d47f686bcdc68a015a3fa7b40529f3a06cf3de287` |
+| [elements-chat-panel](https://r.assistant-ui.com/elements-chat-panel.json)             | `58bb7e6b13fdcbd68c2da0eb6b79e92c9ee3885a92ee862dee6bd3eb0737f9d7` |
+| [elements-quote-reply](https://r.assistant-ui.com/elements-quote-reply.json)           | `59696e670f871659e9ff05204c1995cfa3fbb9baa78555ef10794a0fd71631c6` |
+| [elements-model-selector](https://r.assistant-ui.com/elements-model-selector.json)     | `608b4b12b831fef8941d480f53fe085e3c652bb92b75346909fca365c626b52c` |
+| [elements-model-selection](https://r.assistant-ui.com/elements-model-selection.json)   | `5a45118e41734427187fa5826c9fe6babbeb9359b559c5b94c324ab1524e2c94` |
+| [elements-context-display](https://r.assistant-ui.com/elements-context-display.json)   | `fdf0db912cc18f173ff8427d10972b3dea20bc7afc39c0859f2da41901405189` |
+| [elements-message-queue](https://r.assistant-ui.com/elements-message-queue.json)       | `7102f9901e312687c0a220a3c41fe5ed08e9c0c9a631f862d1c60cca6fefdf97` |
 | [markdown-text](https://r.assistant-ui.com/markdown-text.json)                         | `48123fb32ebcc72c308eb3d66d50592f389745ddee95084839ee569fa308bd77` |
 | [elements-elicitation-form](https://r.assistant-ui.com/elements-elicitation-form.json) | `490f6004d68d56bdd3cb5deec5b1dcaa8a6d0e8a55090a59dc8f31b22ea4b3d5` |
 | [elements-option-list](https://r.assistant-ui.com/elements-option-list.json)           | `a25bb85d435b5d1ce4bbb23fe804d4b793eb58d3c2e0f420ca4f3538f88f37bd` |
@@ -44,3 +54,5 @@
 | [elements-receipt-focus](https://r.assistant-ui.com/elements-receipt-focus.json)       | `e872888ed866cc82118bf3da66aea6c7803ccf40f5755540466702f507c3ea70` |
 | [elements-href](https://r.assistant-ui.com/elements-href.json)                         | `a64a24adf29c80fbda476f0a80fc28d864cd23e5e10648f7a12609c406a1570e` |
 | [elements-range](https://r.assistant-ui.com/elements-range.json)                       | `a065de54e730fbbf75d5c64fbabfa22b97721d66551543809dca31f4a5b4430b` |
+| [elements-sources](https://r.assistant-ui.com/elements-sources.json)                   | `2fdbdfa9f4f9b3db5ca9403afb0f8af747b7fbb4da102a94f235092829cbe144` |
+| [elements-message-actions](https://r.assistant-ui.com/elements-message-actions.json)   | `c4c1e2def52f07aad99f20c59268dfba2decc1d00d610b9f2605c10ef5f935a9` |

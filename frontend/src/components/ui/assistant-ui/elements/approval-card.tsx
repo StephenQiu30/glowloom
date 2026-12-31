@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useId, type ComponentProps, type ReactNode } from "react";
 import { CheckIcon, TerminalIcon, XIcon } from "lucide-react";
 import { Spinner } from "@/components/ui/spinner";
@@ -100,19 +101,19 @@ export function ApprovalCard({
           {icon ?? <TerminalIcon className="size-4" />}
         </span>
         <div className="flex min-w-0 flex-col wrap-anywhere">
-          <p id={titleId} className="text-sm font-medium">
+          <Typeset variant="label" id={titleId}>
             {title}
-          </p>
+          </Typeset>
           {subtitle && subtitle !== title && (
-            <p className="text-xs text-muted-foreground">{subtitle}</p>
+            <Typeset variant="caption">{subtitle}</Typeset>
           )}
         </div>
       </div>
 
       {description ? (
-        <p id={descriptionId} className="text-[13px] text-foreground/60">
+        <Typeset id={descriptionId} className="text-sm text-foreground/60">
           {description}
-        </p>
+        </Typeset>
       ) : null}
 
       {command ? (

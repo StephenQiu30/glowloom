@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { FadeReveal } from "@/components/motion";
 import SpotlightCard from "@/components/ui/react-bits/SpotlightCard";
 import Image from "next/image";
@@ -153,7 +154,9 @@ export function InspirationGallery({ searchQuery }: { searchQuery?: string }) {
   return (
     <section className="inspiration" aria-labelledby="gallery-title">
       <div className="sr-only">
-        <h2 id="gallery-title">创作精选</h2>
+        <Typeset as="h2" id="gallery-title">
+          创作精选
+        </Typeset>
       </div>
       <Tabs
         ref={categoryGroup}
@@ -222,10 +225,12 @@ function ReferenceGrid({ items }: { items: typeof homeWorks }) {
                 />
               </span>
               <span className="work-caption">
-                <span className="truncate text-sm font-medium">{w.title}</span>
-                <span className="truncate text-xs text-muted-foreground">
+                <Typeset as="span" variant="label" className="truncate">
+                  {w.title}
+                </Typeset>
+                <Typeset as="span" variant="caption" className="truncate">
                   {w.categories.join(" · ")}
-                </span>
+                </Typeset>
               </span>
             </Button>
           </InspirationPreview>
@@ -287,7 +292,9 @@ export function ExploreReferenceExamples({
                   />
                 </span>
                 <span className={styles.details}>
-                  <span className={styles.title}>{item.title}</span>
+                  <Typeset as="span" className={styles.title}>
+                    {item.title}
+                  </Typeset>
                   <span
                     className={styles.source}
                     id={`${galleryId}-${item.image}`}

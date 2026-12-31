@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import type { ReactNode } from "react";
 import { Group, Image as ImageIcon, Puzzle } from "lucide-react";
 import {
@@ -79,13 +80,16 @@ function GroupNodeContent({
           className="size-3.5 shrink-0"
           style={{ color: theme.node.muted }}
         />
-        <span className="truncate">{node.title || "组"}</span>
-        <span
+        <Typeset as="span" className="truncate">
+          {node.title || "组"}
+        </Typeset>
+        <Typeset
+          as="span"
           className="shrink-0 text-xs font-normal"
           style={{ color: theme.node.muted }}
         >
           {`${groupChildCount} 个节点`}
-        </span>
+        </Typeset>
       </div>
     </div>
   );
@@ -121,8 +125,13 @@ function MissingPluginContent({
       style={{ color: theme.node.placeholder }}
     >
       <Puzzle className="size-7 opacity-40" />
-      <span className="text-sm">{"缺少插件"}</span>
-      <span className="text-xs opacity-70">{`节点类型“${type}”的插件未安装或未启用`}</span>
+      <Typeset as="span" variant="body">
+        {"缺少插件"}
+      </Typeset>
+      <Typeset
+        as="span"
+        className="text-xs opacity-70"
+      >{`节点类型“${type}”的插件未安装或未启用`}</Typeset>
     </div>
   );
 }

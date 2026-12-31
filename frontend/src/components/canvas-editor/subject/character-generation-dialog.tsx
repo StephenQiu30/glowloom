@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, X } from "lucide-react";
 import { getMediaPreview } from "@/api/media";
@@ -297,7 +298,7 @@ export function CharacterGenerationDialog({
               adoptLabel="添加到主体"
             />
           ) : (
-            !error && <p role="status">正在核验主体素材…</p>
+            !error && <Typeset role="status">正在核验主体素材…</Typeset>
           )}
           {source && onUseSource && (
             <Button

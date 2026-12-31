@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -591,7 +592,9 @@ export function AnnouncementEditor({
           </FieldGroup>
         </form>
         <aside className="flex min-w-0 flex-col gap-4" aria-label="通知预览">
-          <h2 className="text-base font-medium">预览</h2>
+          <Typeset as="h2" className="text-base font-medium">
+            预览
+          </Typeset>
           {sidebar ? (
             <Item variant="muted">
               <ItemContent>
@@ -607,7 +610,7 @@ export function AnnouncementEditor({
             </Item>
           ) : (
             <>
-              <p className="text-xs text-muted-foreground">
+              <Typeset variant="caption">
                 {positionOptions.find(([key]) => key === draft.placement)?.[1]}{" "}
                 ·{" "}
                 {draft.placement === "modal"
@@ -615,7 +618,7 @@ export function AnnouncementEditor({
                     ? "手动关闭"
                     : `${draft.duration_seconds} 秒`
                   : "北京时间"}
-              </p>
+              </Typeset>
               {draft.placement === "banner" ? (
                 <div className="overflow-hidden rounded-lg border [--global-announcement-height:40px] max-sm:[--global-announcement-height:56px]">
                   <GlobalAnnouncement

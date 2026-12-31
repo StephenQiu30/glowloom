@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { ListSearch } from "@/components/layout/list-filters";
 import dynamic from "next/dynamic";
 import { useMemo, useState, type FormEvent } from "react";
@@ -76,9 +77,9 @@ function chartData(report: API.TaskUsageReport) {
 function reference(name?: string, id?: string) {
   if (name)
     return (
-      <span className="break-words" title={id}>
+      <Typeset as="span" className="break-words" title={id}>
         {name}
-      </span>
+      </Typeset>
     );
   return id ? <span title={id}>{id.slice(0, 8)}</span> : "—";
 }

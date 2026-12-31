@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useRef, useState, type ReactNode, type Ref } from "react";
 import {
   AudioLines,
@@ -178,7 +179,9 @@ export function SubjectVoicePreview({
           }}
         >
           <div className="flex items-center gap-2">
-            <span className="min-w-0 flex-1 truncate">{name}</span>
+            <Typeset as="span" className="min-w-0 flex-1 truncate">
+              {name}
+            </Typeset>
             {onRemove && (
               <SubjectMediaMenu
                 target="voice"

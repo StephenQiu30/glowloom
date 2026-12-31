@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import type { ReactNode } from "react";
 import {
   Clock,
@@ -95,7 +96,9 @@ export function GenerationToolbarParameters({
   const quantity =
     enabled && showOutputCount && (quantityLimit > 1 || outputCount !== 1) ? (
       <>
-        <span className={styles.parameterLabel}>选择生成数量</span>
+        <Typeset as="span" className={styles.parameterLabel}>
+          选择生成数量
+        </Typeset>
         <ToggleGroup
           type="single"
           value={String(outputCount)}
@@ -170,9 +173,9 @@ export function GenerationToolbarParameters({
               {combined && durationControl}
             </>
           ) : (
-            <p className="text-muted-foreground">
+            <Typeset className="text-muted-foreground">
               请先选择可用模型，再配置生成参数。
-            </p>
+            </Typeset>
           )}
         </ComposerToolbarPopover>
       )}

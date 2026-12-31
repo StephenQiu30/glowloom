@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import Link from "next/link";
 import { ChevronRight, Users } from "lucide-react";
 import { DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -58,7 +59,9 @@ export function TeamDirectory({
                   />
                   <ItemContent className="min-w-0">
                     <ItemTitle className="max-w-full">
-                      <span className="truncate">{team.name}</span>
+                      <Typeset as="span" className="truncate">
+                        {team.name}
+                      </Typeset>
                     </ItemTitle>
                     <ItemDescription>
                       {teamRoleLabel(team.role)}

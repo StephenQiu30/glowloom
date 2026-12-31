@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import Image from "next/image";
 import {
   Aperture,
@@ -48,7 +49,7 @@ export function CinemaCameraPicker({
             choices[(index + offset + choices.length) % choices.length];
           return (
             <div className="cinema-camera-column" key={key}>
-              <h3>{label}</h3>
+              <Typeset as="h3">{label}</Typeset>
               <span className="cinema-camera-neighbor" aria-hidden="true">
                 {step(-1)}
               </span>

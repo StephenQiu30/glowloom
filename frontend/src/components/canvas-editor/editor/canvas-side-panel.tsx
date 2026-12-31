@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import { StaggerSection } from "@/components/motion";
 import { useCanvasPreviewOnly } from "../lib/canvas-media-context.ts";
 import { PreviewImage } from "@/components/canvas/runtime/components/media/preview-image";
@@ -498,15 +499,17 @@ function CanvasNodesTab({
       <div className="canvas-asset-tools">
         {referenceNode ? (
           <div className="canvas-reference-filter min-w-0 flex-1" role="status">
-            <div
-              className="truncate text-sm font-medium"
+            <Typeset
+              as="div"
+              variant="label"
+              className="truncate"
               title={
                 names.get(referenceNode.id) ?? canvasNodeName(referenceNode)
               }
             >
               References to{" "}
               {names.get(referenceNode.id) ?? canvasNodeName(referenceNode)}
-            </div>
+            </Typeset>
             <span className="canvas-reference-filter-chip">
               <Link2 aria-hidden="true" />
               查看引用该节点的资产
@@ -686,7 +689,9 @@ function CanvasNodesTab({
                         )}
                       </span>
                       <span className="canvas-asset-item-label">
-                        <span className="block truncate">{name}</span>
+                        <Typeset as="span" className="block truncate">
+                          {name}
+                        </Typeset>
                         <span className="canvas-asset-item-detail">
                           {[typeLabel, status && STATUS_LABEL[status]]
                             .filter(Boolean)
@@ -746,9 +751,9 @@ function CanvasNodesTab({
           >
             {allChecked ? <ListX /> : <ListChecks />}
           </CanvasToolbarButton>
-          <span className="flex-1 text-xs text-muted-foreground" role="status">
+          <Typeset as="span" variant="caption" className="flex-1" role="status">
             已选 {checkedNodes.length} 项
-          </span>
+          </Typeset>
           <CanvasToolbarButton
             aria-label="打包下载"
             title="打包下载"

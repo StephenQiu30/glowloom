@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import {
   Collapsible,
   CollapsibleTrigger,
@@ -75,15 +76,15 @@ function Line({
     <Collapsible defaultOpen className="group rounded-lg border">
       <CollapsibleTrigger className="group flex w-full cursor-pointer list-none flex-wrap items-center gap-3 bg-muted/40 px-4 py-3">
         <ChevronDown className="size-4 -rotate-90 group-data-[state=open]:rotate-0" />
-        <strong className="font-medium wrap-anywhere">
+        <Typeset as="strong" className="font-medium wrap-anywhere">
           {first.channel_name ||
             (first.channel_id ? short(first.channel_id) : "未匹配线路")}
-        </strong>
-        <span className="text-xs text-muted-foreground">
+        </Typeset>
+        <Typeset as="span" variant="caption">
           {members.length} 个成员
-        </span>
+        </Typeset>
         {open > 0 && <Badge variant="destructive">{open} 个成员熔断中</Badge>}
-        <span className="ml-auto text-xs">
+        <Typeset as="span" className="ml-auto text-xs">
           出站{" "}
           {count(
             first.channel_id
@@ -92,7 +93,7 @@ function Line({
               : undefined,
           )}{" "}
           次
-        </span>
+        </Typeset>
       </CollapsibleTrigger>
       <CollapsibleContent>
         <div className="divide-y">
@@ -118,20 +119,20 @@ function Line({
                 <div className="col-span-2 min-w-0 wrap-anywhere lg:col-span-1">
                   {m.credential_name || short(m.credential_id ?? m.member_id)}{" "}
                   <Badge variant="outline">{state}</Badge>
-                  <div className="mt-1 text-xs text-muted-foreground">
+                  <Typeset as="div" variant="caption" className="mt-1">
                     {m.upstream_id} · 优先级 {m.priority} · 权重 {m.preference}
-                  </div>
+                  </Typeset>
                 </div>
                 <div>
-                  <small className="block text-muted-foreground">
+                  <Typeset as="small" className="block text-muted-foreground">
                     空闲并发
-                  </small>
+                  </Typeset>
                   {count(e?.freeSlots)} / {count(m.max_concurrency)}
                 </div>
                 <div>
-                  <small className="block text-muted-foreground">
+                  <Typeset as="small" className="block text-muted-foreground">
                     分钟剩余
-                  </small>
+                  </Typeset>
                   {count(e?.remainingRequests)} / {count(m.rpm_limit)}
                 </div>
                 <div
@@ -140,14 +141,14 @@ function Line({
                   }
                 >
                   {binding[e?.binding ?? ""] ?? "—"}
-                  <small className="block text-muted-foreground">
+                  <Typeset as="small" className="block text-muted-foreground">
                     额度组 {short(e?.group)}
-                  </small>
+                  </Typeset>
                 </div>
                 <div>
-                  <span className="text-xs text-muted-foreground">
+                  <Typeset as="span" variant="caption">
                     预计份额{" "}
-                  </span>
+                  </Typeset>
                   {percent == null ? "—" : percent.toFixed(1) + "%"}
                   {percent != null && (
                     <Progress
@@ -159,7 +160,9 @@ function Line({
                   )}
                 </div>
                 <div className="lg:text-right">
-                  <small className="block text-muted-foreground">出站</small>
+                  <Typeset as="small" className="block text-muted-foreground">
+                    出站
+                  </Typeset>
                   {count(
                     attempts?.filter((a) => a.member_release_id === m.member_id)
                       .length,
@@ -231,9 +234,12 @@ export function ServiceRouting({
             路由组列表
           </Link>
         </Button>
-        <h1 className="mr-auto text-lg font-semibold wrap-anywhere">
+        <Typeset
+          as="h1"
+          className="mr-auto text-lg font-semibold wrap-anywhere"
+        >
           {service?.code}
-        </h1>
+        </Typeset>
         <Button
           variant="outline"
           size="sm"
@@ -257,7 +263,7 @@ export function ServiceRouting({
       {queries.some((q) => q.error) && (
         <Retry title="部分数据读取失败，缺失项显示为 —" action={refresh} />
       )}
-      {directory.isLoading && <p>正在读取路由组成员…</p>}
+      {directory.isLoading && <Typeset>正在读取路由组成员…</Typeset>}
       {service && (
         <div className="space-y-5 text-sm">
           <Facts
@@ -270,16 +276,16 @@ export function ServiceRouting({
             ]}
           />
           <section className="space-y-3">
-            <h2 className="text-base font-medium">
+            <Typeset as="h2" className="text-base font-medium">
               路由组成员{" "}
-              <span className="text-xs font-normal text-muted-foreground">
+              <Typeset as="span" variant="caption" className="font-normal">
                 {" "}
                 · {lines.size - Number(lines.has("unknown"))} 条线路
                 {lines.has("unknown") ? " · 含未匹配成员" : ""} ·{" "}
                 {count(settings?.members.length)} 个成员
-              </span>
-            </h2>
-            <p className="text-xs text-muted-foreground">
+              </Typeset>
+            </Typeset>
+            <Typeset variant="caption">
               {!service.enabled
                 ? "服务已停用"
                 : issue ||
@@ -291,11 +297,11 @@ export function ServiceRouting({
                         " · 同组共用额度"
                       : "暂无分配试算")}{" "}
               · 近 1 小时取最近 {count(rows?.length)} 条请求，出站含重试
-            </p>
+            </Typeset>
             {Array.from(lines, ([key, members]) => (
               <Line key={key} members={members} attempts={attempts} />
             ))}
-            <p className="text-xs text-muted-foreground">
+            <Typeset variant="caption">
               实例熔断策略 ·{" "}
               {p?.windowMs != null &&
               p.resetMs != null &&
@@ -308,11 +314,13 @@ export function ServiceRouting({
               ) : (
                 "暂无数据"
               )}
-            </p>
+            </Typeset>
           </section>
           <section>
             <div className="flex items-center justify-between border-b pb-2">
-              <h2 className="text-base font-medium">故障切换与重试</h2>
+              <Typeset as="h2" className="text-base font-medium">
+                故障切换与重试
+              </Typeset>
               <Button size="sm" variant="ghost" asChild>
                 <Link href={trafficHref({ model: service.code, window: "1h" })}>
                   全部请求
@@ -321,9 +329,9 @@ export function ServiceRouting({
               </Button>
             </div>
             {!switches?.length && (
-              <p className="py-4 text-muted-foreground">
+              <Typeset className="py-4 text-muted-foreground">
                 {rows ? "样本内无多次尝试" : "暂无请求样本"}
-              </p>
+              </Typeset>
             )}
             {switches?.slice(0, 5).map((r) => (
               <Button
@@ -333,9 +341,9 @@ export function ServiceRouting({
                 className="h-auto w-full flex-wrap justify-start gap-3 rounded-none border-b px-0 py-3 text-left whitespace-normal hover:bg-muted/50"
                 onClick={() => setSelected(r)}
               >
-                <span className="text-muted-foreground">
+                <Typeset as="span" className="text-muted-foreground">
                   {stamp(r.created_at)} · {short(r.id)}
-                </span>
+                </Typeset>
                 <Badge variant="outline">{attemptLabel(r)}</Badge>
                 <span className="min-w-0 flex-1 wrap-anywhere">
                   {r.attempts

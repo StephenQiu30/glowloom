@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import { ArrowUpRight } from "lucide-react";
 import { cn } from "cn";
 import SpotlightCard from "@/components/ui/react-bits/SpotlightCard";
@@ -29,26 +30,26 @@ export function ProductFooter() {
             >
               <BrandMark /> 织光 Glowloom
             </Link>
-            <p className="mt-3 text-sm leading-6 text-muted-foreground">
+            <Typeset variant="muted" className="mt-3 leading-6">
               从灵感到分镜，
               <br className="hidden md:block" />用 AI 创作图片与视频。
-            </p>
+            </Typeset>
           </div>
           <nav aria-label="创作工具" className={column}>
-            <h2>创作工具</h2>
+            <Typeset as="h2">创作工具</Typeset>
             <Link href="/explore">探索</Link>
             <Link href="/ai-tools">AI 工具</Link>
             <Link href="/short-drama">短剧工作室</Link>
           </nav>
           <nav aria-label="服务与政策" className={column}>
-            <h2>服务与政策</h2>
+            <Typeset as="h2">服务与政策</Typeset>
             <LegalLinks />
           </nav>
           <nav
             aria-label="友情链接"
             className={cn(column, "col-span-full md:col-span-1")}
           >
-            <h2>友情链接</h2>
+            <Typeset as="h2">友情链接</Typeset>
             <div className="flex w-full flex-wrap justify-between gap-x-3 md:flex-col">
               {projects.map(([name, slug]) => (
                 <a
@@ -74,7 +75,9 @@ export function ProductFooter() {
             className="inline-flex min-h-11 flex-wrap items-center gap-x-2 hover:text-foreground"
             href={profile}
           >
-            <span className="font-medium text-foreground">Stephen Qiu</span>{" "}
+            <Typeset as="span" className="font-medium text-foreground">
+              Stephen Qiu
+            </Typeset>{" "}
             @StephenQiu30
           </a>
         </div>

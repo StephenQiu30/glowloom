@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import { PreviewImage } from "@/components/canvas/runtime/components/media/preview-image";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -248,12 +249,16 @@ function ReferencePreview({
       </Empty>
     );
   return (
-    <div className="max-h-media-preview w-full overflow-auto text-sm whitespace-pre-wrap">
+    <Typeset
+      as="div"
+      variant="body"
+      className="max-h-media-preview w-full overflow-auto whitespace-pre-wrap"
+    >
       {resource?.text ||
         node.metadata?.content ||
         node.metadata?.prompt ||
         node.title ||
         "暂无内容"}
-    </div>
+    </Typeset>
   );
 }

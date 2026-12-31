@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import { Button } from "@/components/ui/button";
 import {
   Popover,
@@ -44,11 +45,11 @@ export function CanvasAudioSettingsPopover({
           className={buttonClassName || "max-w-resource-menu justify-start"}
         >
           {<Settings2 data-icon="inline-start" />}
-          <span className="truncate">
+          <Typeset as="span" className="truncate">
             {audioVoiceLabel(config.audioVoice)} ·{" "}
             {audioFormatLabel(config.audioFormat)} ·{" "}
             {audioSpeedLabel(config.audioSpeed)}
-          </span>
+          </Typeset>
         </Button>
       </PopoverTrigger>
       <PopoverContent

@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -113,13 +114,17 @@ export function BatchDialog<T extends { id?: string }>({
       header: "目标",
       cell: ({ row }) => (
         <div className="flex min-w-0 flex-col gap-1">
-          <span className="break-all whitespace-normal">
+          <Typeset as="span" className="break-all whitespace-normal">
             {row.original.label}
-          </span>
+          </Typeset>
           {row.original.status !== "running" && row.original.message ? (
-            <span className="text-xs break-words whitespace-normal text-muted-foreground">
+            <Typeset
+              as="span"
+              variant="caption"
+              className="break-words whitespace-normal"
+            >
               {row.original.message}
-            </span>
+            </Typeset>
           ) : null}
         </div>
       ),
@@ -178,23 +183,24 @@ export function BatchDialog<T extends { id?: string }>({
         </Header>
         <div className="flex min-h-0 flex-col gap-4 overflow-y-auto empty:hidden has-[>form:only-child:empty]:hidden">
           {batch.busy ? (
-            <p
+            <Typeset
+              variant="muted"
               role="status"
-              className="flex items-center gap-2 text-sm text-muted-foreground"
+              className="flex items-center gap-2"
             >
               <Spinner />
               {batch.submitted ? "正在处理…" : "正在检查…"}
-            </p>
+            </Typeset>
           ) : batch.submitted && !compact && resultSummary ? (
-            <p role="status" className="text-sm text-muted-foreground">
+            <Typeset variant="muted" role="status">
               {resultSummary}
-            </p>
+            </Typeset>
           ) : (compact || simpleConfirmation) && skipped > 0 && !blocked ? (
-            <p className="text-sm text-muted-foreground">
+            <Typeset variant="muted">
               {simpleConfirmation
                 ? `将跳过 ${skipped} 项`
                 : `已跳过 ${skipped} 项`}
-            </p>
+            </Typeset>
           ) : null}
           {blocked ? (
             <ul
@@ -222,13 +228,13 @@ export function BatchDialog<T extends { id?: string }>({
             />
           ) : null}
           {simpleConfirmation && failed > 0 ? (
-            <p role="status" className="text-sm text-muted-foreground">
+            <Typeset variant="muted" role="status">
               {failed} 项检查失败。
               {
                 batch.entries.find((entry) => entry.status === "failed")
                   ?.message
               }
-            </p>
+            </Typeset>
           ) : null}
           {compact && (failed > 0 || batch.unresolved) ? (
             <FeedbackToast
@@ -287,9 +293,9 @@ export function BatchDialog<T extends { id?: string }>({
             </form>
           ) : null}
           {batch.submitted && unknown > 0 && !batch.action?.recover ? (
-            <p className="text-sm text-muted-foreground">
+            <Typeset variant="muted">
               请刷新页面核对结果，再决定是否重试。
-            </p>
+            </Typeset>
           ) : null}
         </div>
         <Footer className="flex-wrap">

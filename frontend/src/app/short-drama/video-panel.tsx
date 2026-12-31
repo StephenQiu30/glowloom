@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import styles from "./project-workspace.module.css";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
@@ -235,9 +236,9 @@ export function VideoPanel({
   return (
     <section className="grid min-w-0 gap-4">
       <div className={styles.surface}>
-        <h2 className={styles.heading}>
+        <Typeset as="h2" variant="body" className="font-semibold">
           {translation ? "视频翻译" : "转绘与后期"}
-        </h2>
+        </Typeset>
         {writable && (
           <FieldGroup className={styles.videoForm}>
             <Field>
@@ -393,7 +394,9 @@ export function VideoPanel({
       )}
       {result && (
         <div className="flex max-w-xl flex-col gap-2">
-          <h3 className="font-medium">生成视频</h3>
+          <Typeset as="h3" className="font-medium">
+            生成视频
+          </Typeset>
           <div className="aspect-video">
             <ProjectMediaPreview
               projectID={project.id}
@@ -407,7 +410,7 @@ export function VideoPanel({
       <Card>
         <CardHeader>
           <CardTitle>
-            <h3>剪辑和导出</h3>
+            <Typeset as="h3">剪辑和导出</Typeset>
           </CardTitle>
           <CardDescription>在时间线上编排项目素材并导出成片。</CardDescription>
         </CardHeader>

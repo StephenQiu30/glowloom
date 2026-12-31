@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Captions, Pencil, Plus, Upload } from "lucide-react";
@@ -215,11 +216,17 @@ export function TimelineCaptionControls({
                       onRevealPreview();
                     }}
                   >
-                    <span className="w-full truncate text-xs text-muted-foreground tabular-nums">
+                    <Typeset
+                      as="span"
+                      variant="caption"
+                      className="w-full truncate tabular-nums"
+                    >
                       {captionTime(c.start_ms)} –{" "}
                       {captionTime(c.start_ms + c.duration_ms)}
-                    </span>
-                    <span className="w-full truncate">{c.text}</span>
+                    </Typeset>
+                    <Typeset as="span" className="w-full truncate">
+                      {c.text}
+                    </Typeset>
                   </Button>
                   <Button
                     variant="ghost"

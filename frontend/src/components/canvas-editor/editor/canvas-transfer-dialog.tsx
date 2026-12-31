@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 
@@ -173,7 +174,7 @@ export function CanvasTransferDialog({
             将在目标画布中确认保存 {selection.nodes.length} 个节点。原画布保留。
           </DialogDescription>
         </DialogHeader>
-        {targets.isLoading && <p role="status">正在读取画布…</p>}
+        {targets.isLoading && <Typeset role="status">正在读取画布…</Typeset>}
         {targets.error && (
           <Alert role="alert">
             <AlertDescription>
@@ -184,7 +185,9 @@ export function CanvasTransferDialog({
             </AlertDescription>
           </Alert>
         )}
-        {targets.data?.length === 0 && <p>当前项目没有其他画布。</p>}
+        {targets.data?.length === 0 && (
+          <Typeset>当前项目没有其他画布。</Typeset>
+        )}
         <ul className="max-h-80 space-y-2 overflow-auto">
           {targets.data?.map((target) => (
             <li key={target.id}>
@@ -217,12 +220,12 @@ export function CanvasTransferDialog({
             {creation ? "核验创建结果" : "新建并打开"}
           </Button>
           {creation && (
-            <p className="text-sm text-muted-foreground">
+            <Typeset variant="muted">
               保留原创建请求核验结果，不会重复创建。
-            </p>
+            </Typeset>
           )}
         </div>
-        {busy && <p role="status">正在核验来源与目标…</p>}
+        {busy && <Typeset role="status">正在核验来源与目标…</Typeset>}
         {error && <FeedbackToast message={error} />}
       </DialogContent>
     </Dialog>
@@ -304,10 +307,8 @@ export function CanvasTransferReceiver(props: Props) {
       onPointerDown={(e) => e.stopPropagation()}
       data-canvas-shortcuts-ignore
     >
-      <p>将 {intent.copy.nodes.length} 个节点保存到当前画布</p>
-      <p className="text-sm text-muted-foreground">
-        原画布保留。保存后可以撤销整次副本。
-      </p>
+      <Typeset>将 {intent.copy.nodes.length} 个节点保存到当前画布</Typeset>
+      <Typeset variant="muted">原画布保留。保存后可以撤销整次副本。</Typeset>
       {error && <FeedbackToast message={error} />}
       <div className="flex gap-2">
         <Button

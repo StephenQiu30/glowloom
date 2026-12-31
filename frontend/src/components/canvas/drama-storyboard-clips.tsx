@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import type { ReactNode } from "react";
 import {
   ArrowLeft,
@@ -252,12 +253,17 @@ export function ClipTile({
         aria-pressed={active}
         onClick={select}
       >
-        <span className="flex w-full items-center gap-2 pr-5 text-xs">
+        <Typeset
+          as="span"
+          className="flex w-full items-center gap-2 pr-5 text-xs"
+        >
           {label}
           {duration(clip) && (
-            <span className="text-muted-foreground">{duration(clip)}</span>
+            <Typeset as="span" className="text-muted-foreground">
+              {duration(clip)}
+            </Typeset>
           )}
-        </span>
+        </Typeset>
         {source ? (
           <video
             key={mediaKey(clip)}

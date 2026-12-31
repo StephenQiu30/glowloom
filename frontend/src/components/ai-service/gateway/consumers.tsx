@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import {
   useId,
   useRef,
@@ -182,11 +183,14 @@ function IssueCredential({
                 ],
               ]}
             />
-            <p className="text-sm">
-              将应用的 API 地址指向独立网关的 <code>/v1</code>，通过{" "}
-              <code>GET /v1/models</code> 核对授权。
-            </p>
-            <pre className="rounded-md bg-muted p-3 text-xs wrap-anywhere whitespace-pre-wrap">
+            <Typeset variant="body">
+              将应用的 API 地址指向独立网关的 <Typeset as="code">/v1</Typeset>
+              ，通过 <Typeset as="code">GET /v1/models</Typeset> 核对授权。
+            </Typeset>
+            <Typeset
+              as="pre"
+              className="rounded-md bg-muted p-3 text-xs wrap-anywhere whitespace-pre-wrap"
+            >
               {[
                 "POST /v1/chat/completions",
                 "Authorization: Bearer <应用凭据>",
@@ -203,7 +207,7 @@ function IssueCredential({
                   2,
                 ),
               ].join("\n")}
-            </pre>
+            </Typeset>
             <DialogFooter>
               <Button onClick={close}>已保存，关闭</Button>
             </DialogFooter>
@@ -293,9 +297,9 @@ function IssueCredential({
               </div>
             </FieldGroup>
             {problem ? (
-              <p role="alert" className="text-sm text-destructive">
+              <Typeset variant="body" role="alert" className="text-destructive">
                 {problem}
-              </p>
+              </Typeset>
             ) : null}
             <DialogFooter>
               <Button
@@ -332,7 +336,7 @@ export function GatewayConsumers(props: ConsumersProps) {
     () => null,
   );
   if (!context?.scopeID)
-    return <p role="status">请选择创作空间后管理调用方。</p>;
+    return <Typeset role="status">请选择创作空间后管理调用方。</Typeset>;
   // Retire the list, open credentials and protection editor together on a space change.
   return (
     <SWRConfig key={context.key} value={{ provider: () => new Map() }}>
@@ -411,7 +415,9 @@ function ScopedConsumers({
   }
   return (
     <div className="admin-page" ref={ref}>
-      <h1 className="sr-only">管理调用方</h1>
+      <Typeset as="h1" className="sr-only">
+        管理调用方
+      </Typeset>
       <PageActionToolbar
         label="调用方工具栏"
         filters={
@@ -479,10 +485,10 @@ function ScopedConsumers({
       </PageActionToolbar>
       {service ? (
         <div className="flex flex-wrap items-center gap-2 text-sm">
-          <span>
+          <Typeset as="span">
             模型服务 {services.find((s) => s.model_id === service)?.code} ·{" "}
             {short(service)}
-          </span>
+          </Typeset>
           <IconAction
             href="/admin/ai-gateway/services?panel=consumers"
             label="查看全部调用方"
@@ -491,13 +497,13 @@ function ScopedConsumers({
         </div>
       ) : null}
       {loadError ? (
-        <p role="alert" className="text-sm text-destructive">
+        <Typeset variant="body" role="alert" className="text-destructive">
           服务目录加载失败，暂不能签发新凭据。
-        </p>
+        </Typeset>
       ) : !available.length && services.length ? (
-        <p className="text-sm text-muted-foreground">
+        <Typeset variant="muted">
           暂无符合条件的对话服务，请先完成服务配置和成员核验。
-        </p>
+        </Typeset>
       ) : null}
       {grants.error ? (
         <Retry title="调用方列表加载失败" action={refresh} />
@@ -529,11 +535,13 @@ function ScopedConsumers({
                       className="h-auto max-w-full p-0"
                       onClick={() => setSelected(c)}
                     >
-                      <span className="truncate">{c.name}</span>
+                      <Typeset as="span" className="truncate">
+                        {c.name}
+                      </Typeset>
                     </Button>
-                    <p className="truncate text-xs text-muted-foreground">
+                    <Typeset variant="caption" className="truncate">
                       {compact ? c.model_code : short(c.grant_id)}
-                    </p>
+                    </Typeset>
                   </div>
                 ),
               },

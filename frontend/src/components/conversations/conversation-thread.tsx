@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { StudioSceneProgress } from "./studio-scene-progress";
 import { studioReceipts } from "./studio-receipts";
 import { conversationTimeline, dayLabel } from "./conversation-timeline";
@@ -9,7 +10,8 @@ import {
   type ConversationFilter,
 } from "./conversation-filter";
 import type { DirectReuse } from "./conversation-direct-composer";
-import { replyCitations, WebSources, webSources } from "./web-sources";
+import { Sources } from "@/components/ui/assistant-ui/elements/sources";
+import { replyCitations, webSources } from "./web-sources";
 import { RunInputQueue } from "./run-input-queue";
 import { ConversationReply, ReplyQuote } from "./conversation-reply";
 import { readQuotedShot, type ShotSelection } from "./shot-quote";
@@ -43,9 +45,16 @@ import {
 import { SceneControls, continueSceneDraft } from "./scene-controls";
 import { StoryboardReply } from "./storyboard-reply";
 import { ClipboardCheck, LayoutGrid, RefreshCw } from "lucide-react";
-import { Card, CardContent } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardTitle,
+} from "@/components/ui/card";
 import { ApprovalCard } from "@/components/ui/assistant-ui/elements/approval-card";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { QuoteReply } from "@/components/ui/assistant-ui/elements/quote-reply";
 import { ChatPanelUserMessage } from "@/components/ui/assistant-ui/elements/chat-panel";
 import { ErrorState } from "@/components/ui/assistant-ui/elements/error-state";
 import {
@@ -298,9 +307,9 @@ export function ConversationThread({
     <MessageScrollerProvider autoScroll defaultScrollPosition="end">
       {search && (
         <div className="mx-auto flex w-full max-w-[var(--conversation-column,100%)] flex-wrap items-center gap-2 py-1 text-xs text-muted-foreground">
-          <span className="max-w-44 truncate" title={search}>
+          <Typeset as="span" className="max-w-44 truncate" title={search}>
             {search}
-          </span>
+          </Typeset>
           <span role="status">
             {pending
               ? "正在搜索…"
@@ -312,7 +321,9 @@ export function ConversationThread({
                     ? "当前记录无匹配"
                     : "没有匹配的记录"}
           </span>
-          {protectedItems && <span>保留处理中和待确认的任务</span>}
+          {protectedItems && (
+            <Typeset as="span">保留处理中和待确认的任务</Typeset>
+          )}
           {!!(c.hasOlderRuns || earlier.length) && (
             <Button
               size="sm"
@@ -352,9 +363,9 @@ export function ConversationThread({
             {rows.map(({ entry, visible, heading, turn }, rowIndex) => {
               const dateHeading =
                 standalone && heading ? (
-                  <h3 className="mb-5 text-sm leading-6 font-medium text-muted-foreground">
-                    {heading}
-                  </h3>
+                  <Marker role="heading" aria-level={3} className="mb-5">
+                    <MarkerContent>{heading}</MarkerContent>
+                  </Marker>
                 ) : null;
               if (entry.kind !== "agent") {
                 const type = entry.kind;
@@ -423,9 +434,9 @@ export function ConversationThread({
                     key={s.root_run_id}
                     messageId={s.root_run_id}
                   >
-                    <p role="status" className="text-sm text-muted-foreground">
-                      {evidenceChangedMessage}
-                    </p>
+                    <Marker role="status">
+                      <MarkerContent>{evidenceChangedMessage}</MarkerContent>
+                    </Marker>
                   </MessageScrollerItem>
                 );
               const recorded: unknown = s.events?.findLast(
@@ -719,7 +730,37 @@ export function ConversationThread({
                     {dateHeading}
                     <ChatPanelUserMessage
                       aria-label="用户消息"
-                      className="max-w-[90%] animate-none text-sm leading-relaxed wrap-anywhere"
+                      text={
+                        s.input
+                          ? (displayInput?.(s.input.plain_text) ??
+                              s.input.plain_text) ||
+                            (s.input.media_pins?.length
+                              ? "已添加参考素材"
+                              : "未记录输入文字")
+                          : s.goal
+                      }
+                      after={
+                        <>
+                          {s.input?.references_unavailable &&
+                          failureCode !==
+                            "conversation_reference_unavailable" ? (
+                            <Marker className="mt-2">
+                              <MarkerContent>
+                                部分参考当前不可访问，原输入仍保留。
+                              </MarkerContent>
+                            </Marker>
+                          ) : null}
+                          {s.input?.quote ? (
+                            <QuoteReply className="mt-2 line-clamp-3">
+                              <ReplyQuote
+                                text={s.input.quote.text ?? ""}
+                                shot={readQuotedShot(s.input.quote)}
+                                round={roundByRun.get(s.input.quote.run_id)}
+                              />
+                            </QuoteReply>
+                          ) : null}
+                        </>
+                      }
                     >
                       {previousFlow && c.creationFlow ? (
                         <Button
@@ -738,13 +779,18 @@ export function ConversationThread({
                         </Button>
                       ) : null}
                       {changedNode ? (
-                        <p className="mb-1 truncate text-xs text-muted-foreground">
-                          {changedNode.title}
-                        </p>
+                        <Marker className="mb-1">
+                          <MarkerContent className="truncate">
+                            {changedNode.title}
+                          </MarkerContent>
+                        </Marker>
                       ) : skillLabels.length > 0 ? (
-                        <p className="mb-2 inline-flex items-center rounded-md bg-background/60 px-2 py-0.5 text-xs text-muted-foreground">
+                        <Badge
+                          variant="outline"
+                          className="mb-2 max-w-full whitespace-normal"
+                        >
                           技能 · {skillLabels.join("、")}
-                        </p>
+                        </Badge>
                       ) : null}
                       {s.retry_of_run_id ? (
                         <Marker className="mb-2">
@@ -770,30 +816,6 @@ export function ConversationThread({
                           ))}
                         </div>
                       ) : null}
-                      <p className="break-words whitespace-pre-wrap">
-                        {s.input
-                          ? (displayInput?.(s.input.plain_text) ??
-                              s.input.plain_text) ||
-                            (s.input.media_pins?.length
-                              ? "已添加参考素材"
-                              : "未记录输入文字")
-                          : s.goal}
-                      </p>
-                      {s.input?.references_unavailable &&
-                      failureCode !== "conversation_reference_unavailable" ? (
-                        <p className="mt-2 text-xs text-muted-foreground">
-                          部分参考当前不可访问，原输入仍保留。
-                        </p>
-                      ) : null}
-                      {s.input?.quote ? (
-                        <blockquote className="mt-2 line-clamp-3 border-l-2 pl-2 text-xs text-muted-foreground">
-                          <ReplyQuote
-                            text={s.input.quote.text ?? ""}
-                            shot={readQuotedShot(s.input.quote)}
-                            round={roundByRun.get(s.input.quote.run_id)}
-                          />
-                        </blockquote>
-                      ) : null}
                     </ChatPanelUserMessage>
                   </MessageScrollerItem>
                   <MessageScrollerItem
@@ -814,7 +836,7 @@ export function ConversationThread({
                           加载本轮较早消息
                         </Button>
                       ) : null}
-                      <WebSources sources={web} />
+                      <Sources sources={web} />
                       {isProjectID(episode) && (
                         <div className="flex flex-wrap items-center gap-2">
                           <StudioSceneProgress
@@ -932,18 +954,9 @@ export function ConversationThread({
                               aria-label={
                                 item.mode === "steer" ? "调整本轮" : "追问消息"
                               }
-                              className="max-w-[90%] text-sm leading-relaxed wrap-anywhere"
-                            >
-                              <span className="block text-xs text-muted-foreground">
-                                {item.mode === "steer" ? "调整本轮" : "追问"} ·{" "}
-                                {item.state === "included"
-                                  ? "已纳入"
-                                  : item.state === "claimed"
-                                    ? "正在采用"
-                                    : "未确认纳入"}
-                              </span>
-                              <p className="whitespace-pre-wrap">{item.text}</p>
-                              {item.state === "unconfirmed" &&
+                              text={item.text}
+                              after={
+                                item.state === "unconfirmed" &&
                                 writable &&
                                 !c.active && (
                                   <Button
@@ -953,7 +966,20 @@ export function ConversationThread({
                                   >
                                     放入草稿
                                   </Button>
-                                )}
+                                )
+                              }
+                            >
+                              <Marker>
+                                <MarkerContent>
+                                  {item.mode === "steer" ? "调整本轮" : "追问"}{" "}
+                                  ·{" "}
+                                  {item.state === "included"
+                                    ? "已纳入"
+                                    : item.state === "claimed"
+                                      ? "正在采用"
+                                      : "未确认纳入"}
+                                </MarkerContent>
+                              </Marker>
                             </ChatPanelUserMessage>
                           );
                         if (item.kind === "assistant")
@@ -1193,12 +1219,11 @@ export function ConversationThread({
                         onRefresh={c.refresh}
                       />
                       {s.recovery?.some((item) => item.parked_at) && (
-                        <p
-                          role="status"
-                          className="text-sm text-muted-foreground"
-                        >
-                          执行恢复已暂停，请核对原任务记录后再继续。
-                        </p>
+                        <Marker role="status">
+                          <MarkerContent>
+                            执行恢复已暂停，请核对原任务记录后再继续。
+                          </MarkerContent>
+                        </Marker>
                       )}
                       {!messages.length && boardReply}
                       {canvasScene?.ui &&
@@ -1346,12 +1371,9 @@ export function ConversationThread({
                         </Button>
                       ) : null}
                       {noOutput && (
-                        <p
-                          role={latest ? "status" : undefined}
-                          className="text-sm text-muted-foreground"
-                        >
-                          本轮没有可展示的回复
-                        </p>
+                        <Marker role={latest ? "status" : undefined}>
+                          <MarkerContent>本轮没有可展示的回复</MarkerContent>
+                        </Marker>
                       )}
                       {!messages.length && retryAction && (
                         <footer className="flex flex-wrap gap-1">
@@ -1369,14 +1391,18 @@ export function ConversationThread({
                         </footer>
                       )}
                       {s.history_incomplete ? (
-                        <p className="text-xs text-muted-foreground">
-                          此旧记录可能缺少早期消息，当前仅显示保留的公开内容。
-                        </p>
+                        <Marker>
+                          <MarkerContent>
+                            此旧记录可能缺少早期消息，当前仅显示保留的公开内容。
+                          </MarkerContent>
+                        </Marker>
                       ) : null}
                       {!s.execution_available ? (
-                        <p className="text-xs text-muted-foreground">
-                          此记录使用的执行版本已不可用，可以查看历史。
-                        </p>
+                        <Marker>
+                          <MarkerContent>
+                            此记录使用的执行版本已不可用，可以查看历史。
+                          </MarkerContent>
+                        </Marker>
                       ) : null}
                     </div>
                   </MessageScrollerItem>
@@ -1391,18 +1417,17 @@ export function ConversationThread({
                   className="flex flex-col"
                 >
                   {standalone && !rows.length && (
-                    <h3 className="mb-5 text-sm leading-6 font-medium text-muted-foreground">
-                      {dayLabel(new Date(outgoing.sentAt), new Date())}
-                    </h3>
+                    <Marker role="heading" aria-level={3} className="mb-5">
+                      <MarkerContent>
+                        {dayLabel(new Date(outgoing.sentAt), new Date())}
+                      </MarkerContent>
+                    </Marker>
                   )}
                   <ChatPanelUserMessage
                     aria-label="用户消息"
-                    className="max-w-[90%] animate-none text-sm leading-relaxed wrap-anywhere"
-                  >
-                    <p className="line-clamp-6 break-words whitespace-pre-wrap">
-                      {displayInput?.(outgoing.text) ?? outgoing.text}
-                    </p>
-                  </ChatPanelUserMessage>
+                    pending
+                    text={displayInput?.(outgoing.text) ?? outgoing.text}
+                  />
                 </MessageScrollerItem>
                 <MessageScrollerItem messageId="pending-reply">
                   <ConversationPending
@@ -1740,17 +1765,20 @@ function CreationApproval({
             {batch.items.map((item) => {
               const label = creationModeLabel(item.mode);
               return (
-                <li key={item.id} className="space-y-1 py-2 text-sm">
+                <li key={item.id} className="flex flex-col gap-1 py-2 text-sm">
                   {(item.shotTitle || item.characterTitle) && (
-                    <p className="font-medium wrap-anywhere">
+                    <CardTitle className="wrap-anywhere">
                       {item.shotTitle ?? item.characterTitle}
-                    </p>
+                    </CardTitle>
                   )}
                   <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                    <span className="min-w-0 font-medium wrap-anywhere">
+                    <Typeset
+                      as="span"
+                      className="min-w-0 font-medium wrap-anywhere"
+                    >
                       {typeof label === "string" ? label : item.mode} ·{" "}
                       {item.model}
-                    </span>
+                    </Typeset>
                     <span className="text-right tabular-nums">
                       {batch.credits
                         ? batchCreditSummary(item.quote, item.authorized)
@@ -1765,13 +1793,13 @@ function CreationApproval({
                     />
                   ) : (
                     <>
-                      <p className="wrap-anywhere whitespace-pre-wrap">
+                      <CardContent className="p-0 wrap-anywhere whitespace-pre-wrap">
                         {item.prompt}
-                      </p>
+                      </CardContent>
                       {item.parameters && (
-                        <p className="text-xs wrap-anywhere text-muted-foreground">
+                        <CardDescription className="wrap-anywhere">
                           {item.parameters}
-                        </p>
+                        </CardDescription>
                       )}
                     </>
                   )}
@@ -1796,14 +1824,14 @@ function CreationApproval({
                 interactive
               />
             </div>
-            <p className="text-sm">
+            <CardDescription>
               裁剪起点 {delivery.sourceStartMS / 1000} 秒 · 时长{" "}
               {delivery.durationMS / 1000} 秒
-            </p>
-            <p className="text-sm">
+            </CardDescription>
+            <CardDescription>
               {delivery.aspectRatio} · {delivery.fps} fps · {delivery.format}{" "}
               工程
-            </p>
+            </CardDescription>
           </>
         ) : unreadableDelivery ? (
           <Alert role="alert">
@@ -1813,11 +1841,11 @@ function CreationApproval({
           </Alert>
         ) : null}
         {batch ? (
-          <p className="text-sm font-medium tabular-nums">
+          <CardTitle className="tabular-nums">
             {batch.credits
               ? `合计${batchCreditSummary(batch.total, batch.authorized)}`
               : `预计预留合计 ${money(batch.total)}`}
-          </p>
+          </CardTitle>
         ) : (
           !isBatch &&
           (isProjectID(proposedOperation) &&
@@ -1832,13 +1860,15 @@ function CreationApproval({
               />
             </div>
           ) : (
-            <p className="text-sm text-muted-foreground">
-              {delivery
-                ? "采用与导出不新增生成费用"
-                : typeof proposal.quote_micros === "number"
-                  ? `预计费用 ${money(proposal.quote_micros)}`
-                  : "费用以正式报价为准"}
-            </p>
+            <Marker>
+              <MarkerContent>
+                {delivery
+                  ? "采用与导出不新增生成费用"
+                  : typeof proposal.quote_micros === "number"
+                    ? `预计费用 ${money(proposal.quote_micros)}`
+                    : "费用以正式报价为准"}
+              </MarkerContent>
+            </Marker>
           ))
         )}
       </div>

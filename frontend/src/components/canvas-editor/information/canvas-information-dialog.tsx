@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { PageSizeSelect } from "@/components/ui/page-size-select";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -159,14 +160,14 @@ export function CanvasInformationDialog({
             <TabsTrigger value="usage">积分消耗</TabsTrigger>
           </TabsList>
           {loading && (
-            <p role="status" className="py-10 text-center">
+            <Typeset role="status" className="py-10 text-center">
               正在读取项目信息…
-            </p>
+            </Typeset>
           )}
           {error && (
             <Alert role="alert">
               <AlertDescription>
-                <p>{error}</p>
+                <Typeset>{error}</Typeset>
                 <Button
                   variant="outline"
                   onClick={() => {
@@ -194,9 +195,9 @@ export function CanvasInformationDialog({
                   ))}
                 </dl>
                 <div className="pt-7">
-                  <h3 className="mb-2 text-sm text-muted-foreground">
+                  <Typeset as="h3" variant="muted" className="mb-2">
                     节点分布
-                  </h3>
+                  </Typeset>
                   <dl className="grid grid-cols-2 gap-1 sm:grid-cols-4">
                     <div className="rounded-lg bg-muted p-6">
                       <dt className="text-xs text-muted-foreground">
@@ -237,15 +238,15 @@ export function CanvasInformationDialog({
                     </dd>
                   </div>
                 </dl>
-                <p className="text-xs text-muted-foreground">
+                <Typeset variant="caption">
                   当前按人民币结算，未配置积分兑换。仅统计本画布已确认的生成任务；AI
                   对话费用暂未归入。
-                </p>
+                </Typeset>
                 <section aria-label="积分消耗" className="mt-4 min-h-32">
                   {data.usage.entries.length === 0 ? (
-                    <p className="py-10 text-center text-muted-foreground">
+                    <Typeset className="py-10 text-center text-muted-foreground">
                       暂无数据
-                    </p>
+                    </Typeset>
                   ) : details ? (
                     <>
                       <ul className="max-h-60 divide-y overflow-y-auto">
@@ -255,10 +256,10 @@ export function CanvasInformationDialog({
                             className="flex justify-between gap-4 py-3 text-sm"
                           >
                             <div>
-                              <p>{entry.model_key || "生成任务"}</p>
-                              <p className="text-xs text-muted-foreground">
+                              <Typeset>{entry.model_key || "生成任务"}</Typeset>
+                              <Typeset variant="caption">
                                 {time(entry.created_at!)} · {entry.operation_id}
-                              </p>
+                              </Typeset>
                             </div>
                             <span className="shrink-0 tabular-nums">
                               {formatCanvasCharge(entry.amount_micros!)}
@@ -286,7 +287,9 @@ export function CanvasInformationDialog({
                         >
                           上一页
                         </Button>
-                        <span className="text-sm">第 {page} 页</span>
+                        <Typeset as="span" variant="body">
+                          第 {page} 页
+                        </Typeset>
                         <Button
                           variant="ghost"
                           disabled={!data.usage.next_page}
@@ -300,9 +303,9 @@ export function CanvasInformationDialog({
                       </div>
                     </>
                   ) : (
-                    <p className="py-8 text-center text-muted-foreground">
+                    <Typeset className="py-8 text-center text-muted-foreground">
                       已有费用记录，可查看明细
-                    </p>
+                    </Typeset>
                   )}
                 </section>
               </TabsContent>

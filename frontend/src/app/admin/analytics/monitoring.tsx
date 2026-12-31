@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -150,7 +151,9 @@ export function Monitoring({ section }: { section: Section }) {
           },
         ]}
       />
-      <h1 className="sr-only">{sections[section]}</h1>
+      <Typeset as="h1" className="sr-only">
+        {sections[section]}
+      </Typeset>
       <PageActionToolbar
         label="数据中心操作"
         filters={
@@ -214,9 +217,9 @@ export function Monitoring({ section }: { section: Section }) {
                   </Link>
                 </Button>
               ) : (
-                <span className="text-sm text-muted-foreground">
+                <Typeset as="span" variant="muted">
                   {periodOptions.find(([days]) => days === String(q.days))?.[1]}
-                </span>
+                </Typeset>
               )}
               {section === "performance" ? (
                 <ChoiceFilter
@@ -280,12 +283,12 @@ export function Monitoring({ section }: { section: Section }) {
                   })
                 }
               >
-                <span className="max-w-52 truncate">
+                <Typeset as="span" className="max-w-52 truncate">
                   {filterLabels[k]} ·{" "}
                   {k === "actor" && report?.actor_name
                     ? report.actor_name
                     : groupLabel(k, String(q[k]))}
-                </span>
+                </Typeset>
                 <X data-icon="inline-end" />
               </Button>
             ))}

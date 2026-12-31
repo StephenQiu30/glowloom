@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import Link from "next/link";
 import { cn } from "cn";
 import { Toolbar } from "@/components/ui/toolbar";
@@ -1244,7 +1245,8 @@ function ProjectWorkspace(
       projectToolbar={
         <>
           {!(tab === "episodes" && boardID) && (
-            <h1
+            <Typeset
+              as="h1"
               className={cn(
                 "min-w-0 truncate font-medium",
                 stage === "assets" && "@max-2xl/stage:sr-only",
@@ -1253,10 +1255,12 @@ function ProjectWorkspace(
               title={project.data.name}
             >
               {project.data.name}
-            </h1>
+            </Typeset>
           )}
           {studioInput?.needsFile && (
-            <span role="status">本机文件未上传，请重新选择</span>
+            <Typeset as="span" role="status">
+              本机文件未上传，请重新选择
+            </Typeset>
           )}
           {stage === "assets" && (
             <div className="flex max-w-full min-w-0 items-center justify-self-start rounded-lg border p-0.5">
@@ -1412,7 +1416,7 @@ function ProjectWorkspace(
                 />
               )}
               {method && (
-                <p role="status" className="mb-2 text-sm">
+                <Typeset variant="body" role="status" className="mb-2">
                   {episodeTask
                     ? "整集分镜"
                     : methodTitle ||
@@ -1420,7 +1424,7 @@ function ProjectWorkspace(
                         ? (cardSkills.find((s) => s.builtin_name === method)
                             ?.name ?? method)
                         : (shotCardSkill?.name ?? "画布交付"))}{" "}
-                </p>
+                </Typeset>
               )}
               {variableShots && excerpt && (
                 <Field orientation="horizontal" className="mb-2">
@@ -1442,10 +1446,10 @@ function ProjectWorkspace(
               )}
               {segment && (
                 <div className="mb-2 flex min-w-0 items-center gap-2 text-sm">
-                  <span className="truncate">
+                  <Typeset as="span" className="truncate">
                     第 {segment.episode} 集 · {segment.start_ms / 1000}–
                     {segment.end_ms / 1000} 秒
-                  </span>
+                  </Typeset>
                   <Button
                     type="button"
                     size="sm"
@@ -1463,7 +1467,9 @@ function ProjectWorkspace(
               )}
               {sheet && (
                 <div className="mb-2 flex min-w-0 items-center gap-2 text-sm">
-                  <span className="truncate">{sheet.label} · 三视图</span>
+                  <Typeset as="span" className="truncate">
+                    {sheet.label} · 三视图
+                  </Typeset>
                   <Button
                     size="sm"
                     variant="ghost"
@@ -1788,9 +1794,12 @@ function ProjectWorkspace(
           aria-label="剧本目录"
         >
           <SidebarHeader className="flex-row items-center justify-between">
-            <h2 className="text-(length:--ui-text-prompt) leading-(--ui-leading-section) font-medium">
+            <Typeset
+              as="h2"
+              className="text-(length:--ui-text-prompt) leading-(--ui-leading-section) font-medium"
+            >
               目录
-            </h2>
+            </Typeset>
             <IconAction
               className="size-7"
               label="收起目录"
@@ -1808,7 +1817,7 @@ function ProjectWorkspace(
                     onClick={openScript}
                   >
                     <BookOpen />
-                    <span>剧本</span>
+                    <Typeset as="span">剧本</Typeset>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
               </SidebarMenu>
@@ -1836,20 +1845,22 @@ function ProjectWorkspace(
             )}
             <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
               <header className={styles.documentHeading}>
-                <h2>
+                <Typeset as="h2" className="text-2xl font-semibold">
                   {previewSource ||
                     (canReadEpisodes
                       ? "剧本 · " + (sourceTitle || project.data.name)
                       : "剧本")}
-                </h2>
+                </Typeset>
                 {!previewSource && result["剧本正文"] && (
-                  <p>本次生成 {Array.from(result["剧本正文"]).length} 字</p>
+                  <Typeset variant="caption" className="mt-2">
+                    本次生成 {Array.from(result["剧本正文"]).length} 字
+                  </Typeset>
                 )}
                 {!previewSource &&
                   !canReadEpisodes &&
                   !result["剧本正文"] &&
                   script.data && (
-                    <p>
+                    <Typeset variant="caption" className="mt-2">
                       {!scriptVersion
                         ? "暂无剧本"
                         : episodes.length
@@ -1867,7 +1878,7 @@ function ProjectWorkspace(
                           : script.data.adopted_version_id
                             ? "已采用"
                             : "剧本草稿"}
-                    </p>
+                    </Typeset>
                   )}
               </header>
               {scriptVersion &&

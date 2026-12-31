@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useEffect, useState } from "react";
 import { History } from "lucide-react";
 import { listMediaExports } from "@/api/mediaExports";
@@ -90,18 +91,22 @@ function ExportList({
           className="h-auto w-full min-w-0 justify-between gap-3 py-2 text-left"
           onClick={() => onSelect(item)}
         >
-          <span className="min-w-0 truncate">
+          <Typeset as="span" className="min-w-0 truncate">
             {kinds[item.output_kind!]}
             {item.settings?.file_name && " · " + item.settings.file_name}
             {item.created_at && (
-              <span className="block text-xs font-normal text-muted-foreground">
+              <Typeset
+                as="span"
+                variant="caption"
+                className="block font-normal"
+              >
                 {new Date(item.created_at).toLocaleString("zh-CN")}
-              </span>
+              </Typeset>
             )}
-          </span>
-          <span className="shrink-0 text-xs font-normal text-muted-foreground">
+          </Typeset>
+          <Typeset as="span" variant="caption" className="shrink-0 font-normal">
             {exportStatusLabel(item)}
-          </span>
+          </Typeset>
         </Button>
       ))}
       {error ? (
@@ -116,9 +121,9 @@ function ExportList({
           读取失败，重试
         </Button>
       ) : next === undefined ? (
-        <span role="status" className="p-2 text-xs text-muted-foreground">
+        <Typeset as="span" variant="caption" role="status" className="p-2">
           正在读取…
-        </span>
+        </Typeset>
       ) : next ? (
         <Button
           variant="ghost"
@@ -131,7 +136,9 @@ function ExportList({
           加载更多
         </Button>
       ) : !items.length ? (
-        <span className="p-2 text-xs text-muted-foreground">暂无导出记录</span>
+        <Typeset as="span" variant="caption" className="p-2">
+          暂无导出记录
+        </Typeset>
       ) : null}
     </div>
   );

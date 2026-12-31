@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useId, useRef, useState } from "react";
 import { batchSubjects } from "@/api/subjects";
 import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
@@ -262,7 +263,7 @@ export function CharacterCommandDialog({
                 </SelectContent>
               </Select>
             ) : (
-              <p role="status">当前画布还没有主体</p>
+              <Typeset role="status">当前画布还没有主体</Typeset>
             )}
           </>
         )}

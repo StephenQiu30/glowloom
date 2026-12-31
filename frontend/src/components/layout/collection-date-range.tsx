@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import {
   CalendarDays,
@@ -224,7 +225,9 @@ export function CollectionDateRange({
             disabled={disabled}
             aria-label="时间"
           >
-            <span className="max-w-[190px] truncate">{triggerLabel}</span>
+            <Typeset as="span" className="max-w-[190px] truncate">
+              {triggerLabel}
+            </Typeset>
             <ChevronDown
               data-icon="inline-end"
               className={active ? "collection-filter-chevron" : undefined}
@@ -241,7 +244,11 @@ export function CollectionDateRange({
         <div className="flex items-center gap-2 p-2">
           {(["start", "end"] as const).map((field, index) => (
             <div key={field} className="flex min-w-0 flex-1 items-center gap-2">
-              {index ? <span className="text-muted-foreground">-</span> : null}
+              {index ? (
+                <Typeset as="span" className="text-muted-foreground">
+                  -
+                </Typeset>
+              ) : null}
               <Popover
                 open={target === field}
                 onOpenChange={(next) =>
@@ -291,9 +298,9 @@ export function CollectionDateRange({
                     >
                       <ChevronLeft />
                     </Button>
-                    <p aria-live="polite" className="text-sm">
+                    <Typeset variant="body" aria-live="polite">
                       {label}
-                    </p>
+                    </Typeset>
                     <Button
                       variant="ghost"
                       size="icon"

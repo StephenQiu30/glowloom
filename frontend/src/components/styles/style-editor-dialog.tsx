@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { useEffect, useId, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { ArrowUpToLine, Plus, Sparkles, X } from "lucide-react";
@@ -337,9 +338,9 @@ function StyleEditor({
                         />
                       </div>
                       <div className="flex items-center justify-between gap-1">
-                        <span className="text-xs text-muted-foreground">
+                        <Typeset as="span" variant="caption">
                           {index === 0 ? "封面" : `参考图 ${index + 1}`}
-                        </span>
+                        </Typeset>
                         <div className="flex gap-1">
                           {index > 0 ? (
                             <Button
@@ -429,9 +430,9 @@ function StyleEditor({
             <FeedbackToast message={error} onDismiss={() => setError("")} />
           ) : null}
           {unknown ? (
-            <p role="status">
+            <Typeset role="status">
               保存结果待确认，重试会恢复同一请求，不会重复创建。
-            </p>
+            </Typeset>
           ) : null}
           {conflict ? (
             <Button

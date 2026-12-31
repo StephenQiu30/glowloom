@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "@/components/feedback/notification";
@@ -253,7 +254,7 @@ export function DirectorMotionLibrary(props: DirectorMotionLibraryProps) {
   }
   return (
     <div className="space-y-3">
-      <h3>动作库</h3>
+      <Typeset as="h3">动作库</Typeset>
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
           <TabsTrigger value="preset">预设</TabsTrigger>
@@ -267,18 +268,16 @@ export function DirectorMotionLibrary(props: DirectorMotionLibraryProps) {
         onChange={(event) => setQuery(event.target.value)}
       />
       {!available ? (
-        <p role="status">等待角色骨架与动作加载</p>
+        <Typeset role="status">等待角色骨架与动作加载</Typeset>
       ) : (
         <>
-          <p className="text-xs text-muted-foreground">
-            {visible.length} 个动作
-          </p>
+          <Typeset variant="caption">{visible.length} 个动作</Typeset>
           <div className="max-h-64 space-y-2 overflow-y-auto">
             {visible.map((row) => (
               <div key={row.name} className="space-y-2 rounded border p-2">
-                <span className="block truncate" title={row.label}>
+                <Typeset as="span" className="block truncate" title={row.label}>
                   {row.label}
-                </span>
+                </Typeset>
                 <div className="flex flex-wrap gap-2">
                   <Button
                     size="sm"
@@ -328,15 +327,15 @@ export function DirectorMotionLibrary(props: DirectorMotionLibraryProps) {
                 </div>
               </div>
             ))}
-            {!visible.length && <p>暂无匹配动作</p>}
+            {!visible.length && <Typeset>暂无匹配动作</Typeset>}
           </div>
         </>
       )}
       {picked && previewing && previewBaseline === baseline && (
         <div className="space-y-2 rounded border p-2">
-          <span className="block truncate" title={picked.label}>
+          <Typeset as="span" className="block truncate" title={picked.label}>
             {picked.label}
-          </span>
+          </Typeset>
           <Label>
             预览时间
             <Input
@@ -404,9 +403,9 @@ export function DirectorMotionLibrary(props: DirectorMotionLibraryProps) {
             }}
           />
         </Label>
-        <p className="text-xs text-muted-foreground">
+        <Typeset variant="caption">
           GLB、glTF、FBX、BVH或动作JSON；骨骼须兼容，FBX/BVH按厘米读取。
-        </p>
+        </Typeset>
         {busy && (
           <Button
             size="sm"
@@ -489,9 +488,9 @@ export function DirectorMotionLibrary(props: DirectorMotionLibraryProps) {
           保存姿势为片段
         </Button>
       </div>
-      <p className="text-xs text-muted-foreground">
+      <Typeset variant="caption">
         文字生成动作尚未接入可输出骨骼动画的服务。
-      </p>
+      </Typeset>
       {error && <FeedbackToast message={error} />}
     </div>
   );

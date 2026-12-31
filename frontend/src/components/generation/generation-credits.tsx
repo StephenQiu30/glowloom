@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useEffect, useMemo, useState } from "react";
 import { CircleHelp, Sparkle } from "lucide-react";
 import { TaskStatusIcon } from "@/components/feedback/task-status-icon";
@@ -149,27 +150,29 @@ export function GenerationCredits({
       : null;
   const details = (
     <>
-      <span>{description}</span>
-      {maximum && <span>最多扣 {maximum} 积分</span>}
+      <Typeset as="span">{description}</Typeset>
+      {maximum && <Typeset as="span">最多扣 {maximum} 积分</Typeset>}
       {display !== "summary" &&
         estimate?.quantity &&
         basis &&
         !estimate.reused && (
-          <span className="text-muted-foreground">
+          <Typeset as="span" className="text-muted-foreground">
             计量 {estimate.quantity} {basis}
-          </span>
+          </Typeset>
         )}
     </>
   );
   if (display !== "popover") {
     if (display === "summary" && preview.status === "incomplete") return null;
     return (
-      <span
+      <Typeset
+        as="span"
+        variant="caption"
         role="status"
-        className="flex min-w-0 flex-wrap gap-x-2 text-xs text-muted-foreground tabular-nums"
+        className="flex min-w-0 flex-wrap gap-x-2 tabular-nums"
       >
         {details}
-      </span>
+      </Typeset>
     );
   }
   return (

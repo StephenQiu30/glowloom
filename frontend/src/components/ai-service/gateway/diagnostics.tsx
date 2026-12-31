@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { Overview, bars } from "./overview";
 import { Layers, ChartColumn, Network } from "lucide-react";
 import { ExecutionLimit } from "./execution-limit";
@@ -144,15 +145,17 @@ export function RuntimeSummary({
             refresh={refresh}
           />
         ) : (
-          <span className="text-xs text-muted-foreground">执行限额未确认</span>
+          <Typeset as="span" variant="caption">
+            执行限额未确认
+          </Typeset>
         )}
       </div>
       {samples.length > 0 && data.journalAvailable !== false && (
-        <p className="py-2 text-xs text-muted-foreground">
+        <Typeset variant="caption" className="py-2">
           近 5 分钟最近 {data.dispatches?.length} 次派发 · 首内容{" "}
           {samples.length} 个样本 · P50 {percentile(0.5)} · P95{" "}
           {percentile(0.95)}
-        </p>
+        </Typeset>
       )}
       {data.circuits
         ?.filter((c) => c.state === "open" || c.state === "half_open")
@@ -162,22 +165,24 @@ export function RuntimeSummary({
             className="flex flex-wrap items-center gap-3 border-b py-2 text-xs"
           >
             <Status value={c.state} />
-            <code title={c.target}>{c.target?.slice(0, 12)}</code>
-            <span>
+            <Typeset as="code" title={c.target}>
+              {c.target?.slice(0, 12)}
+            </Typeset>
+            <Typeset as="span">
               失败 {count(c.failures)} · 已拦截 {count(c.rejects)}
-            </span>
+            </Typeset>
             <span>{retryAt(c, p?.resetMs)}</span>
           </div>
         ))}
       {data.journalAvailable === false ? (
-        <p role="alert" className="py-2 text-sm text-destructive">
+        <Typeset variant="body" role="alert" className="py-2 text-destructive">
           入口与派发记录暂不可用，无法统计请求和待回报数量。
-        </p>
+        </Typeset>
       ) : null}
       {stale ? (
-        <p role="alert" className="py-2 text-sm text-destructive">
+        <Typeset variant="body" role="alert" className="py-2 text-destructive">
           最近一次采样失败，下方数据可能已过期。
-        </p>
+        </Typeset>
       ) : null}
     </div>
   );
@@ -185,7 +190,9 @@ export function RuntimeSummary({
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="space-y-3 border-t pt-4">
-      <h3 className="font-medium">{title}</h3>
+      <Typeset as="h3" className="font-medium">
+        {title}
+      </Typeset>
       {children}
     </section>
   );
@@ -233,19 +240,19 @@ export function DiagnosticsPanel({
               ),
             ]}
           />
-          <p className="text-xs text-muted-foreground">
+          <Typeset variant="caption">
             这是采样时的实例状态。探针检查关键依赖，不触发生成。实例就绪不代表每个上游都可用。
-          </p>
+          </Typeset>
         </Group>
         <Group title="最近入口事件">
           <Arrivals actorID={actorID} data={data} />
         </Group>
         <Group title="流量保护">
-          <p className="text-xs text-muted-foreground">
+          <Typeset variant="caption">
             已认证的调用方按操作分组，在各实例间共享 Redis 额度。首个请求起计 60
             秒，窗口内可突发至上限。超限返回 429，计数服务失联返回
             503。熔断与半开试探只作用于当前进程。
-          </p>
+          </Typeset>
           <ValueList
             items={[
               [
@@ -280,25 +287,25 @@ export function DiagnosticsPanel({
               {data.circuits.map((c) => (
                 <li key={c.target} className="space-y-1 py-2">
                   <div className="flex items-center justify-between gap-1">
-                    <code className="text-xs wrap-anywhere">{c.target}</code>
+                    <Typeset as="code" className="text-xs wrap-anywhere">
+                      {c.target}
+                    </Typeset>
                     <Status value={c.state} />
                   </div>
-                  <p className="text-xs text-muted-foreground">
+                  <Typeset variant="caption">
                     成功 {count(c.successes)} · 失败 {count(c.failures)} ·
                     熔断拒绝 {count(c.rejects)}
-                  </p>
+                  </Typeset>
                   {c.lastChange ? (
-                    <p className="text-xs">
+                    <Typeset className="text-xs">
                       状态变更于 {stamp(c.lastChange, true)}
-                    </p>
+                    </Typeset>
                   ) : null}
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="text-sm text-muted-foreground">
-              尚无可展示的连接样本。
-            </p>
+            <Typeset variant="muted">尚无可展示的连接样本。</Typeset>
           )}
         </Group>
       </div>

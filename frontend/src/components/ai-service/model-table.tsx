@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { ListPagination } from "@/components/layout/list-pagination";
 import type { PageSize } from "@/lib/pagination";
 import { useState, type ReactNode } from "react";
@@ -204,24 +205,27 @@ export function ModelTable({
                   m.icon || activeRoutes[0]?.channel_preset_id,
                 )}
               />
-              <span
+              <Typeset
+                as="span"
                 className="line-clamp-2 wrap-anywhere whitespace-normal"
                 title={m.name}
               >
                 {m.name}
-              </span>
+              </Typeset>
             </div>
-            <code
-              className="block max-w-sm truncate text-xs text-muted-foreground"
+            <Typeset
+              as="code"
+              variant="caption"
+              className="block max-w-sm truncate"
               title={m.code}
             >
               {m.code}
-            </code>
+            </Typeset>
             {compact && m.capability && (
-              <div className="text-xs whitespace-normal text-muted-foreground">
+              <Typeset as="div" variant="caption" className="whitespace-normal">
                 {capabilityLabels[m.capability] ?? m.capability} ·{" "}
                 {activeRoutes.length} 条路由
-              </div>
+              </Typeset>
             )}
             {compact && renderStatus(original)}
           </div>
@@ -255,7 +259,9 @@ export function ModelTable({
       }) => (
         <div className="flex flex-wrap gap-1.5">
           {activeRoutes.length === 0 ? (
-            <span className="text-xs text-muted-foreground">无可用渠道</span>
+            <Typeset as="span" variant="caption">
+              无可用渠道
+            </Typeset>
           ) : (
             activeRoutes.map((rt) => (
               <Badge
@@ -268,12 +274,15 @@ export function ModelTable({
                   className="size-3.5 shrink-0"
                   adapterKey={rt.channel_preset_id}
                 />
-                <span className="truncate" title={rt.channel_name}>
+                <Typeset as="span" className="truncate" title={rt.channel_name}>
                   {rt.channel_name || "渠道"}
-                </span>
-                <span className="text-muted-foreground tabular-nums">
+                </Typeset>
+                <Typeset
+                  as="span"
+                  className="text-muted-foreground tabular-nums"
+                >
                   P{rt.priority ?? 0}
-                </span>
+                </Typeset>
               </Badge>
             ))
           )}

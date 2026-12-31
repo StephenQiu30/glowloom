@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { FeedbackAlert } from "@/components/feedback/feedback-alert";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -107,9 +108,7 @@ export function UnifiedSubjectVoiceControls({
         />
       ) : null}
       {owner.active && owner.phase !== "options" ? (
-        <p className="text-xs text-muted-foreground">
-          关闭设置不会取消已提交的配音任务。
-        </p>
+        <Typeset variant="caption">关闭设置不会取消已提交的配音任务。</Typeset>
       ) : null}
     </div>
   );

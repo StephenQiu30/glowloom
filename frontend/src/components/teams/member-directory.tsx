@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import {
   NativeSelect,
   NativeSelectOption,
@@ -269,27 +270,30 @@ export function MemberDirectory({
             </Avatar>
           </div>
           <div className="min-w-0">
-            <div
+            <Typeset
+              as="div"
               className="max-w-12 truncate font-medium min-[480px]:max-w-22 md:max-w-60"
               title={m.display_name}
             >
               {m.display_name}
-            </div>
+            </Typeset>
             {canReadGovernance && m.email && (
-              <div
-                className="hidden max-w-64 truncate text-xs text-muted-foreground md:block"
+              <Typeset
+                as="div"
+                variant="caption"
+                className="hidden max-w-64 truncate md:block"
                 title={m.email}
               >
                 {m.email}
-              </div>
+              </Typeset>
             )}
             {canReadGovernance &&
               (m.status !== "active" || m.access_available === false) && (
-                <div className="text-xs text-muted-foreground md:hidden">
+                <Typeset as="div" variant="caption" className="md:hidden">
                   {m.access_available === false
                     ? "不可访问"
                     : teamStatusLabel(m.status ?? "")}
-                </div>
+                </Typeset>
               )}
           </div>
         </div>
@@ -328,9 +332,9 @@ export function MemberDirectory({
           <>
             {m.status ? teamStatusLabel(m.status) : "—"}
             {m.access_available === false && (
-              <span className="block text-xs text-muted-foreground">
+              <Typeset as="span" variant="caption" className="block">
                 不可访问
-              </span>
+              </Typeset>
             )}
           </>
         ),
@@ -344,17 +348,17 @@ export function MemberDirectory({
             return m.status === "removed" ? "—" : read.error ? "读取失败" : "—";
           const summary = (
             <span className="grid gap-0.5 text-left text-xs tabular-nums max-[480px]:max-w-24 max-[480px]:text-balance max-[480px]:whitespace-normal">
-              <span>
+              <Typeset as="span">
                 已用 {credit.spent} · 预占 {credit.held}
-              </span>
-              <span className="text-muted-foreground">
+              </Typeset>
+              <Typeset as="span" className="text-muted-foreground">
                 {m.role === "viewer"
                   ? "不可消费"
                   : credit.ceiling == null
                     ? "不限额"
                     : "上限 " + credit.ceiling}
                 {credit.paused ? " · 已暂停" : ""}
-              </span>
+              </Typeset>
             </span>
           );
           return mayAdjust(m) ? (
@@ -429,7 +433,9 @@ export function MemberDirectory({
                         >
                           转让所有权
                           {transferBlock(m) && (
-                            <span className="text-xs">{transferBlock(m)}</span>
+                            <Typeset as="span" className="text-xs">
+                              {transferBlock(m)}
+                            </Typeset>
                           )}
                         </DropdownMenuItem>
                       )}
@@ -505,7 +511,9 @@ export function MemberDirectory({
   );
   return (
     <section className={`grid min-w-0 gap-3 ${styles.memberDirectory}`}>
-      <h2 className="sr-only">团队成员</h2>
+      <Typeset as="h2" className="sr-only">
+        团队成员
+      </Typeset>
       <PageActionToolbar
         label="成员目录工具"
         local

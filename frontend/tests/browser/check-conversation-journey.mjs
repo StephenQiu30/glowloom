@@ -395,11 +395,34 @@ try {
   assert.match(await page.locator("pre code").innerText(), /studio-ui/);
   const info = page.getByRole("link", { name: "拍摄说明" });
   assert.equal(await info.getAttribute("href"), "https://example.org/shoot");
+  assert.equal(
+    await info.evaluate((link) => getComputedStyle(link).textDecorationLine),
+    "underline",
+  );
+  assert.ok(
+    await page
+      .locator(".typeset-chat pre")
+      .evaluate(
+        (pre) => parseFloat(getComputedStyle(pre).paddingInlineStart) > 0,
+      ),
+  );
   const citation = comparison.getByRole("link", {
     name: "查看网页来源 · 日落潮位",
   });
   assert.equal(await citation.getAttribute("href"), "https://example.org/tide");
   assert.equal(await citation.getAttribute("rel"), "noopener noreferrer");
+  const sources = page.locator('[data-slot="sources"]');
+  const sourceButton = sources.getByRole("button", { name: /网页来源 · 1/ });
+  await sourceButton.press("Enter");
+  const sourceLink = sources.getByRole("link", { name: /日落潮位/ });
+  await sourceLink.waitFor();
+  assert.equal(
+    await sourceLink.getAttribute("href"),
+    await citation.getAttribute("href"),
+  );
+  await sourceButton.press("Space");
+  await sourceLink.waitFor({ state: "hidden" });
+  await expectFocus(sourceButton);
   await board.first().getByRole("button", { name: "查看分镜 01" }).click();
   await page
     .getByRole("dialog")
@@ -457,6 +480,12 @@ try {
       `Markdown table at ${width}px`,
     );
   }
+  const modelTrigger = button("对话模型");
+  await modelTrigger.press("ArrowDown");
+  const modelSearch = page.getByRole("combobox", { name: "搜索对话模型" });
+  await expectFocus(modelSearch);
+  await modelSearch.press("Escape");
+  await expectFocus(modelTrigger);
   await page.setViewportSize({ width: 1068, height: 820 });
   console.log("Verified responsive Markdown tables with visible row labels.");
   await button("重新编辑").waitFor();
@@ -484,9 +513,13 @@ try {
   });
   const chooseText = async () => {
     await button("对话模型").click();
-    const textModel = page.getByRole("menuitemradio", { name: /纯文字模型/ });
+    const search = page.getByRole("combobox", { name: "搜索对话模型" });
+    await expectFocus(search);
+    await search.fill("纯文字");
+    const textModel = page.getByRole("option", { name: /纯文字模型/ });
     await textModel.getByText("文字、文档").waitFor();
-    await textModel.click();
+    await search.press("Enter");
+    await expectFocus(button("对话模型"));
   };
   await label("已完成 · 实扣 0 积分").first().waitFor();
   await prompt.fill(draftText);

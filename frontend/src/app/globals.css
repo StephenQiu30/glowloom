@@ -4,6 +4,8 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "./design-tokens.css";
+@import "./typeset.css";
+@import "../components/generation/editor-surface.css";
 @import "./styles/motion.css";
 @import "../components/canvas-editor/canvas.css";
 @import "./styles/layout.css";
@@ -11,6 +13,39 @@
 @import "./styles/creation-flows.css";
 @import "./styles/resources.css";
 @import "./_components/home-page.css";
+
+@layer components {
+  /* UI spacing belongs to the surrounding stack or control. Keep the same
+     text metrics at touch widths, including inside nested controls. */
+  .typeset-ui {
+    --typeset-flow: 0px;
+    --typeset-leading: 1lh;
+    font-size: var(--typeset-size);
+    color: inherit;
+    overflow-wrap: inherit;
+  }
+
+  .typeset-ui:where(code, pre) {
+    font-family: var(--typeset-font-mono);
+  }
+
+  .typeset-ui:where(small) {
+    --typeset-size: var(--ui-text-caption);
+    --typeset-leading: var(--ui-leading-caption);
+  }
+
+  .typeset-chat {
+    --typeset-size: var(--ui-text-section);
+    --typeset-leading: 1.7;
+    --typeset-flow: 0.75em;
+  }
+
+  .typeset-script {
+    --typeset-size: var(--ui-text-title);
+    --typeset-leading: 1.625;
+    --typeset-flow: 1em;
+  }
+}
 
 @custom-variant dark (&:is(.dark *));
 
@@ -344,8 +379,10 @@
   }
   body {
     @apply bg-background text-foreground;
-    font-size: var(--ui-text-body);
-    line-height: var(--ui-leading-body);
+    --typeset-size: var(--ui-text-body);
+    --typeset-leading: var(--ui-leading-body);
+    font-size: var(--typeset-size);
+    line-height: var(--typeset-leading);
   }
   html {
     @apply font-sans;

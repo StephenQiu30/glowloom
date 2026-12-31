@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { accountActionRestriction } from "@/components/governance/action-restrictions";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -125,7 +126,9 @@ export function UserActions({
       : detail.allowed_actions.filter((a) => a in labels);
   return (
     <section className="grid gap-3">
-      <h3 className="text-sm font-medium">可用管理操作</h3>
+      <Typeset as="h3" variant="label">
+        可用管理操作
+      </Typeset>
       {actions.includes("profile_reset") ? (
         <FieldSet className="gap-2">
           <FieldLegend variant="label">重置内容</FieldLegend>
@@ -174,11 +177,13 @@ export function UserActions({
         })}
       </div>
       {detail.blocked_actions?.delete && detail.user.status !== "deleted" ? (
-        <p className="text-sm text-muted-foreground">
+        <Typeset variant="muted">
           {accountActionRestriction(detail.blocked_actions.delete)}
-        </p>
+        </Typeset>
       ) : null}
-      {actions.length === 0 ? <p>当前账号没有可用管理动作。</p> : null}
+      {actions.length === 0 ? (
+        <Typeset>当前账号没有可用管理动作。</Typeset>
+      ) : null}
     </section>
   );
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { ArrowUpRight } from "lucide-react";
 import { BrandMark } from "@/components/brand/brand";
 import {
@@ -141,10 +142,12 @@ export function DramaWelcome({
               onClick={() => onChoose(prompt, skill)}
             >
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="text-sm font-medium">{name}</span>
-                <span className="text-xs leading-5 text-muted-foreground">
+                <Typeset as="span" variant="label">
+                  {name}
+                </Typeset>
+                <Typeset as="span" variant="caption" className="leading-5">
                   {description}
-                </span>
+                </Typeset>
               </span>
               <ArrowUpRight
                 aria-hidden

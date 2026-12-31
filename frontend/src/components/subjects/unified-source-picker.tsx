@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { PageSizeSelect } from "@/components/ui/page-size-select";
 import { useEffect, useRef, useState } from "react";
@@ -269,9 +270,9 @@ export function UnifiedSubjectSourcePicker({
         >
           {team &&
             page?.items.some((item) => item.source === "personal_asset") && (
-              <p className="pb-2 text-xs text-muted-foreground">
+              <Typeset variant="caption" className="pb-2">
                 个人素材仅你可见。保存主体后，所选素材将随主体共享给团队。
-              </p>
+              </Typeset>
             )}
           {error ? (
             <ContentState
@@ -324,9 +325,12 @@ export function UnifiedSubjectSourcePicker({
                       label={item.title}
                     />
                     {team && item.source === "personal_asset" && (
-                      <span className="absolute top-2 left-2 rounded bg-background/90 px-1.5 text-xs text-foreground">
+                      <Typeset
+                        as="span"
+                        className="absolute top-2 left-2 rounded bg-background/90 px-1.5 text-xs text-foreground"
+                      >
                         个人
-                      </span>
+                      </Typeset>
                     )}
                     <span
                       aria-hidden="true"
@@ -358,12 +362,9 @@ export function UnifiedSubjectSourcePicker({
             />
           ) : null}
           {page && sources.loading ? (
-            <p
-              role="status"
-              className="py-4 text-center text-sm text-muted-foreground"
-            >
+            <Typeset variant="muted" role="status" className="py-4 text-center">
               正在读取资产…
-            </p>
+            </Typeset>
           ) : null}
           <PageSizeSelect
             value={pageSize}
@@ -374,14 +375,14 @@ export function UnifiedSubjectSourcePicker({
           <div ref={sentinel} aria-hidden="true" className="h-px" />
         </div>
         <DialogFooter className="shrink-0">
-          <span className="mr-auto text-sm text-muted-foreground">
+          <Typeset as="span" variant="muted" className="mr-auto">
             已选 {selected.length}{" "}
             {kind === "image"
               ? "张图片"
               : kind === "video"
                 ? "个视频"
                 : "个音频"}
-          </span>
+          </Typeset>
           <Button
             disabled={!selected.length || selected.length > limit || pending}
             onClick={() => void confirm()}

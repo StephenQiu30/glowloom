@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import {
   usePresence,
   type CanvasActivity,
@@ -279,10 +280,10 @@ function ParticipantRow({ id, context }: { id: string; context: Context }) {
       </ItemMedia>
       <ItemContent className="min-w-0">
         <ItemTitle className="max-w-full">
-          <span className="truncate">
+          <Typeset as="span" className="truncate">
             {profile.name}
             {profile.self ? "（你）" : ""}
-          </span>
+          </Typeset>
         </ItemTitle>
         {target && (
           <ItemDescription className="truncate" title={target}>
@@ -348,11 +349,13 @@ function Roster({ ids, context }: { ids: string[]; context: Context }) {
     <>
       {context.editorCapacity && (
         <div className="grid gap-1 text-xs text-muted-foreground">
-          <p>
+          <Typeset>
             项目编辑席位 {context.editorCapacity.count} /{" "}
             {context.editorCapacity.limit}
-          </p>
-          {context.editorCapacity.waiting && <p>席位释放后将自动恢复编辑。</p>}
+          </Typeset>
+          {context.editorCapacity.waiting && (
+            <Typeset>席位释放后将自动恢复编辑。</Typeset>
+          )}
         </div>
       )}
       <ScrollArea className="min-h-0 [&>[data-slot=scroll-area-viewport]]:max-h-[min(18rem,55dvh)]">
@@ -494,12 +497,14 @@ export function CanvasParticipants({
   );
   if (!connected)
     return showSelf ? (
-      <span
+      <Typeset
+        as="span"
+        variant="caption"
         role="status"
-        className="sr-only text-xs text-muted-foreground md:not-sr-only"
+        className="sr-only md:not-sr-only"
       >
         协作连接已断开，在线状态未知
-      </span>
+      </Typeset>
     ) : null;
   if (!context) return null;
   return (

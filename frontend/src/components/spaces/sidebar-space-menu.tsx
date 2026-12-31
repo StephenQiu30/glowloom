@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { isTeamManager } from "@/components/teams/team-labels";
 import { useRef, useState } from "react";
 import Link from "next/link";
@@ -47,8 +48,12 @@ function SpaceOption({
     >
       <SpaceAvatar name={name} avatarUrl={space.avatar_url} />
       <span className="flex min-w-0 flex-col">
-        <span className="truncate">{name}</span>
-        <span className={styles.caption}>{detail}</span>
+        <Typeset as="span" className="truncate">
+          {name}
+        </Typeset>
+        <Typeset as="span" className={styles.caption}>
+          {detail}
+        </Typeset>
       </span>
     </DropdownMenuRadioItem>
   );
@@ -120,9 +125,12 @@ export function SidebarSpaceMenu({
             />
             {!compact && (
               <>
-                <span className="min-w-0 flex-1 truncate text-left">
+                <Typeset
+                  as="span"
+                  className="min-w-0 flex-1 truncate text-left"
+                >
                   {label}
-                </span>
+                </Typeset>
                 <ArrowRightLeft aria-hidden="true" className="size-3.5" />
               </>
             )}

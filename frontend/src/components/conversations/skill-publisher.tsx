@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useRef, useState } from "react";
 import { installAgentSkill, publishAgentSkill } from "@/api/agent";
 import { toast } from "@/components/feedback/notification";
@@ -158,7 +159,7 @@ export function SkillPublisher({
                 重试加载
               </Button>
             ) : loading ? (
-              <p role="status">读取中…</p>
+              <Typeset role="status">读取中…</Typeset>
             ) : mine.length ? (
               <ul className="grid gap-2">
                 {mine.map((item) => {
@@ -178,15 +179,15 @@ export function SkillPublisher({
                       key={item.skill_id + "/" + item.version}
                       className="grid min-w-0 gap-1 rounded-lg bg-muted/50 p-3"
                     >
-                      <p className="font-medium break-all">
+                      <Typeset className="font-medium break-all">
                         {item.name} · {item.version}
-                        <span className="ml-2 text-xs text-muted-foreground">
+                        <Typeset as="span" variant="caption" className="ml-2">
                           {stateLabel(item)}
-                        </span>
-                      </p>
-                      <p className="text-xs wrap-anywhere text-muted-foreground">
+                        </Typeset>
+                      </Typeset>
+                      <Typeset variant="caption" className="wrap-anywhere">
                         {item.description}
-                      </p>
+                      </Typeset>
                       <div className="flex flex-wrap gap-1">
                         <Button
                           size="sm"
@@ -245,7 +246,7 @@ export function SkillPublisher({
                 })}
               </ul>
             ) : (
-              <p className="text-sm text-muted-foreground">还没有私有方法</p>
+              <Typeset variant="muted">还没有私有方法</Typeset>
             )}
             <DialogFooter>
               <Button
@@ -322,19 +323,19 @@ export function SkillPublisher({
                     ref={fileInput}
                   />
                 </Label>
-                <p className="text-xs text-muted-foreground">
+                <Typeset variant="caption">
                   文字和表格放入 references/，图片放入 assets/。单个文件限 256
                   KB。
-                </p>
+                </Typeset>
               </FieldSet>
             ) : (
-              <p className="text-sm">
+              <Typeset variant="body">
                 {page.audience === "withdrawn"
                   ? "撤回后，其他用户的在途任务也将无法继续使用此版本。再次发布需要新建版本。"
                   : page.audience === "project"
                     ? "当前项目成员可使用完整指令和附件。请确认内容可供成员使用。"
                     : "所有用户都能发现此方法并使用完整指令和附件。请确认其中没有私密资料，且有权公开。"}
-              </p>
+              </Typeset>
             )}
             <DialogFooter>
               <Button

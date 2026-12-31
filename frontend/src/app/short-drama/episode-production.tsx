@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { layoutLine } from "./script-assets";
 import Link from "next/link";
 import dynamic from "next/dynamic";
@@ -217,15 +218,15 @@ export function EpisodeProduction(props: Props) {
     <section className={styles.surface} aria-label="分集视频">
       <header className="flex flex-wrap items-start justify-between gap-4 pb-2">
         <div className="grid gap-1">
-          <h2 className="text-2xl font-semibold tracking-tight">
+          <Typeset as="h2" className="text-2xl font-semibold tracking-tight">
             {editing ? "制作设定" : "分镜"}
-          </h2>
-          <p className="text-xs text-muted-foreground">
+          </Typeset>
+          <Typeset variant="caption">
             {!editing &&
               (episodes.length > 0
                 ? "共 " + episodes.length + " 集"
                 : "待确认分集")}
-          </p>
+          </Typeset>
         </div>
         {!editing && props.writable && (
           <div className="flex flex-wrap items-center gap-2 self-end">
@@ -284,9 +285,9 @@ export function EpisodeProduction(props: Props) {
         )}
       </header>
       {batch && !available.isLoading && !eligible.length && (
-        <p role="status">
+        <Typeset role="status">
           {available.error ? "读取分集失败" : "暂无待生成脚本的分集"}
-        </p>
+        </Typeset>
       )}
       {!id && !current.candidate?.boundaries?.length ? (
         <ContentState
@@ -324,9 +325,9 @@ export function EpisodeProduction(props: Props) {
           {current.candidate?.warnings?.includes(
             "episode_heading_not_found",
           ) && (
-            <p role="status">
+            <Typeset role="status">
               未找到独立的集标题，请核对正文中“第1集”等标题是否单独成行。
-            </p>
+            </Typeset>
           )}
           <Button
             className="w-fit"
@@ -421,7 +422,9 @@ export function EpisodeProduction(props: Props) {
                 >
                   返回分集列表
                 </Button>
-                <h3>{layoutLine(activeEpisode?.title ?? "")}</h3>
+                <Typeset as="h3">
+                  {layoutLine(activeEpisode?.title ?? "")}
+                </Typeset>
               </div>
               <EpisodeWorkspace
                 key={id}
@@ -860,9 +863,12 @@ function EpisodeWorkspace({
                         >
                           {assetLabels[ref.kind]}
                         </Badge>
-                        <span className="font-medium text-foreground">
+                        <Typeset
+                          as="span"
+                          className="font-medium text-foreground"
+                        >
                           {ref.name}
-                        </span>
+                        </Typeset>
                       </Label>
                       {picked && (
                         <div className="flex flex-wrap items-center gap-1.5">
@@ -910,17 +916,17 @@ function EpisodeWorkspace({
                 })}
               </div>
             ) : (
-              <p className="text-sm text-muted-foreground">
+              <Typeset variant="muted">
                 暂无已确认资产。可先按原稿制作文字分镜。
-              </p>
+              </Typeset>
             )}
           </FieldSet>
           {(selected || (!data.continuity && writable)) && (
-            <p role="status" className="text-xs text-muted-foreground">
+            <Typeset variant="caption" role="status">
               {data.needs_review
                 ? "设定已变化，请核对后重新采用。"
                 : "点击「采用本集设定」确认分场后，即可制作分镜。"}
-            </p>
+            </Typeset>
           )}
         </CardContent>
       </Card>
@@ -1042,9 +1048,12 @@ function EpisodeWorkspace({
                           ? `${delivery.shot_titles.length} 镜`
                           : "待生成"}
                       </Badge>
-                      <p className="truncate text-sm font-medium text-foreground">
+                      <Typeset
+                        variant="label"
+                        className="truncate text-foreground"
+                      >
                         第 {i + 1} 场 · {scene.title}
-                      </p>
+                      </Typeset>
                     </div>
                     <ItemActions className="flex-wrap justify-end">
                       <Button
@@ -1203,9 +1212,9 @@ function EpisodeWorkspace({
                     nodeTitle={layoutLine(data.title ?? "") || "本集"}
                   />
                 ) : (
-                  <span className="text-xs text-muted-foreground">
+                  <Typeset as="span" variant="caption">
                     请在时间线补齐全部已采用镜头，再核对整集。
-                  </span>
+                  </Typeset>
                 )}
               </div>
             ) : (
@@ -1354,9 +1363,13 @@ function EpisodeWorkspace({
                           }
                         />
                       )}
-                      <span className="text-sm font-medium text-foreground">
+                      <Typeset
+                        as="span"
+                        variant="label"
+                        className="text-foreground"
+                      >
                         第 {Math.floor(i / 3) + 1} 场 · {s.title}
-                      </span>
+                      </Typeset>
                       <Badge
                         variant={
                           s.status === "ready"
@@ -1421,10 +1434,13 @@ function EpisodeWorkspace({
                       </div>
                     )}
                     {s.status === "needs_review" && (
-                      <p className="basis-full text-xs break-words whitespace-pre-wrap text-muted-foreground">
+                      <Typeset
+                        variant="caption"
+                        className="basis-full break-words whitespace-pre-wrap"
+                      >
                         请核对分镜和原视频。保留原视频将沿用已有剪辑与字幕。
                         {s.prompt && "\n" + s.prompt}
-                      </p>
+                      </Typeset>
                     )}
                   </div>
                 );

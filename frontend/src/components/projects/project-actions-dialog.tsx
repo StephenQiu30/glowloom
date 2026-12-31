@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import Link from "next/link";
 import { toast } from "@/components/feedback/notification";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
@@ -215,9 +216,14 @@ export function ProjectActionsDialog({
         )}
         {result && action === "recycle" && <FeedbackToast message={result} />}
         {(pending || (result && action !== "recycle")) && (
-          <p role="status" aria-atomic="true" className="text-sm break-words">
+          <Typeset
+            variant="body"
+            role="status"
+            aria-atomic="true"
+            className="break-words"
+          >
             {pending ? "正在处理，请稍候…" : result}
-          </p>
+          </Typeset>
         )}
         <DialogFooter>
           <Button variant="outline" disabled={pending} onClick={onClose}>

@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { type ReactNode } from "react";
 import { Copy, Info } from "lucide-react";
 import { useSession } from "@/components/auth/session";
@@ -59,8 +60,8 @@ export function Metric({
         <CardDescription>{label}</CardDescription>
       </CardHeader>
       <CardContent className="grid gap-1">
-        <p className="insights-metric-value">{value}</p>
-        {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
+        <Typeset className="insights-metric-value">{value}</Typeset>
+        {hint ? <Typeset variant="caption">{hint}</Typeset> : null}
       </CardContent>
     </Card>
   );

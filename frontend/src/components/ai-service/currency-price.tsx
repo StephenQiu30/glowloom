@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { DollarSign, JapaneseYen } from "lucide-react";
 import type { TariffSpec } from "./gateway-admin";
 
@@ -50,10 +51,10 @@ export function TariffPriceDisplay({
   fallback?: string;
 }) {
   if (mode === "free") {
-    return <span>免费</span>;
+    return <Typeset as="span">免费</Typeset>;
   }
   if (mode === "passthrough") {
-    return <span>上游实费透传</span>;
+    return <Typeset as="span">上游实费透传</Typeset>;
   }
   if (!tariff?.kind) {
     return <span>{fallback}</span>;
@@ -73,18 +74,18 @@ export function TariffPriceDisplay({
       return (
         <span className="inline-flex flex-wrap items-center gap-1 tabular-nums">
           <CurrencyAmount currency={currency} amount={inp} />
-          <span>/ 1M Token</span>
+          <Typeset as="span">/ 1M Token</Typeset>
         </span>
       );
     }
     return (
       <span className="inline-flex flex-wrap items-center gap-1 tabular-nums">
-        <span>输入</span>
+        <Typeset as="span">输入</Typeset>
         <CurrencyAmount currency={currency} amount={inp || "0"} />
         <span className="text-muted-foreground/60">/</span>
-        <span>输出</span>
+        <Typeset as="span">输出</Typeset>
         <CurrencyAmount currency={currency} amount={out} />
-        <span>(1M)</span>
+        <Typeset as="span">(1M)</Typeset>
       </span>
     );
   }

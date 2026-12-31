@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { DataTable } from "@/components/layout/data-table";
 import { QueryBar } from "@/components/governance/query-controls";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -70,10 +71,10 @@ export function QualityPanel() {
               title={data.versionId ? "草稿修订 " + data.revision : "暂无草稿"}
               description="未绑定角色的台词按行计数，供创作者核对。"
             >
-              <p className="text-sm">
+              <Typeset variant="body">
                 未归场 {data.unassignedLines} 行 · 未绑定角色{" "}
                 {data.unboundSpeakers} 行
-              </p>
+              </Typeset>
             </Panel>
             <Panel
               title="导入异常"
@@ -169,12 +170,12 @@ export function MemoryPanel() {
                 <>
                   {row.original.estimatedInputTokens}
                   {mobile && (
-                    <div className="text-xs text-muted-foreground">
+                    <Typeset as="div" variant="caption">
                       引用 {row.original.evidenceCitations} ·{" "}
                       {row.original.compactionRecommended
                         ? "建议压缩"
                         : "无需压缩"}
-                    </div>
+                    </Typeset>
                   )}
                 </>
               ),

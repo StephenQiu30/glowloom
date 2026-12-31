@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import {
@@ -102,7 +103,9 @@ export function CanvasNodeSummary({
             })}
           </dl>
           {nodes.length === 0 && (
-            <p className="px-2 py-3 text-muted-foreground">暂无节点</p>
+            <Typeset className="px-2 py-3 text-muted-foreground">
+              暂无节点
+            </Typeset>
           )}
           {canvasID && projectID && (
             <>

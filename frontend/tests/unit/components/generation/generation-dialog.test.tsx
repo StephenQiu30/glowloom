@@ -2015,9 +2015,7 @@ it("助手紧凑展示保持提示词草稿归属并经正式报价后确认发�
   fireEvent.keyDown(await screen.findByRole("button", { name: "生成模型" }), {
     key: "ArrowDown",
   });
-  fireEvent.click(
-    await screen.findByRole("menuitemradio", { name: /真实模型/ }),
-  );
+  fireEvent.click(await screen.findByRole("option", { name: /真实模型/ }));
   await waitFor(() =>
     expect(
       api.save.mock.calls.some(
@@ -2482,9 +2480,7 @@ it("首页打开模型菜单时读取当前项目目录并更新已发布模型"
   const trigger = await screen.findByRole("button", { name: "生成模型" });
   await waitFor(() => expect(trigger.hasAttribute("disabled")).toBe(false));
   fireEvent.keyDown(trigger, { key: "ArrowDown" });
-  expect(
-    await screen.findByRole("menuitemradio", { name: /真实模型/ }),
-  ).toBeTruthy();
+  expect(await screen.findByRole("option", { name: /真实模型/ })).toBeTruthy();
   expect(api.models).toHaveBeenCalledTimes(2);
   expect(api.models.mock.calls.at(-1)?.[0]).toMatchObject({
     project_id: project.id,
@@ -2510,9 +2506,7 @@ it("首页取消报价后继续编辑，第二次检查费用仍打开确认弹�
   fireEvent.keyDown(screen.getByRole("button", { name: "生成模型" }), {
     key: "ArrowDown",
   });
-  fireEvent.click(
-    await screen.findByRole("menuitemradio", { name: /真实模型/ }),
-  );
+  fireEvent.click(await screen.findByRole("option", { name: /真实模型/ }));
   await waitFor(() =>
     expect(
       screen.getByRole("button", { name: "生成模型" }).textContent,
@@ -3107,9 +3101,7 @@ it.each(["home", "conversation"] as const)(
       const model = await screen.findByRole("button", { name: "生成模型" });
       await waitFor(() => expect(model.hasAttribute("disabled")).toBe(false));
       fireEvent.keyDown(model, { key: "ArrowDown" });
-      fireEvent.click(
-        await screen.findByRole("menuitemradio", { name: "视频模型" }),
-      );
+      fireEvent.click(await screen.findByRole("option", { name: "视频模型" }));
     }
     const trigger = await screen.findByRole("button", {
       name: "视频参考模式",
@@ -3171,9 +3163,7 @@ it.each(["home", "conversation"] as const)(
       const model = await screen.findByRole("button", { name: "生成模型" });
       await waitFor(() => expect(model.hasAttribute("disabled")).toBe(false));
       fireEvent.keyDown(model, { key: "ArrowDown" });
-      fireEvent.click(
-        await screen.findByRole("menuitemradio", { name: /^图片模型/ }),
-      );
+      fireEvent.click(await screen.findByRole("option", { name: /^图片模型/ }));
     }
     expect(
       await screen.findByRole("button", { name: "生成数量" }),
@@ -3222,7 +3212,7 @@ it("首页图片使用比例尺寸摘要，展示画质并隐藏重复尺寸输�
   await waitFor(() => expect(picker.hasAttribute("disabled")).toBe(false));
   fireEvent.keyDown(picker, { key: "ArrowDown" });
   fireEvent.click(
-    await screen.findByRole("menuitemradio", { name: /^GPT Image 2\.5 Flare/ }),
+    await screen.findByRole("option", { name: /^GPT Image 2\.5 Flare/ }),
   );
 
   const format = screen.getByRole("button", { name: "生成参数" });

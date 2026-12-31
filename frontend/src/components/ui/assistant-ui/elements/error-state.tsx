@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import type { ComponentProps } from "react";
 import { CircleAlertIcon, RefreshCwIcon } from "lucide-react";
 import { cn } from "cn";
@@ -62,10 +63,10 @@ export function ErrorState({
     >
       <CircleAlertIcon className="mt-0.5 size-4 shrink-0 text-destructive/80" />
       <div className="min-w-0 flex-1">
-        <p className="font-medium text-destructive">{title}</p>
-        <p className="mt-0.5 text-[13px] leading-snug text-destructive/70">
+        <Typeset className="font-medium text-destructive">{title}</Typeset>
+        <Typeset className="mt-0.5 text-sm leading-snug text-destructive/70">
           {detail}
-        </p>
+        </Typeset>
       </div>
       <Button
         type="button"

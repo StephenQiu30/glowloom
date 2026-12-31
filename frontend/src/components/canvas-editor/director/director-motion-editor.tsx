@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { useState } from "react";
 import { DIRECTOR_BUILTIN_MOTION_PRESETS } from "./director-motion-catalog.ts";
@@ -204,12 +205,14 @@ export function DirectorMotionEditor({
   }
   return (
     <div className="director-fields">
-      <h3>模型动作</h3>
+      <Typeset as="h3">模型动作</Typeset>
       {error && <FeedbackToast message={error} />}
       {!available ? (
-        <p className="text-foreground/45">等待模型加载与动作检查</p>
+        <Typeset className="text-foreground/45">等待模型加载与动作检查</Typeset>
       ) : !available.animations.length ? (
-        <p className="text-foreground/45">此模型没有可用的内置动画</p>
+        <Typeset className="text-foreground/45">
+          此模型没有可用的内置动画
+        </Typeset>
       ) : (
         <>
           <Choice
@@ -259,13 +262,15 @@ export function DirectorMotionEditor({
             在当前时间添加动作
           </Button>
           {!dynamic && (
-            <p className="text-foreground/45">切换动态预演可编排动作</p>
+            <Typeset className="text-foreground/45">
+              切换动态预演可编排动作
+            </Typeset>
           )}
         </>
       )}
       {clips.map((clip) => (
         <div key={clip.id} className="director-fields rounded border p-2">
-          <span>{clip.name}</span>
+          <Typeset as="span">{clip.name}</Typeset>
           <NumberValue
             label={`${clip.name} 开始`}
             value={clip.start!}
@@ -388,7 +393,7 @@ export function DirectorMotionEditor({
       ))}
       {!!available?.bones.length && (
         <>
-          <h3>骨骼姿势</h3>
+          <Typeset as="h3">骨骼姿势</Typeset>
           <Choice
             label="标准骨骼"
             value={bone}
@@ -420,11 +425,11 @@ export function DirectorMotionEditor({
           />
           {mapped && (
             <>
-              <p>
+              <Typeset>
                 {dynamic
                   ? `在 ${time.toFixed(2)} 秒记录骨骼关键帧`
                   : "静态骨骼姿势"}
-              </p>
+              </Typeset>
               {angles.map((angle, index) => (
                 <NumberValue
                   key={index}

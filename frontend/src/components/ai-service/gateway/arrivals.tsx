@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { ArrowUpRight, Search, X } from "lucide-react";
@@ -59,19 +60,19 @@ function Arrival({
         </span>
         <span className="tabular-nums">{stamp(a.createdAt, detailed)}</span>
       </div>
-      <p className="text-xs wrap-anywhere text-muted-foreground">
+      <Typeset variant="caption" className="wrap-anywhere">
         {a.operation} · {label(a.outcome)} · {a.httpStatus ?? "待完成"}
-      </p>
+      </Typeset>
       {a.applicationId ? (
-        <p className="text-xs wrap-anywhere">
+        <Typeset className="text-xs wrap-anywhere">
           应用 {short(a.applicationId)} · {trafficClass(a.trafficClass)} ·{" "}
           {count(a.effectiveRpm)} 次/分
-        </p>
+        </Typeset>
       ) : null}
       {a.retryAfterSeconds ? (
-        <p className="text-xs">
+        <Typeset className="text-xs">
           拒绝时建议等待 {count(a.retryAfterSeconds)} 秒
-        </p>
+        </Typeset>
       ) : null}
       {detailed ? (
         <>
@@ -97,11 +98,11 @@ function Arrival({
             ]}
           />
           {rejected ? (
-            <p className="text-xs text-muted-foreground">{rejected}</p>
+            <Typeset variant="caption">{rejected}</Typeset>
           ) : order ? (
-            <p className="text-xs text-muted-foreground">
+            <Typeset variant="caption">
               同一订单可能多次到达。尝试数按关联订单统计，重放不会重复购买。
-            </p>
+            </Typeset>
           ) : null}
         </>
       ) : (
@@ -152,10 +153,10 @@ export function Arrivals({
   const invalid = !!input.trim() && !uuidPattern.test(input.trim());
   return (
     <div className="space-y-2">
-      <p className="text-xs text-muted-foreground">
+      <Typeset variant="caption">
         查询 X-Gateway-Ingress-Id
         可核对准入前拒绝。一次业务请求可能有多个入口事件，最多展示 50 条。
-      </p>
+      </Typeset>
       <form
         className="flex gap-1"
         ref={form}
@@ -189,21 +190,21 @@ export function Arrivals({
         ) : null}
       </form>
       {invalid ? (
-        <p role="alert" className="text-xs text-destructive">
+        <Typeset role="alert" className="text-xs text-destructive">
           请使用完整 UUID。
-        </p>
+        </Typeset>
       ) : null}
       {selected ? (
-        <p role="status" className="text-xs wrap-anywhere">
+        <Typeset role="status" className="text-xs wrap-anywhere">
           查询 {selected}
-        </p>
+        </Typeset>
       ) : null}
       {selected && detail.error ? (
         <Retry action={() => void detail.mutate()} title="入口记录读取失败" />
       ) : selected && detail.isLoading ? (
-        <p role="status">正在读取入口记录…</p>
+        <Typeset role="status">正在读取入口记录…</Typeset>
       ) : current?.journalAvailable === false ? (
-        <p role="alert">执行库证据暂不可用。</p>
+        <Typeset role="alert">执行库证据暂不可用。</Typeset>
       ) : current?.recent?.length ? (
         <ol className="divide-y">
           {current.recent.map((a) => (
@@ -217,9 +218,9 @@ export function Arrivals({
           ))}
         </ol>
       ) : (
-        <p className="text-sm text-muted-foreground">
+        <Typeset variant="muted">
           {selected ? "未找到匹配的入口事件。" : "窗口内暂无入口事件。"}
-        </p>
+        </Typeset>
       )}
     </div>
   );

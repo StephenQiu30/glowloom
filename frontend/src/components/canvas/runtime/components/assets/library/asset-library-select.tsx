@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { PageSizeSelect } from "@/components/ui/page-size-select";
 import { useDeferredValue, useEffect, useState } from "react";
@@ -114,11 +115,17 @@ export function AssetLibrarySelect({
           className="max-w-full min-w-0 justify-between gap-2"
         >
           {prefix && (
-            <span className="shrink-0 text-muted-foreground">{prefix}</span>
+            <Typeset as="span" className="shrink-0 text-muted-foreground">
+              {prefix}
+            </Typeset>
           )}
-          <span className="min-w-0 flex-1 truncate text-left" title={title}>
+          <Typeset
+            as="span"
+            className="min-w-0 flex-1 truncate text-left"
+            title={title}
+          >
             {title}
-          </span>
+          </Typeset>
           <ChevronsUpDown className="size-4 shrink-0" aria-hidden="true" />
         </Button>
       </PopoverTrigger>
@@ -170,9 +177,12 @@ export function AssetLibrarySelect({
             </Button>
           )}
         </div>
-        <p className="shrink-0 px-2 pt-2 text-xs text-muted-foreground [@media(max-height:600px)]:pt-0">
+        <Typeset
+          variant="caption"
+          className="shrink-0 px-2 pt-2 [@media(max-height:600px)]:pt-0"
+        >
           {enabledOnly ? "项目参考素材目录" : "选择已有项目"}
-        </p>
+        </Typeset>
         <div
           key={`${keyword}:${page}`}
           className="max-h-60 min-h-0 space-y-1 overflow-x-hidden overflow-y-auto overscroll-contain"
@@ -180,9 +190,9 @@ export function AssetLibrarySelect({
           aria-busy={loading}
         >
           {loading ? (
-            <p role="status" className="p-2 text-sm">
+            <Typeset variant="body" role="status" className="p-2">
               正在读取项目…
-            </p>
+            </Typeset>
           ) : list.error ? (
             <Button
               type="button"
@@ -192,7 +202,7 @@ export function AssetLibrarySelect({
               重新读取
             </Button>
           ) : !list.data?.records?.length ? (
-            <p role="status" className="p-2 text-sm text-muted-foreground">
+            <Typeset variant="muted" role="status" className="p-2">
               {page > 1
                 ? "当前页暂无项目，请返回上一页"
                 : keyword
@@ -200,7 +210,7 @@ export function AssetLibrarySelect({
                   : enabledOnly
                     ? "尚未创建项目参考素材目录"
                     : "请先在项目空间创建项目"}
-            </p>
+            </Typeset>
           ) : (
             list.data.records.map((library) => (
               <Button
@@ -214,9 +224,9 @@ export function AssetLibrarySelect({
                 title={library.projectPath}
                 onClick={() => choose(String(library.projectId), library)}
               >
-                <span className="min-w-0 flex-1 truncate">
+                <Typeset as="span" className="min-w-0 flex-1 truncate">
                   {library.projectPath}
-                </span>
+                </Typeset>
                 {value === String(library.projectId) && (
                   <Check className="size-4 shrink-0" aria-hidden="true" />
                 )}
@@ -228,8 +238,10 @@ export function AssetLibrarySelect({
           className="flex min-w-0 shrink-0 items-center gap-2"
           aria-label="项目参考素材目录分页"
         >
-          <span
-            className="min-w-0 flex-1 truncate text-xs text-muted-foreground"
+          <Typeset
+            as="span"
+            variant="caption"
+            className="min-w-0 flex-1 truncate"
             role="status"
           >
             {loading
@@ -237,7 +249,7 @@ export function AssetLibrarySelect({
               : list.error
                 ? "读取失败"
                 : `共${total}个项目 · ${page > pages ? `第${page}页` : `${page}/${pages}`}`}
-          </span>
+          </Typeset>
           <PageSizeSelect
             value={pageSize}
             label="参考素材目录每页数量"

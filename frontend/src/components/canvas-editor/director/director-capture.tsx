@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { toast } from "@/components/feedback/notification";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -699,9 +700,12 @@ export function DirectorGallery({
                   />
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="min-w-0 flex-1 truncate text-xs">
+                  <Typeset
+                    as="span"
+                    className="min-w-0 flex-1 truncate text-xs"
+                  >
                     {image.name}
-                  </span>
+                  </Typeset>
                   <Button
                     size="icon-sm"
                     variant="ghost"
@@ -729,9 +733,9 @@ export function DirectorGallery({
             ))}
           </div>
           {!images.length && (
-            <p className="py-10 text-center text-sm text-muted-foreground">
+            <Typeset variant="muted" className="py-10 text-center">
               还没有拍摄的镜头素材
-            </p>
+            </Typeset>
           )}
         </DialogContent>
       )}

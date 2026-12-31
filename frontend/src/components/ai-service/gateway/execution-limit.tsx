@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { useState } from "react";
 import { setGatewayExecutionLimit } from "@/api/aiGateway";
 import { Button } from "@/components/ui/button";
@@ -88,13 +89,13 @@ export function ExecutionLimit({
               填入部署上限 {count(ceiling)}
             </Button>
           </div>
-          <p className="text-xs text-muted-foreground">
+          <Typeset variant="caption">
             所有实例共享。按调用方分组，登记应用另取应用限额和本值中较低者。保存后下一次执行生效，已有计数保留，恢复与结算独立。
-          </p>
+          </Typeset>
           {message && (
-            <p role="alert" className="text-destructive">
+            <Typeset role="alert" className="text-destructive">
               {message}
-            </p>
+            </Typeset>
           )}
         </form>
       </CollapsibleContent>

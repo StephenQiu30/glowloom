@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useState } from "react";
 import { PackageOpen } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -48,7 +49,9 @@ export function CommerceVersion({
           className="mb-2 max-w-full shrink-0"
         >
           <PackageOpen data-icon="inline-start" />
-          <span className="truncate">{label}</span>
+          <Typeset as="span" className="truncate">
+            {label}
+          </Typeset>
         </Button>
       </DialogTrigger>
       <DialogContent className="max-h-[90dvh] overflow-y-auto">

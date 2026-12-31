@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { useId, useRef, useState } from "react";
 import useSWR from "swr";
 import { listMediaLibrary } from "@/api/media";
@@ -159,7 +160,9 @@ export function ProjectKnowledgeSources({
               ]}
             />
           </div>
-          {assets.error && <p role="alert">{readErrorMessage(assets.error)}</p>}
+          {assets.error && (
+            <Typeset role="alert">{readErrorMessage(assets.error)}</Typeset>
+          )}
           <div className="flex gap-2">
             <Button
               size="sm"
@@ -196,11 +199,11 @@ export function ProjectKnowledgeSources({
         </div>
       )}
       {sources.error ? (
-        <p role="alert">{readErrorMessage(sources.error)}</p>
+        <Typeset role="alert">{readErrorMessage(sources.error)}</Typeset>
       ) : sources.isLoading ? (
-        <p role="status">正在读取资料…</p>
+        <Typeset role="status">正在读取资料…</Typeset>
       ) : !sources.data?.items.length ? (
-        <p>暂无已纳入的项目文本。</p>
+        <Typeset>暂无已纳入的项目文本。</Typeset>
       ) : (
         <ul className="divide-y">
           {sources.data.items.map((s) => (
@@ -210,7 +213,7 @@ export function ProjectKnowledgeSources({
               </span>
               {s.published_version_id &&
                 s.published_version_id !== s.candidate_version_id && (
-                  <small>上一版仍可检索</small>
+                  <Typeset as="small">上一版仍可检索</Typeset>
                 )}
               {writable && (
                 <div className="flex gap-2">

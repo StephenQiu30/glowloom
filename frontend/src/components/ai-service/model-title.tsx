@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import { ProviderLogo } from "@/components/providers/provider-logo";
 import { ItemTitle } from "@/components/ui/item";
 
@@ -13,7 +14,9 @@ export function ModelTitle({
   return (
     <ItemTitle title={title}>
       <ProviderLogo adapterKey={adapter} iconOnly />
-      <span className="truncate">{name}</span>
+      <Typeset as="span" className="truncate">
+        {name}
+      </Typeset>
     </ItemTitle>
   );
 }

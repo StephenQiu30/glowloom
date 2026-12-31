@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { ScriptPreview, ScriptReading } from "./script-reading";
 import styles from "./project-workspace.module.css";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
@@ -734,11 +735,13 @@ export function ScriptPanel({
                       {!fileError && /\.(md|txt)$/i.test(file.name) ? (
                         <ScriptPreview source={file} />
                       ) : (
-                        <span className="truncate">{file.name}</span>
+                        <Typeset as="span" className="truncate">
+                          {file.name}
+                        </Typeset>
                       )}
-                      <span className="text-xs text-muted-foreground">
+                      <Typeset as="span" variant="caption">
                         {(file.size / 1024).toFixed(2)} KB
-                      </span>
+                      </Typeset>
                       <Button
                         variant="ghost"
                         size="sm"
@@ -796,9 +799,9 @@ export function ScriptPanel({
                       disabled={write.locked}
                       onChange={(event) => setText(event.target.value)}
                     />
-                    <p className="text-xs text-muted-foreground">
+                    <Typeset variant="caption">
                       {count.toLocaleString()} / 100,000
-                    </p>
+                    </Typeset>
                   </Field>
                 </FieldGroup>
               </TabsContent>
@@ -857,7 +860,9 @@ export function ScriptPanel({
       {active && readingEpisodes && episodeReader}
       <section className={styles.surface} hidden={readingEpisodes}>
         {version && !previewSource && (
-          <h3 className={styles.heading}>{onlySource?.title ?? "剧本来源"}</h3>
+          <Typeset as="h3" variant="body" className="font-semibold">
+            {onlySource?.title ?? "剧本来源"}
+          </Typeset>
         )}
         {actionsTarget === undefined && scriptActions && (
           <div className="flex flex-wrap items-center gap-2">
@@ -865,14 +870,14 @@ export function ScriptPanel({
           </div>
         )}
         {initialExcerpt && (
-          <p className="text-sm text-muted-foreground">
+          <Typeset variant="muted">
             正在查看此次制作引用的剧本版本。
             {detail.data &&
             selected === initialExcerpt.lineage_id &&
             detail.data.id !== initialExcerpt.source_id
               ? "引用的来源已不可用。"
               : null}
-          </p>
+          </Typeset>
         )}
         {sources.error && (
           <ContentState
@@ -883,9 +888,11 @@ export function ScriptPanel({
             }
           />
         )}
-        {sources.isLoading && <p role="status">正在读取剧本来源…</p>}
+        {sources.isLoading && (
+          <Typeset role="status">正在读取剧本来源…</Typeset>
+        )}
         {(!version || (sources.data && !sources.data.items?.length)) && (
-          <p className="text-sm text-muted-foreground">暂无剧本来源。</p>
+          <Typeset variant="muted">暂无剧本来源。</Typeset>
         )}
         {sourceRows.length > 0 &&
           sourceDirectory &&
@@ -895,7 +902,7 @@ export function ScriptPanel({
                 <CollapsibleTrigger asChild>
                   <SidebarMenuButton>
                     <FolderClosed />
-                    <span>上传的素材</span>
+                    <Typeset as="span">上传的素材</Typeset>
                     <ChevronRight className="ml-auto group-data-[state=open]/menu-button:rotate-90" />
                   </SidebarMenuButton>
                 </CollapsibleTrigger>
@@ -922,7 +929,9 @@ export function ScriptPanel({
                             }}
                           >
                             <FileText />
-                            <span className="truncate">{title}</span>
+                            <Typeset as="span" className="truncate">
+                              {title}
+                            </Typeset>
                           </Button>
                         </SidebarMenuSubButton>
                       </SidebarMenuSubItem>
@@ -947,7 +956,9 @@ export function ScriptPanel({
                 onClick={() => setSelected(id)}
               >
                 <FileText data-icon="inline-start" />
-                <span className="truncate">{title}</span>
+                <Typeset as="span" className="truncate">
+                  {title}
+                </Typeset>
               </Button>
             ))}
           </div>
@@ -986,7 +997,7 @@ export function ScriptPanel({
             <AlertDescription>无法读取此剧本正文。</AlertDescription>
           </Alert>
         )}
-        {detail.isLoading && <p role="status">正在读取正文…</p>}
+        {detail.isLoading && <Typeset role="status">正在读取正文…</Typeset>}
         {sourceDetail && (
           <div className="grid gap-2">
             {readable && (
@@ -1149,7 +1160,9 @@ export function ScriptPanel({
           </div>
         )}
         {Boolean(imports.data?.items?.length || imports.error) && (
-          <h2 className={styles.heading}>文件导入记录</h2>
+          <Typeset as="h2" variant="body" className="font-semibold">
+            文件导入记录
+          </Typeset>
         )}
         {imports.error && (
           <Alert role="alert">
@@ -1158,16 +1171,18 @@ export function ScriptPanel({
         )}
         {imports.data?.items?.map((job) => (
           <Item key={job.id} variant="muted" className="flex-col items-start">
-            <p>{job.status ? importStatuses[job.status] : "状态待核对"}</p>
+            <Typeset>
+              {job.status ? importStatuses[job.status] : "状态待核对"}
+            </Typeset>
             {job.files?.map((entry) => (
-              <p key={entry.asset_id}>
+              <Typeset key={entry.asset_id}>
                 {entry.file_name ?? "剧本文件"} ·{" "}
                 {entry.status === "failed"
                   ? (entry.failure_code ?? "解析失败")
                   : entry.status === "succeeded"
                     ? "已归档"
                     : "待解析"}
-              </p>
+              </Typeset>
             ))}
             {job.can_control && writable && (
               <div className="flex flex-wrap gap-2">

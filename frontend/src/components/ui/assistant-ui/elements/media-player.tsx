@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import {
   useEffect,
   useRef,
@@ -227,9 +228,9 @@ export function AudioPlayer({
         )}
       </button>
       <div className="flex min-w-0 grow basis-16 flex-col gap-1.5">
-        <span className="truncate text-[13.5px] font-medium">
+        <Typeset as="span" variant="label" className="truncate">
           {displayTitle}
-        </span>
+        </Typeset>
         <input
           type="range"
           min={0}
@@ -268,9 +269,9 @@ export function AudioPlayer({
         onError={() => update({ hasError: true, playing: false })}
       />
       {hasError ? (
-        <span role="alert" className="text-xs text-muted-foreground">
+        <Typeset as="span" variant="caption" role="alert">
           无法播放音频
-        </span>
+        </Typeset>
       ) : null}
     </div>
   );
@@ -358,9 +359,12 @@ export function VideoPlayer({
       {(title || duration !== undefined) && (
         <div className="flex min-w-0 items-center gap-2 px-1">
           {title ? (
-            <span className="min-w-0 flex-1 truncate text-[13.5px] font-medium">
+            <Typeset
+              as="span"
+              className="min-w-0 flex-1 truncate text-sm font-medium"
+            >
               {title}
-            </span>
+            </Typeset>
           ) : null}
           {duration !== undefined ? (
             <span

@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { PageBar } from "@/components/layout/page-toolbar";
 import { useId, useRef, useState } from "react";
 import dynamic from "next/dynamic";
@@ -209,9 +210,9 @@ function StudioWorkspace({
                   ) : (
                     <Paintbrush aria-hidden="true" />
                   )}
-                  <span className="relative max-w-full truncate">
+                  <Typeset as="span" className="relative max-w-full truncate">
                     {style || (marketing ? "通用" : "参考风格")}
-                  </span>
+                  </Typeset>
                 </Button>
                 {marketing &&
                   marketingSources.map(({ label, icon: Icon }) => {
@@ -227,9 +228,13 @@ function StudioWorkspace({
                         aria-label={name ? `更换${label}：${name}` : label}
                       >
                         <Icon aria-hidden="true" />
-                        <span className="max-w-full truncate" title={name}>
+                        <Typeset
+                          as="span"
+                          className="max-w-full truncate"
+                          title={name}
+                        >
                           {name || label}
-                        </span>
+                        </Typeset>
                       </Button>
                     );
                   })}
@@ -244,9 +249,12 @@ function StudioWorkspace({
                   aria-label="创作参数"
                 >
                   {marketing && (
-                    <span className="px-2 text-xs font-medium text-(--brand-accent)">
+                    <Typeset
+                      as="span"
+                      className="px-2 text-xs font-medium text-(--brand-accent)"
+                    >
                       视频生成
-                    </span>
+                    </Typeset>
                   )}
                   <Button
                     type="button"
@@ -311,12 +319,13 @@ function StudioWorkspace({
                         }
                         aria-label={`移除${target} ${media.file_name}`}
                       >
-                        <span
+                        <Typeset
+                          as="span"
                           className="max-w-48 min-w-0 truncate"
                           title={media.file_name}
                         >
                           {target} · {media.file_name}
-                        </span>
+                        </Typeset>
                         <X aria-hidden="true" data-icon="inline-end" />
                       </Button>
                     ))}
@@ -355,12 +364,9 @@ function StudioWorkspace({
         {marketing && <MarketingTools onSelect={setTool} />}
         <section aria-labelledby={`${promptID}-templates`} className="min-w-0">
           <div className="sr-only">
-            <h2
-              id={`${promptID}-templates`}
-              className="text-section font-medium"
-            >
+            <Typeset as="h2" variant="section" id={`${promptID}-templates`}>
               {marketing ? "创作模板" : "参考风格"}
-            </h2>
+            </Typeset>
           </div>
           <Tabs
             value={category}
@@ -418,9 +424,12 @@ function StudioWorkspace({
                         >
                           <ReferenceCover image={item.image} />
                         </span>
-                        <span className="resource-card-title truncate px-3 py-2.5 group-hover/card:bg-secondary/60 group-aria-pressed/card:bg-primary/15">
+                        <Typeset
+                          as="span"
+                          className="resource-card-title truncate px-3 py-2.5 group-hover/card:bg-secondary/60 group-aria-pressed/card:bg-primary/15"
+                        >
                           {item.title}
-                        </span>
+                        </Typeset>
                       </AssetCardButton>
                       {!marketing && (
                         <Button
@@ -506,7 +515,7 @@ function StudioWorkspace({
                 <span className="relative aspect-video w-full overflow-hidden rounded-(--radius-panel) bg-muted">
                   <ReferenceCover image={item.image} />
                 </span>
-                <span>{item.title}</span>
+                <Typeset as="span">{item.title}</Typeset>
               </Button>
             ))}
           </div>

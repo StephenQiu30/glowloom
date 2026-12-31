@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { isPlatformAdmin } from "@/components/auth/platform-role";
 import Link from "next/link";
 import { useRef, useState, type ReactNode } from "react";
@@ -61,9 +62,13 @@ function BillingMenuBalance({ scopeID }: { scopeID?: string }) {
   const { data } = useCreditWallet(undefined, true, undefined, scopeID);
   if (!data?.enabled || data.general_credits == null) return null;
   return (
-    <span className="ml-auto text-xs text-muted-foreground tabular-nums md:hidden">
+    <Typeset
+      as="span"
+      variant="caption"
+      className="ml-auto tabular-nums md:hidden"
+    >
       {formatCredits(spendableCredits(data))} 积分
-    </span>
+    </Typeset>
   );
 }
 
@@ -189,9 +194,13 @@ export function AccountMenu({
         }}
       >
         {icon}
-        <span className="flex-1">{label}</span>
+        <Typeset as="span" className="flex-1">
+          {label}
+        </Typeset>
         {label === "外观" ? (
-          <span className="text-xs text-muted-foreground">{themeLabel}</span>
+          <Typeset as="span" variant="caption">
+            {themeLabel}
+          </Typeset>
         ) : null}
         <ChevronRight aria-hidden="true" className="ml-auto" />
       </DropdownMenuItem>
@@ -199,9 +208,13 @@ export function AccountMenu({
       <DropdownMenuSub>
         <DropdownMenuSubTrigger aria-label={label} className={itemClassName}>
           {icon}
-          <span className="flex-1">{label}</span>
+          <Typeset as="span" className="flex-1">
+            {label}
+          </Typeset>
           {label === "外观" ? (
-            <span className="text-xs text-muted-foreground">{themeLabel}</span>
+            <Typeset as="span" variant="caption">
+              {themeLabel}
+            </Typeset>
           ) : null}
         </DropdownMenuSubTrigger>
         <DropdownMenuPortal>
@@ -272,9 +285,9 @@ export function AccountMenu({
                 }
               >
                 <Sparkle aria-hidden="true" />
-                <span className="min-w-0 truncate tabular-nums">
+                <Typeset as="span" className="min-w-0 truncate tabular-nums">
                   {formatCredits(balance)}
-                </span>
+                </Typeset>
               </span>
             )}
             <BoundAvatar
@@ -356,15 +369,21 @@ export function AccountMenu({
                     load={(signal) => getMyAvatar({ signal })}
                   />
                   <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <span className="truncate font-medium" title={name}>
+                    <Typeset
+                      as="span"
+                      className="truncate font-medium"
+                      title={name}
+                    >
                       {name}
-                    </span>
-                    <span
-                      className="truncate text-xs text-muted-foreground"
+                    </Typeset>
+                    <Typeset
+                      as="span"
+                      variant="caption"
+                      className="truncate"
                       title={accountName || undefined}
                     >
                       {accountName || "账号信息暂不可用"}
-                    </span>
+                    </Typeset>
                   </span>
                   <ChevronRight aria-hidden="true" data-icon="inline-end" />
                 </AccountDestination>
@@ -428,7 +447,9 @@ export function AccountMenu({
                   disabled={navigationDisabled}
                 >
                   <Settings aria-hidden="true" />
-                  <span className="flex-1">账号设置</span>
+                  <Typeset as="span" className="flex-1">
+                    账号设置
+                  </Typeset>
                   <ChevronRight aria-hidden="true" />
                 </AccountDestination>
                 <AccountDestination href="/teams" disabled={navigationDisabled}>

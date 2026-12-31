@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -223,14 +224,14 @@ export function DirectorPathEditor({
           </Select>
         ) : (
           <>
-            <p className="text-xs text-muted-foreground">
+            <Typeset variant="caption">
               {useTarget
                 ? "注视点"
                 : selection.kind === "camera"
                   ? "机位"
                   : "对象"}
               俯视路径：点击添加节点，每格 1 米；起点对齐当前位置。
-            </p>
+            </Typeset>
             <svg
               viewBox="0 0 300 200"
               className="w-full rounded border bg-muted/30"

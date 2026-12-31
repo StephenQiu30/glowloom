@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { RevealTitle } from "@/components/motion";
 import { LegalNotice } from "@/components/layout/legal-links";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
@@ -643,9 +644,9 @@ export function AuthView({
       }}
     >
       {!embedded && !securityPage ? (
-        <h1 className="text-display font-medium">
+        <Typeset as="h1" variant="display">
           <RevealTitle text={title} />
-        </h1>
+        </Typeset>
       ) : null}
       {change && !session && !error ? (
         <LoadingState>正在确认账号状态…</LoadingState>
@@ -672,7 +673,7 @@ export function AuthView({
         ) : null}
         {register &&
         (policyStatus !== "ready" || !registrationAllowed || invited) ? (
-          <p className="text-sm text-muted-foreground">
+          <Typeset variant="muted">
             {policyStatus === "loading"
               ? "正在读取注册策略…"
               : policyStatus === "error"
@@ -684,7 +685,7 @@ export function AuthView({
                     : policy?.closed_reason === "mail_unavailable"
                       ? "验证邮件服务暂不可用，请稍后再试。已有账号仍可登录。"
                       : "注册暂未开放。请稍后再试，您仍可查阅服务条款与隐私政策。"}
-          </p>
+          </Typeset>
         ) : null}
         {register && policyStatus === "error" ? (
           <FeedbackToast
@@ -758,7 +759,7 @@ export function AuthView({
           </Field>
         ) : null}
         {register && !registrationAllowed ? (
-          <p className="text-sm">
+          <Typeset variant="body">
             <Link href={policy?.terms_url ?? "/terms"} target="_blank">
               服务条款
             </Link>
@@ -766,7 +767,7 @@ export function AuthView({
             <Link href={policy?.privacy_url ?? "/privacy"} target="_blank">
               隐私政策
             </Link>
-          </p>
+          </Typeset>
         ) : null}
         {register && operation && !grant ? (
           <Field
@@ -1013,9 +1014,7 @@ export function AuthView({
       ) : null}
       {notice ? <FeedbackToast message={notice} tone="info" /> : null}
       {change && embedded && (
-        <p className="text-sm text-muted-foreground">
-          更新密码后，其他设备将退出登录。
-        </p>
+        <Typeset variant="muted">更新密码后，其他设备将退出登录。</Typeset>
       )}
       <Field
         className={cn(change && embedded && "flex-row flex-wrap justify-end")}
@@ -1098,9 +1097,9 @@ export function AuthView({
           <Card className="w-full [--card-spacing:--spacing(6)]">
             <CardHeader>
               <CardTitle>
-                <h1>
+                <Typeset as="h1">
                   <RevealTitle text={title} />
-                </h1>
+                </Typeset>
               </CardTitle>
               <CardDescription>
                 {change
@@ -1113,9 +1112,9 @@ export function AuthView({
             <CardContent>{formContent}</CardContent>
             {change ? (
               <CardFooter>
-                <p className="text-xs text-muted-foreground">
+                <Typeset variant="caption">
                   保存成功后将退出其他设备，并更新此设备的登录会话。
-                </p>
+                </Typeset>
               </CardFooter>
             ) : null}
           </Card>

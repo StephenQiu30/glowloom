@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useState, type ReactNode } from "react";
 import { Bell } from "lucide-react";
 import { AccountToolbarItems } from "@/components/account/account-toolbar-items";
@@ -56,9 +57,9 @@ export function WorkspaceAccountControls({
                   <Bell />
                   消息中心
                   {center?.summary?.unread_count ? (
-                    <span className="ml-auto text-xs text-muted-foreground">
+                    <Typeset as="span" variant="caption" className="ml-auto">
                       {center.summary.unread_count} 条未读
-                    </span>
+                    </Typeset>
                   ) : null}
                 </DropdownMenuItem>
               )}

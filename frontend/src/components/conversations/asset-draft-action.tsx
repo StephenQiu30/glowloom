@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useRef, useState } from "react";
 import { adoptAgentAssetDraft, previewAgentAssetDraft } from "@/api/agent";
 import {
@@ -169,10 +170,10 @@ export function AssetDraftAction(props: CandidateProps) {
         </DialogHeader>
         {item && (
           <div className="min-w-0 space-y-2 wrap-anywhere">
-            <strong>{item.name}</strong>
-            <p className="text-sm whitespace-pre-wrap text-muted-foreground">
+            <Typeset as="strong">{item.name}</Typeset>
+            <Typeset variant="muted" className="whitespace-pre-wrap">
               {item.description}
-            </p>
+            </Typeset>
           </div>
         )}
         {item && !item.entry_id && choices.length > 0 && (
@@ -194,16 +195,20 @@ export function AssetDraftAction(props: CandidateProps) {
               ))}
             </NativeSelect>
             {target && (
-              <p className="text-sm text-muted-foreground">
+              <Typeset variant="muted">
                 保留已有名称和内容，追加这段描述，名称不同时将新名称加入别名。
-              </p>
+              </Typeset>
             )}
           </div>
         )}
         {error && (
           <FeedbackToast message={error} onDismiss={() => setError("")} />
         )}
-        {busy && !item && <span role="status">正在读取设定…</span>}
+        {busy && !item && (
+          <Typeset as="span" role="status">
+            正在读取设定…
+          </Typeset>
+        )}
         <DialogFooter>
           {error && (
             <Button onClick={() => void refresh()} disabled={busy}>

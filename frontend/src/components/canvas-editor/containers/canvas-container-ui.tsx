@@ -1,5 +1,6 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- These are authorized short-lived canvas media previews. */
+import { Typeset } from "@/components/ui/typeset";
 import { useCanvasPreviewOnly } from "../lib/canvas-media-context.ts";
 import {
   CanvasLayoutMenu,
@@ -64,16 +65,18 @@ export function CanvasStackCard({
                   className="h-full w-full object-cover"
                 />
               ) : (
-                <p className="line-clamp-3 text-xs whitespace-pre-wrap">
+                <Typeset className="line-clamp-3 text-xs whitespace-pre-wrap">
                   {node.metadata?.content && node.type === "text"
                     ? node.metadata.content
                     : node.title}
-                </p>
+                </Typeset>
               )}
             </div>
           ))}
       </div>
-      <span className="text-sm">堆叠 · {members.length} 个节点</span>
+      <Typeset as="span" variant="body">
+        堆叠 · {members.length} 个节点
+      </Typeset>
       <Button
         variant="secondary"
         size="sm"
@@ -92,7 +95,7 @@ function MemberContent({ node }: { node: CanvasNodeData }) {
     return node.metadata?.richText ? (
       <RichTextContent value={source ?? ""} document={node.metadata.richText} />
     ) : (
-      <p className="whitespace-pre-wrap">{source ?? ""}</p>
+      <Typeset className="whitespace-pre-wrap">{source ?? ""}</Typeset>
     );
   if (source && node.type === "image")
     return (
@@ -114,10 +117,10 @@ function MemberContent({ node }: { node: CanvasNodeData }) {
   if (source && node.type === "audio")
     return <audio src={source} controls className="w-full" />;
   return (
-    <p className="text-sm text-muted-foreground">
+    <Typeset variant="muted">
       {canvasNodeTypeLabel(node.type, node)} ·{" "}
       {source ? "请在对应编辑器查看完整内容" : "暂无可预览内容"}
-    </p>
+    </Typeset>
   );
 }
 export function CanvasStackGallery({
@@ -161,7 +164,9 @@ export function CanvasStackGallery({
                 width: Math.max(160, Math.min(node.width * scale, 480)),
               }}
             >
-              <h3 className="mb-4 text-sm font-medium">{node.title}</h3>
+              <Typeset as="h3" variant="label" className="mb-4">
+                {node.title}
+              </Typeset>
               <div
                 className="overflow-auto rounded-xl border bg-card p-4"
                 style={{
@@ -211,7 +216,9 @@ export function CanvasContainerToolbar({
       onMouseDown={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
     >
-      <span className="px-2 text-sm">{members.length} 个节点</span>
+      <Typeset as="span" variant="body" className="px-2">
+        {members.length} 个节点
+      </Typeset>
       <Button
         variant="ghost"
         size="sm"

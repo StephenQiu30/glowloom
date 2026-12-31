@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { Plus, Trash2 } from "lucide-react";
 import type { RequestContext } from "@/lib/request";
 import { Button } from "@/components/ui/button";
@@ -107,9 +108,13 @@ export function StagePreview({
             value={[fraction]}
             onValueChange={([f]) => setFraction(f)}
           />
-          <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+          <Typeset
+            as="span"
+            variant="caption"
+            className="shrink-0 tabular-nums"
+          >
             {time.toFixed(1)} / {shot.duration}s
-          </span>
+          </Typeset>
         </div>
       )}
     </div>
@@ -173,9 +178,9 @@ export function StageReview({
       <div className="flex items-center justify-between gap-2">
         <span className="text-sm font-medium">
           角色与道具{" "}
-          <span className="text-xs text-muted-foreground">
+          <Typeset as="span" variant="caption">
             {items.length} / {stageLimit}
-          </span>
+          </Typeset>
         </span>
         <Button
           variant="ghost"

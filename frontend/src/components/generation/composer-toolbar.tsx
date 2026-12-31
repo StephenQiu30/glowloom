@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import {
   useEffect,
   useEffectEvent,
@@ -207,9 +208,12 @@ export function ComposerToolbarPopover({
           disabled={disabled}
         >
           {icon}
-          <span className="inline-flex min-w-0 items-center truncate">
+          <Typeset
+            as="span"
+            className="inline-flex min-w-0 items-center truncate"
+          >
             {value}
-          </span>
+          </Typeset>
           {chevron && <ChevronDown data-icon="inline-end" />}
         </ComposerToolbarButton>
       }

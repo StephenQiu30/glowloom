@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import { StaggerSection } from "@/components/motion";
 import SpotlightCard from "@/components/ui/react-bits/SpotlightCard";
 import Image from "next/image";
@@ -56,13 +57,17 @@ function HomeDestinationCard({
           <Image src={cover} alt="" fill unoptimized className="object-cover" />
         </span>
         <span className="home-destination-copy">
-          <span className="text-sm leading-snug font-medium">{label}</span>
-          <span
+          <Typeset as="span" variant="label" className="leading-snug">
+            {label}
+          </Typeset>
+          <Typeset
+            as="span"
+            variant="caption"
             id={`home-destination-${id}`}
-            className="text-xs leading-snug text-muted-foreground"
+            className="leading-snug"
           >
             {description}
-          </span>
+          </Typeset>
         </span>
       </Link>
     </Button>
@@ -83,7 +88,9 @@ export function HomePage({
           className="home-destinations"
         >
           <div className="workspace-section-heading">
-            <h2 id="home-destinations">创作工作台</h2>
+            <Typeset as="h2" variant="section" id="home-destinations">
+              创作工作台
+            </Typeset>
             <Button variant="ghost" asChild>
               <Link href="/ai-tools">
                 所有工具{" "}

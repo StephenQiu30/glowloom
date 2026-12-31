@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import { Images, ImagePlus, X } from "lucide-react";
@@ -119,7 +120,9 @@ export function StageReferencePicker({
                 <Images />
               </AvatarFallback>
             </Avatar>
-            <span className="truncate text-xs">{reference.name}</span>
+            <Typeset as="span" className="truncate text-xs">
+              {reference.name}
+            </Typeset>
             <Button
               aria-label="移除参考图"
               size="icon-xs"

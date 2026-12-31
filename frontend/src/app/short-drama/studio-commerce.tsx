@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import {
   Dialog,
   DialogTrigger,
@@ -158,7 +159,9 @@ export function CommerceTemplates({
 }) {
   return (
     <section aria-label="模板">
-      <h2 className="mb-4 px-3 text-section font-medium">模板</h2>
+      <Typeset as="h2" variant="section" className="mb-4 px-3">
+        模板
+      </Typeset>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
         {templates.map(([title, image, prompt]) => {
           const cover = (
@@ -179,9 +182,12 @@ export function CommerceTemplates({
                     className="h-auto w-full flex-col items-start p-0"
                   >
                     {cover}
-                    <span className="w-full truncate text-left text-xs">
+                    <Typeset
+                      as="span"
+                      className="w-full truncate text-left text-xs"
+                    >
                       {title}
-                    </span>
+                    </Typeset>
                   </Button>
                 </DialogTrigger>
                 <Button

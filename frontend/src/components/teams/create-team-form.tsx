@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { createTeam } from "@/api/identity";
 import { RequestError } from "@/lib/request";
@@ -112,13 +113,9 @@ export function CreateTeamForm({
         </Field>
       </FieldGroup>
       {teamCreationEnabled === false && (
-        <p
-          id={nameId + "-policy"}
-          role="status"
-          className="text-sm text-muted-foreground"
-        >
+        <Typeset variant="muted" id={nameId + "-policy"} role="status">
           平台暂未开放团队创建。
-        </p>
+        </Typeset>
       )}
       <div className="flex justify-end gap-2 pt-2">
         <Button

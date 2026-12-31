@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import {
   useEffect,
   useRef,
@@ -185,7 +186,9 @@ export function DramaWorkspaceLayout({
                   </CollapsibleTrigger>
                 </CardHeader>
                 <div className={styles.assistantContent}>{assistant}</div>
-                <p className={styles.disclosure}>以上内容由 AI 生成</p>
+                <Typeset className={styles.disclosure}>
+                  以上内容由 AI 生成
+                </Typeset>
               </Card>
             </Dialog>
           </aside>

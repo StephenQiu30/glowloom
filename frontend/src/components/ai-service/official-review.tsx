@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { audioRateLabel } from "./model-unit-prices";
 import { useState } from "react";
 import {
@@ -117,9 +118,9 @@ export function OfficialReview({
   ];
   return (
     <section className="flex min-w-0 flex-col gap-3">
-      <div className="text-sm font-medium">
+      <Typeset as="div" variant="label">
         {route.channel_name} · {route.upstream_model_id}
-      </div>
+      </Typeset>
       <Field>
         <FieldLabel htmlFor={route.id}>
           销售倍率{fx && " · 美元汇率 " + fx}
@@ -163,7 +164,7 @@ export function OfficialReview({
               ))}
             </TableBody>
           </Table>
-          <p className="text-sm">
+          <Typeset variant="body">
             {media ? (
               media.example + " · " + media.credits + " 积分"
             ) : (
@@ -174,7 +175,7 @@ export function OfficialReview({
                 {off && "，空闲 " + off.credits + " 积分"}
               </>
             )}
-          </p>
+          </Typeset>
         </>
       )}
       <Button

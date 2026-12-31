@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useId, useRef, useState } from "react";
 import useSWR from "swr";
 import {
@@ -168,17 +169,23 @@ export function PersonalMemoryDialog({
     return (
       <section className="space-y-2">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="text-sm font-medium">{title}</h3>
-          <span className="text-xs text-muted-foreground">{hint}</span>
+          <Typeset as="h3" variant="label">
+            {title}
+          </Typeset>
+          <Typeset as="span" variant="caption">
+            {hint}
+          </Typeset>
         </div>
         {items.length === 0 ? (
-          <p className="text-xs text-muted-foreground">暂无条目</p>
+          <Typeset variant="caption">暂无条目</Typeset>
         ) : (
           <ul className="divide-y rounded-lg border px-3">
             {items.map((item) => (
               <li key={item.id} className="space-y-1 py-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-sm font-medium">{item.pref_key}</span>
+                  <Typeset as="span" variant="label">
+                    {item.pref_key}
+                  </Typeset>
                   <div className="flex gap-1">
                     <Button
                       type="button"
@@ -204,9 +211,12 @@ export function PersonalMemoryDialog({
                     </Button>
                   </div>
                 </div>
-                <p className="text-sm break-words whitespace-pre-wrap text-muted-foreground">
+                <Typeset
+                  variant="muted"
+                  className="break-words whitespace-pre-wrap"
+                >
                   {item.pref_value}
-                </p>
+                </Typeset>
               </li>
             ))}
           </ul>
@@ -232,7 +242,9 @@ export function PersonalMemoryDialog({
 
         {onOpenProjectMemory && (
           <div className="flex items-center justify-between gap-2 rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
-            <span>需要团队成员共同遵守的创作红线，请维护在项目记忆中。</span>
+            <Typeset as="span">
+              需要团队成员共同遵守的创作红线，请维护在项目记忆中。
+            </Typeset>
             <Button
               type="button"
               variant="outline"
@@ -245,13 +257,13 @@ export function PersonalMemoryDialog({
         )}
 
         {error ? (
-          <p role="alert" className="text-sm text-destructive">
+          <Typeset variant="body" role="alert" className="text-destructive">
             {readErrorMessage(error)}
-          </p>
+          </Typeset>
         ) : !data ? (
-          <p role="status" className="text-sm text-muted-foreground">
+          <Typeset variant="muted" role="status">
             正在读取个人偏好…
-          </p>
+          </Typeset>
         ) : (
           <div className="space-y-4">
             {renderList(
@@ -266,9 +278,9 @@ export function PersonalMemoryDialog({
             )}
             {totalCount === 0 && (
               <div className="space-y-2 rounded-lg border border-dashed p-3">
-                <p className="text-xs font-medium text-muted-foreground">
+                <Typeset variant="caption" className="font-medium">
                   快速填入示例偏好：
-                </p>
+                </Typeset>
                 <div className="flex flex-wrap gap-1.5">
                   {STARTER_EXAMPLES.map((example) => (
                     <Button
@@ -343,9 +355,9 @@ export function PersonalMemoryDialog({
               />
             </div>
             {valueLen > 500 && (
-              <p role="status" className="text-xs text-destructive">
+              <Typeset role="status" className="text-xs text-destructive">
                 请将偏好内容控制在 500 字以内。
-              </p>
+              </Typeset>
             )}
             <div className="flex flex-wrap gap-2">
               <Button type="submit" disabled={!canSubmit || saving}>

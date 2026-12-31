@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { useState, type ReactNode } from "react";
 import { Check, Copy, RefreshCw } from "lucide-react";
 import { toast } from "@/components/feedback/notification";
@@ -147,7 +148,9 @@ export function Identifier({ value, name }: { value?: string; name: string }) {
   if (!value) return <>—</>;
   return (
     <span className="inline-flex max-w-full items-center gap-1">
-      <code className="min-w-0 text-xs wrap-anywhere select-all">{value}</code>
+      <Typeset as="code" className="min-w-0 text-xs wrap-anywhere select-all">
+        {value}
+      </Typeset>
       <IconAction
         icon={copied === value ? Check : Copy}
         label={"复制" + name}
@@ -174,13 +177,13 @@ export function ModelName({
     <div className="flex min-w-0 items-center gap-2">
       <ProviderLogo iconOnly adapterKey={modelBrand(code)} />
       <div className="min-w-0">
-        <div className="truncate font-medium" title={code}>
+        <Typeset as="div" className="truncate font-medium" title={code}>
           {displayName || code || "未记录型号"}
-        </div>
+        </Typeset>
         {caption ? (
-          <div className="truncate text-xs text-muted-foreground">
+          <Typeset as="div" variant="caption" className="truncate">
             {caption}
-          </div>
+          </Typeset>
         ) : null}
       </div>
     </div>
@@ -267,25 +270,25 @@ export function Decision({
         return (
           <li key={e.member} className="space-y-1 py-3">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <span className="font-medium wrap-anywhere">
+              <Typeset as="span" className="font-medium wrap-anywhere">
                 {names?.get(e.member ?? "") ?? "成员 " + short(e.member)}
-              </span>
-              <span className="text-xs tabular-nums">
+              </Typeset>
+              <Typeset as="span" className="text-xs tabular-nums">
                 {tag} ·{" "}
                 {e.share == null ? "—" : (e.share * 100).toFixed(1) + "%"}
-              </span>
+              </Typeset>
             </div>
-            <div className="text-xs text-muted-foreground">
+            <Typeset as="div" variant="caption">
               优先级 {e.priority ?? "—"} · 额度组 {short(e.group)} · 空闲{" "}
               {count(e.freeSlots)} · 分钟余量 {count(e.remainingRequests)}
-            </div>
-            <p className="text-xs">
+            </Typeset>
+            <Typeset className="text-xs">
               {e.status === "excluded" ? "排除原因" : "当前约束"}为
               {binding[e.binding ?? ""] ?? "未知"}
               {e.capacity != null
                 ? "，预计可承接 " + count(e.capacity) + " 次/分"
                 : ""}
-            </p>
+            </Typeset>
           </li>
         );
       })}

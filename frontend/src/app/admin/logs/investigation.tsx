@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import { DataTable } from "@/components/layout/data-table";
 import { useState } from "react";
 import { changeLogInvestigation, readLogCenter } from "@/api/logCenter";
@@ -136,9 +137,12 @@ function InvestigationTable({
               <>
                 <Badge variant="outline">{states[issue.state]}</Badge>
                 {issue.owner_id && (
-                  <small className="mt-1 block max-w-48 wrap-anywhere whitespace-normal">
+                  <Typeset
+                    as="small"
+                    className="mt-1 block max-w-48 wrap-anywhere whitespace-normal"
+                  >
                     负责人 {issue.owner_id}
-                  </small>
+                  </Typeset>
                 )}
               </>
             ),
@@ -178,10 +182,10 @@ function InvestigationSummary({
       >
         {displayStage(issue.operation)} · {outcomes[issue.outcome]}
       </Button>
-      <span className="text-xs text-muted-foreground">
+      <Typeset as="span" variant="caption">
         {sources[issue.service] ?? issue.service} · {issue.events} 条异常 ·{" "}
         {issue.tasks} 个任务 · {issue.attempts} 次尝试
-      </span>
+      </Typeset>
       {(sample || comparison) && (
         <div className="flex flex-wrap gap-1">
           {sample && (

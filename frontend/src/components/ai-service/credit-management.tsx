@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useRef, useState } from "react";
 import useSWR from "swr";
 import Link from "next/link";
@@ -95,11 +96,13 @@ export function CreditManagement({ actorID }: { actorID: string }) {
         id: `credit-grant-receipt:${order.id}`,
         description: order.event_id ? (
           <span className="flex flex-col gap-0.5 break-all">
-            <span>发放单 {order.id}</span>
-            <span>钱包流水 {order.event_id}</span>
+            <Typeset as="span">发放单 {order.id}</Typeset>
+            <Typeset as="span">钱包流水 {order.event_id}</Typeset>
           </span>
         ) : (
-          <span className="break-all">发放单 {order.id}</span>
+          <Typeset as="span" className="break-all">
+            发放单 {order.id}
+          </Typeset>
         ),
       },
     );
@@ -222,9 +225,9 @@ export function CreditManagement({ actorID }: { actorID: string }) {
         value={tab}
         onValueChange={(v) => setTab(v as keyof typeof tabs)}
       >
-        <h1 className="sr-only" ref={focusFallback} tabIndex={-1}>
+        <Typeset as="h1" className="sr-only" ref={focusFallback} tabIndex={-1}>
           平台账务
-        </h1>
+        </Typeset>
         <HeaderNavigation label="账务管理" active={tab}>
           <TabsList variant="line" aria-label="账务管理">
             {Object.entries(tabs).map(([id, label]) => (
@@ -286,9 +289,9 @@ export function CreditManagement({ actorID }: { actorID: string }) {
                       ...(mobile
                         ? [
                             <div key="ids" className="flex items-center">
-                              <span className="text-xs">
+                              <Typeset as="span" className="text-xs">
                                 {row.request_id.slice(0, 8)}
-                              </span>
+                              </Typeset>
                               <RecordPopover
                                 label={`查看请求 ${row.request_id.slice(0, 8)} 的编号`}
                                 fields={[

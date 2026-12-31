@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { useState } from "react";
 import useSWR from "swr";
 import {
@@ -49,11 +50,11 @@ export function ProductShare({
       );
     return (
       <div className="grid gap-2 text-sm">
-        <p>
+        <Typeset>
           {placement === brief.id
             ? "此版本及全部共享将停止用于新创作。"
             : "目标项目将无法继续使用此版本。"}
-        </p>
+        </Typeset>
         <div className="flex gap-2">
           <Button
             size="sm"
@@ -86,7 +87,9 @@ export function ProductShare({
     <div className="grid min-w-0 gap-2 text-sm">
       {!brief.unavailable && (
         <>
-          <p>共享此版本的商品信息和核准卖点。请在目标项目选择相同的包装图。</p>
+          <Typeset>
+            共享此版本的商品信息和核准卖点。请在目标项目选择相同的包装图。
+          </Typeset>
           <div aria-label="共享目标" role="group">
             <ProjectPicker
               compact
@@ -100,7 +103,7 @@ export function ProductShare({
             />
           </div>
           {target?.id === pid ? (
-            <span>请选择其他项目。</span>
+            <Typeset as="span">请选择其他项目。</Typeset>
           ) : (
             target &&
             !shared && (
@@ -153,12 +156,16 @@ export function ProductShare({
           className="flex min-w-0 flex-wrap items-center justify-between gap-1"
           key={g.id}
         >
-          <span className="max-w-full truncate" title={g.project_id}>
+          <Typeset
+            as="span"
+            className="max-w-full truncate"
+            title={g.project_id}
+          >
             已共享 ·{" "}
             {target?.id === g.project_id
               ? target.name
               : g.project_id.slice(0, 8)}
-          </span>
+          </Typeset>
           {revoke(g.id, "撤回共享")}
         </div>
       ))}

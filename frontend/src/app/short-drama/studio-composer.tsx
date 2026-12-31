@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import {
   useEffect,
@@ -434,9 +435,13 @@ export function StudioComposer({
         data-size="toolbar"
       >
         <StyleIcon aria-hidden="true" />
-        <span className="max-w-24 truncate" title={stylePreset?.name}>
+        <Typeset
+          as="span"
+          className="max-w-24 truncate"
+          title={stylePreset?.name}
+        >
           {stylePreset?.name ?? "风格"}
-        </span>
+        </Typeset>
       </Button>
     </StyleLibraryPopover>
   ) : (
@@ -743,7 +748,7 @@ export function StudioComposer({
                           data-icon="inline-start"
                           aria-hidden="true"
                         />
-                        <span className="max-w-48 truncate">
+                        <Typeset as="span" className="max-w-48 truncate">
                           {!commerce
                             ? [
                                 values.market === "海外"
@@ -760,7 +765,7 @@ export function StudioComposer({
                                 .filter(Boolean)
                                 .join(" · ") ||
                               (commerce ? "偏好" : "生成设置")}
-                        </span>
+                        </Typeset>
                       </Button>
                     </PopoverTrigger>
                     <PopoverContent
@@ -1043,9 +1048,9 @@ export function StudioComposer({
                     </span>
                   </span>
                 )}
-                <span className="max-w-full truncate">
+                <Typeset as="span" className="max-w-full truncate">
                   {file?.name || "上传视频"}
-                </span>
+                </Typeset>
               </Button>
               {!file && (
                 <Popover>
@@ -1169,7 +1174,9 @@ export function StudioComposer({
                       )
                     }
                   >
-                    <span className="truncate">{ref.title}</span>
+                    <Typeset as="span" className="truncate">
+                      {ref.title}
+                    </Typeset>
                     <X data-icon="inline-end" />
                   </Button>
                 ))}
@@ -1196,7 +1203,9 @@ export function StudioComposer({
                     onClick={() => setHook(undefined)}
                     aria-label="清空Hook"
                   >
-                    <span className="truncate">Hook：{hook.label}</span>
+                    <Typeset as="span" className="truncate">
+                      Hook：{hook.label}
+                    </Typeset>
                     <X data-icon="inline-end" />
                   </Button>
                 )}

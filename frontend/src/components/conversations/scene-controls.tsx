@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import type { PromptDraft } from "../generation/prompt-document";
 import { createContext, useContext, useLayoutEffect, useRef } from "react";
 import {
@@ -52,9 +53,9 @@ const registry = {
         </Button>
       )}
       {props.notice && (
-        <span role="status" className="text-xs text-muted-foreground">
+        <Typeset as="span" variant="caption" role="status">
           {props.notice}
-        </span>
+        </Typeset>
       )}
     </div>
   ),

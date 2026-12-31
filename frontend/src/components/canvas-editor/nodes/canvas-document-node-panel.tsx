@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { useRef, useState } from "react";
 import { Maximize2, X } from "lucide-react";
 import { notifyError } from "@/components/canvas/runtime/components/feedback/error-notification";
@@ -170,7 +171,11 @@ export function CanvasDocumentNodePanel({
       onWheel={(event) => event.stopPropagation()}
     >
       <div className="canvas-prompt-header">
-        {node.type === "config" ? <span>共享参数</span> : referenceBar()}
+        {node.type === "config" ? (
+          <Typeset as="span">共享参数</Typeset>
+        ) : (
+          referenceBar()
+        )}
         {node.type !== "config" && (
           <Button
             variant="ghost"
@@ -278,7 +283,7 @@ export function CanvasDocumentNodePanel({
             }
           />
           {!Object.keys(parameters?.values ?? {}).length && (
-            <p className="text-sm text-muted-foreground">尚未设置共享参数。</p>
+            <Typeset variant="muted">尚未设置共享参数。</Typeset>
           )}
         </div>
       ) : (

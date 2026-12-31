@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useRef, useState } from "react";
 import { Coins, ReceiptText } from "lucide-react";
 import {
@@ -195,10 +196,10 @@ export function CreditsForm({
                   variant="secondary"
                   className="max-w-full"
                 >
-                  <span className="truncate">
+                  <Typeset as="span" className="truncate">
                     {recipient.label} ·{" "}
                     {recipient.kind === "team" ? "团队" : "个人"}
-                  </span>
+                  </Typeset>
                   <Button
                     type="button"
                     variant="ghost"
@@ -235,9 +236,9 @@ export function CreditsForm({
           <AlertTitle>已有相同发放记录</AlertTitle>
           <AlertDescription className="break-all">
             {duplicates.map((order) => (
-              <p key={order.id}>
+              <Typeset key={order.id}>
                 {order.recipient_label} 已到账 {order.credits} 积分 · {order.id}
-              </p>
+              </Typeset>
             ))}
             {mode !== "batch" && (
               <Button
@@ -252,9 +253,9 @@ export function CreditsForm({
         </Alert>
       )}
       {started && mode === "batch" && (
-        <p role="status" className="text-sm text-muted-foreground">
+        <Typeset variant="muted" role="status">
           已确认到账 {completed} / {recipients.length} 个对象
-        </p>
+        </Typeset>
       )}
       <Button
         type="submit"

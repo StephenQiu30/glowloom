@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useEffect, useId, useRef, useState } from "react";
 import useSWR from "swr";
 import { RefreshCw } from "lucide-react";
@@ -181,9 +182,9 @@ export function CanvasModelSelect({
         </ModelSelectList>
       </Select>
       {showStatus && (
-        <p id={statusId} role="status" className="sr-only">
+        <Typeset id={statusId} role="status" className="sr-only">
           {status}
-        </p>
+        </Typeset>
       )}
     </div>
   );

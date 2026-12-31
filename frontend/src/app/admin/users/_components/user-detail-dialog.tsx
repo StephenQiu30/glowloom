@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import {
   CalendarDays,
   CircleCheck,
@@ -106,12 +107,15 @@ export function UserDetailDialog({
                     </AvatarFallback>
                   </Avatar>
                   <div className="flex min-w-0 flex-1 flex-col gap-1">
-                    <h2 className="text-lg font-medium break-words">
+                    <Typeset
+                      as="h2"
+                      className="text-lg font-medium break-words"
+                    >
                       {detail.user.display_name}
-                    </h2>
-                    <p className="text-sm break-all text-muted-foreground">
+                    </Typeset>
+                    <Typeset variant="muted" className="break-all">
                       {detail.user.email}
-                    </p>
+                    </Typeset>
                   </div>
                 </div>
 

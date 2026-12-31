@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useState } from "react";
 import { GitFork } from "lucide-react";
 import type { RecoveryField } from "@glowloom/canvas";
@@ -114,21 +115,25 @@ function Draft({
   };
   return (
     <section className="grid gap-2">
-      {reason && <p className="text-sm">{reason}</p>}
+      {reason && <Typeset variant="body">{reason}</Typeset>}
       {source.fields.map((field) => (
         <div className="grid gap-1" key={field.key}>
           {field.collection === "nodes" && nodeName && (
-            <span className="truncate font-medium">
+            <Typeset as="span" className="truncate font-medium">
               {nodeName(field.targetId)}
-            </span>
+            </Typeset>
           )}
-          <div className="line-clamp-3 wrap-anywhere">
+          <Typeset as="div" className="line-clamp-3 wrap-anywhere">
             我的修改：{preview(field, field.after)}
-          </div>
+          </Typeset>
           {!field.copyRequired && (
-            <span className="line-clamp-2 text-xs wrap-anywhere text-muted-foreground">
+            <Typeset
+              as="span"
+              variant="caption"
+              className="line-clamp-2 wrap-anywhere"
+            >
               当前版本：{preview(field, field.current)}
-            </span>
+            </Typeset>
           )}
           {!applyTogether && (
             <Button
@@ -225,7 +230,9 @@ export function CanvasLocalDrafts({
           className="max-sm:min-h-11"
         >
           {conflicts > 0 && <GitFork data-icon="inline-start" />}
-          <span role="status">{label}</span>
+          <Typeset as="span" role="status">
+            {label}
+          </Typeset>
         </Button>
       </PopoverTrigger>
       <PopoverContent
@@ -235,9 +242,9 @@ export function CanvasLocalDrafts({
       >
         <PopoverTitle>本页草稿</PopoverTitle>
         {remainingDrafts > 0 && (
-          <p className="text-xs text-muted-foreground">
+          <Typeset variant="caption">
             还有 {remainingDrafts} 份本页草稿。
-          </p>
+          </Typeset>
         )}
         {sources.map((source) => (
           <Draft key={source.sourceId} source={source} {...actions} />

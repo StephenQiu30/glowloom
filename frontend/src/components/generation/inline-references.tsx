@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { useLayoutEffect, useState, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { CanvasMentionIcon } from "./canvas-mention-label";
@@ -145,7 +146,9 @@ function InlineReference({
           >
             {preview()}
           </span>
-          <span className="max-w-56 truncate">{name}</span>
+          <Typeset as="span" className="max-w-56 truncate">
+            {name}
+          </Typeset>
         </span>
       </HoverCardTrigger>
       <HoverCardContent
@@ -158,12 +161,13 @@ function InlineReference({
       >
         {preview()}
         <div className="absolute inset-x-0 top-0 flex items-center gap-1 bg-linear-to-b from-black/60 to-transparent px-3 pt-2 pb-6 text-white">
-          <span
+          <Typeset
+            as="span"
             className="min-w-0 flex-1 truncate text-xs font-medium"
             title={name}
           >
             {name}
-          </span>
+          </Typeset>
           <Button
             type="button"
             variant="ghost"

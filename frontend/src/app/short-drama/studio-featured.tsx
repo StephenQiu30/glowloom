@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { ArrowUpRight, BookOpen } from "lucide-react";
@@ -64,7 +65,9 @@ export function StudioFeatured({
   return (
     <section aria-labelledby="short-drama-featured" className="min-w-0">
       <div className={styles.sectionHeading}>
-        <h2 id="short-drama-featured">精选作品</h2>
+        <Typeset as="h2" id="short-drama-featured">
+          精选作品
+        </Typeset>
         <Button asChild variant="ghost" size="sm">
           <Link href="/explore?category=work.drama">
             前往探索 <ArrowUpRight data-icon="inline-end" />
@@ -93,7 +96,9 @@ export function StudioFeatured({
         <TabsContent value={category} className="grid min-w-0 gap-6">
           {topics.length > 0 && (
             <section aria-label="剧本选题">
-              <h3 className={styles.subheading}>剧本选题</h3>
+              <Typeset as="h3" className={styles.subheading}>
+                剧本选题
+              </Typeset>
               <div className={styles.topicGrid}>
                 {topics.map((item) => (
                   <StudioPreviewCard
@@ -114,13 +119,15 @@ export function StudioFeatured({
           )}
           {category === "创作课堂" && (
             <section aria-label="创作练习">
-              <h3 className={styles.subheading}>创作练习</h3>
+              <Typeset as="h3" className={styles.subheading}>
+                创作练习
+              </Typeset>
               <div className={styles.topicGrid}>
                 {studioExercises.map((item) => (
                   <Card key={item.title} size="sm">
                     <CardHeader>
                       <CardTitle>
-                        <h4>{item.title}</h4>
+                        <Typeset as="h4">{item.title}</Typeset>
                       </CardTitle>
                       <CardDescription>{item.guide}</CardDescription>
                     </CardHeader>
@@ -141,7 +148,9 @@ export function StudioFeatured({
             </section>
           )}
           <section aria-label="作品参考">
-            <h3 className={styles.subheading}>作品参考</h3>
+            <Typeset as="h3" className={styles.subheading}>
+              作品参考
+            </Typeset>
             <ExploreReferenceExamples
               items={getExploreReferenceExamples(scenes[category]).filter(
                 (item) =>
@@ -172,7 +181,7 @@ export function StudioFeatured({
             <div className="relative aspect-video overflow-hidden rounded-xl">
               <ReferenceCover image={topic.cover} />
             </div>
-            <p className="text-sm">{topic.opening}</p>
+            <Typeset variant="body">{topic.opening}</Typeset>
             <DialogFooter>
               <Button
                 disabled={disabled}

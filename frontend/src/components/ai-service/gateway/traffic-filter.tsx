@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { type FormEvent, useId, useState } from "react";
 import { SlidersHorizontal } from "lucide-react";
 import { PageToolPanel } from "@/components/layout/page-tool-panel";
@@ -70,9 +71,9 @@ export function AdvancedFilters({
           ))}
         </FieldGroup>
         {error ? (
-          <p role="alert" className="text-sm text-destructive">
+          <Typeset variant="body" role="alert" className="text-destructive">
             {error}
-          </p>
+          </Typeset>
         ) : null}
         <Button type="submit">应用筛选</Button>
       </form>

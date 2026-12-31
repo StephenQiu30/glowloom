@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import {
   Area,
   ComposedChart,
@@ -149,10 +150,12 @@ export function CollectionCoverage({
             </PieChart>
           </ChartContainer>
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-            <strong className="text-xl tabular-nums">
+            <Typeset as="strong" className="text-xl tabular-nums">
               {healthy} / {coverage.length}
-            </strong>
-            <span className="text-xs text-muted-foreground">采集正常</span>
+            </Typeset>
+            <Typeset as="span" variant="caption">
+              采集正常
+            </Typeset>
           </div>
         </div>
         <div className="grid gap-2">
@@ -164,7 +167,9 @@ export function CollectionCoverage({
                 style={{ background: row.fill }}
               />
               {row.label}
-              <strong className="ml-auto tabular-nums">{row.count}</strong>
+              <Typeset as="strong" className="ml-auto tabular-nums">
+                {row.count}
+              </Typeset>
             </div>
           ))}
           {onDetails && (

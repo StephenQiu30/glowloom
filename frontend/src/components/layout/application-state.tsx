@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Brand, BrandMark } from "@/components/brand/brand";
@@ -93,7 +94,7 @@ export function ApplicationLoading({
       <div className="application-loading-sidebar" aria-hidden="true">
         <div className="application-loading-brand">
           <BrandMark />
-          {sidebarOpen && <span>织光 Glowloom</span>}
+          {sidebarOpen && <Typeset as="span">织光 Glowloom</Typeset>}
         </div>
         <div className="flex flex-col gap-1">
           {[0, 1, 2, 3, 4, 5, 6].map((index) => (

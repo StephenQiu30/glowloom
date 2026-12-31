@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import { cn } from "cn";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { PreviewImage } from "@/components/canvas/runtime/components/media/preview-image";
@@ -287,13 +288,18 @@ export function CanvasNodeSplitDialog({
         <div>
           <div className="flex flex-col gap-5" data-canvas-no-zoom>
             <div>
-              <h2 className="text-xl font-semibold">{"切分图片"}</h2>
-              <p className="mt-1 text-sm opacity-60">{`生成 ${total} 个图片子节点，并按原图网格排列到画布右侧`}</p>
-              <p className="mt-2 text-xs leading-5 opacity-55">
+              <Typeset as="h2" className="text-xl font-semibold">
+                {"切分图片"}
+              </Typeset>
+              <Typeset
+                variant="body"
+                className="mt-1 opacity-60"
+              >{`生成 ${total} 个图片子节点，并按原图网格排列到画布右侧`}</Typeset>
+              <Typeset className="mt-2 text-xs leading-5 opacity-55">
                 {
                   "滚轮缩放 · 中键或空格+左键拖动画面 · Delete 删除选中线 · Ctrl/Cmd+Z 撤回 · Ctrl/Cmd+Shift+Z 重做"
                 }
-              </p>
+              </Typeset>
             </div>
             <div className="md:grid-cols-asset-form xl:grid-cols-asset-form 2xl:grid-cols-asset-form grid gap-6">
               <Card>
@@ -415,9 +421,9 @@ export function CanvasNodeSplitDialog({
                         <TooltipContent side="top">{"放大"}</TooltipContent>
                       </Tooltip>
                     </div>
-                    <span className="font-semibold">
+                    <Typeset as="span" className="font-semibold">
                       {image ? `${image.width} x ${image.height} px` : "读取中"}
-                    </span>
+                    </Typeset>
                   </div>
                 </CardContent>
               </Card>
@@ -478,15 +484,18 @@ export function CanvasNodeSplitDialog({
                   <CardContent>
                     <div className="flex items-center justify-between">
                       <span className="opacity-60">{"切片数量"}</span>
-                      <span className="font-semibold">{`${total} 个`}</span>
+                      <Typeset
+                        as="span"
+                        className="font-semibold"
+                      >{`${total} 个`}</Typeset>
                     </div>
                     <div className="mt-2 flex items-center justify-between">
                       <span className="opacity-60">{"平均约"}</span>
-                      <span className="font-semibold">
+                      <Typeset as="span" className="font-semibold">
                         {pieceSize
                           ? `${pieceSize.width} x ${pieceSize.height}`
                           : "未知"}
-                      </span>
+                      </Typeset>
                     </div>
                   </CardContent>
                 </Card>

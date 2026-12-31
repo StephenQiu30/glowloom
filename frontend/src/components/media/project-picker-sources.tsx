@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { PageSizeSelect } from "@/components/ui/page-size-select";
 import { useEffect, useState } from "react";
@@ -89,11 +90,11 @@ export function ProjectPickerSubjects({
                   }}
                 />
               </div>
-              <span>{subject.name}</span>
+              <Typeset as="span">{subject.name}</Typeset>
             </Button>
           ))}
         </div>
-        {loading && <p role="status">正在读取主体…</p>}
+        {loading && <Typeset role="status">正在读取主体…</Typeset>}
         {!loading && !error && !page?.items.length && (
           <ContentState state="empty" title="没有匹配的主体" />
         )}
@@ -190,9 +191,9 @@ export function ProjectPickerCanvases({
           }}
         />
       </div>
-      <p className="text-xs text-muted-foreground">
+      <Typeset variant="caption">
         当前空间可访问的画布。整张画布添加尚未接入，暂不可选择。
-      </p>
+      </Typeset>
       <CanvasResults
         key={key}
         dialogContext={dialogContext}
@@ -302,13 +303,15 @@ function CanvasResults({
     <div className="min-h-0 overflow-auto" data-canvas-wheel-scroll>
       {result.items.map((canvas) => (
         <div key={canvas.id} className="rounded-md border p-3">
-          <span>{canvas.name}</span>
+          <Typeset as="span">{canvas.name}</Typeset>
           {canvas.favorite && (
-            <span className="ml-2 text-xs text-muted-foreground">已收藏</span>
+            <Typeset as="span" variant="caption" className="ml-2">
+              已收藏
+            </Typeset>
           )}
         </div>
       ))}
-      {loading && <p role="status">正在读取画布…</p>}
+      {loading && <Typeset role="status">正在读取画布…</Typeset>}
       {result.error && (
         <ContentState
           state="error"

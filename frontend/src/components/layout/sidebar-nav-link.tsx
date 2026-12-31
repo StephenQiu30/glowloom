@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import { MagneticIcon } from "@/components/motion";
 import type { ComponentProps, ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
@@ -51,7 +52,9 @@ export function SidebarNavLink({
               <Icon aria-hidden="true" />
             </MagneticIcon>
           )}
-          <span className="min-w-0 truncate">{label}</span>
+          <Typeset as="span" className="min-w-0 truncate">
+            {label}
+          </Typeset>
           {badge && (
             <Badge variant="secondary" aria-hidden="true">
               {badge}

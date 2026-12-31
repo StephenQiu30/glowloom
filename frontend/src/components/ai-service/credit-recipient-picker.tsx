@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useEffect, useId, useState } from "react";
 import { ChevronsUpDown } from "lucide-react";
 import { searchAiCreditRecipients } from "@/api/aiGateway";
@@ -111,7 +112,7 @@ export function CreditRecipientPicker({
           ))}
         </NativeSelect>
         {status === "ready" && !options.length && (
-          <p className="text-sm text-muted-foreground">没有匹配的对象</p>
+          <Typeset variant="muted">没有匹配的对象</Typeset>
         )}
         {status === "error" && (
           <Button
@@ -151,9 +152,9 @@ export function CreditScopeFilter({
           variant="outline"
           aria-label={`空间范围，${value?.label || "全部空间"}`}
         >
-          <span className="max-w-40 truncate">
+          <Typeset as="span" className="max-w-40 truncate">
             {value?.label || "全部空间"}
-          </span>
+          </Typeset>
           <ChevronsUpDown data-icon="inline-end" />
         </Button>
       </PopoverTrigger>

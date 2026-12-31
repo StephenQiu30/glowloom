@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { useState } from "react";
 import { createProductBrief } from "@/api/productBrief";
 import { Button } from "@/components/ui/button";
@@ -136,11 +137,11 @@ export function ProductForm({
           </FieldLabel>
         </Field>
         <div className="grid min-w-0 gap-1">
-          <span className="text-sm">
+          <Typeset as="span" variant="body">
             {image
               ? `包装图 · ${image.image_id.slice(0, 8)} · v${image.image_revision}`
               : "包装图"}
-          </span>
+          </Typeset>
           <ProjectTakePicker
             title="包装"
             owner={owner}

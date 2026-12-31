@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { isTeamManager } from "@/components/teams/team-labels";
 import {
   useEffect,
@@ -207,9 +208,9 @@ export function CanvasShareDialog({
       >
         <DialogHeader className="min-w-0 pr-8 wrap-anywhere max-sm:pr-12">
           <DialogTitle asChild>
-            <h2 ref={dialogTitle} tabIndex={-1}>
+            <Typeset as="h2" ref={dialogTitle} tabIndex={-1}>
               {title}
-            </h2>
+            </Typeset>
           </DialogTitle>
           <DialogDescription>
             {view === "share"
@@ -248,9 +249,9 @@ export function CanvasShareDialog({
               />
             )}
             {teamID && team.isLoading && (
-              <p role="status" className="sr-only">
+              <Typeset role="status" className="sr-only">
                 正在核对团队邀请权限…
-              </p>
+              </Typeset>
             )}
           </>
         )}
@@ -274,12 +275,10 @@ export function CanvasShareDialog({
                     idempotency.current = undefined;
                   }}
                 />
-                <p className="text-xs text-muted-foreground">
-                  邀请自生成起 48 小时有效。
-                </p>
+                <Typeset variant="caption">邀请自生成起 48 小时有效。</Typeset>
               </Field>
               {conflict && (
-                <p role="status" className="text-sm">
+                <Typeset variant="body" role="status">
                   该邮箱已有待接受的邀请。
                   {teamLink && (
                     <Link
@@ -291,7 +290,7 @@ export function CanvasShareDialog({
                       查看团队邀请
                     </Link>
                   )}
-                </p>
+                </Typeset>
               )}
               <div className="flex flex-wrap justify-end gap-2">
                 <Button

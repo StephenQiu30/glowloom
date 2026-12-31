@@ -38,8 +38,8 @@
 
 .generator [data-slot="composer-editor"] :global(.prompt-editor),
 .generator [data-creation-editor="prompt"] {
-  font-size: 14px;
-  line-height: 24px;
+  font-size: var(--ui-text-prompt);
+  line-height: var(--ui-leading-title);
 }
 
 .generator [data-slot="composer-bar"] > div > [data-slot="composer-editor"] {

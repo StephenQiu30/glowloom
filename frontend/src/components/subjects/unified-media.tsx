@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { Toolbar } from "@/components/ui/toolbar";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { useProjectPreview } from "@/components/media/use-project-preview";
@@ -132,7 +133,9 @@ export function SubjectAudio({
         onClick={() => void toggle()}
       >
         {playing ? <Pause /> : <Play />}
-        <span className="truncate">{voicePreview ? time : label}</span>
+        <Typeset as="span" className="truncate">
+          {voicePreview ? time : label}
+        </Typeset>
       </Button>
     </>
   );

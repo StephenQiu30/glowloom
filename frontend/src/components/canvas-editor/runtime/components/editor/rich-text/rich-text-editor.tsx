@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import {
   EditorSurface,
   useEditorSurface,
@@ -161,7 +162,9 @@ function ReferenceChip({ node }: NodeViewProps) {
         ) : (
           <ReferenceIcon kind={reference?.kind ?? "text"} />
         )}
-        <span className="truncate">{label}</span>
+        <Typeset as="span" className="truncate">
+          {label}
+        </Typeset>
       </Button>
       {preview && reference?.previewUrl ? (
         <MediaPreview
@@ -788,9 +791,9 @@ export function RichTextEditor({ rootRef, ...props }: RichTextInputProps) {
               {content}
             </>
           ) : (
-            <p className="p-3 text-sm text-muted-foreground">
+            <Typeset variant="muted" className="p-3">
               正在展开编辑文档
-            </p>
+            </Typeset>
           )}
           <Dialog open={expanded} onOpenChange={setExpanded}>
             <DialogContent
@@ -844,10 +847,10 @@ export function RichTextEditor({ rootRef, ...props }: RichTextInputProps) {
               </DialogHeader>
               {props.documentMode ? (
                 <div className="canvas-document-header">
-                  <span className="truncate">
+                  <Typeset as="span" className="truncate">
                     {props.documentTitle || "文本"}.
                     {props.documentExport === "markdown" ? "md" : "json"}
-                  </span>
+                  </Typeset>
                   <div className="ml-auto flex items-center gap-1">
                     <Button
                       variant="ghost"
@@ -956,12 +959,16 @@ export function RichTextEditor({ rootRef, ...props }: RichTextInputProps) {
                       >
                         <ReferenceIcon kind={reference.kind} />
                         <span className="min-w-0">
-                          <span className="block truncate">
+                          <Typeset as="span" className="block truncate">
                             {reference.label}
-                          </span>
-                          <span className="block truncate text-xs text-muted-foreground">
+                          </Typeset>
+                          <Typeset
+                            as="span"
+                            variant="caption"
+                            className="block truncate"
+                          >
                             {reference.title}
-                          </span>
+                          </Typeset>
                         </span>
                       </Button>
                     ))}

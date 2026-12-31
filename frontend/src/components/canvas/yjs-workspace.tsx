@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { DramaStoryboard } from "./drama-storyboard";
 import {
   openingTimeline,
@@ -823,13 +824,15 @@ function CollaborativeEditor({
     dramaView &&
     dramaView !== "canvas" &&
     createPortal(
-      <span
+      <Typeset
+        as="span"
+        variant="caption"
         role="status"
         data-canvas-sync={saveState.state}
-        className="order-last shrink-0 px-1 text-xs whitespace-nowrap text-muted-foreground @max-5xl/stage:order-none"
+        className="order-last shrink-0 px-1 whitespace-nowrap @max-5xl/stage:order-none"
       >
         {saveState.label}
-      </span>,
+      </Typeset>,
       collaborationSlot,
     );
   if (
@@ -1016,13 +1019,15 @@ function CollaborativeEditor({
                 </Button>
               </CanvasNodeSearch>
               {canvasReadStatus && (
-                <span
+                <Typeset
+                  as="span"
+                  variant="caption"
                   role="status"
                   title={canvasReadStatus}
-                  className="shrink-0 text-xs text-muted-foreground"
+                  className="shrink-0"
                 >
                   {isMobile ? "只读" : canvasReadStatus}
-                </span>
+                </Typeset>
               )}
               {connectionStatus}
               {participantsControl(isMobile)}
@@ -1324,13 +1329,15 @@ function CollaborativeEditor({
                         {!canvasReadStatus &&
                           !connectionStatus &&
                           !view.recovery.length && (
-                            <span
+                            <Typeset
+                              as="span"
+                              variant="caption"
                               role="status"
-                              className="canvas-save-status shrink-0 text-xs text-muted-foreground"
+                              className="canvas-save-status shrink-0"
                               title={saveState.label}
                             >
                               {saveState.label}
-                            </span>
+                            </Typeset>
                           )}
                         {canvasReadStatus && (
                           <span
@@ -1341,18 +1348,21 @@ function CollaborativeEditor({
                             <span className="hidden sm:inline">
                               {canvasReadStatus}
                             </span>
-                            <span className="sm:hidden">只读</span>
+                            <Typeset as="span" className="sm:hidden">
+                              只读
+                            </Typeset>
                           </span>
                         )}
                         {connectionStatus}
                         {view.localPersistence === "UNAVAILABLE" &&
                           view.unsafeToLeave && (
-                            <span
+                            <Typeset
+                              as="span"
                               role="status"
                               className="text-xs text-destructive"
                             >
                               本页修改暂未保留
-                            </span>
+                            </Typeset>
                           )}
                         {view.migration && !view.editorCapacity?.waiting && (
                           <FeedbackToast

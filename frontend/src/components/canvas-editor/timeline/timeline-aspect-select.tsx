@@ -112,7 +112,7 @@ export function TimelineAspectSelect({
               )}
               <DropdownMenuRadioItem
                 value={ratio}
-                className="h-9 gap-2 rounded-lg pr-8 pl-3 text-[13px] [&>[data-slot=dropdown-menu-radio-item-indicator]]:right-3 [&>[data-slot=dropdown-menu-radio-item-indicator]]:left-auto"
+                className="h-9 gap-2 rounded-lg pr-8 pl-3 text-sm [&>[data-slot=dropdown-menu-radio-item-indicator]]:right-3 [&>[data-slot=dropdown-menu-radio-item-indicator]]:left-auto"
               >
                 <AspectIcon value={ratio} />
                 {ratio === "auto" ? "自动" : ratio}

@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { PageSizeSelect } from "@/components/ui/page-size-select";
 import { useContext, useState, type ReactNode } from "react";
@@ -87,9 +88,12 @@ export function CanvasHistoryDialog({
               }
             />
           ) : (
-            <p role="alert" className="py-4 text-center text-muted-foreground">
+            <Typeset
+              role="alert"
+              className="py-4 text-center text-muted-foreground"
+            >
               无法读取生成历史
-            </p>
+            </Typeset>
           ))}
       </PopoverContent>
     </Popover>
@@ -110,7 +114,9 @@ function History({
   return (
     <>
       <header className="mx-4 mt-4 flex h-9 items-center justify-between">
-        <h2 className="text-sm font-medium">生成历史</h2>
+        <Typeset as="h2" variant="label">
+          生成历史
+        </Typeset>
         {onUsage && (
           <Button onClick={onUsage} variant="ghost" size="sm">
             积分明细
@@ -237,17 +243,17 @@ function HistoryList({
         </div>
       )}
       {query.isLoading && (
-        <p
+        <Typeset
           role="status"
           className="grid min-h-[91px] place-items-center text-center text-muted-foreground"
         >
           正在读取历史
-        </p>
+        </Typeset>
       )}
       {!query.isLoading && !query.error && !items.length && (
-        <p className="grid min-h-[91px] place-items-center text-center text-muted-foreground">
+        <Typeset className="grid min-h-[91px] place-items-center text-center text-muted-foreground">
           暂无生成历史
-        </p>
+        </Typeset>
       )}
       <ul aria-label="生成记录" className="divide-y divide-border">
         {items.map((item) => (
@@ -304,7 +310,9 @@ function HistoryItem({
               className="min-w-0 px-1"
               aria-label={`${item.model_name || "生成任务"}详情`}
             >
-              <span className="truncate">{item.model_name || "生成任务"}</span>
+              <Typeset as="span" className="truncate">
+                {item.model_name || "生成任务"}
+              </Typeset>
               <ChevronDown />
             </Button>
           </CollapsibleTrigger>
@@ -346,9 +354,9 @@ function HistoryItem({
       ) : activeTask(item.status) ? (
         <GenerationStatusBadge task={item} />
       ) : (
-        <span className="px-1 text-xs text-muted-foreground">
+        <Typeset as="span" variant="caption" className="px-1">
           {generationStatusLabel(item)}
-        </span>
+        </Typeset>
       )}
     </article>
   );

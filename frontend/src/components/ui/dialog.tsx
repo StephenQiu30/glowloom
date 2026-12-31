@@ -1,5 +1,6 @@
 "use client";
 
+import { uiTypeset } from "@/components/ui/typeset";
 import * as React from "react";
 import { cn } from "cn";
 import { Dialog as DialogPrimitive } from "radix-ui";
@@ -131,6 +132,7 @@ function DialogTitle({
     <DialogPrimitive.Title
       data-slot="dialog-title"
       className={cn(
+        uiTypeset,
         "font-heading text-base leading-none font-medium",
         className,
       )}
@@ -147,6 +149,7 @@ function DialogDescription({
     <DialogPrimitive.Description
       data-slot="dialog-description"
       className={cn(
+        uiTypeset,
         "text-sm text-muted-foreground *:[a]:underline *:[a]:underline-offset-3 *:[a]:hover:text-foreground",
         className,
       )}

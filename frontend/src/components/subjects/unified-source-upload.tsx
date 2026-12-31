@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { useEffect, useId, useRef, useState } from "react";
 import { useSpace } from "@/components/spaces/space-context";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
@@ -308,21 +309,21 @@ export function UnifiedSubjectSourceUpload({
         </FieldGroup>
         {pending ? (
           <div className="flex flex-col gap-2">
-            <p role="status" className="text-sm text-muted-foreground">
+            <Typeset variant="muted" role="status">
               {progress === null
                 ? "正在准备上传…"
                 : progress < 100
                   ? `正在上传 ${progress}%`
                   : "正在处理文件…"}
-            </p>
+            </Typeset>
             {progress !== null ? (
               <Progress value={progress} aria-label="上传进度" />
             ) : null}
           </div>
         ) : uncertain ? (
-          <p role="status" className="text-sm text-muted-foreground">
+          <Typeset variant="muted" role="status">
             结果待确认，重试不会重复上传。
-          </p>
+          </Typeset>
         ) : error || invalid ? (
           <FeedbackToast message={error || invalid} attempt={feedbackAttempt} />
         ) : null}

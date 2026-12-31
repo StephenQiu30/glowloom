@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { OfficialReview } from "./official-review";
 import { useMemo, useState } from "react";
 import {
@@ -339,13 +340,15 @@ export function ModelRoutesSheet({
               iconOnly
               adapterKey={modelBrand(model.code, model.icon)}
             />
-            <span className="min-w-0 wrap-anywhere">
+            <Typeset as="span" className="min-w-0 wrap-anywhere">
               路由与定价 · {model.name}
-            </span>
+            </Typeset>
           </DialogTitle>
           <DialogDescription>
-            <code className="text-xs break-all">{model.code}</code> ·
-            管理多渠道主备路由与对外积分售价（启用开关请直接在列表中操作）。
+            <Typeset as="code" className="text-xs break-all">
+              {model.code}
+            </Typeset>{" "}
+            · 管理多渠道主备路由与对外积分售价（启用开关请直接在列表中操作）。
           </DialogDescription>
         </DialogHeader>
 
@@ -370,10 +373,10 @@ export function ModelRoutesSheet({
 
               <TabsContent value="routes" className="mt-4 flex flex-col gap-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-xs text-muted-foreground">
+                  <Typeset variant="caption">
                     优先级数值越小越优先（0 为主渠道，1
                     为备用）；同优先级按权重分配流量，故障自动切号或切备。
-                  </p>
+                  </Typeset>
                   <Button
                     type="button"
                     variant="outline"
@@ -410,10 +413,10 @@ export function ModelRoutesSheet({
                     </CardHeader>
                     <CardContent className="flex flex-col gap-3">
                       {channels.length === 0 ? (
-                        <div className="text-xs text-muted-foreground">
+                        <Typeset as="div" variant="caption">
                           暂无可选供应商，请先点击右上角「新建供应商」添加渠道与
                           API Key。
-                        </div>
+                        </Typeset>
                       ) : (
                         <>
                           <FieldGroup className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -533,9 +536,13 @@ export function ModelRoutesSheet({
                 )}
 
                 {routes.length === 0 ? (
-                  <div className="rounded-lg border p-6 text-center text-sm text-muted-foreground">
+                  <Typeset
+                    as="div"
+                    variant="muted"
+                    className="rounded-lg border p-6 text-center"
+                  >
                     暂无绑定渠道线路，请点击上方「添加供应商线路」绑定供应商。
-                  </div>
+                  </Typeset>
                 ) : (
                   routes.map((rt, idx) => {
                     const ch = channelByID.get(rt.channelID);
@@ -726,14 +733,14 @@ export function ModelRoutesSheet({
                   <>
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/40 px-3.5 py-2.5 text-xs">
                       <span className="inline-flex flex-wrap items-center gap-1 text-muted-foreground tabular-nums">
-                        <span>全局基准：1 积分 = 0.1 元 ·</span>
+                        <Typeset as="span">全局基准：1 积分 = 0.1 元 ·</Typeset>
                         <CurrencyAmount currency="USD" amount="1" />
                         <span>=</span>
                         <CurrencyAmount
                           currency="CNY"
                           amount={String(globalFX)}
                         />
-                        <span>· 默认倍率 {globalMult}x</span>
+                        <Typeset as="span">· 默认倍率 {globalMult}x</Typeset>
                       </span>
                       {onOpenBillingConfig && (
                         <Button
@@ -974,12 +981,16 @@ export function ModelRoutesSheet({
 
                     <div className="rounded-lg border bg-muted/30 px-3.5 py-2.5 text-sm">
                       <div className="inline-flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
-                        <span>真实基准单价（消耗积分由网关算法按汇率</span>
+                        <Typeset as="span">
+                          真实基准单价（消耗积分由网关算法按汇率
+                        </Typeset>
                         <CurrencyAmount
                           currency="CNY"
                           amount={String(globalFX)}
                         />
-                        <span>× 倍率 {effMult}x 实时统一结算）</span>
+                        <Typeset as="span">
+                          × 倍率 {effMult}x 实时统一结算）
+                        </Typeset>
                       </div>
                       <div className="mt-1 font-medium tabular-nums">
                         <TariffPriceDisplay

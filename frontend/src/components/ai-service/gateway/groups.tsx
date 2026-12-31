@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { Overview, bars } from "./overview";
 import { Layers, ChartColumn, Network } from "lucide-react";
 import { useState } from "react";
@@ -66,22 +67,24 @@ export function RoutingGroups({ actorID }: { actorID: string }) {
                 caption={s.name !== s.code ? s.name : null}
               />
             </Link>
-            <span className="text-sm text-muted-foreground">
+            <Typeset as="span" variant="muted">
               {s.configured ? strategy(s.strategy) : "默认单路"} · 最多{" "}
               {s.max_attempts ?? 1} 次
-            </span>
-            <span className="text-sm tabular-nums sm:w-32">
+            </Typeset>
+            <Typeset as="span" variant="body" className="tabular-nums sm:w-32">
               {!s.enabled ? (
                 "服务已停用"
               ) : s.eligible_members === 0 ? (
-                <span className="text-destructive">无有效成员</span>
+                <Typeset as="span" className="text-destructive">
+                  无有效成员
+                </Typeset>
               ) : (
                 "有效成员 " +
                 (s.eligible_members ?? "—") +
                 " / " +
                 (s.members ?? "—")
               )}
-            </span>
+            </Typeset>
             <div className="flex items-center gap-2 max-sm:basis-full">
               <Button variant="outline" size="sm" asChild>
                 <Link
@@ -210,26 +213,34 @@ export function RoutingGroups({ actorID }: { actorID: string }) {
               >
                 <div className="min-w-0 basis-full sm:flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <strong className="wrap-anywhere">{g.name}</strong>
-                    <code className="text-xs wrap-anywhere text-muted-foreground">
+                    <Typeset as="strong" className="wrap-anywhere">
+                      {g.name}
+                    </Typeset>
+                    <Typeset
+                      as="code"
+                      variant="caption"
+                      className="wrap-anywhere"
+                    >
                       {g.code}
-                    </code>
+                    </Typeset>
                     {g.pattern && (
-                      <span className="text-xs">自动 · {g.pattern}</span>
+                      <Typeset as="span" className="text-xs">
+                        自动 · {g.pattern}
+                      </Typeset>
                     )}
                   </div>
-                  <p className="mt-1 text-sm wrap-anywhere text-muted-foreground">
+                  <Typeset variant="muted" className="mt-1 wrap-anywhere">
                     {list
                       .slice(0, 4)
                       .map((m) => m.code)
                       .join(" · ") || "暂无匹配模型"}
                     {list.length > 4 ? " …" : ""}
-                  </p>
+                  </Typeset>
                 </div>
-                <span className="text-sm">
+                <Typeset as="span" variant="body">
                   {strategies[g.strategy as keyof typeof strategies]}
-                </span>
-                <span className="text-sm sm:w-32">
+                </Typeset>
+                <Typeset as="span" variant="body" className="sm:w-32">
                   {!g.enabled ? (
                     "已停用"
                   ) : !data || error ? (
@@ -237,9 +248,11 @@ export function RoutingGroups({ actorID }: { actorID: string }) {
                   ) : count ? (
                     "有效模型 " + count + " / " + list.length
                   ) : (
-                    <span className="text-destructive">无有效模型</span>
+                    <Typeset as="span" className="text-destructive">
+                      无有效模型
+                    </Typeset>
                   )}
-                </span>
+                </Typeset>
                 <Button variant="outline" size="sm" onClick={() => edit(g)}>
                   编辑路由组
                 </Button>
@@ -248,16 +261,22 @@ export function RoutingGroups({ actorID }: { actorID: string }) {
           })}
         </ul>
       )}
-      {matches.length > 0 && <h2 className="font-medium">模型线路</h2>}
+      {matches.length > 0 && (
+        <Typeset as="h2" className="font-medium">
+          模型线路
+        </Typeset>
+      )}
       {error ? (
         <Button variant="outline" onClick={() => void mutate()}>
           路由组加载失败，重试
         </Button>
       ) : !data ? (
-        <p>正在读取路由组…</p>
+        <Typeset>正在读取路由组…</Typeset>
       ) : null}
       {data && !error && !matches.length && !visible.length && (
-        <p>{term ? "没有匹配的路由组或模型" : "暂无已绑定线路的对话模型"}</p>
+        <Typeset>
+          {term ? "没有匹配的路由组或模型" : "暂无已绑定线路的对话模型"}
+        </Typeset>
       )}
       {groups.length > 0 && rows(groups)}
       {defaults.length > 0 && (

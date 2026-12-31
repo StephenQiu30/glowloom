@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useEffect, useRef, useState } from "react";
 import type { FlowNode } from "./creation-flow";
 import { getRunInteraction, respondRunInteraction } from "@/api/agent";
@@ -301,9 +302,9 @@ export function RunInteractionCard({
         allows("edit") &&
         item.steps.length > 0 && (
           <div className="flex items-center gap-3 text-xs text-muted-foreground">
-            <span aria-live="polite">
+            <Typeset as="span" aria-live="polite">
               已选 {item.steps.length - omitted.length} / {item.steps.length} 步
-            </span>
+            </Typeset>
             {omitted.length > 0 && (
               <Button
                 type="button"
@@ -342,9 +343,9 @@ export function RunInteractionCard({
                   step.title
                 )}
                 {node && node.task.trim() !== step.title.trim() && (
-                  <p className="text-xs whitespace-pre-wrap text-muted-foreground">
+                  <Typeset variant="caption" className="whitespace-pre-wrap">
                     {node.task}
-                  </p>
+                  </Typeset>
                 )}
               </li>
             );

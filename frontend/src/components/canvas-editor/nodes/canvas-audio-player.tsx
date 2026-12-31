@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { useEffect, useRef, useState } from "react";
 import { AudioLines, Play, Pause } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -106,9 +107,13 @@ export function CanvasAudioPlayer({
           }}
         />
       </div>
-      <span className="absolute bottom-4 left-5 text-sm tabular-nums">
+      <Typeset
+        as="span"
+        variant="body"
+        className="absolute bottom-4 left-5 tabular-nums"
+      >
         {timestamp(playing ? position : duration)}
-      </span>
+      </Typeset>
       <Button
         size="icon-sm"
         variant="secondary"

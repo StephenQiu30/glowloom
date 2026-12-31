@@ -7,12 +7,14 @@ import {
   Field,
   FieldDescription,
   FieldGroup,
-  FieldLabel,
   FieldLegend,
   FieldSet,
   FieldTitle,
 } from "@/components/ui/field";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import {
+  ModelSelectorList,
+  type ModelOption,
+} from "@/components/ui/assistant-ui/elements/model-selector";
 import { Separator } from "@/components/ui/separator";
 import { Box, Scaling } from "lucide-react";
 import {
@@ -172,41 +174,44 @@ function MediaSettingsFields({
       ...(bound && Object.keys(bound).length ? { params: bound } : {}),
     });
   }
-  const modelLabel = id + "-model";
+  const choices: ModelOption[] = [
+    { id: "smart", name: "智能模型", icon: <Box aria-hidden /> },
+  ];
+  if (preference.release_id && !current) {
+    choices.push({
+      id: preference.release_id,
+      name: `${preference.model_key} · 当前不可用`,
+      disabled: true,
+    });
+  }
+  for (const model of models) {
+    choices.push({
+      id: model.release,
+      name: model.name,
+      icon: (
+        <ProviderLogo
+          adapterKey={model.providerAdapterKey}
+          logoAssetID={model.providerLogoAssetID}
+          logoUrl={model.providerLogoUrl}
+          iconOnly
+        />
+      ),
+    });
+  }
+  const label = mediaKinds[kind] + "模型";
   return (
     <FieldGroup
       className={cn("gap-3", fields.length > 0 && "grid @md:grid-cols-2")}
     >
       <FieldSet className="min-w-0" disabled={disabled}>
-        <FieldLegend id={modelLabel} className="sr-only">
-          {mediaKinds[kind]}模型
-        </FieldLegend>
-        <RadioGroup
-          aria-labelledby={modelLabel}
-          className="max-h-36 min-w-0 gap-1 overflow-y-auto p-1 @md:max-h-56"
+        <FieldLegend className="sr-only">{label}</FieldLegend>
+        <ModelSelectorList
+          label={label}
+          models={choices}
           disabled={disabled}
           value={preference.release_id ?? "smart"}
           onValueChange={selectModel}
-        >
-          <MediaModelOption value="smart" name="智能模型" />
-          {preference.release_id && !current && (
-            <MediaModelOption
-              disabled
-              value={preference.release_id}
-              name={`${preference.model_key} · 当前不可用`}
-            />
-          )}
-          {models.map((model) => (
-            <MediaModelOption
-              key={model.release}
-              value={model.release}
-              name={model.name}
-              adapterKey={model.providerAdapterKey}
-              logoAssetID={model.providerLogoAssetID}
-              logoUrl={model.providerLogoUrl}
-            />
-          ))}
-        </RadioGroup>
+        />
         {!models.length && (
           <FieldDescription role="status">
             暂无可用{mediaKinds[kind]}模型
@@ -272,57 +277,5 @@ function MediaSettingsFields({
         </FieldGroup>
       )}
     </FieldGroup>
-  );
-}
-
-function MediaModelOption({
-  value,
-  name,
-  adapterKey,
-  logoAssetID,
-  logoUrl,
-  disabled,
-}: {
-  value: string;
-  name: string;
-  adapterKey?: string;
-  logoAssetID?: string;
-  logoUrl?: string;
-  disabled?: boolean;
-}) {
-  const id = useId();
-  return (
-    <FieldLabel htmlFor={id} className="min-w-0 *:data-[slot=field]:p-2">
-      <Field orientation="horizontal" data-disabled={disabled || undefined}>
-        <span
-          className="grid w-5 shrink-0 place-items-center"
-          aria-hidden="true"
-        >
-          {adapterKey || logoAssetID || logoUrl ? (
-            <ProviderLogo
-              adapterKey={adapterKey}
-              logoAssetID={logoAssetID}
-              logoUrl={logoUrl}
-              iconOnly
-            />
-          ) : (
-            <Box />
-          )}
-        </span>
-        <FieldTitle
-          id={id + "-label"}
-          className="block min-w-0 flex-1 truncate"
-          title={name}
-        >
-          {name}
-        </FieldTitle>
-        <RadioGroupItem
-          id={id}
-          aria-labelledby={id + "-label"}
-          value={value}
-          disabled={disabled}
-        />
-      </Field>
-    </FieldLabel>
   );
 }

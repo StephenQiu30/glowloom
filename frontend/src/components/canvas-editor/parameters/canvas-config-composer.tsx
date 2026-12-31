@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { Button } from "@/components/ui/button";
 import { RichTextInput } from "../runtime/components/editor/rich-text/rich-text-input.tsx";
 import type { RichTextReference } from "../runtime/components/editor/types/rich-text.ts";
@@ -49,7 +50,7 @@ export function CanvasConfigComposer({
       onWheel={(event) => event.stopPropagation()}
     >
       <div className="canvas-prompt-header">
-        <p>组装提示词</p>
+        <Typeset>组装提示词</Typeset>
         <Button
           type="button"
           variant="ghost"

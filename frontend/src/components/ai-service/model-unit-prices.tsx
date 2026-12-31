@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import {
   Table,
   TableBody,
@@ -63,13 +64,13 @@ export function ModelUnitPrices({
 }) {
   return (
     <section className="flex flex-col gap-2">
-      <h3 className="font-medium">
+      <Typeset as="h3" className="font-medium">
         单价（元 /{" "}
         {image && !items.some((item) => item.metric === "input")
           ? "张"
           : "百万 Token"}
         ）
-      </h3>
+      </Typeset>
       <div className="overflow-hidden rounded-lg border">
         <Table
           aria-label={

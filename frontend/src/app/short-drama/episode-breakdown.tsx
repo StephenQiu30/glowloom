@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { Sparkles } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { FieldSet, FieldLegend } from "@/components/ui/field";
@@ -133,7 +134,7 @@ export function EpisodeBreakdown({
             从本集场景标题、对白人名及道具清单识别。确认后写入资产库，复用同名已确认设定。
           </FieldLegend>
           {candidates.isLoading && (
-            <p className="text-sm text-muted-foreground">正在读取本集正文…</p>
+            <Typeset variant="muted">正在读取本集正文…</Typeset>
           )}
           {candidates.error && (
             <Button
@@ -145,9 +146,9 @@ export function EpisodeBreakdown({
             </Button>
           )}
           {candidates.data?.length === 0 && (
-            <p className="text-sm text-muted-foreground">
+            <Typeset variant="muted">
               没有识别到明确的设定，请在资产库手动添加。
-            </p>
+            </Typeset>
           )}
           {candidates.data && candidates.data.length > 0 && (
             <div className="grid gap-2 sm:grid-cols-2">
@@ -169,10 +170,12 @@ export function EpisodeBreakdown({
                   <Badge variant="secondary" className="shrink-0 font-normal">
                     {assetLabels[s.kind]}
                   </Badge>
-                  <span className="shrink-0 font-medium">{s.name}</span>
-                  <span className="truncate text-xs text-muted-foreground">
+                  <Typeset as="span" className="shrink-0 font-medium">
+                    {s.name}
+                  </Typeset>
+                  <Typeset as="span" variant="caption" className="truncate">
                     {s.description}
-                  </span>
+                  </Typeset>
                 </Label>
               ))}
             </div>

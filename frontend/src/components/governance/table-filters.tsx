@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { useId, useState } from "react";
 
@@ -153,7 +154,7 @@ export function TableFilters({
       </FieldGroup>
       {(maxDays || appliedCount > 0) && (
         <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
-          {maxDays && <span>最多{maxDays}天，上海时间</span>}
+          {maxDays && <Typeset as="span">最多{maxDays}天，上海时间</Typeset>}
           {appliedCount > 0 && (
             <span className="sr-only">已应用 {appliedCount} 项条件</span>
           )}

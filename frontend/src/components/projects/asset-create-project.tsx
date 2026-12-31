@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createAssetCanvas } from "@/api/canvases";
@@ -141,12 +142,9 @@ export function AssetCreateProject({
         {pending ? (
           <ContentState state="loading" title="正在创建画布" />
         ) : (
-          <p
-            role="status"
-            className="text-sm break-words text-muted-foreground"
-          >
+          <Typeset variant="muted" role="status" className="break-words">
             {error}
-          </p>
+          </Typeset>
         )}
         <DialogFooter>
           {!frozen && (

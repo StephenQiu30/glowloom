@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import {
   Bar,
   BarChart,
@@ -69,9 +70,9 @@ export default function CreditFlowChart({
               formatter={(_value, name, item) => {
                 const key = name as keyof typeof series;
                 return (
-                  <span>
+                  <Typeset as="span">
                     {series[key]?.label} · {item.payload?.exact[key]} 积分
-                  </span>
+                  </Typeset>
                 );
               }}
             />

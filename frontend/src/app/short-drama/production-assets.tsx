@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { saveLibrarySceneCover } from "./library-scene-cover";
 import { LibraryCreate } from "./library-create";
 import { ProjectAssetDialog } from "@/components/media/project-asset-dialog";
@@ -849,8 +850,12 @@ export function ProductionAssets({
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <header className={styles.documentHeading}>
-          <h2>资产</h2>
-          <p>查看剧本和画布中的角色、场景与素材</p>
+          <Typeset as="h2" className="text-2xl font-semibold">
+            资产
+          </Typeset>
+          <Typeset variant="caption" className="mt-2">
+            查看剧本和画布中的角色、场景与素材
+          </Typeset>
         </header>
         <Button disabled={write.locked} onClick={() => onBoard()}>
           查看分镜列表
@@ -1197,7 +1202,9 @@ export function ProductionAssets({
                                 </span>
                               )}
                             </span>
-                            <span className="truncate px-3">{name}</span>
+                            <Typeset as="span" className="truncate px-3">
+                              {name}
+                            </Typeset>
                           </Button>
                         </HoverCardTrigger>
                         {active && playable && (
@@ -1212,7 +1219,9 @@ export function ProductionAssets({
                                 interactive={false}
                               />
                             </div>
-                            <p className="truncate text-sm">{name}</p>
+                            <Typeset variant="body" className="truncate">
+                              {name}
+                            </Typeset>
                           </HoverCardContent>
                         )}
                       </HoverCard>
@@ -1338,12 +1347,12 @@ export function ProductionAssets({
                   incomplete.length > 0 &&
                   writable && (
                     <div className={styles.assetBanner}>
-                      <h2>
+                      <Typeset as="h2" className="font-medium">
                         生成或导入{label}
                         {id === "character" ? "形象图" : "图"}
-                      </h2>
+                      </Typeset>
                       <span>
-                        有 <em>{incomplete.length}</em>{" "}
+                        有 <Typeset as="em">{incomplete.length}</Typeset>{" "}
                         {id === "character"
                           ? "个角色未有完整形象图"
                           : "个子场景尚无设定图"}
@@ -1380,7 +1389,9 @@ export function ProductionAssets({
                     (id === "prop" || !filteredGroups[id].length) &&
                     (id === "prop" || !allowCreate) &&
                     !plan.isLoading && (
-                      <span className={styles.libraryEmpty}>暂无素材</span>
+                      <Typeset as="span" className={styles.libraryEmpty}>
+                        暂无素材
+                      </Typeset>
                     )}
                   {cards.map(
                     ({
@@ -1423,15 +1434,17 @@ export function ProductionAssets({
                           {id === "character" &&
                             count === 0 &&
                             layout !== "expanded" && (
-                              <span>{Math.max(1, looks.length)} 个形象</span>
+                              <Typeset as="span">
+                                {Math.max(1, looks.length)} 个形象
+                              </Typeset>
                             )}
                           {(id === "location" ||
                             (id === "character" && details.data)) &&
                             count > 0 && (
-                              <span className={styles.missing}>
+                              <Typeset as="span" className={styles.missing}>
                                 请完善 {count} 个
                                 {id === "character" ? "形象" : "子场景图"}
-                              </span>
+                              </Typeset>
                             )}
                         </Button>
                         {writable && entry.head?.id && (
@@ -1725,9 +1738,13 @@ function AssetDetail({
         </DialogHeader>
         {current?.character?.looks?.map((look) => (
           <section key={look.id} className="flex min-w-0 flex-col gap-2">
-            <h3 className="font-medium">{look.name}</h3>
+            <Typeset as="h3" className="font-medium">
+              {look.name}
+            </Typeset>
             {look.description && (
-              <p className="text-muted-foreground">{look.description}</p>
+              <Typeset className="text-muted-foreground">
+                {look.description}
+              </Typeset>
             )}
             {look.references?.map(
               (r) =>

@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useState } from "react";
 import { SWRConfig } from "swr";
 import { isPlatformAdmin } from "@/components/auth/platform-role";
@@ -46,7 +47,9 @@ function GovernanceTabs() {
   const [tab, setTab] = useState("quality");
   return (
     <div className="admin-page">
-      <h1 className="sr-only">Agent 治理</h1>
+      <Typeset as="h1" className="sr-only">
+        Agent 治理
+      </Typeset>
       <Tabs value={tab} onValueChange={setTab} className="min-w-0">
         <HeaderNavigation label="Agent 治理视图" active={tab}>
           <TabsList variant="line" aria-label="Agent 治理视图">

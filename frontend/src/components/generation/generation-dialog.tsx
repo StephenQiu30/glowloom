@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useEffect, useRef, useState } from "react";
 import { History } from "lucide-react";
 import { listProjectOperations } from "@/api/operations";
@@ -256,9 +257,9 @@ function TaskHistory({
                 <span>
                   {t.model_name} · {generationStatusLabel(t)}
                 </span>
-                <small>
+                <Typeset as="small" variant="caption">
                   {new Date(t.create_time!).toLocaleString("zh-CN")}
-                </small>
+                </Typeset>
               </Button>
             ))}
           </div>

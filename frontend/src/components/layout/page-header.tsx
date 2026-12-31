@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import type { ReactNode } from "react";
 import { cn } from "cn";
 import { PageActionToolbar } from "./page-toolbar";
@@ -27,18 +28,30 @@ export function PageHeader({
   if (hideTitle && !description)
     return (
       <>
-        <h1 className="sr-only">{title}</h1>
+        <Typeset as="h1" className="sr-only">
+          {title}
+        </Typeset>
         {actions}
       </>
     );
   return (
     <header className={cn("workspace-page-header", className)}>
-      {hideTitle ? <h1 className="sr-only">{title}</h1> : null}
+      {hideTitle ? (
+        <Typeset as="h1" className="sr-only">
+          {title}
+        </Typeset>
+      ) : null}
       {!hideTitle || description ? (
         <div className="workspace-page-heading">
-          {!hideTitle ? <h1>{title}</h1> : null}
+          {!hideTitle ? (
+            <Typeset as="h1" variant="display">
+              {title}
+            </Typeset>
+          ) : null}
           {description ? (
-            <div className="workspace-page-description">{description}</div>
+            <Typeset as="div" variant="muted" className="mt-2">
+              {description}
+            </Typeset>
           ) : null}
         </div>
       ) : null}

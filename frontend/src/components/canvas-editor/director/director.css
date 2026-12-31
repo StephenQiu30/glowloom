@@ -8,7 +8,7 @@
   min-height: 0;
   background: var(--canvas-director-background);
   color: var(--canvas-tool-foreground);
-  font-size: 12px;
+  font-size: var(--ui-text-caption);
   --background: var(--canvas-director-background);
   --foreground: var(--canvas-tool-foreground);
   --muted: var(--canvas-reference-text-start);
@@ -79,7 +79,7 @@
 }
 .director-properties h3,
 .director-assets h3 {
-  font-size: 13px;
+  font-size: var(--ui-text-body);
   font-weight: 500;
 }
 .director-tree {

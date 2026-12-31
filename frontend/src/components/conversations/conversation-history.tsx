@@ -209,7 +209,7 @@ function ScopedHistory({ onNavigate }: { onNavigate: () => void }) {
       ) : null}
       {current.error ? (
         <div className="px-2 py-2 text-xs">
-          <p>{current.error}</p>
+          <SidebarEmpty>{current.error}</SidebarEmpty>
           <Button
             size="sm"
             variant="ghost"

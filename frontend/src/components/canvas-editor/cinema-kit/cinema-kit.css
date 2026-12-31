@@ -76,7 +76,7 @@
 }
 .cinema-camera-column h3,
 .cinema-camera-choice span {
-  font-size: 0.75rem;
+  font-size: var(--ui-text-caption);
   line-height: 1.25rem;
 }
 .cinema-camera-column h3 {
@@ -85,7 +85,7 @@
 .cinema-camera-neighbor {
   width: 100%;
   min-height: 1.25rem;
-  font-size: 0.75rem;
+  font-size: var(--ui-text-caption);
   line-height: 1.25rem;
   color: var(--canvas-tool-muted-foreground);
   opacity: 0.4;
@@ -171,7 +171,7 @@
   display: block;
   width: 100%;
   text-align: center;
-  font-size: 0.75rem;
+  font-size: var(--ui-text-caption);
   line-height: 1.25rem;
   color: var(--canvas-tool-muted-foreground);
   overflow-wrap: anywhere;
@@ -224,7 +224,7 @@
 .cinema-style-preview h3 {
   margin-top: 1.5rem;
   text-align: center;
-  font-size: 0.875rem;
+  font-size: var(--ui-text-prompt);
   line-height: 1.375rem;
 }
 .cinema-style-stage {
@@ -384,8 +384,8 @@
 }
 .cinema-kit-node figure {
   align-items: center;
-  font-size: 13px;
-  line-height: 20px;
+  font-size: var(--ui-text-body);
+  line-height: var(--ui-leading-body);
 }
 .cinema-kit-node figure img {
   width: min(144px, 100%);
@@ -399,9 +399,9 @@
 }
 .cinema-kit-node dt,
 .cinema-card-palette p {
-  font-size: 12px;
+  font-size: var(--ui-text-caption);
   font-weight: 400;
-  line-height: 20px;
+  line-height: var(--ui-leading-body);
   color: color-mix(in srgb, currentColor 60%, transparent);
 }
 .cinema-kit-node dd,

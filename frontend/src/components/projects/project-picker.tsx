@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { PageSizeSelect } from "@/components/ui/page-size-select";
 import { ContentState } from "@/components/layout/content-state";
@@ -234,7 +235,9 @@ export function ProjectPicker({
             disabled={disabled}
           >
             <Folder data-icon="inline-start" />
-            <span className="truncate">{value?.name ?? "选择项目"}</span>
+            <Typeset as="span" className="truncate">
+              {value?.name ?? "选择项目"}
+            </Typeset>
           </Button>
         </PopoverTrigger>
         <PopoverContent

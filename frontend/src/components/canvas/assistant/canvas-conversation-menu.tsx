@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useEffect, useState } from "react";
 import { Check, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -81,7 +82,9 @@ export function CanvasConversationMenu({
           aria-label="会话列表"
           disabled={locked}
         >
-          <span className="truncate">{title}</span>
+          <Typeset as="span" className="truncate">
+            {title}
+          </Typeset>
           <ChevronDown className="size-3 shrink-0" aria-hidden="true" />
         </Button>
       </PopoverTrigger>
@@ -105,14 +108,16 @@ export function CanvasConversationMenu({
               onChoose(item.id);
             }}
           >
-            <span className="truncate">{item.title || "未命名会话"}</span>
+            <Typeset as="span" className="truncate">
+              {item.title || "未命名会话"}
+            </Typeset>
             {item.id === sessionID && <Check aria-hidden="true" />}
           </Button>
         ))}
         {status && (
-          <p role="status" className="px-2 py-1 text-xs text-muted-foreground">
+          <Typeset variant="caption" role="status" className="px-2 py-1">
             {status}
-          </p>
+          </Typeset>
         )}
         {failed && (
           <Button

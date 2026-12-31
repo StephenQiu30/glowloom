@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useState } from "react";
 import { Activity, KeyRound, Plus, RotateCw } from "lucide-react";
 import { toast } from "@/components/feedback/notification";
@@ -181,10 +182,15 @@ export function CredentialManagerDialog({
                 >
                   <div className="flex min-w-0 flex-col gap-0.5">
                     <div className="flex items-center gap-2">
-                      <span className="text-sm font-medium">{cred.name}</span>
-                      <code className="rounded bg-muted px-1.5 py-0.5 text-xs">
+                      <Typeset as="span" variant="label">
+                        {cred.name}
+                      </Typeset>
+                      <Typeset
+                        as="code"
+                        className="rounded bg-muted px-1.5 py-0.5 text-xs"
+                      >
                         ••••{cred.key_last4 || "****"}
-                      </code>
+                      </Typeset>
                       <Badge
                         variant={
                           cred.state === "active" ? "default" : "secondary"
@@ -193,10 +199,10 @@ export function CredentialManagerDialog({
                         {cred.state ? stateLabels[cred.state] : "—"}
                       </Badge>
                     </div>
-                    <p className="text-xs text-muted-foreground tabular-nums">
+                    <Typeset variant="caption" className="tabular-nums">
                       并发 {cred.max_concurrency} · RPM {cred.rpm_limit} · 权重{" "}
                       {cred.weight}
-                    </p>
+                    </Typeset>
                   </div>
                   <div className="flex items-center gap-2">
                     <Button

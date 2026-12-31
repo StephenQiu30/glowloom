@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useId, useRef, useState } from "react";
 import useSWR from "swr";
 import {
@@ -173,9 +174,9 @@ export function ProjectMemoryDialog({
           </DialogDescription>
         </DialogHeader>
         {error ? (
-          <p role="alert">{readErrorMessage(error)}</p>
+          <Typeset role="alert">{readErrorMessage(error)}</Typeset>
         ) : !data ? (
-          <p role="status">正在读取约定…</p>
+          <Typeset role="status">正在读取约定…</Typeset>
         ) : (
           <ul className="divide-y">
             {items.length === 0 && (
@@ -184,7 +185,9 @@ export function ProjectMemoryDialog({
             {items.map((item) => (
               <li key={item.id} className="space-y-1 py-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-medium">{item.key}</span>
+                  <Typeset as="span" className="font-medium">
+                    {item.key}
+                  </Typeset>
                   <div className="flex gap-1">
                     <Button
                       variant="ghost"
@@ -205,9 +208,9 @@ export function ProjectMemoryDialog({
                     )}
                   </div>
                 </div>
-                <p className="break-words whitespace-pre-wrap">
+                <Typeset className="break-words whitespace-pre-wrap">
                   {item.statement}
-                </p>
+                </Typeset>
               </li>
             ))}
           </ul>
@@ -217,20 +220,22 @@ export function ProjectMemoryDialog({
             aria-label="约定修订记录"
             className="space-y-2 rounded-lg border p-3"
           >
-            <p className="font-medium">{historyKey} 的修订记录</p>
+            <Typeset className="font-medium">{historyKey} 的修订记录</Typeset>
             {history.error && (
-              <p role="alert">{readErrorMessage(history.error)}</p>
+              <Typeset role="alert">{readErrorMessage(history.error)}</Typeset>
             )}
-            {history.data?.length === 0 && <p>此名称暂无修订记录。</p>}
+            {history.data?.length === 0 && (
+              <Typeset>此名称暂无修订记录。</Typeset>
+            )}
             {history.data?.map((item, index) => (
               <div key={item.id} className="space-y-1 break-words">
-                <p>
+                <Typeset>
                   第 {item.revision} 版{item.withdrawn ? " · 已撤回" : ""}
-                </p>
+                </Typeset>
                 {item.statement && (
-                  <p className="whitespace-pre-wrap text-muted-foreground">
+                  <Typeset className="whitespace-pre-wrap text-muted-foreground">
                     {item.statement}
-                  </p>
+                  </Typeset>
                 )}
                 {index === 0 && data?.can_edit && item.withdrawn && (
                   <Button
@@ -283,7 +288,7 @@ export function ProjectMemoryDialog({
               />
             </div>
             {Array.from(statement).length > 512 && (
-              <p role="status">请将约定精简到 512 字以内。</p>
+              <Typeset role="status">请将约定精简到 512 字以内。</Typeset>
             )}
             <div className="flex flex-wrap gap-2">
               {validKey && (

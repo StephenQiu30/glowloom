@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Image from "next/image";
 import { subscribeContextChange, type RequestContext } from "@/lib/request";
@@ -17,7 +18,7 @@ export function DirectorAssetPreview({
   return (
     <div className="director-library-preview">
       {failed ? (
-        <span>预览暂不可用</span>
+        <Typeset as="span">预览暂不可用</Typeset>
       ) : (
         <Image
           src={thumbnail}
@@ -69,7 +70,9 @@ export function DirectorProjectAssetPreview(props: ProjectAssetPreviewProps) {
       {visible ? (
         <ProjectAssetThumbnail {...props} />
       ) : (
-        <span role="status">素材预览</span>
+        <Typeset as="span" role="status">
+          素材预览
+        </Typeset>
       )}
     </div>
   );
@@ -117,7 +120,12 @@ function ProjectAssetThumbnail({
         重试预览
       </Button>
     );
-  if (!url) return <span role="status">正在加载预览…</span>;
+  if (!url)
+    return (
+      <Typeset as="span" role="status">
+        正在加载预览…
+      </Typeset>
+    );
   return (
     <Image
       ref={bindSource}

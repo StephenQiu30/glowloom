@@ -43,13 +43,6 @@
   min-height: var(--ui-control-size-standard);
   min-width: var(--ui-control-size-standard);
 }
-[data-conversation-workspace] [data-slot="chat-panel-user-message"] {
-  padding: 0.625rem 0.9375rem;
-  max-width: 90%;
-  background-color: color-mix(in srgb, var(--foreground) 8%, transparent);
-  font-size: 0.875rem;
-  line-height: 1.5rem;
-}
 [data-conversation-workspace]
   [data-slot="run-activity"]
   [data-slot="collapsible-trigger"] {
@@ -64,9 +57,6 @@
 @media (min-width: 768px) {
   [data-conversation-reading] [data-slot="message-scroller-viewport"] {
     scrollbar-gutter: stable both-edges;
-  }
-  [data-conversation-workspace] [data-slot="chat-panel-user-message"] {
-    max-width: 80%;
   }
   :is([data-conversation-workspace], [data-generation-workspace])
     [data-slot="composer-toolbar"] {
@@ -509,32 +499,6 @@
   gap: 20px;
   margin-inline: auto;
   padding: clamp(16px, 5vw, 44px);
-}
-.policy-body {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 14px;
-  font-size: 1rem;
-  line-height: 1.75;
-}
-.policy-body h2 {
-  margin-block-start: 14px;
-  font-size: 1.25rem;
-  font-weight: 600;
-}
-.policy-body a {
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  overflow-wrap: anywhere;
-}
-.policy-body .policy-table [data-slot="table-cell"] {
-  vertical-align: top;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.policy-table [data-slot="table-head"]:first-child {
-  width: 22%;
 }
 .canvas-tile:not([data-managing="true"]):not(:hover):not(:focus-within)
   .canvas-tile-check {

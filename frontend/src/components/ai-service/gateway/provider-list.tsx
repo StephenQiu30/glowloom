@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { IconAction } from "@/components/ui/icon-action";
 
 import { Overview, bars } from "./overview";
@@ -191,7 +192,9 @@ function ProviderRow({
         />
         <span className="min-w-0">
           <span className="flex items-center gap-2">
-            <span className="truncate">{ch.name}</span>
+            <Typeset as="span" className="truncate">
+              {ch.name}
+            </Typeset>
             {type && (
               <Badge className="hidden sm:inline-flex" variant="secondary">
                 {type}
@@ -199,10 +202,16 @@ function ProviderRow({
             )}
           </span>
           <span className="mt-0.5 flex gap-1 text-xs font-normal text-muted-foreground">
-            <span className="truncate" title={providerHost(ch.base_url)}>
+            <Typeset
+              as="span"
+              className="truncate"
+              title={providerHost(ch.base_url)}
+            >
               {providerHost(ch.base_url)}
-            </span>
-            <span className="shrink-0">· {ch.model_count ?? "—"} 个模型</span>
+            </Typeset>
+            <Typeset as="span" className="shrink-0">
+              · {ch.model_count ?? "—"} 个模型
+            </Typeset>
           </span>
         </span>
       </Button>
@@ -350,7 +359,9 @@ export function ProviderList({
         />
       )}
       <div className="flex items-center justify-between">
-        <h2 className="text-sm font-medium">供应商列表</h2>
+        <Typeset as="h2" variant="label">
+          供应商列表
+        </Typeset>
         <Button size="sm" variant="ghost" onClick={() => setMasked((v) => !v)}>
           {masked ? <Eye /> : <EyeOff />}
           {masked ? "显示密钥尾号" : "隐藏密钥尾号"}

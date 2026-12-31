@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import { useState } from "react";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { DramaThumbnail } from "./drama-thumbnail";
@@ -138,14 +139,15 @@ export function StoryboardAssets({
               {open ? <PanelLeftClose /> : <PanelLeftOpen />}
             </Button>
           </CollapsibleTrigger>
-          <h3
+          <Typeset
+            as="h3"
             className={cn(
               "mr-auto text-sm font-medium",
               !open && (embedded ? "@5xl/board:sr-only" : "xl:sr-only"),
             )}
           >
             制作资产库
-          </h3>
+          </Typeset>
           {open && (
             <StoryboardViewSwitch assets grid={grid} onChange={setGrid} />
           )}
@@ -158,9 +160,9 @@ export function StoryboardAssets({
           data-canvas-wheel-scroll
         >
           {!assets.length ? (
-            <p className="p-2 text-xs leading-relaxed text-muted-foreground">
+            <Typeset variant="caption" className="p-2 leading-relaxed">
               角色和场景添加图片后，可在此引用。
-            </p>
+            </Typeset>
           ) : (
             <>
               <InputGroup className="my-2">
@@ -176,9 +178,9 @@ export function StoryboardAssets({
                 />
               </InputGroup>
               {!visible.length && (
-                <p role="status" className="p-2 text-xs text-muted-foreground">
+                <Typeset variant="caption" role="status" className="p-2">
                   未找到匹配的资产
-                </p>
+                </Typeset>
               )}
               <CanvasNodeThumbnailProvider projectID={projectID}>
                 <div
@@ -254,14 +256,18 @@ export function StoryboardAssets({
                             grid ? "w-full" : "mr-auto",
                           )}
                         >
-                          <span className="truncate">{asset.title}</span>
+                          <Typeset as="span" className="truncate">
+                            {asset.title}
+                          </Typeset>
                           {description && (
-                            <span
+                            <Typeset
+                              as="span"
+                              variant="caption"
                               title={description}
-                              className="truncate text-xs text-muted-foreground"
+                              className="truncate"
                             >
                               {description}
-                            </span>
+                            </Typeset>
                           )}
                         </span>
                         <span
@@ -273,9 +279,9 @@ export function StoryboardAssets({
                           {linked ? (
                             <Check />
                           ) : missing ? (
-                            <span className="text-xs">
+                            <Typeset as="span" className="text-xs">
                               {fill ? "添加图片" : "待配图"}
-                            </span>
+                            </Typeset>
                           ) : (
                             <Plus />
                           )}

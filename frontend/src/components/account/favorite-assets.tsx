@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { useEffect, useState } from "react";
 import { listMediaLibrary, downloadLibraryMediaAsset } from "@/api/media";
@@ -89,7 +90,9 @@ export function FavoriteAssets() {
               <div className="asset-cover relative overflow-hidden">
                 <AssetPreview item={item} />
               </div>
-              <span className="truncate">{item.title}</span>
+              <Typeset as="span" className="truncate">
+                {item.title}
+              </Typeset>
             </Button>
           ))}
         </div>

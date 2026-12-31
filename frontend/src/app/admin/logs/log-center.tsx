@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import {
   ChoiceFilter,
   TextFilter,
@@ -107,10 +108,10 @@ function PausedUpdates({
   );
   const count = read.data?.events.filter((e) => e.seq > since).length ?? 0;
   return count > 0 ? (
-    <small role="status">
+    <Typeset as="small" role="status">
       已观察到 {count}
       {count === 50 ? " 条以上" : " 条"}新增事件
-    </small>
+    </Typeset>
   ) : null;
 }
 export type LogCenterTab =
@@ -306,7 +307,9 @@ function Workspace({
   return (
     <PageLayout screen="platform/logs" hideSearch>
       <section ref={ref} className="grid w-full min-w-0 gap-4">
-        <h1 className="sr-only">日志与诊断</h1>
+        <Typeset as="h1" className="sr-only">
+          日志与诊断
+        </Typeset>
         {showingLogData && (
           <PageActionToolbar
             label="日志服务工具栏"
@@ -493,17 +496,17 @@ function Workspace({
             ) : (
               <>
                 {!sourcesOnly && (
-                  <p className="text-sm wrap-normal text-muted-foreground">
+                  <Typeset variant="muted" className="wrap-normal">
                     {data.environment} ·{" "}
                     {fixed
                       ? `${formatTime(data.from)} 至 ${formatTime(data.to)}`
                       : "最近 24 小时"}
                     {follow && " · 每 5 秒更新"}
                     {expired && " · 部分时段已超过保留期"}
-                  </p>
+                  </Typeset>
                 )}
                 {data.role === "support" && !q.lookup ? (
-                  <p>输入业务编号查看可反馈给用户的处理进度。</p>
+                  <Typeset>输入业务编号查看可反馈给用户的处理进度。</Typeset>
                 ) : (
                   <>
                     {q.lookup && activeTab === "events" && (
@@ -525,9 +528,9 @@ function Workspace({
                         ) : events.length > 0 ? (
                           <div className="flex flex-wrap items-start gap-x-8 gap-y-3">
                             <div>
-                              <p className="text-xs text-muted-foreground">
+                              <Typeset variant="caption">
                                 本页最后确认的正常步骤
-                              </p>
+                              </Typeset>
                               <b>
                                 {last
                                   ? displayStage(last.operation)
@@ -535,9 +538,9 @@ function Workspace({
                               </b>
                             </div>
                             <div>
-                              <p className="text-xs text-muted-foreground">
+                              <Typeset variant="caption">
                                 本页首个可证实异常
-                              </p>
+                              </Typeset>
                               <b>
                                 {first
                                   ? displayStage(first.operation) +
@@ -547,14 +550,20 @@ function Workspace({
                               </b>
                             </div>
                             {order.at(-1)?.operation === "queue.entered" && (
-                              <p>最近确认任务已入队，尚无执行器领取回执。</p>
+                              <Typeset>
+                                最近确认任务已入队，尚无执行器领取回执。
+                              </Typeset>
                             )}
                             {order.at(-1)?.outcome === "pending" && (
-                              <p>最近回执为已受理，后续执行结果待核实。</p>
+                              <Typeset>
+                                最近回执为已受理，后续执行结果待核实。
+                              </Typeset>
                             )}
                           </div>
                         ) : (
-                          <p>{coverageMessage ?? "可见时段内没有匹配记录。"}</p>
+                          <Typeset>
+                            {coverageMessage ?? "可见时段内没有匹配记录。"}
+                          </Typeset>
                         )}
                       </Panel>
                     )}
@@ -653,12 +662,12 @@ function Workspace({
                                     {formatTime(item.at)} · {item.actor_id}
                                   </ItemDescription>
                                   {item.observed_from && item.observed_to && (
-                                    <p>
+                                    <Typeset>
                                       {formatTime(item.observed_from)} 至{" "}
                                       {formatTime(item.observed_to)} ·{" "}
                                       {item.successes} 个成功样本，要求{" "}
                                       {item.required_successes} 个
-                                    </p>
+                                    </Typeset>
                                   )}
                                 </ItemContent>
                               </Item>
@@ -732,10 +741,10 @@ function Workspace({
                       {coverage.length > 0 && (
                         <CollectionCoverage coverage={coverage} />
                       )}
-                      <p className="text-sm wrap-anywhere text-muted-foreground">
+                      <Typeset variant="muted" className="wrap-anywhere">
                         最近 7 天可查。Web
                         和后端请求在持久确认前使用有界缓冲，进程中断可能留下缺口。业务回执可在保留期内重放。
-                      </p>
+                      </Typeset>
                       {coverage.length > 0 && (
                         <ItemGroup>
                           {coverage.map((src) => (

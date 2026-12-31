@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { Children, type ComponentProps, type ReactNode, useState } from "react";
 import { ChevronRightIcon } from "lucide-react";
 import { cn } from "cn";
@@ -87,16 +88,24 @@ export function TaskCard({
       >
         <TaskStateIcon state={state} className="mt-1" />
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-3">
-          <span className="text-foreground">{label}</span>
-          <span className="text-xs text-muted-foreground">{meta ?? state}</span>
-          {elapsed && <span className="text-xs tabular-nums">{elapsed}</span>}
+          <Typeset as="span" className="text-foreground">
+            {label}
+          </Typeset>
+          <Typeset as="span" variant="caption">
+            {meta ?? state}
+          </Typeset>
+          {elapsed && (
+            <Typeset as="span" className="text-xs tabular-nums">
+              {elapsed}
+            </Typeset>
+          )}
           {isRenderable(result) && (
-            <p
+            <Typeset
               data-slot="task-card-result"
-              className="w-full text-[13px] leading-relaxed"
+              className="w-full text-sm leading-relaxed"
             >
               {result}
-            </p>
+            </Typeset>
           )}
         </div>
       </div>
@@ -123,7 +132,9 @@ export function TaskCard({
       >
         <TaskStateIcon state={state} />
         {!meta && <span className="sr-only">{state}</span>}
-        <span className="min-w-0 flex-1 truncate text-[13.5px]">{label}</span>
+        <Typeset as="span" className="min-w-0 flex-1 truncate text-sm">
+          {label}
+        </Typeset>
         {meta !== undefined && (
           <span
             className={cn(
@@ -168,12 +179,13 @@ export function TaskCard({
         </div>
       )}
       {isRenderable(result) && (
-        <div
+        <Typeset
+          as="div"
           data-slot="task-card-result"
           className="border-t border-border/60 px-3.5 py-2 text-xs leading-relaxed text-foreground/70"
         >
           {result}
-        </div>
+        </Typeset>
       )}
     </div>
   );

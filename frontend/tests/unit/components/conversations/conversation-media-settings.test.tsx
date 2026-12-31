@@ -91,8 +91,8 @@ it("pins the public release and exact enum keys, keeps media kinds independent a
       : [video],
   );
   show();
-  await screen.findByRole("radio", { name: "印画" });
-  expect(screen.queryByRole("radio", { name: "已撤下" })).toBeNull();
+  await screen.findByRole("option", { name: "印画" });
+  expect(screen.queryByRole("option", { name: "已撤下" })).toBeNull();
   fireEvent.click(
     within(screen.getByLabelText("画面比例")).getByRole("radio", {
       name: "3:4",
@@ -103,12 +103,15 @@ it("pins the public release and exact enum keys, keeps media kinds independent a
     within(screen.getByLabelText("尺寸")).getByRole("radio", { name: "2K" }),
   );
   fireEvent.click(
-    within(screen.getByLabelText("图片模型")).getByRole("radio", {
-      name: "印画",
-    }),
+    within(screen.getByRole("listbox", { name: "图片模型" })).getByRole(
+      "option",
+      {
+        name: "印画",
+      },
+    ),
   );
   fireEvent.mouseDown(screen.getByRole("tab", { name: "视频" }), { button: 0 });
-  await screen.findByRole("radio", { name: "镜头" });
+  await screen.findByRole("option", { name: "镜头" });
   expect(screen.queryByLabelText("画面比例")).toBeNull();
   fireEvent.click(
     within(screen.getByLabelText("清晰度")).getByRole("radio", {
@@ -132,11 +135,11 @@ it("preserves a withdrawn pin and allows an explicit return to smart selection",
   readCatalog.mockResolvedValue([]);
   show({ image: { model_key: "已撤下", release_id: "old-release" } });
   await screen.findByText("暂无可用图片模型");
-  const models = within(screen.getByLabelText("图片模型"));
+  const models = within(screen.getByRole("listbox", { name: "图片模型" }));
   expect(
-    models.getByRole("radio", { name: /已撤下/ }).getAttribute("aria-checked"),
+    models.getByRole("option", { name: /已撤下/ }).getAttribute("data-checked"),
   ).toBe("true");
-  fireEvent.click(models.getByRole("radio", { name: "智能模型" }));
+  fireEvent.click(models.getByRole("option", { name: "智能模型" }));
   expect(JSON.parse(document.querySelector("output")!.value)).toEqual({});
 });
 
@@ -156,7 +159,7 @@ it("matches smart ratio and resolution across models that declare different rati
     ),
   ]);
   show();
-  await screen.findByRole("radio", { name: "模型甲" });
+  await screen.findByRole("option", { name: "模型甲" });
   fireEvent.click(
     within(screen.getByLabelText("画面比例")).getByRole("radio", {
       name: "16:9",
@@ -186,7 +189,7 @@ it("keeps image size and quality as independent published parameters", async () 
     ),
   ]);
   show();
-  fireEvent.click(await screen.findByRole("radio", { name: "图片模型甲" }));
+  fireEvent.click(await screen.findByRole("option", { name: "图片模型甲" }));
   fireEvent.click(
     within(screen.getByLabelText("尺寸")).getByRole("radio", {
       name: "1024 × 1024",
@@ -201,7 +204,7 @@ it("keeps image size and quality as independent published parameters", async () 
     size: "1024x1024",
     quality: "high",
   });
-  fireEvent.click(screen.getByRole("radio", { name: "图片模型乙" }));
+  fireEvent.click(screen.getByRole("option", { name: "图片模型乙" }));
   expect(
     JSON.parse(document.querySelector("output")!.value).image.params,
   ).toBeUndefined();

@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { SimpleTable } from "@/components/layout/simple-table";
 import { useState } from "react";
 import useSWR from "swr";
@@ -81,11 +82,11 @@ function Review({ projectId, runId }: { projectId: string; runId: string }) {
     return <QueryState error={error || (data && new Error())} retry={mutate} />;
   return (
     <div className="grid gap-2 text-sm">
-      <p>
+      <Typeset>
         {data.cost
           ? `本轮冻结 ${money(data.cost.pendingMicros)} · 已结算 ${money(data.cost.settledMicros)}`
           : "暂无可核对的账务记录"}
-      </p>
+      </Typeset>
       {data.decisions.length ? (
         <SimpleTable
           headers={["修订", "用户决定", "投递", "执行修订", "业务确认"]}
@@ -103,7 +104,7 @@ function Review({ projectId, runId }: { projectId: string; runId: string }) {
           ))}
         </SimpleTable>
       ) : (
-        <p>本轮暂无业务决定</p>
+        <Typeset>本轮暂无业务决定</Typeset>
       )}
     </div>
   );
@@ -291,9 +292,9 @@ function Records({ projectId }: { projectId: string }) {
                   <>
                     {states[row.original.status]}
                     {mobile && row.original.resolutionAction && (
-                      <div className="text-xs text-muted-foreground">
+                      <Typeset as="div" variant="caption">
                         {actions[row.original.resolutionAction] ?? "—"}
-                      </div>
+                      </Typeset>
                     )}
                   </>
                 ),

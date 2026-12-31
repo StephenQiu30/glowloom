@@ -1,5 +1,6 @@
 "use client";
 
+import { uiTypeset } from "@/components/ui/typeset";
 import * as React from "react";
 import { cn } from "cn";
 import { Popover as PopoverPrimitive } from "radix-ui";
@@ -63,7 +64,7 @@ function PopoverTitle({ className, ...props }: React.ComponentProps<"h2">) {
   return (
     <div
       data-slot="popover-title"
-      className={cn("font-medium", className)}
+      className={cn(uiTypeset, "font-medium", className)}
       {...props}
     />
   );
@@ -76,7 +77,7 @@ function PopoverDescription({
   return (
     <p
       data-slot="popover-description"
-      className={cn("text-muted-foreground", className)}
+      className={cn(uiTypeset, "text-muted-foreground", className)}
       {...props}
     />
   );

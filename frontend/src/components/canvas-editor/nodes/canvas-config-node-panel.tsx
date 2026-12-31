@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
@@ -60,7 +61,9 @@ export function CanvasConfigNodePanel({
       onWheel={(event) => event.stopPropagation()}
     >
       <div className="mb-2 flex items-center justify-between gap-3">
-        <div className="shrink-0 text-sm font-semibold">{"生成配置"}</div>
+        <Typeset as="div" variant="body" className="shrink-0 font-semibold">
+          {"生成配置"}
+        </Typeset>
         <div
           className="cursor-default"
           onMouseDown={(event) => event.stopPropagation()}
@@ -216,8 +219,8 @@ export function CanvasConfigNodePanel({
 function InputChip({ label, value }: { label: string; value: string }) {
   return (
     <Badge variant="secondary" className="gap-1">
-      <span>{label}</span>
-      <span>{value}</span>
+      <Typeset as="span">{label}</Typeset>
+      <Typeset as="span">{value}</Typeset>
     </Badge>
   );
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import useSWR from "swr";
 import { readStyle } from "@/components/styles/style-api";
 import { studioStyleText } from "./studio-input";
@@ -118,7 +119,9 @@ export function ShotGeneration({
             <DialogTitle>
               {kind === "video" ? "生成镜头视频" : "生成分镜图"}
             </DialogTitle>
-            <p className="truncate text-sm text-muted-foreground">{title}</p>
+            <Typeset variant="muted" className="truncate">
+              {title}
+            </Typeset>
           </DialogHeader>
           {kind && (
             <RichGeneration

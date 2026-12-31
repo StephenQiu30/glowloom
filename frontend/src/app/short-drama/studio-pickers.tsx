@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import { FileText, Info, Plus, X } from "lucide-react";
 import {
   Popover,
@@ -110,9 +111,9 @@ export function ScriptUpload({
           {file ? (
             <span className="flex min-w-0 items-center gap-2 text-sm">
               <FileText className="size-4 shrink-0" />
-              <span className="truncate" title={file.name}>
+              <Typeset as="span" className="truncate" title={file.name}>
                 {file.name}
-              </span>
+              </Typeset>
             </span>
           ) : (
             <Dialog
@@ -186,13 +187,13 @@ export function ScriptUpload({
           )}
         </div>
         {selected ? (
-          <span className="text-xs text-muted-foreground">
+          <Typeset as="span" variant="caption">
             {bytes < 1024
               ? bytes + " Bytes"
               : bytes < 1048576
                 ? (bytes / 1024).toFixed(2) + " KB"
                 : (bytes / 1048576).toFixed(2) + " MB"}
-          </span>
+          </Typeset>
         ) : (
           <Popover>
             <PopoverTrigger asChild>
@@ -305,10 +306,10 @@ export function StudioPicker({
               onClick={() => choose(item)}
               aria-label={item.label}
             >
-              <span>{item.label}</span>
-              <span className="line-clamp-3 text-xs text-muted-foreground">
+              <Typeset as="span">{item.label}</Typeset>
+              <Typeset as="span" variant="caption" className="line-clamp-3">
                 {item.description}
-              </span>
+              </Typeset>
             </Button>
           ))}
         </div>

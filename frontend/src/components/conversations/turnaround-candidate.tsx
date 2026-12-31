@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { readTurnaroundTargets } from "./conversation-state";
 import { useRef, useState } from "react";
 import useSWR from "swr";
@@ -54,7 +55,8 @@ export function TurnaroundResults({
   writable: boolean;
 }) {
   const targets = readTurnaroundTargets(manifest);
-  if (!targets) return <p role="alert">原单角色清单不完整，请重新核对。</p>;
+  if (!targets)
+    return <Typeset role="alert">原单角色清单不完整，请重新核对。</Typeset>;
   const batch = targets.length > 1;
   return targets.map((target, i) => (
     <TurnaroundCandidate
@@ -155,13 +157,15 @@ export function TurnaroundCandidate({
       setBusy(false);
     }
   }
-  if (isLoading) return <p role="status">正在核对三视图…</p>;
+  if (isLoading) return <Typeset role="status">正在核对三视图…</Typeset>;
   if (
     expectedOrder &&
     data?.operation_id &&
     expectedOrder !== data.operation_id
   )
-    return <p role="alert">三视图与原单顺序不一致，请核对原任务。</p>;
+    return (
+      <Typeset role="alert">三视图与原单顺序不一致，请核对原任务。</Typeset>
+    );
   const visible =
     !error && (data?.status === "candidate" || data?.status === "adopted");
   return (
@@ -170,9 +174,9 @@ export function TurnaroundCandidate({
       className="grid min-w-0 gap-2"
     >
       {ordinal && (
-        <p className="text-sm font-medium wrap-anywhere">
+        <Typeset variant="label" className="wrap-anywhere">
           第 {ordinal} 项{data?.character_title && " · " + data.character_title}
-        </p>
+        </Typeset>
       )}
       {visible &&
         !shownOrders.includes(data.operation_id ?? "") &&
@@ -188,23 +192,23 @@ export function TurnaroundCandidate({
           </div>
         )}
       {error || problem ? (
-        <p role="alert" className="text-sm text-destructive">
+        <Typeset variant="body" role="alert" className="text-destructive">
           {problem || receiptMessage(error)}
-        </p>
+        </Typeset>
       ) : visible ? (
-        <p role="status" className="text-sm text-muted-foreground">
+        <Typeset variant="muted" role="status">
           {data.status === "adopted"
             ? "三视图已写入角色新版本。"
             : "采用后将替换该造型的主图和三视图，并确认新版本。"}
-        </p>
+        </Typeset>
       ) : (
-        <p className="text-sm text-muted-foreground">
+        <Typeset variant="muted">
           {data?.status === "not_ordered"
             ? "尚无已确认的三视图订单。"
             : data?.status === "failed" || data?.status === "cancelled"
               ? "原任务已结束，没有可采用的图片。"
               : "原任务暂未交付可用的三视图。"}
-        </p>
+        </Typeset>
       )}
       {writable && visible && !problem && data.status === "candidate" && (
         <Button

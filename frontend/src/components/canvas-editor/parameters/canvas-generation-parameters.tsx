@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import {
   videoFieldValue,
   videoParameterFields,
@@ -261,7 +262,9 @@ export function CanvasGenerationParameters({
           className="max-w-full min-w-0"
           title={summary || "生成参数"}
         >
-          <span className="truncate">{summary || "生成参数"}</span>
+          <Typeset as="span" className="truncate">
+            {summary || "生成参数"}
+          </Typeset>
           <ChevronDown data-icon="inline-end" />
         </Button>
       </PopoverTrigger>
@@ -290,7 +293,7 @@ export function CanvasGenerationParameters({
           </Button>
         )}
         {options.data && !fields.length && (
-          <p className="text-sm text-muted-foreground">
+          <Typeset variant="muted">
             {type === "video" && !selectedModel
               ? catalog.error
                 ? "模型能力读取失败，请重试"
@@ -298,7 +301,7 @@ export function CanvasGenerationParameters({
                   ? "正在读取模型能力…"
                   : "请先选择可用模型"
               : "暂无可调整参数"}
-          </p>
+          </Typeset>
         )}
         <FieldGroup className="gap-5">
           {fields.map((field) => (
@@ -349,9 +352,9 @@ export function CanvasGenerationParameters({
           ))}
         </FieldGroup>
         {referenceHint && (
-          <p className="mt-3 text-xs leading-5 text-muted-foreground">
+          <Typeset variant="caption" className="mt-3 leading-5">
             {referenceHint}
-          </p>
+          </Typeset>
         )}
       </PopoverContent>
     </Popover>

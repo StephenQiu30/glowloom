@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useEffect, useId, useRef, useState } from "react";
 import { Search, Trash2 } from "lucide-react";
 import { useOptionalSession } from "@/components/auth/session";
@@ -266,7 +267,9 @@ function ExploreSearchControl({
               size="sm"
               onClick={() => submit(item)}
             >
-              <span className="truncate">{item}</span>
+              <Typeset as="span" className="truncate">
+                {item}
+              </Typeset>
             </Button>
           ))}
         </div>

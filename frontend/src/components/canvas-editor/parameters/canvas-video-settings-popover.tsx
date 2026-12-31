@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import { Button } from "@/components/ui/button";
 import {
   Popover,
@@ -42,12 +43,12 @@ export function CanvasVideoSettingsPopover({
           className={buttonClassName || "max-w-parameter-menu justify-start"}
         >
           {<Settings2 data-icon="inline-start" />}
-          <span className="truncate">
+          <Typeset as="span" className="truncate">
             {videoResolutionLabel(config.vquality)} ·{" "}
             {videoSizeLabel(config.size)} ·{" "}
             {videoSecondsLabel(config.videoSeconds)} ·{" "}
             {videoModeLabel(config.videoMode)}
-          </span>
+          </Typeset>
         </Button>
       </PopoverTrigger>
       <PopoverContent

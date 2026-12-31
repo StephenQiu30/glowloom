@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { useState } from "react";
 import useSWR from "swr";
 import {
@@ -39,7 +40,7 @@ export function EpisodeLineConfirmation({
         返回分集
       </Button>
       {error ? (
-        <p role="alert">{readErrorMessage(error)}</p>
+        <Typeset role="alert">{readErrorMessage(error)}</Typeset>
       ) : data?.lines?.length ? (
         <Classify
           key={data.script_revision}
@@ -48,7 +49,7 @@ export function EpisodeLineConfirmation({
           done={back}
         />
       ) : (
-        <p role="status">正在读取正文…</p>
+        <Typeset role="status">正在读取正文…</Typeset>
       )}
     </div>
   );
@@ -85,16 +86,18 @@ function Classify({
   }
   return (
     <>
-      <h3 className="text-sm font-medium break-words">
+      <Typeset as="h3" variant="label" className="break-words">
         {source.title} · 分场核对
-      </h3>
+      </Typeset>
       <div className="max-h-[45dvh] divide-y overflow-auto">
         {lines.map((line, i) => (
           <div
             key={line.key}
             className="grid min-w-0 grid-cols-[1fr_auto] items-center gap-3 py-2"
           >
-            <p className="min-w-0 text-sm wrap-anywhere">{line.text}</p>
+            <Typeset variant="body" className="min-w-0 wrap-anywhere">
+              {line.text}
+            </Typeset>
             <OptionSelect
               label={"第" + (i + 1) + "行分类"}
               size="sm"

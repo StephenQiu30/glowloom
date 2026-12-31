@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import {
   useContext,
   useEffect,
@@ -483,9 +484,9 @@ export function CanvasLayerEditor({
           }
         />
       ) : (
-        <span className="layer-output-hint">
+        <Typeset as="span" className="layer-output-hint">
           调整图层位置或尺寸，合并生成新图片（不消耗积分）
-        </span>
+        </Typeset>
       )}
       {board.mode === "merge" && board.images.some((i) => !i.hidden) && (
         <DownloadButton
@@ -633,7 +634,7 @@ export function CanvasLayerEditor({
               <ScrollArea className="layer-inspector-scroll" type="auto">
                 <aside className="layer-inspector" aria-label="图层设置">
                   {addMenu}
-                  <h3>图层 {board.images.length}</h3>
+                  <Typeset as="h3">图层 {board.images.length}</Typeset>
                   <div className="layer-list">
                     {board.images.toReversed().map((i) => (
                       <div key={i.key}>
@@ -898,7 +899,7 @@ export function CanvasLayerEditor({
             <DialogHeader>
               <DialogTitle>上传图片</DialogTitle>
             </DialogHeader>
-            <p>{upload.map((i) => i.file.name).join("、")}</p>
+            <Typeset>{upload.map((i) => i.file.name).join("、")}</Typeset>
             <Label>
               <Checkbox
                 checked={confirmed}

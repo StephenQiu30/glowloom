@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { useEffect, useState } from "react";
 import useSWR from "swr";
 import { Button } from "@/components/ui/button";
@@ -181,9 +182,9 @@ export function ScriptAnalysisDialog({
         ) : (
           <>
             {book.length === 1 && view?.candidate?.origin === "sources" && (
-              <p className="text-sm text-muted-foreground">
+              <Typeset variant="muted">
                 按连续正文保留原稿。如需分集，请先在原稿中补充分集边界。
-              </p>
+              </Typeset>
             )}
             <div className="grid min-h-0 gap-4 md:grid-cols-[10rem_minmax(0,1fr)_minmax(0,1.15fr)]">
               <nav
@@ -204,16 +205,16 @@ export function ScriptAnalysisDialog({
                     }}
                   >
                     第 {i + 1} 集{" "}
-                    <span className="text-muted-foreground">
+                    <Typeset as="span" className="text-muted-foreground">
                       {scenes.length} 场标
-                    </span>
+                    </Typeset>
                   </Button>
                 ))}
               </nav>
               <div className="max-h-[52dvh] space-y-3 overflow-auto">
-                <h3 className="font-medium">
+                <Typeset as="h3" className="font-medium">
                   {layoutLine(current.row.title ?? "正文")}
-                </h3>
+                </Typeset>
                 {current.scenes.map((at, i) => (
                   <Button
                     variant="outline"
@@ -222,18 +223,20 @@ export function ScriptAnalysisDialog({
                     className="block h-auto w-full p-3 text-left text-sm break-words whitespace-normal"
                     onClick={() => select(at)}
                   >
-                    <span className="mr-2 text-muted-foreground">{i + 1}</span>
+                    <Typeset as="span" className="mr-2 text-muted-foreground">
+                      {i + 1}
+                    </Typeset>
                     {layoutLine(current.lines[at]!)}
                   </Button>
                 ))}
                 {!current.scenes.length && (
-                  <p className="text-sm text-muted-foreground">
+                  <Typeset variant="muted">
                     未识别独立场标，保留正文供精读。
-                  </p>
+                  </Typeset>
                 )}
-                <h4 className="text-sm text-muted-foreground">
+                <Typeset as="h4" variant="muted">
                   候选设定 · 点击核对原文
-                </h4>
+                </Typeset>
                 <div className="flex flex-wrap gap-1">
                   {current.assets.map((a) => (
                     <Button
@@ -254,19 +257,21 @@ export function ScriptAnalysisDialog({
                         )
                       }
                     >
-                      <small className="text-muted-foreground">
+                      <Typeset as="small" className="text-muted-foreground">
                         {assetLabels[a.kind]}
-                      </small>
-                      <span className="truncate">{a.name}</span>
+                      </Typeset>
+                      <Typeset as="span" className="truncate">
+                        {a.name}
+                      </Typeset>
                     </Button>
                   ))}
                   {!current.assets.length && "暂无明确标注"}
                 </div>
               </div>
               <div className="min-w-0 rounded-xl bg-muted/40 p-4 text-sm leading-6">
-                <h4 className="mb-2 text-muted-foreground">
+                <Typeset as="h4" className="mb-2 text-muted-foreground">
                   本集原文 · 第 {line + 1} 行
-                </h4>
+                </Typeset>
                 <div
                   className="max-h-[44dvh] overflow-auto break-words whitespace-pre-wrap"
                   key={index + "-" + line}
@@ -292,7 +297,7 @@ export function ScriptAnalysisDialog({
               </div>
             </div>
             <div className="flex flex-wrap items-center justify-end gap-2 border-t pt-3">
-              <span className="mr-auto text-xs text-muted-foreground">
+              <Typeset as="span" variant="caption" className="mr-auto">
                 {live ? (
                   <>
                     <AnalysisStatus pid={pid} owner={owner} vid={vid} /> ·
@@ -305,8 +310,12 @@ export function ScriptAnalysisDialog({
                 ) : (
                   "只确认分集边界，不生成媒体"
                 )}
-              </span>
-              {write.error && <span role="alert">{write.error}</span>}
+              </Typeset>
+              {write.error && (
+                <Typeset as="span" role="alert">
+                  {write.error}
+                </Typeset>
+              )}
               {write.unknown ? (
                 <Button onClick={() => void write.submit()}>重试原操作</Button>
               ) : live && proceed && current.row.id ? (

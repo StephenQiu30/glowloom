@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import {
   useContext,
@@ -423,9 +424,9 @@ export function SubjectNodeEditor({
             <div className="grid gap-2">
               <div className="flex items-center justify-between">
                 <Label htmlFor={`${node.id}-name`}>主体名称</Label>
-                <span className="text-xs text-muted-foreground">
+                <Typeset as="span" variant="caption">
                   {Array.from(title).length} / {nameLimit}
-                </span>
+                </Typeset>
               </div>
               <Input
                 id={`${node.id}-name`}
@@ -450,7 +451,7 @@ export function SubjectNodeEditor({
               />
             </div>
             <section aria-label="主媒体" className="grid gap-2">
-              <h3>主媒体</h3>
+              <Typeset as="h3">主媒体</Typeset>
               {local.primary && (
                 <div className="relative h-44 overflow-hidden rounded-md bg-muted">
                   <SubjectNodeMedia
@@ -508,7 +509,7 @@ export function SubjectNodeEditor({
             {(local.primary?.kind !== "video" ||
               local.references.length > 0) && (
               <section aria-label="辅助媒体" className="grid gap-2">
-                <h3>辅助媒体 · {local.references.length}</h3>
+                <Typeset as="h3">辅助媒体 · {local.references.length}</Typeset>
                 <div className="flex flex-wrap gap-2">
                   {local.references.map((media, index) => (
                     <div className="w-24" key={media.asset_id}>
@@ -570,7 +571,7 @@ export function SubjectNodeEditor({
             )}
             {(local.primary?.kind !== "video" || local.voice) && (
               <section aria-label="音色" className="grid gap-2">
-                <h3>音色</h3>
+                <Typeset as="h3">音色</Typeset>
                 <SubjectNodeVoice
                   triggerRef={dubbingButton}
                   actorID={actorID}

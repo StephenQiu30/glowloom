@@ -42,7 +42,7 @@
 .canvas-header-more-menu [role="menuitem"] {
   min-height: 38px;
   padding-inline: calc(var(--spacing) * 3);
-  font-size: 13px;
+  font-size: var(--ui-text-body);
 }
 
 .canvas-header-more-menu [role="menuitem"] + [role="menuitem"] {
@@ -161,9 +161,9 @@
   .canvas-navigation-group .canvas-project-trigger[data-slot="button"] {
     height: 28px;
     padding: 3px 8px;
-    font-size: 13px;
+    font-size: var(--ui-text-body);
     font-weight: 500;
-    line-height: 20px;
+    line-height: var(--ui-leading-body);
     border-radius: 6px 2px 2px 6px;
   }
   .canvas-navigation-group .canvas-project-menu[data-slot] {
@@ -196,7 +196,7 @@
     width: 88px;
     height: 36px;
     padding: 0;
-    font-size: 13px;
+    font-size: var(--ui-text-body);
     gap: 4px;
   }
   .canvas-topbar .canvas-status-panel .canvas-node-summary-trigger {
@@ -215,7 +215,7 @@
   }
   .canvas-topbar .canvas-status-panel [role="status"] {
     font-size: 10px;
-    line-height: 18px;
+    line-height: var(--ui-leading-caption);
   }
 
   .canvas-topbar .canvas-header-actions {
@@ -240,7 +240,7 @@
     min-height: 0;
     height: 28px;
     border-radius: 6px;
-    font-size: 13px;
+    font-size: var(--ui-text-body);
   }
   .canvas-topbar .canvas-header-actions button[data-size="toolbar-icon"],
   .canvas-topbar .canvas-account-actions button[aria-haspopup="menu"] {

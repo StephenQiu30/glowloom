@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useState } from "react";
 import Link from "next/link";
 import {
@@ -50,11 +51,13 @@ export function PlatformTeamTakeover({
   if (proposal) {
     return (
       <div className="grid gap-2 text-sm">
-        <p className="break-all">等待账号 {proposal.target_user_id} 确认</p>
+        <Typeset className="break-all">
+          等待账号 {proposal.target_user_id} 确认
+        </Typeset>
         {proposal.expires_at && (
-          <p className="text-muted-foreground">
+          <Typeset className="text-muted-foreground">
             有效期至 {new Date(proposal.expires_at).toLocaleString()}
-          </p>
+          </Typeset>
         )}
         {proposal.source_user_id === actor.id && proposal.id && (
           <Button
@@ -80,11 +83,7 @@ export function PlatformTeamTakeover({
     );
   }
   if (team.status === "suspended")
-    return (
-      <p className="text-sm text-muted-foreground">
-        请先恢复团队，再发起接管。
-      </p>
-    );
+    return <Typeset variant="muted">请先恢复团队，再发起接管。</Typeset>;
   return (
     <form
       className="grid gap-3"

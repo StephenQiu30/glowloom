@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import {
   Collapsible,
   CollapsibleTrigger,
@@ -51,9 +52,9 @@ export function QuoteCostDetail({
     (!authorization && !known && exactCredits === null)
   )
     return (
-      <p role="status" className="text-sm text-muted-foreground">
+      <Typeset variant="muted" role="status">
         费用待确认
-      </p>
+      </Typeset>
     );
   const credits = detail?.estimated_credits;
   const knownCredits =
@@ -78,7 +79,7 @@ export function QuoteCostDetail({
           : knownCredits
             ? `预计消耗 ${credits} 积分`
             : `预计预留 ${formatBillingMicros(amount)}`;
-  if (summaryOnly) return <p>{summary}</p>;
+  if (summaryOnly) return <Typeset>{summary}</Typeset>;
 
   const videoEstimateIsCap =
     detail?.unit === "per_million_video_tokens" &&
@@ -104,19 +105,21 @@ export function QuoteCostDetail({
       className="flex min-w-0 flex-col gap-2 text-sm"
       aria-label="本次费用"
     >
-      <p>{summary}</p>
+      <Typeset>{summary}</Typeset>
       {billsActualUsage && (!authorization || authorization.supplement) && (
-        <p className="text-muted-foreground">按实际用量扣费</p>
+        <Typeset className="text-muted-foreground">按实际用量扣费</Typeset>
       )}
       {cap !== null &&
         detail?.unit === "per_million_video_tokens" &&
         !videoEstimateIsCap && (
-          <p className="text-muted-foreground">本次最多扣 {cap} 积分</p>
+          <Typeset className="text-muted-foreground">
+            本次最多扣 {cap} 积分
+          </Typeset>
         )}
       {typeof detail?.before_discount_credits === "number" && (
-        <p className="text-muted-foreground">
+        <Typeset className="text-muted-foreground">
           折前 {detail.before_discount_credits} 积分
-        </p>
+        </Typeset>
       )}
       <Collapsible className="min-w-0">
         <CollapsibleTrigger asChild>
@@ -139,9 +142,9 @@ export function QuoteCostDetail({
               (knownCredits || exactCredits !== null) &&
               !videoEstimateIsCap &&
               !billsActualUsage && (
-                <p>预计预留 {formatBillingMicros(amount)}</p>
+                <Typeset>预计预留 {formatBillingMicros(amount)}</Typeset>
               )}
-            <p className="text-muted-foreground">
+            <Typeset className="text-muted-foreground">
               {authorization && !authorization.supplement
                 ? "按实际用量扣费，未用的积分自动释放。"
                 : billsActualUsage
@@ -152,7 +155,7 @@ export function QuoteCostDetail({
               {exactCredits === null && knownCredits
                 ? "积分按本次报价规则向上取整。"
                 : ""}
-            </p>
+            </Typeset>
             <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 break-words">
               {Object.entries({
                 价格版本: detail?.price_version_no,

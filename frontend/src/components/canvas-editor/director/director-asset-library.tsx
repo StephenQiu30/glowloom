@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { useState, useSyncExternalStore, type Ref } from "react";
 import { subscribeContextChange, type RequestContext } from "@/lib/request";
 import { Button } from "@/components/ui/button";
@@ -166,9 +167,11 @@ function AssetLibrary(props: DirectorAssetLibraryProps) {
       )}
       {tab === "actors" && filter === "all" && (
         <section aria-label="预设角色">
-          <h4>预设</h4>
+          <Typeset as="h4">预设</Typeset>
           {!actors.length && (
-            <p className="director-library-empty">没有匹配的预设角色</p>
+            <Typeset className="director-library-empty">
+              没有匹配的预设角色
+            </Typeset>
           )}
           <div className="director-library-grid">
             {actors.map((actor) => (
@@ -184,8 +187,10 @@ function AssetLibrary(props: DirectorAssetLibraryProps) {
                   name={actor.name}
                 />
                 <span className="director-library-card-label">
-                  <span>{actor.name}</span>
-                  <small>预设 · 高 {actor.heightM.toFixed(2)} m</small>
+                  <Typeset as="span">{actor.name}</Typeset>
+                  <Typeset as="small">
+                    预设 · 高 {actor.heightM.toFixed(2)} m
+                  </Typeset>
                 </span>
               </Button>
             ))}
@@ -194,9 +199,11 @@ function AssetLibrary(props: DirectorAssetLibraryProps) {
       )}
       {tab === "objects" && (filter === "all" || filter === "geometry") && (
         <section aria-label="几何体">
-          <h4>几何体</h4>
+          <Typeset as="h4">几何体</Typeset>
           {!geometries.length && (
-            <p className="director-library-empty">没有匹配的几何体</p>
+            <Typeset className="director-library-empty">
+              没有匹配的几何体
+            </Typeset>
           )}
           <div className="director-library-grid">
             {geometries.map(([id, name]) => (
@@ -212,8 +219,8 @@ function AssetLibrary(props: DirectorAssetLibraryProps) {
                   name={name}
                 />
                 <span className="director-library-card-label">
-                  <span>{name}</span>
-                  <small>几何体</small>
+                  <Typeset as="span">{name}</Typeset>
+                  <Typeset as="small">几何体</Typeset>
                 </span>
               </Button>
             ))}
@@ -222,7 +229,7 @@ function AssetLibrary(props: DirectorAssetLibraryProps) {
       )}
       {tab === "objects" && (filter === "all" || filter === "models") && (
         <section aria-label="简模物体">
-          <h4>简模物体</h4>
+          <Typeset as="h4">简模物体</Typeset>
           <Select value={category} onValueChange={setCategory}>
             <SelectTrigger aria-label="简模分类">
               <SelectValue />
@@ -239,7 +246,9 @@ function AssetLibrary(props: DirectorAssetLibraryProps) {
             </SelectContent>
           </Select>
           {!models.length && (
-            <p className="director-library-empty">没有匹配的简模物体</p>
+            <Typeset className="director-library-empty">
+              没有匹配的简模物体
+            </Typeset>
           )}
           <div className="director-library-grid">
             {models.map((model) => (
@@ -255,10 +264,10 @@ function AssetLibrary(props: DirectorAssetLibraryProps) {
                   name={model.name}
                 />
                 <span className="director-library-card-label">
-                  <span>{model.name}</span>
-                  <small>
+                  <Typeset as="span">{model.name}</Typeset>
+                  <Typeset as="small">
                     {model.categoryLabel} · 高 {model.heightM} m
-                  </small>
+                  </Typeset>
                 </span>
               </Button>
             ))}
@@ -284,11 +293,11 @@ function AssetLibrary(props: DirectorAssetLibraryProps) {
                 <TabsTrigger value="billboard">平面背景</TabsTrigger>
               </TabsList>
             </Tabs>
-            <p>
+            <Typeset>
               {background === "panorama"
                 ? "全景图片环绕场景，使用完整的等距柱状投影图片。"
                 : "平面图片作为布景，选定后点击地面放置。"}
-            </p>
+            </Typeset>
             <Button
               disabled={disabled}
               onClick={() => {

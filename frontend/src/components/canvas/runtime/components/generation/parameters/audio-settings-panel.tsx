@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -48,7 +49,9 @@ export function AudioSettingsPanel({
       onMouseDown={(event) => event.stopPropagation()}
     >
       {showTitle ? (
-        <div className="text-lg font-semibold">{"音频设置"}</div>
+        <Typeset as="div" className="text-lg font-semibold">
+          {"音频设置"}
+        </Typeset>
       ) : null}
       <Field>
         <FieldLabel>声音</FieldLabel>

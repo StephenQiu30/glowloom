@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { toast } from "@/components/feedback/notification";
 import { useEffect, useRef, useState } from "react";
@@ -440,7 +441,7 @@ export function DirectorVideoDialog({
                     value={progress * 100}
                     aria-label="视频导出进度"
                   />
-                  <p>{Math.round(progress * 100)}%</p>
+                  <Typeset>{Math.round(progress * 100)}%</Typeset>
                   <Button
                     variant="outline"
                     onClick={() => controller.current?.abort()}

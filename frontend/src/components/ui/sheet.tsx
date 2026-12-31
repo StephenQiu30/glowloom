@@ -1,5 +1,6 @@
 "use client";
 
+import { uiTypeset } from "@/components/ui/typeset";
 import * as React from "react";
 import { cn } from "cn";
 import { Dialog as SheetPrimitive } from "radix-ui";
@@ -113,6 +114,7 @@ function SheetTitle({
     <SheetPrimitive.Title
       data-slot="sheet-title"
       className={cn(
+        uiTypeset,
         "font-heading text-base font-medium text-foreground",
         className,
       )}
@@ -128,7 +130,7 @@ function SheetDescription({
   return (
     <SheetPrimitive.Description
       data-slot="sheet-description"
-      className={cn("text-sm text-muted-foreground", className)}
+      className={cn(uiTypeset, "text-sm text-muted-foreground", className)}
       {...props}
     />
   );

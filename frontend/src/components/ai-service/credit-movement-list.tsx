@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { ChoiceFilter } from "@/components/governance/query-controls";
 import { DataTable } from "@/components/layout/data-table";
 
@@ -134,9 +135,13 @@ export function CreditMovementList({
                     {dateFormat.format(new Date(row.created_at))}
                   </time>
                   {mobile && !personalAccount && (
-                    <div className="text-xs wrap-anywhere text-muted-foreground">
+                    <Typeset
+                      as="div"
+                      variant="caption"
+                      className="wrap-anywhere"
+                    >
                       {row.recipient}
-                    </div>
+                    </Typeset>
                   )}
                 </>
               ),

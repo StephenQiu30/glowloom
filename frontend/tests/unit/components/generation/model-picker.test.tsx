@@ -41,7 +41,7 @@ it.each([
     "/brand/providers/deepseek.svg",
   );
   fireEvent.keyDown(trigger, { key: "ArrowDown" });
-  const option = await screen.findByRole("menuitemradio", { name: /图像模型/ });
+  const option = await screen.findByRole("option", { name: /图像模型/ });
   expect(option.querySelector("img")?.getAttribute("src")).toBe(
     "/brand/providers/deepseek.svg",
   );
@@ -86,13 +86,13 @@ it("自动模式只切换选择策略，手动选择沿用原始模型", async (
   expect(trigger.textContent).toBe("自动模式");
   expect(trigger.querySelector('svg[data-icon="inline-end"]')).toBeTruthy();
   fireEvent.keyDown(trigger, { key: "ArrowDown" });
-  const choices = await screen.findAllByRole("menuitemradio");
+  const choices = await screen.findAllByRole("option");
   expect(choices[0].textContent).toBe("自动模式");
-  expect(choices[0].getAttribute("aria-checked")).toBe("true");
+  expect(choices[0].getAttribute("data-checked")).toBe("true");
   expect(choices).toHaveLength(2);
   fireEvent.click(choices[1]);
   expect(onSelect).toHaveBeenCalledWith(models[0]);
-  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
   rerender(
     <ModelPicker
       {...props}
@@ -101,9 +101,7 @@ it("自动模式只切换选择策略，手动选择沿用原始模型", async (
   );
   expect(trigger.textContent).toBe("图像模型");
   fireEvent.keyDown(trigger, { key: "ArrowDown" });
-  fireEvent.click(
-    await screen.findByRole("menuitemradio", { name: "自动模式" }),
-  );
+  fireEvent.click(await screen.findByRole("option", { name: "自动模式" }));
   expect(automatic).toHaveBeenCalledTimes(1);
   expect(onSelect).toHaveBeenCalledTimes(1);
 });
@@ -122,8 +120,10 @@ it("自动模式没有可用模型时不伪造可选项", async () => {
   const trigger = screen.getByRole("button", { name: "生成模型" });
   expect(trigger.textContent).toBe("暂无可用模型");
   fireEvent.keyDown(trigger, { key: "ArrowDown" });
-  await screen.findByRole("menuitem", { name: "暂无可用模型" });
-  expect(screen.queryByRole("menuitemradio")).toBeNull();
+  expect((await screen.findByRole("listbox")).textContent).toContain(
+    "暂无可用模型",
+  );
+  expect(screen.queryByRole("option")).toBeNull();
 });
 
 it("键盘打开模型列表并选择真实模型", async () => {
@@ -138,11 +138,9 @@ it("键盘打开模型列表并选择真实模型", async () => {
   );
   const trigger = screen.getByRole("button", { name: "生成模型" });
   fireEvent.keyDown(trigger, { key: "ArrowDown" });
-  fireEvent.click(
-    await screen.findByRole("menuitemradio", { name: /图像模型/ }),
-  );
+  fireEvent.click(await screen.findByRole("option", { name: /图像模型/ }));
   expect(select).toHaveBeenCalledWith(models[0]);
-  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
 });
 
 it("供应商由标识展示，菜单和已选模型都隐藏重复后缀", async () => {
@@ -163,7 +161,7 @@ it("供应商由标识展示，菜单和已选模型都隐藏重复后缀", asyn
   const trigger = screen.getByRole("button", { name: "生成模型" });
   expect(trigger.textContent).toBe("GPT Image 2.5 Sunburst");
   fireEvent.keyDown(trigger, { key: "ArrowDown" });
-  const option = await screen.findByRole("menuitemradio", {
+  const option = await screen.findByRole("option", {
     name: "GPT Image 2.5 Sunburst",
   });
   expect(option.textContent).toBe("GPT Image 2.5 Sunburst");
@@ -186,7 +184,9 @@ it("打开空目录也能刷新，并显示随后返回的模型和参数", asyn
   fireEvent.keyDown(screen.getByRole("button", { name: "生成模型" }), {
     key: "ArrowDown",
   });
-  await screen.findByRole("menuitem", { name: "暂无可用模型" });
+  expect((await screen.findByRole("listbox")).textContent).toContain(
+    "暂无可用模型",
+  );
   expect(open).toHaveBeenCalledTimes(1);
   const currentVersion = {
     id: "new-version",
@@ -204,7 +204,7 @@ it("打开空目录也能刷新，并显示随后返回的模型和参数", asyn
       ]}
     />,
   );
-  const option = await screen.findByRole("menuitemradio", {
+  const option = await screen.findByRole("option", {
     name: /新模型 · 公测/,
   });
   expect(option.textContent).toBe("新模型 · 公测2K");
@@ -226,9 +226,7 @@ it("仅展示当前模式可用模型，生命周期与Key不能点亮状态", a
     key: "ArrowDown",
   });
   await waitFor(() =>
-    expect(
-      screen.queryByRole("menuitemradio", { name: /图像模型/ }),
-    ).toBeNull(),
+    expect(screen.queryByRole("option", { name: /图像模型/ })).toBeNull(),
   );
   unmount();
   render(
@@ -243,10 +241,8 @@ it("仅展示当前模式可用模型，生命周期与Key不能点亮状态", a
   fireEvent.keyDown(screen.getByRole("button", { name: "生成模型" }), {
     key: "ArrowDown",
   });
-  expect(
-    await screen.findByRole("menuitemradio", { name: /图像模型/ }),
-  ).toBeTruthy();
-  expect(screen.queryByRole("menuitemradio", { name: /停用模型/ })).toBeNull();
+  expect(await screen.findByRole("option", { name: /图像模型/ })).toBeTruthy();
+  expect(screen.queryByRole("option", { name: /停用模型/ })).toBeNull();
   expect(select).not.toHaveBeenCalled();
 });
 
@@ -264,7 +260,7 @@ it("火山方舟模型在列表和选中后使用同一品牌图标和预设名�
   const { rerender } = render(<ModelPicker {...props} value={null} />);
   const trigger = screen.getByRole("button", { name: "生成模型" });
   fireEvent.keyDown(trigger, { key: "ArrowDown" });
-  const option = await screen.findByRole("menuitemradio", {
+  const option = await screen.findByRole("option", {
     name: "Seedance 2.0 Mini",
   });
   expect(option.querySelector("img")?.getAttribute("src")).toBe(
@@ -277,4 +273,36 @@ it("火山方舟模型在列表和选中后使用同一品牌图标和预设名�
   expect(trigger.querySelector("img")?.getAttribute("src")).toBe(
     "/brand/providers/volcengine.svg",
   );
+});
+
+it("搜索对话模型时只在回车后提交匹配的版本，空结果不会误选", async () => {
+  const select = mockFn();
+  const other = {
+    ...models[0],
+    key: "writer",
+    display_name: "写作模型",
+    current_version: { id: "writer-version" },
+  };
+  render(
+    <ModelPicker
+      label="对话模型"
+      models={[...models, other]}
+      disabled={false}
+      value="first-version"
+      onSelect={select}
+    />,
+  );
+  fireEvent.keyDown(screen.getByRole("button", { name: "对话模型" }), {
+    key: "ArrowDown",
+  });
+  const search = await screen.findByRole("combobox", { name: "搜索对话模型" });
+  fireEvent.change(search, { target: { value: "不存在" } });
+  await screen.findByText("未找到匹配的模型");
+  fireEvent.keyDown(search, { key: "Enter" });
+  expect(select).not.toHaveBeenCalled();
+  fireEvent.change(search, { target: { value: "写作" } });
+  await screen.findByRole("option", { name: "写作模型" });
+  fireEvent.keyDown(search, { key: "Enter" });
+  expect(select).toHaveBeenCalledTimes(1);
+  expect(select).toHaveBeenCalledWith(other);
 });

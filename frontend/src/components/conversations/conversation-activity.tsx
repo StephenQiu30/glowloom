@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { specialistLabels } from "./studio-receipts";
 import { useState } from "react";
 import { useToolCharges } from "@/components/generation/thread-receipts";
@@ -235,10 +236,12 @@ export function ConversationActivity({
         kind: "tool",
         content: (
           <div className="flex flex-wrap items-baseline gap-x-2">
-            <span className="text-foreground">{item.title}</span>
-            <span className="text-xs">
+            <Typeset as="span" className="text-foreground">
+              {item.title}
+            </Typeset>
+            <Typeset as="span" className="text-xs">
               {runStatusLabels[item.status] ?? "同步中"}
-            </span>
+            </Typeset>
           </div>
         ),
       });
@@ -295,9 +298,7 @@ export function ConversationActivity({
       entries.push({
         id: "note/" + part.id,
         kind: "commentary",
-        content: (
-          <p className="whitespace-pre-wrap">{readableReply(part.text)}</p>
-        ),
+        content: readableReply(part.text),
       });
     }
   }

@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { useState, useSyncExternalStore } from "react";
@@ -222,12 +223,12 @@ function CinemaCard({ kind, kit }: { kind: CinemaKind; kit: CinemaKit }) {
           colors={colors}
         />
         <div className="cinema-card-palette">
-          <p>
+          <Typeset>
             <span>
-              主色 <strong>{colors[0]}</strong>
+              主色 <Typeset as="strong">{colors[0]}</Typeset>
             </span>
-            <span>{colors.length} 个颜色</span>
-          </p>
+            <Typeset as="span">{colors.length} 个颜色</Typeset>
+          </Typeset>
           <div
             className="cinema-card-colors"
             aria-label={name}
@@ -253,7 +254,7 @@ function CinemaCard({ kind, kit }: { kind: CinemaKind; kit: CinemaKit }) {
     <>
       <CinemaPreview eager kind={kind} name={name} />
       <div className="cinema-card-caption">
-        <p>{name}</p>
+        <Typeset>{name}</Typeset>
         {kind === "style" && name === "复古对称美学" && (
           <div>
             {["对称构图", "糖果配色", "精确运镜"].map((tag) => (
@@ -335,9 +336,9 @@ export function CanvasCinemaKitBar({
                 onClick={() => setEditing(edit(kind))}
               >
                 <CinemaToolMark kind={kind} kit={kit} />
-                <span className="truncate">
+                <Typeset as="span" className="truncate">
                   {active ? cinemaSummary(kit!, kind) : cinemaLabels[kind]}
-                </span>
+                </Typeset>
               </Button>
               {active ? (
                 <Button

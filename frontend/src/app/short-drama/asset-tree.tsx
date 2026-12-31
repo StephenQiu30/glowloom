@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { useId, useRef, useState } from "react";
 import {
   BookOpen,
@@ -88,7 +89,9 @@ export function AssetTree({
       <Card size="sm" className="h-full min-h-0 gap-2">
         <CardHeader className="flex flex-col items-stretch gap-2">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold">资产库</h2>
+            <Typeset as="h2" variant="body" className="font-semibold">
+              资产库
+            </Typeset>
             <Button
               type="button"
               variant="ghost"
@@ -137,7 +140,9 @@ export function AssetTree({
               }}
             >
               <BookOpen />
-              <span className="truncate">剧本 · {script.title}</span>
+              <Typeset as="span" className="truncate">
+                剧本 · {script.title}
+              </Typeset>
             </Button>
           )}
           {Array.from(groups, ([kind, ids]) => (
@@ -162,18 +167,18 @@ export function AssetTree({
                     className="min-w-0 justify-start"
                     onClick={() => focus(id)}
                   >
-                    <span className="truncate">
+                    <Typeset as="span" className="truncate">
                       {nodes.find((n) => n.id === id)?.title || kind}
-                    </span>
+                    </Typeset>
                   </Button>
                 ))}
               </CollapsibleContent>
             </Collapsible>
           ))}
           {context && !showScript && !groups.size && (
-            <p className="p-2 text-xs text-muted-foreground">
+            <Typeset variant="caption" className="p-2">
               {search ? "没有匹配的资产" : "暂无资产"}
-            </p>
+            </Typeset>
           )}
         </CardContent>
       </Card>

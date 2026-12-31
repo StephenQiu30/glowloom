@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useId, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import {
@@ -143,13 +144,13 @@ export function VideoSegmentFields({
           </Field>
         </div>
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-          <span role="status" className="text-sm text-muted-foreground">
+          <Typeset as="span" variant="muted" role="status">
             {!valid
               ? `请核对集序和时间，片长 ${duration / 1000} 秒`
               : hasDraft
                 ? "请先处理助手里的草稿"
                 : "仅核对三帧画面，保留原片"}
-          </span>
+          </Typeset>
           <Button
             type="button"
             variant="outline"

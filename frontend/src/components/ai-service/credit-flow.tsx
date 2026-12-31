@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import dynamic from "next/dynamic";
 import { useState } from "react";
 import useSWR from "swr";
@@ -60,9 +61,9 @@ export function CreditFlow({
           title="发放趋势"
           description="余额、消费和购买明细需要财务权限。"
         >
-          <p className="mb-3 font-medium">
+          <Typeset className="mb-3 font-medium">
             近 {days} 天已发放 {total("promotional")} 积分
-          </p>
+          </Typeset>
           <Trend days={data.days} view="promotional" />
         </Panel>
       ) : (
@@ -94,13 +95,13 @@ export function CreditFlow({
           <Panel title="充值与购买积分">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <strong className="text-lg tabular-nums">
+                <Typeset as="strong" className="text-lg tabular-nums">
                   {data.purchased}
-                </strong>{" "}
+                </Typeset>{" "}
                 积分{" "}
-                <span className="text-muted-foreground">
+                <Typeset as="span" className="text-muted-foreground">
                   · {data.purchase_entries} 笔
-                </span>
+                </Typeset>
               </div>
               <Badge variant="secondary">自助充值待开放</Badge>
             </div>

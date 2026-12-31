@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import Image from "next/image";
 import useSWR from "swr";
 import { listExploreSkills } from "@/api/agent";
@@ -78,14 +79,16 @@ function SkillGrid({ skills }: { skills: API.SkillVersion[] }) {
                         : "px-4 pt-4 text-sm"
                     }
                   >
-                    <h2 className="wrap-anywhere">{skill.name}</h2>
+                    <Typeset as="h2" className="wrap-anywhere">
+                      {skill.name}
+                    </Typeset>
                   </CardTitle>
                 </div>
                 <CardHeader className="gap-1 pt-2 pb-4">
                   {kind && (
-                    <span className="text-xs text-muted-foreground">
+                    <Typeset as="span" variant="caption">
                       {outputLabels[kind]}
-                    </span>
+                    </Typeset>
                   )}
                   <CardDescription className="text-xs leading-5 wrap-anywhere">
                     {skill.description}

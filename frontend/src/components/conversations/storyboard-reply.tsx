@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useState, useEffect, useRef } from "react";
 import { canvasConversationHref } from "@/components/canvas/assistant/canvas-conversation";
 import { captureRequestContext } from "@/lib/request";
@@ -105,17 +106,19 @@ function Shot({
       {open && (
         <div className="px-2 pb-2 text-sm leading-6 wrap-anywhere">
           {pending ? (
-            <p role="status">读取中…</p>
+            <Typeset role="status">读取中…</Typeset>
           ) : (
             <>
-              {details?.picture && <p>{details.picture}</p>}
+              {details?.picture && <Typeset>{details.picture}</Typeset>}
               {details?.dialogue && (
-                <p className="text-muted-foreground">
+                <Typeset className="text-muted-foreground">
                   对白：{details.dialogue}
-                </p>
+                </Typeset>
               )}
               {!details?.picture && !details?.dialogue && (
-                <p className="text-muted-foreground">暂无镜头详情</p>
+                <Typeset className="text-muted-foreground">
+                  暂无镜头详情
+                </Typeset>
               )}
             </>
           )}
@@ -300,7 +303,9 @@ export function StoryboardReply({
     >
       <BoardHeader shots={root.map((row) => row.props.summary)}>
         {!canvas ? (
-          <span className="ml-auto">{scene.storyboard.length} 镜</span>
+          <Typeset as="span" className="ml-auto">
+            {scene.storyboard.length} 镜
+          </Typeset>
         ) : (
           focus &&
           scene.storyboard.length > 1 && (
@@ -337,12 +342,9 @@ export function StoryboardReply({
       {compare ? (
         <>
           {pending && (
-            <p
-              role="status"
-              className="px-3 py-2 text-xs text-muted-foreground"
-            >
+            <Typeset variant="caption" role="status" className="px-3 py-2">
               读取中…
-            </p>
+            </Typeset>
           )}
           <ShotComparison
             shots={rows}

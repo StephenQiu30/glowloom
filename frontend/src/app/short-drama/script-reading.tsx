@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { memo, useEffect, useState } from "react";
 import { MarkdownDocument } from "@/components/ui/assistant-ui/elements/markdown-text";
 import { Button } from "@/components/ui/button";
@@ -9,7 +10,8 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import styles from "./script-reading.module.css";
+import { FieldDescription } from "@/components/ui/field";
+import { cn } from "cn";
 
 export const ScriptReading = memo(function ScriptReading({
   text,
@@ -19,12 +21,14 @@ export const ScriptReading = memo(function ScriptReading({
   markdown?: boolean;
 }) {
   return (
-    <article className={styles.paper} aria-label="剧本阅读">
-      {markdown ? (
-        <MarkdownDocument text={text} />
-      ) : (
-        <p className="whitespace-pre-wrap">{text}</p>
+    <article
+      className={cn(
+        "typeset typeset-script mx-auto max-w-200 min-w-0 wrap-anywhere select-text",
+        !markdown && "whitespace-pre-wrap",
       )}
+      aria-label="剧本阅读"
+    >
+      {markdown ? <MarkdownDocument text={text} /> : text}
     </article>
   );
 });
@@ -45,9 +49,14 @@ function LocalDocument({ file }: { file: File }) {
       active = false;
     };
   }, [file]);
-  if (text === undefined) return <p role="status">正在读取剧本…</p>;
+  if (text === undefined)
+    return <FieldDescription role="status">正在读取剧本…</FieldDescription>;
   if (!text?.trim())
-    return <p role="alert">无法预览，请检查文件内容及编码。</p>;
+    return (
+      <FieldDescription role="alert">
+        无法预览，请检查文件内容及编码。
+      </FieldDescription>
+    );
   return <ScriptReading text={text} markdown={/\.md$/i.test(file.name)} />;
 }
 
@@ -63,9 +72,13 @@ export function ScriptPreview({ source }: { source: File | string }) {
           className="max-w-full min-w-0"
           title={local ? source.name : undefined}
         >
-          <span className="truncate">{local ? source.name : "展开阅读"}</span>
+          <Typeset as="span" className="truncate">
+            {local ? source.name : "展开阅读"}
+          </Typeset>
           {local && (
-            <span className="shrink-0 text-xs text-muted-foreground">预览</span>
+            <Typeset as="span" variant="caption" className="shrink-0">
+              预览
+            </Typeset>
           )}
         </Button>
       </DialogTrigger>

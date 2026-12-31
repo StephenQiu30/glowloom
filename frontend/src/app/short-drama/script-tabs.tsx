@@ -9,7 +9,7 @@ export function ScriptTabs() {
       {scriptSections.map((name) => (
         <TabsTrigger
           key={name}
-          className="h-9 rounded-full border-transparent px-4 text-[14px] shadow-none data-[state=active]:bg-muted data-[state=active]:shadow-none dark:data-[state=active]:border-transparent dark:data-[state=active]:bg-white/[0.08]"
+          className="h-9 rounded-full border-transparent px-4 text-(length:--ui-text-prompt) shadow-none data-[state=active]:bg-muted data-[state=active]:shadow-none dark:data-[state=active]:border-transparent dark:data-[state=active]:bg-white/[0.08]"
           value={name}
         >
           {name}

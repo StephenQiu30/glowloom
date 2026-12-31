@@ -31,6 +31,9 @@ it("renders a live and saved character breakdown as one accessible GFM table", (
     <ConversationReply text={cast.split("\n").slice(0, 5).join("\n")} live />,
   );
   const table = screen.getByRole("table");
+  expect(
+    table.closest('[data-slot="chat-panel-assistant-message"] .typeset-chat'),
+  ).toBeTruthy();
   expect(within(table).getAllByRole("row")).toHaveLength(2);
   view.rerender(
     <ConversationReply
@@ -75,6 +78,11 @@ it("keeps ordinary tables on either side of the interactive storyboard", () => {
   expect(screen.getByRole("region", { name: "分镜表" })).toBeTruthy();
   const tables = screen.getAllByRole("table");
   expect(tables).toHaveLength(2);
+  expect(
+    screen
+      .getByRole("region", { name: "分镜表" })
+      .closest("[data-not-typeset]"),
+  ).toBeTruthy();
   expect(within(tables[0]).getByRole("cell", { name: "站台" })).toBeTruthy();
   const line = within(tables[1]).getAllByRole("cell")[1];
   expect(line.textContent).toBe("早安|您好请上车。");
@@ -92,6 +100,7 @@ it("does not discard text from an extra cell in an unrecognized table", () => {
 it("uses the same table styles for a Markdown script and keeps a text file literal", () => {
   const view = render(<ScriptReading text={cast} />);
   expect(screen.getByRole("table").getAttribute("data-slot")).toBe("table");
+  expect(screen.getByRole("table").closest(".typeset")).toBeTruthy();
   view.rerender(<ScriptReading text={cast} markdown={false} />);
   expect(screen.queryByRole("table")).toBeNull();
   expect(view.container.textContent).toBe(cast);

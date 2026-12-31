@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import type { CanvasEditorState } from "../lib/canvas-document-adapter.ts";
 import { canvasSubjectSources } from "@/components/canvas/lib/canvas-subject-source";
 
@@ -48,7 +49,7 @@ export function CanvasSubjectConnectionBar({
       aria-label="连接的主体"
       className="space-y-2 rounded-xl border p-3 text-sm"
     >
-      <p>连接主体 · {subjects.length}</p>
+      <Typeset>连接主体 · {subjects.length}</Typeset>
       <ul className="flex flex-wrap gap-2">
         {subjects.map((subject) => (
           <li key={subject.edgeID} className="rounded-md bg-muted px-2 py-1">

@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { usePersonalReferenceScope } from "./reference-scope";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { PageSizeSelect } from "@/components/ui/page-size-select";
@@ -113,7 +114,7 @@ function PersonalPreview({
     return (
       <div className="flex size-full items-center justify-center gap-1 text-xs text-muted-foreground">
         <Icon className="size-4" />
-        <span>预览不可用</span>
+        <Typeset as="span">预览不可用</Typeset>
         {large && (
           <Button
             variant="ghost"
@@ -379,9 +380,13 @@ function PersonalPicker({
                           kind={item.kind}
                         />
                       </div>
-                      <span className="w-full truncate text-sm">
+                      <Typeset
+                        as="span"
+                        variant="body"
+                        className="w-full truncate"
+                      >
                         {item.title}
-                      </span>
+                      </Typeset>
                       <Checkbox
                         aria-label={`选择 · ${item.title}`}
                         checked={checked}
@@ -419,7 +424,7 @@ function PersonalPicker({
             >
               上一页
             </Button>
-            <span>第{page}页</span>
+            <Typeset as="span">第{page}页</Typeset>
             <Button
               variant="ghost"
               disabled={!ready || page * pageSize >= (result?.total ?? 0)}
@@ -429,12 +434,14 @@ function PersonalPicker({
             </Button>
           </div>
           <DialogFooter>
-            <span
+            <Typeset
+              as="span"
+              variant="muted"
               role="status"
-              className="mr-auto text-sm text-muted-foreground"
+              className="mr-auto"
             >
               已选 {selection.length} 项，最多 {maxSelection} 项
-            </span>
+            </Typeset>
             <Button variant="secondary" disabled={confirming} onClick={onClose}>
               取消
             </Button>

@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useRouter } from "next/navigation";
 import {
   Archive,
@@ -148,24 +149,48 @@ export function TeamDetails({
         value="members"
         aria-label={showGovernance ? "成员管理" : "团队成员"}
       >
-        {!showGovernance && <span className="max-sm:hidden">团队</span>}成员
-        {showGovernance && <span className="max-sm:hidden">管理</span>}
+        {!showGovernance && (
+          <Typeset as="span" className="max-sm:hidden">
+            团队
+          </Typeset>
+        )}
+        成员
+        {showGovernance && (
+          <Typeset as="span" className="max-sm:hidden">
+            管理
+          </Typeset>
+        )}
       </TabsTrigger>
       <TabsTrigger value="info" aria-label="团队信息">
-        <span className="max-sm:hidden">团队</span>信息
+        <Typeset as="span" className="max-sm:hidden">
+          团队
+        </Typeset>
+        信息
       </TabsTrigger>
       {canViewCredits && (
         <TabsTrigger
           value="credits"
           aria-label={showGovernance ? "积分管理" : "我的积分"}
         >
-          {!showGovernance && <span className="max-sm:hidden">我的</span>}积分
-          {showGovernance && <span className="max-sm:hidden">管理</span>}
+          {!showGovernance && (
+            <Typeset as="span" className="max-sm:hidden">
+              我的
+            </Typeset>
+          )}
+          积分
+          {showGovernance && (
+            <Typeset as="span" className="max-sm:hidden">
+              管理
+            </Typeset>
+          )}
         </TabsTrigger>
       )}
       {showGovernance && canViewCredits && (
         <TabsTrigger value="events" aria-label="操作记录">
-          <span className="max-sm:hidden">操作</span>记录
+          <Typeset as="span" className="max-sm:hidden">
+            操作
+          </Typeset>
+          记录
         </TabsTrigger>
       )}
     </TabsList>
@@ -311,12 +336,14 @@ export function TeamDetails({
               </Avatar>
             )}
             <div className="grid min-w-0 gap-0.5">
-              <h2 className="truncate text-base font-medium" title={title}>
+              <Typeset
+                as="h2"
+                className="truncate text-base font-medium"
+                title={title}
+              >
                 {title}
-              </h2>
-              {description && (
-                <p className="text-sm text-muted-foreground">{description}</p>
-              )}
+              </Typeset>
+              {description && <Typeset variant="muted">{description}</Typeset>}
             </div>
           </div>
         )}
@@ -499,7 +526,7 @@ export function TeamDetails({
               )}
             </div>
             {team.capabilities.includes("team:transfer") && (
-              <p className="text-sm text-muted-foreground">
+              <Typeset variant="muted">
                 如需转让所有权，请在
                 <Button
                   variant="link"
@@ -509,7 +536,7 @@ export function TeamDetails({
                   成员管理
                 </Button>
                 中选择接收人。
-              </p>
+              </Typeset>
             )}
           </TabsContent>
           {canViewCredits && (

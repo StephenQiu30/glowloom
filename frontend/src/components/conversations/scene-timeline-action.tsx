@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { createAgentSceneTimeline, getAgentSceneTimeline } from "@/api/agent";
@@ -113,7 +114,9 @@ export function SceneTimelineAction({
           )}
           {!preview.digest &&
             preview.shots?.every((shot) => shot.status === "ready") && (
-              <p className="text-sm">三镜总长超过时间线的 24 小时上限。</p>
+              <Typeset variant="body">
+                三镜总长超过时间线的 24 小时上限。
+              </Typeset>
             )}
           {preview.timeline_node_id ? (
             <Button asChild size="sm">

@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { teamRoleLabel } from "@/components/teams/team-labels";
 import dynamic from "next/dynamic";
 import { isPlatformAdmin } from "@/components/auth/platform-role";
@@ -244,15 +245,15 @@ export function DirectoryTools({
       className="grid gap-3"
       aria-label={teamID ? "导出成员" : "用户统计与导出"}
     >
-      {!teamID && <h2>用户统计与导出</h2>}
-      <p className="text-sm break-words">
+      {!teamID && <Typeset as="h2">用户统计与导出</Typeset>}
+      <Typeset variant="body" className="break-words">
         目录筛选：{filterDescription(filter)}
-      </p>
+      </Typeset>
       {statistics ? (
         <>
-          <p className="text-sm">
+          <Typeset variant="body">
             统计时间：{new Date(statistics.as_of).toLocaleString()}
-          </p>
+          </Typeset>
           <ReportBars
             horizontal
             rows={[
@@ -295,12 +296,12 @@ export function DirectoryTools({
               </div>
             ))}
           </dl>
-          <p className="text-sm text-muted-foreground">
+          <Typeset variant="muted">
             成员关系与可登录人数分别统计；账号数不按团队重复相加。
-          </p>
+          </Typeset>
         </>
       ) : !teamID && !statsError ? (
-        <p role="status">正在读取统计…</p>
+        <Typeset role="status">正在读取统计…</Typeset>
       ) : null}
       {statsError ? (
         <FeedbackToast message={["统计暂不可用：", statsError].join(" ")} />
@@ -358,12 +359,12 @@ export function DirectoryTools({
           className="grid gap-2 rounded-lg bg-muted p-3"
           aria-label="当前导出"
         >
-          <p>导出状态：{expired ? "已到期" : states[job.status]}</p>
+          <Typeset>导出状态：{expired ? "已到期" : states[job.status]}</Typeset>
           {job.status === "completed" ? (
-            <p>
+            <Typeset>
               {job.row_count} 行 · 下载有效期至{" "}
               {new Date(job.expires_at).toLocaleString()}
-            </p>
+            </Typeset>
           ) : null}
           {job.status === "failed" ? (
             <FeedbackToast

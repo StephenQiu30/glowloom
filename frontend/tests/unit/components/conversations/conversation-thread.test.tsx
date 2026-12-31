@@ -324,7 +324,7 @@ it("等待处理的补充按实际优先级排列，同类按提交顺序，已�
   view.rerender(ui());
   expect(queue().queryByText("调整甲")).toBeNull();
   expect(screen.getByText("调整本轮 · 已纳入")).toBeTruthy();
-  fireEvent.click(screen.getByText("等待处理 · 3"));
+  fireEvent.click(screen.getByRole("button", { name: "等待处理 · 3" }));
   expect(screen.queryByText("后续甲")).toBeNull();
   expect(screen.getByText("调整甲")).toBeTruthy();
 });

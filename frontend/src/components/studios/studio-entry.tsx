@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import { RevealTitle } from "@/components/motion";
 import type { ReactNode } from "react";
 import { cn } from "cn";
@@ -22,9 +23,14 @@ export function StudioEntry({
         className,
       )}
     >
-      <h1 id={id} className="text-center text-display font-medium text-balance">
+      <Typeset
+        as="h1"
+        variant="display"
+        id={id}
+        className="text-center text-balance"
+      >
         <RevealTitle text={title} />
-      </h1>
+      </Typeset>
       {children}
     </section>
   );

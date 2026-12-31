@@ -10,7 +10,6 @@ import type {
   RichTextReference,
 } from "../types/rich-text.ts";
 import { cn } from "cn";
-import "@/components/generation/editor-surface.css";
 
 /** Inactive canvas nodes render JSON without mounting an editor instance. */
 export function RichTextContent({
@@ -52,7 +51,11 @@ export function RichTextContent({
         String(node.attrs?.id ?? node.attrs?.referenceId),
       );
       return reference?.kind === "image" && reference.previewUrl ? (
-        <span key={key} className="rich-text-reference-image">
+        <span
+          key={key}
+          data-not-typeset=""
+          className="rich-text-reference-image"
+        >
           <MediaPreview
             src={reference.previewUrl}
             alt={reference.title}
@@ -129,7 +132,9 @@ export function RichTextContent({
     }
   }
   return (
-    <div className={cn("rich-text-readonly", className)}>
+    <div
+      className={cn("typeset typeset-document rich-text-readonly", className)}
+    >
       {render(root, "doc")}
     </div>
   );

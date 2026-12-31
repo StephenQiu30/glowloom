@@ -1,10 +1,17 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { FeedbackNotice } from "@/components/feedback/feedback-notice";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { useCallback, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 import { FolderOpen, History, SquarePen } from "lucide-react";
+import {
+  Empty,
+  EmptyHeader,
+  EmptyTitle,
+  EmptyContent,
+} from "@/components/ui/empty";
 import { Button } from "@/components/ui/button";
 import { ProjectPicker } from "@/components/projects/project-picker";
 import { isProjectID } from "@/components/projects/project";
@@ -68,28 +75,32 @@ export function ConversationPage(props: PageProps) {
   if (props.sourceScope && space.selected?.id !== props.sourceScope) {
     const target = space.spaces.find((s) => s.id === props.sourceScope);
     return (
-      <div className="m-auto grid justify-items-center gap-3">
-        <p>
-          {error ||
-            (space.pending
-              ? "正在核对原会话空间"
-              : target
-                ? "此对话保存在发起创作的空间。"
-                : "当前无法访问会话所属空间。")}
-        </p>
+      <Empty>
+        <EmptyHeader>
+          <EmptyTitle>
+            {error ||
+              (space.pending
+                ? "正在核对原会话空间"
+                : target
+                  ? "此对话保存在发起创作的空间。"
+                  : "当前无法访问会话所属空间。")}
+          </EmptyTitle>
+        </EmptyHeader>
         {target && (
-          <Button
-            disabled={space.pending}
-            onClick={() =>
-              void space
-                .select(target.id)
-                .catch((e) => setError(readErrorMessage(e)))
-            }
-          >
-            进入发起空间
-          </Button>
+          <EmptyContent>
+            <Button
+              disabled={space.pending}
+              onClick={() =>
+                void space
+                  .select(target.id)
+                  .catch((e) => setError(readErrorMessage(e)))
+              }
+            >
+              进入发起空间
+            </Button>
+          </EmptyContent>
         )}
-      </div>
+      </Empty>
     );
   }
   if (props.generation && props.projectID && space.selected) {
@@ -289,7 +300,11 @@ function ScopedConversationPage({
       data-conversation-page
       className="flex h-full min-h-[22rem] min-w-0 flex-col"
     >
-      {sessionID && <h1 className="sr-only">对话</h1>}
+      {sessionID && (
+        <Typeset as="h1" className="sr-only">
+          对话
+        </Typeset>
+      )}
       <PageToolbar portal>
         <Toolbar
           data-conversation-navigation

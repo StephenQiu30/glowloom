@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { changeTeamMemberCredits } from "@/api/identity";
 import { authErrorMessage } from "@/components/auth/contracts";
@@ -211,11 +212,11 @@ export function MemberCreditDialog({
               role="status"
             >
               {remaining != null && (
-                <p className="tabular-nums">
+                <Typeset className="tabular-nums">
                   调整后上限 {nextCeiling} · 剩余限额 {Math.max(0, remaining)}
-                </p>
+                </Typeset>
               )}
-              <p>
+              <Typeset>
                 {staysPaused
                   ? "消费暂停期间可用 0 积分，仍可编辑，已有预占继续结算。"
                   : remaining != null && remaining < 0
@@ -225,7 +226,7 @@ export function MemberCreditDialog({
                       : action === "clear"
                         ? "取消后受团队可用余额和项目预算限制。"
                         : "累计上限不会自动重置，调整不改变团队余额。"}
-              </p>
+              </Typeset>
             </div>
             <Field>
               <FieldLabel htmlFor={id + "-reason"}>调整原因</FieldLabel>

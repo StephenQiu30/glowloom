@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   AudioLines,
@@ -309,14 +310,18 @@ export function ReferenceMentionMenu({
               <CanvasMentionIcon kind={node.shotNumber ? "分镜" : node.kind} />
             </span>
             {node.shotNumber && (
-              <span
+              <Typeset
+                as="span"
+                variant="caption"
                 aria-hidden
-                className="text-xs text-muted-foreground tabular-nums"
+                className="tabular-nums"
               >
                 {String(node.shotNumber).padStart(2, "0")}
-              </span>
+              </Typeset>
             )}
-            <span className="truncate">{node.title}</span>
+            <Typeset as="span" className="truncate">
+              {node.title}
+            </Typeset>
           </CommandItem>
         ))}
       </CommandGroup>
@@ -362,7 +367,9 @@ export function ReferenceMentionMenu({
                   label={subject.name}
                 />
               </ReferenceThumbnail>
-              <span className="truncate">{subject.name}</span>
+              <Typeset as="span" className="truncate">
+                {subject.name}
+              </Typeset>
             </CommandItem>
           ))}
         {manage &&
@@ -450,10 +457,10 @@ export function ReferenceMentionMenu({
                       : undefined,
                   )
                 )}
-                <span className="truncate">
+                <Typeset as="span" className="truncate">
                   {referenceLabel(draft.labelState, ref.id)}
                   {titleFor(ref) ? ` · ${titleFor(ref)}` : ""}
-                </span>
+                </Typeset>
                 {mentioned.has(ref.id) && (
                   <span className="sr-only">已引用</span>
                 )}
@@ -474,7 +481,9 @@ export function ReferenceMentionMenu({
                   onSelect={() => onSource(source)}
                 >
                   {thumbnail(itemKind, Icon, source.assetID)}
-                  <span className="truncate">{source.title}</span>
+                  <Typeset as="span" className="truncate">
+                    {source.title}
+                  </Typeset>
                   {!source.assetID && (
                     <CommandShortcut>待补内容</CommandShortcut>
                   )}
@@ -550,14 +559,14 @@ export function ReferenceMentionMenu({
           aria-label="引用素材"
           className="max-h-[min(24rem,var(--radix-popover-content-available-height))]"
         >
-          <p className="px-3 py-2 text-xs leading-5 text-muted-foreground">
+          <Typeset variant="caption" className="px-3 py-2 leading-5">
             {!projectID
               ? "请进入有编辑权限的项目后添加参考。"
               : (issue ??
                 (model
                   ? `支持${planningCapability(model)}`
                   : "请选择可用的对话模型。"))}
-          </p>
+          </Typeset>
           <CommandEmpty>
             {query ? "没有匹配的参考" : "还没有添加参考素材"}
           </CommandEmpty>
@@ -583,7 +592,9 @@ export function ReferenceMentionMenu({
                       compact
                     />
                   </ReferenceThumbnail>
-                  <span className="truncate">{item.title}</span>
+                  <Typeset as="span" className="truncate">
+                    {item.title}
+                  </Typeset>
                   <CommandShortcut>
                     {advice?.(item) ?? `版本 ${item.revision}`}
                   </CommandShortcut>
@@ -687,7 +698,7 @@ export function ReferenceMentionMenu({
                   ) : (
                     <Icon />
                   )}
-                  <span>{label}</span>
+                  <Typeset as="span">{label}</Typeset>
                   <CommandShortcut>
                     <ChevronRight />
                   </CommandShortcut>

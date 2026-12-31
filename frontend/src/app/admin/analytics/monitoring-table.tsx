@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { ArrowDown } from "lucide-react";
 import { useCompactTable } from "@/components/governance/use-compact-table";
 import { ChoiceFilter } from "@/components/governance/query-controls";
@@ -98,7 +99,9 @@ function Evidence({
       {e.request.slice(0, 8)} · {label}
     </Link>
   ) : (
-    <span title={e.request}>{e.request.slice(0, 8)} · 已超出日志保留期</span>
+    <Typeset as="span" title={e.request}>
+      {e.request.slice(0, 8)} · 已超出日志保留期
+    </Typeset>
   );
 }
 function Events({
@@ -331,9 +334,9 @@ export function MonitoringTable({ section, q, report, change }: Props) {
                     >
                       {row.name || groupLabel(by, row.key)}
                       {row.name && !compact && (
-                        <span className="block text-xs text-muted-foreground">
+                        <Typeset as="span" variant="caption" className="block">
                           {row.key.slice(0, 8)}
-                        </span>
+                        </Typeset>
                       )}
                     </Link>
                   ) : (
@@ -385,9 +388,9 @@ export function MonitoringTable({ section, q, report, change }: Props) {
           >
             上一页
           </Button>
-          <span className="text-xs text-muted-foreground">
+          <Typeset as="span" variant="caption">
             第 {page + 1} 页
-          </span>
+          </Typeset>
           <Button
             size="sm"
             variant="outline"

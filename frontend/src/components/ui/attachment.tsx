@@ -1,3 +1,4 @@
+import { uiTypeset } from "@/components/ui/typeset";
 import * as React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "cn";
@@ -100,6 +101,7 @@ function AttachmentTitle({
     <span
       data-slot="attachment-title"
       className={cn(
+        uiTypeset,
         "block max-w-full min-w-0 truncate font-medium group-data-[state=processing]/attachment:shimmer group-data-[state=uploading]/attachment:shimmer",
         className,
       )}
@@ -116,6 +118,7 @@ function AttachmentDescription({
     <span
       data-slot="attachment-description"
       className={cn(
+        uiTypeset,
         "mt-0.5 block min-w-0 truncate text-xs text-muted-foreground group-data-[state=error]/attachment:text-destructive/80",
         "max-w-full",
         className,

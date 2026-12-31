@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { useState } from "react";
 import { createRoutingGroup, updateRoutingGroup } from "@/api/aiGateway";
 import { Button } from "@/components/ui/button";
@@ -170,13 +171,13 @@ export function GroupEditor({
                 value={g.pattern}
                 onChange={(e) => set({ ...g, pattern: e.target.value })}
               />
-              <p className="text-sm text-muted-foreground">
+              <Typeset variant="muted">
                 新模型匹配时自动加入 · 当前匹配{" "}
                 {g.pattern?.trim() ? preview.length : 0} 个
-              </p>
+              </Typeset>
             </Field>
           ) : (
-            <p className="text-sm text-muted-foreground">
+            <Typeset variant="muted">
               已选 {members.length} / 32 · 优先级数字越小越先选，同级按
               {g.strategy === "capacity"
                 ? "剩余并发 × 权重"
@@ -184,7 +185,7 @@ export function GroupEditor({
                   ? "模型标识顺序"
                   : "权重"}
               分配。
-            </p>
+            </Typeset>
           )}
           <ul className="divide-y">
             {(auto ? (g.pattern?.trim() ? preview : []) : available).map(
@@ -263,9 +264,9 @@ export function GroupEditor({
             )}
           </ul>
           {error && (
-            <p role="alert" className="text-sm text-destructive">
+            <Typeset variant="body" role="alert" className="text-destructive">
               {error}
-            </p>
+            </Typeset>
           )}
           <Button
             type="submit"

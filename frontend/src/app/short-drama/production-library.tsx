@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useMemo, useState, type ReactNode } from "react";
 import {
   AudioLines,
@@ -115,9 +116,9 @@ function Cover({
           {children}
           {badge && <Badge variant="secondary">{badge}</Badge>}
         </span>
-        <span className="truncate" title={label}>
+        <Typeset as="span" className="truncate" title={label}>
           {label}
-        </span>
+        </Typeset>
       </Button>
       {menu && (
         <DropdownMenu>
@@ -248,7 +249,11 @@ export function ProductionLibrary({
             : "square"
         }
       >
-        {all && <h3 className="text-sm font-medium">{title}</h3>}
+        {all && (
+          <Typeset as="h3" variant="label">
+            {title}
+          </Typeset>
+        )}
         <div className={styles.assetCards}>{cards}</div>
       </section>,
     );
@@ -375,7 +380,9 @@ export function ProductionLibrary({
               )}
               {cover && <Badge variant="secondary">{cover.label}</Badge>}
             </span>
-            <span className="truncate">{name}</span>
+            <Typeset as="span" className="truncate">
+              {name}
+            </Typeset>
           </Button>
         );
         return [
@@ -528,7 +535,9 @@ export function ProductionLibrary({
                       />
                     </Button>
                     <div className="flex min-w-0 items-center justify-between gap-2">
-                      <span className="truncate text-sm">{info.variant}</span>
+                      <Typeset as="span" variant="body" className="truncate">
+                        {info.variant}
+                      </Typeset>
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                           <Button
@@ -565,9 +574,9 @@ export function ProductionLibrary({
                       </DropdownMenu>
                     </div>
                     {info.episodes.length > 0 && (
-                      <span className="text-xs text-muted-foreground">
+                      <Typeset as="span" variant="caption">
                         {appearanceLabels(info.episodes)}
-                      </span>
+                      </Typeset>
                     )}
                   </div>
                 );

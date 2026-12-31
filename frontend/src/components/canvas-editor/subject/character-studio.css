@@ -19,7 +19,7 @@
   gap: 16px;
 }
 .canvas-character-dialog > header [data-slot="dialog-title"] {
-  font-size: 16px;
+  font-size: var(--ui-text-title);
   font-weight: 500;
 }
 .canvas-character-dialog .canvas-subject-search {
@@ -59,7 +59,7 @@
   scrollbar-width: none;
 }
 .canvas-character-library h3 {
-  font-size: 14px;
+  font-size: var(--ui-text-prompt);
   font-weight: 500;
   margin: 8px 0 20px;
 }
@@ -122,21 +122,21 @@
   }
 }
 .canvas-character-intro h2 {
-  font-size: 16px;
+  font-size: var(--ui-text-title);
   font-weight: 500;
 }
 .canvas-character-intro p {
   margin-bottom: 16px;
   text-wrap: balance;
-  font-size: 12px;
-  line-height: 20px;
+  font-size: var(--ui-text-caption);
+  line-height: var(--ui-leading-body);
   color: var(--muted-foreground);
 }
 .canvas-character-intro button {
   height: 36px;
   padding-inline: 16px;
   border-radius: 8px;
-  font-size: 13px;
+  font-size: var(--ui-text-body);
 }
 @media (max-width: 600px) {
   .canvas-character-dialog > header {
@@ -179,7 +179,7 @@
   margin: 0 auto 0 0;
 }
 .canvas-character-filters button {
-  font-size: 13px;
+  font-size: var(--ui-text-body);
   gap: 4px;
 }
 .canvas-character-filters button svg {
@@ -187,7 +187,7 @@
   height: 14px;
 }
 .canvas-character-notice {
-  font-size: 12px;
+  font-size: var(--ui-text-caption);
   color: var(--muted-foreground);
 }
 .canvas-character-card {
@@ -204,7 +204,7 @@
   padding: 0;
   gap: 8px;
   border: 0;
-  font-size: 13px;
+  font-size: var(--ui-text-body);
   white-space: normal;
 }
 .canvas-character-card > button:first-child:hover {
@@ -336,7 +336,7 @@
     transparent
   );
   color: var(--canvas-reference-foreground);
-  font-size: 12px;
+  font-size: var(--ui-text-caption);
   border-radius: 6px;
   padding: 3px 8px;
 }
@@ -351,7 +351,7 @@
   display: flex;
   max-width: 100%;
   text-wrap: balance;
-  font-size: 13px;
+  font-size: var(--ui-text-body);
 }
 .canvas-character-sample {
   display: flex;
@@ -460,8 +460,8 @@
   min-width: 0;
 }
 .canvas-character-generation .creation-ready-prompt .tiptap {
-  font-size: 13px;
-  line-height: 22px;
+  font-size: var(--ui-text-body);
+  line-height: var(--ui-leading-section);
 }
 .canvas-character-generation .creation-tools {
   width: 100%;

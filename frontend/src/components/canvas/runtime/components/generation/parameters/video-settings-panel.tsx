@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { MediaRatioIcon } from "@/components/canvas/runtime/components/generation/parameters/media-ratio-icon";
 import {
@@ -96,7 +97,9 @@ export function VideoSettingsPanel({
       onMouseDown={(event) => event.stopPropagation()}
     >
       {showTitle ? (
-        <div className="text-lg font-semibold">{"视频设置"}</div>
+        <Typeset as="div" className="text-lg font-semibold">
+          {"视频设置"}
+        </Typeset>
       ) : null}
       <Field>
         <FieldLabel>清晰度</FieldLabel>
@@ -202,12 +205,14 @@ export function VideoSettingsPanel({
             theme={theme}
             onCommit={(value) => onConfigChange("videoSeconds", String(value))}
           />
-          <span
-            className="shrink-0 text-sm"
+          <Typeset
+            as="span"
+            variant="body"
+            className="shrink-0"
             style={{ color: theme.node.muted }}
           >
             s
-          </span>
+          </Typeset>
         </div>
       </Field>
       <Field>

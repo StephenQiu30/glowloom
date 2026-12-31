@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import Link from "next/link";
 export function BrandMark({ monochrome = true }: { monochrome?: boolean }) {
   return (
@@ -26,8 +27,8 @@ export function Brand({ wordmark = false }: { wordmark?: boolean }) {
       <BrandMark />
       {wordmark && (
         <>
-          <span>织光</span>
-          <small>Glowloom</small>
+          <Typeset as="span">织光</Typeset>
+          <Typeset as="small">Glowloom</Typeset>
         </>
       )}
     </Link>

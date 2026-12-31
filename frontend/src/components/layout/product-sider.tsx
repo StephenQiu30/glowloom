@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { NewCanvasButton } from "@/components/projects/new-canvas-button";
 import { useOptionalSession } from "@/components/auth/session";
 import { useSpace } from "@/components/spaces/space-context";
@@ -184,7 +185,7 @@ export function ProductSider({
             onClick={closeMobile}
           >
             <BrandMark monochrome />
-            {!compact && <span>织光 Glowloom</span>}
+            {!compact && <Typeset as="span">织光 Glowloom</Typeset>}
           </Link>
         </Button>
         {isMobile ? (

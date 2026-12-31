@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import { useState } from "react";
 import { shotScript, type shotPresentation } from "./shot-presentation.ts";
 import { ChevronDown, Clock3, Pencil } from "lucide-react";
@@ -26,9 +27,12 @@ export function StoryboardShot({
       onWheel={(e) => e.stopPropagation()}
     >
       <header className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-        <span className="text-base font-semibold text-foreground tabular-nums">
+        <Typeset
+          as="span"
+          className="text-base font-semibold text-foreground tabular-nums"
+        >
           {String(view.position).padStart(2, "0")}
-        </span>
+        </Typeset>
         {info.has("景别") && <span>{info.get("景别")}</span>}
         {info.has("运镜") && <span>{info.get("运镜")}</span>}
         <span className="ml-auto inline-flex items-center gap-1 tabular-nums">
@@ -51,18 +55,22 @@ export function StoryboardShot({
         )}
       </header>
       {info.has("画面描述") && (
-        <p className="text-[15px] leading-6">{info.get("画面描述")}</p>
+        <Typeset className="text-section leading-6">
+          {info.get("画面描述")}
+        </Typeset>
       )}
       {story.map((line, i) => (
-        <p key={i} className="whitespace-pre-wrap">
+        <Typeset key={i} className="whitespace-pre-wrap">
           {line}
-        </p>
+        </Typeset>
       ))}
       {dialogue &&
         dialogue !== "待补充" &&
         dialogue !== "无" &&
         dialogue !== "无对白" && (
-          <p className="border-l-2 pl-3 text-muted-foreground">{dialogue}</p>
+          <Typeset className="border-l-2 pl-3 text-muted-foreground">
+            {dialogue}
+          </Typeset>
         )}
       {more.length > 0 && (
         <div

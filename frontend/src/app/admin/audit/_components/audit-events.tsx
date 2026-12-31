@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { QueryBar, TextFilter } from "@/components/governance/query-controls";
 import { TimeFilter, withFilter } from "@/components/governance/time-filter";
 import { useCompactTable } from "@/components/governance/use-compact-table";
@@ -59,7 +60,7 @@ function SafeDiff({ value }: { value: API.SecurityEventView["safe_diff"] }) {
       ]}
     />
   ) : (
-    <p className="text-xs text-muted-foreground">暂无变更摘要</p>
+    <Typeset variant="caption">暂无变更摘要</Typeset>
   );
 }
 function Events() {

@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { cn } from "cn";
 import {
@@ -621,12 +622,17 @@ function ScopedTaskDetail({
           );
         })}
         {prompt && (
-          <p className="text-sm wrap-anywhere whitespace-pre-wrap">{prompt}</p>
+          <Typeset variant="body" className="wrap-anywhere whitespace-pre-wrap">
+            {prompt}
+          </Typeset>
         )}
         {summary.length > 0 && (
-          <p className="text-xs text-balance wrap-anywhere break-keep text-muted-foreground">
+          <Typeset
+            variant="caption"
+            className="text-balance wrap-anywhere break-keep"
+          >
             {summary.join(" · ")}
-          </p>
+          </Typeset>
         )}
       </div>
     );
@@ -714,9 +720,9 @@ function ScopedTaskDetail({
     const item = referenceableOutput(o);
     if (!item)
       return (
-        <span className="text-xs text-muted-foreground">
+        <Typeset as="span" variant="caption">
           暂缺素材版本，无法引用
-        </span>
+        </Typeset>
       );
     const hint = referenceAdvice?.(item);
     return (
@@ -732,7 +738,11 @@ function ScopedTaskDetail({
         }}
       >
         用作参考
-        {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
+        {hint && (
+          <Typeset as="span" variant="caption">
+            {hint}
+          </Typeset>
+        )}
       </Button>
     );
   };
@@ -742,9 +752,9 @@ function ScopedTaskDetail({
         {numbered &&
           typeof o.sequence === "number" &&
           (o.kind === "image" || o.kind === "video") && (
-            <p className="mb-1.5 text-xs text-muted-foreground">
+            <Typeset variant="caption" className="mb-1.5">
               第 {o.sequence + 1} {o.kind === "image" ? "张" : "段"}
-            </p>
+            </Typeset>
           )}
         {thumbnail ??
           (historyPreview && (o.kind === "image" || o.kind === "video") ? (
@@ -796,13 +806,13 @@ function ScopedTaskDetail({
               {o.kind === "document" ? (
                 <div className="grid justify-items-center gap-3 p-6 text-center text-muted-foreground">
                   <FileText className="size-10" />
-                  <p>
+                  <Typeset>
                     {previewOnly
                       ? "预览暂不可用"
                       : task.status === "completed"
                         ? "正式文档仅提供原件，下载原件以查看。"
                         : "文档结果尚未完成，暂不可下载。"}
-                  </p>
+                  </Typeset>
                 </div>
               ) : (
                 <ProjectMediaPreview
@@ -900,17 +910,21 @@ function ScopedTaskDetail({
           .map((o) => (
             <div key={o.id} className="space-y-2">
               {o.output_policy === "unreviewed_text_v1" && (
-                <p className="text-sm text-muted-foreground">
+                <Typeset variant="muted">
                   此文本未经内容审核，请确认后采用。
-                </p>
+                </Typeset>
               )}
-              <pre className="max-h-96 overflow-auto rounded-lg border p-4 text-sm break-words whitespace-pre-wrap">
+              <Typeset
+                as="pre"
+                variant="body"
+                className="max-h-96 overflow-auto rounded-lg border p-4 break-words whitespace-pre-wrap"
+              >
                 {o.text}
-              </pre>
+              </Typeset>
               {o.text_truncated && (
-                <p className="text-sm">
+                <Typeset variant="body">
                   仅显示最多 64 KiB 预览。请下载完整文本，预览不能直接采用。
-                </p>
+                </Typeset>
               )}
               <Button
                 variant="outline"
@@ -1020,7 +1034,9 @@ function ScopedTaskDetail({
                 {prompt}
               </span>
             )}
-            <span className="text-muted-foreground">{summary.join(" · ")}</span>
+            <Typeset as="span" className="text-muted-foreground">
+              {summary.join(" · ")}
+            </Typeset>
             <Popover>
               <PopoverTrigger asChild>
                 <Button
@@ -1036,14 +1052,14 @@ function ScopedTaskDetail({
                 align="start"
                 className="max-h-(--radix-popover-content-available-height) space-y-3 overflow-y-auto text-sm"
               >
-                <p className="font-medium">生成详情</p>
-                {!!summary.length && <p>{summary.join(" · ")}</p>}
+                <Typeset className="font-medium">生成详情</Typeset>
+                {!!summary.length && <Typeset>{summary.join(" · ")}</Typeset>}
                 {task.create_time &&
                   Number.isFinite(Date.parse(task.create_time)) && (
-                    <p>
+                    <Typeset>
                       提交于{" "}
                       {new Date(task.create_time).toLocaleString("zh-CN")}
-                    </p>
+                    </Typeset>
                   )}
                 {task.billing_outcome && (
                   <BillingOutcomeView
@@ -1063,11 +1079,14 @@ function ScopedTaskDetail({
         )}
         {presentation === "conversation" &&
           (summary.length > 0 || taskName) && (
-            <p className="text-xs text-balance wrap-anywhere break-keep text-muted-foreground">
+            <Typeset
+              variant="caption"
+              className="text-balance wrap-anywhere break-keep"
+            >
               {[presentation === "conversation" && taskName, ...summary]
                 .filter(Boolean)
                 .join(" · ")}
-            </p>
+            </Typeset>
           )}
         {error && failure?.read && !recoverable && !uncertain ? (
           <ErrorState
@@ -1084,9 +1103,9 @@ function ScopedTaskDetail({
             meta="待核对"
             actions={
               <div className="flex flex-col gap-2">
-                <p className="text-[13px] text-muted-foreground">
+                <Typeset variant="muted">
                   {error || "结果和费用尚未确认，请勿重复提交。"}
-                </p>
+                </Typeset>
                 <div className="flex flex-wrap items-center justify-end gap-1">
                   {feeAction}
                   <Button
@@ -1138,17 +1157,17 @@ function ScopedTaskDetail({
               label={status ?? "正在读取结果"}
             />
           ) : (
-            <p role="status">{status}</p>
+            <Typeset role="status">{status}</Typeset>
           )
         ) : null}
         {preview}
         {charge && (
-          <span className="text-xs text-muted-foreground tabular-nums">
+          <Typeset as="span" variant="caption" className="tabular-nums">
             {hasResult &&
               verifiedTask?.status === "completed" &&
               `${status} · `}
             {charge}
-          </span>
+          </Typeset>
         )}
         {!agentLimit && !actionsBelowMedia && (editAction || feeAction) && (
           <div className="flex flex-wrap items-center gap-2">
@@ -1236,9 +1255,13 @@ function ScopedTaskDetail({
   }
   const parameters = !historyPreview && (prompt || summary.length > 0) && (
     <div className="flex min-w-0 flex-col gap-1">
-      {prompt && <p className="wrap-anywhere whitespace-pre-wrap">{prompt}</p>}
+      {prompt && (
+        <Typeset className="wrap-anywhere whitespace-pre-wrap">
+          {prompt}
+        </Typeset>
+      )}
       {summary.length > 0 && (
-        <p className="text-xs text-muted-foreground">{summary.join(" · ")}</p>
+        <Typeset variant="caption">{summary.join(" · ")}</Typeset>
       )}
     </div>
   );
@@ -1331,29 +1354,34 @@ function ScopedTaskDetail({
           <div className="flex min-w-0 flex-col gap-2">
             {prompt && (
               <>
-                <h3 className="text-sm font-medium">提示词</h3>
-                <p className="leading-relaxed wrap-break-word whitespace-pre-wrap">
+                <Typeset as="h3" variant="label">
+                  提示词
+                </Typeset>
+                <Typeset className="leading-relaxed wrap-break-word whitespace-pre-wrap">
                   {prompt}
-                </p>
+                </Typeset>
               </>
             )}
             {!!summary.length && (
-              <p className="text-xs leading-relaxed wrap-break-word text-muted-foreground">
+              <Typeset
+                variant="caption"
+                className="leading-relaxed wrap-break-word"
+              >
                 {summary.join(" · ")}
-              </p>
+              </Typeset>
             )}
           </div>
         )}
         {(!historyPreview ||
           (task && (task.status !== "completed" || error))) && (
           <div className="flex items-center gap-3">
-            <h3>
+            <Typeset as="h3" className="text-base font-medium">
               {task
                 ? taskStatus
                 : presentation === "asset" && error
                   ? "生成记录"
                   : "读取任务…"}
-            </h3>
+            </Typeset>
             {task && activeTask(task.status) && (
               <GenerationStatusIcon task={task} label="任务进行中" />
             )}
@@ -1370,9 +1398,9 @@ function ScopedTaskDetail({
         {error && presentation !== "asset" && <FeedbackToast message={error} />}
         {parameters}
         {task?.billing_outcome?.reconciliation_required && (
-          <p role="status" className="text-sm text-muted-foreground">
+          <Typeset variant="muted" role="status">
             费用仍在核对，请保留原任务，避免重复提交。
-          </p>
+          </Typeset>
         )}
         {!readOnly &&
           task?.billing_outcome?.delivery_state === "recoverable" && (
@@ -1420,7 +1448,7 @@ function ScopedTaskDetail({
             </Collapsible>
           )}
         {task?.failure_code && (
-          <p>{billingFailureMessage(task.failure_code)}</p>
+          <Typeset>{billingFailureMessage(task.failure_code)}</Typeset>
         )}
         {(task?.status === "completed" ||
           task?.billing_outcome?.delivery_state === "ready") &&
@@ -1429,18 +1457,22 @@ function ScopedTaskDetail({
               (o.moderation_status === "passed" && o.media_asset_id) ||
               usableTextOutput(o),
           ) && (
-            <p>
+            <Typeset>
               任务已结束，当前没有通过审核的可用结果。费用与交付状态仍需分别核对。
-            </p>
+            </Typeset>
           )}
         {task && ["unknown", "reconciling", "manual"].includes(task.status) && (
-          <p>结果正在核对，请保留此任务，避免重复提交。</p>
+          <Typeset>结果正在核对，请保留此任务，避免重复提交。</Typeset>
         )}
         {settlementBlockMessage(task?.billing_outcome?.reason) && (
-          <p>{settlementBlockMessage(task?.billing_outcome?.reason)}</p>
+          <Typeset>
+            {settlementBlockMessage(task?.billing_outcome?.reason)}
+          </Typeset>
         )}
         {task?.status === "cancelled" && !notSent && (
-          <p>已记录取消。是否收费以账务事实为准，请先核对原任务。</p>
+          <Typeset>
+            已记录取消。是否收费以账务事实为准，请先核对原任务。
+          </Typeset>
         )}
         {presentation === "default" && (pendingVisual ?? preview)}
         {!readOnly &&
@@ -1469,8 +1501,10 @@ function ScopedTaskDetail({
           )}
         {confirmCancel && (
           <div className="quote-card">
-            <h4>取消这个任务？</h4>
-            <p>已开始的任务可能仍会完成，取消与费用结果以任务状态为准。</p>
+            <Typeset as="h4">取消这个任务？</Typeset>
+            <Typeset variant="muted" className="my-2.5">
+              已开始的任务可能仍会完成，取消与费用结果以任务状态为准。
+            </Typeset>
             <div className="flex gap-3">
               <Button
                 variant="outline"

@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import type { CSSProperties } from "react";
 import { useLayoutEffect, useRef } from "react";
 import type { Editor } from "@tiptap/core";
@@ -345,7 +346,9 @@ export function CanvasStickyNote({
               {Array.from(settings.author)[0]}
             </AvatarFallback>
           </Avatar>
-          <span className="truncate">{settings.author}</span>
+          <Typeset as="span" className="truncate">
+            {settings.author}
+          </Typeset>
         </CardFooter>
       )}
       {activeReactions.length > 0 && (

@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import {
   useEffect,
   useId,
@@ -225,7 +226,7 @@ function ReviewSettlement({ onDenied, onCorrected }: Omit<Props, "disabled">) {
                 整单退回
               </Button>
             ) : (
-              <p>请先核实原单的预算记录，暂时无法更正。</p>
+              <Typeset>请先核实原单的预算记录，暂时无法更正。</Typeset>
             ))}
         </div>
       )}

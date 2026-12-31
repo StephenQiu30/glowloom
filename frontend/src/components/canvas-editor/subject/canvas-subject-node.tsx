@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import {
   type CSSProperties,
   useEffect,
@@ -628,7 +629,9 @@ export function CanvasSubjectNode({
             onClick={() => beginInline("title")}
           >
             <AtSign />
-            <span className="truncate">{name}</span>
+            <Typeset as="span" className="truncate">
+              {name}
+            </Typeset>
             {canEdit && <Pencil />}
           </Button>
         )}
@@ -768,9 +771,9 @@ export function CanvasSubjectNode({
                   )}
                 </>
               ) : (
-                <p role={display?.error ? "alert" : "status"}>
+                <Typeset role={display?.error ? "alert" : "status"}>
                   {display?.error ?? "正在读取主体…"}
-                </p>
+                </Typeset>
               )}
             </Empty>
           )}

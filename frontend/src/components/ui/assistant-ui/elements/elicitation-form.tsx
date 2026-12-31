@@ -2,6 +2,7 @@
 
 // assistant-ui Elements · Elicitation Form. The validated generative renderer
 // supplies the fields. Acceptance only hands answers to the local composer.
+import { Typeset } from "@/components/ui/typeset";
 import { type ComponentProps } from "react";
 import { CheckIcon, CornerDownLeftIcon } from "lucide-react";
 import { cn } from "cn";
@@ -42,12 +43,14 @@ export function ElicitationForm({
       ) : onAccept ? (
         <div className="flex min-h-8 items-center justify-end gap-3">
           {progress && progress.total > 1 && (
-            <span
+            <Typeset
+              as="span"
+              variant="caption"
               role="status"
-              className="mr-auto text-xs text-muted-foreground tabular-nums"
+              className="mr-auto tabular-nums"
             >
               已填 {progress.answered} / {progress.total}
-            </span>
+            </Typeset>
           )}
           <button
             type="button"

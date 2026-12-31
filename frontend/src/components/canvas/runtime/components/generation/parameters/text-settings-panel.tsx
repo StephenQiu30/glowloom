@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
@@ -34,7 +35,9 @@ export function TextSettingsPanel({
       style={{ color: theme.node.text }}
       onMouseDown={(event) => event.stopPropagation()}
     >
-      <div className="text-lg font-semibold">{"文本设置"}</div>
+      <Typeset as="div" className="text-lg font-semibold">
+        {"文本设置"}
+      </Typeset>
       <Field>
         <FieldLabel>{"推理强度"}</FieldLabel>
         <ToggleGroup

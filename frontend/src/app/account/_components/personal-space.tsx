@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { Suspense, useState } from "react";
@@ -71,16 +72,19 @@ export function PersonalSpace({
                   label={actor.display_name}
                 />
                 <div className="grid min-w-0 gap-1 wrap-anywhere">
-                  <h2 className="text-base font-medium">
+                  <Typeset as="h2" className="text-base font-medium">
                     {actor.display_name}
-                  </h2>
-                  <p className="text-sm text-muted-foreground">{actor.email}</p>
+                  </Typeset>
+                  <Typeset variant="muted">{actor.email}</Typeset>
                 </div>
               </div>
               {actor.bio && (
-                <p className="text-sm wrap-anywhere whitespace-pre-wrap text-muted-foreground">
+                <Typeset
+                  variant="muted"
+                  className="wrap-anywhere whitespace-pre-wrap"
+                >
                   {actor.bio}
-                </p>
+                </Typeset>
               )}
             </section>
             <ProfileActions key={actor.id} actorId={actor.id} />

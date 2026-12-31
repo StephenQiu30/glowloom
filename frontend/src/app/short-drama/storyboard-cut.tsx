@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useEffect, useRef, useState } from "react";
 import { Clapperboard } from "lucide-react";
 import { getMediaPreview } from "@/api/media";
@@ -236,12 +237,15 @@ export function StoryboardCut({ scene, board, selection, onOpen }: CutProps) {
                   }}
                 />
                 <span className="shrink-0">{clipLabel(s.index)}</span>
-                <span className="min-w-0 flex-1 truncate text-muted-foreground">
+                <Typeset
+                  as="span"
+                  className="min-w-0 flex-1 truncate text-muted-foreground"
+                >
                   {clip ? clipText(clip) || clip.title : "已移除"}
-                </span>
-                <span className="shrink-0 text-xs text-muted-foreground">
+                </Typeset>
+                <Typeset as="span" variant="caption" className="shrink-0">
                   {s.assetID && clip ? duration(clip) || "已就绪" : "暂无视频"}
-                </span>
+                </Typeset>
               </Label>
             );
           })}

@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Frame } from "lucide-react";
@@ -89,7 +90,9 @@ export function RecentCanvases({
               title={project.name}
             >
               <Frame aria-hidden="true" data-icon="inline-start" />
-              <span className="home-canvas-card-title">{project.name}</span>
+              <Typeset as="span" className="home-canvas-card-title">
+                {project.name}
+              </Typeset>
             </Link>
           </Button>
         ))}

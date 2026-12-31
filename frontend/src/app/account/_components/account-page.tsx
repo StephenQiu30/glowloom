@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { PageSizeSelect } from "@/components/ui/page-size-select";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
@@ -80,7 +81,7 @@ function DeletionDuties({
   return (
     <Alert variant="destructive">
       <AlertDescription>
-        <p>注销前，请先完成职责交接。</p>
+        <Typeset>注销前，请先完成职责交接。</Typeset>
         <ul className="grid gap-1">
           {duties.map((duty) => {
             const [role, teamID] = duty.split(":");
@@ -409,7 +410,9 @@ export function Settings({
           {embedded ? (
             <DialogTitle>{title}</DialogTitle>
           ) : (
-            <h1 className="text-base font-medium">{title}</h1>
+            <Typeset as="h1" className="text-base font-medium">
+              {title}
+            </Typeset>
           )}
         </div>
       )}
@@ -589,16 +592,14 @@ export function Settings({
               ))}
             </ToggleGroup>
             {pending && (
-              <p role="status" className="text-sm text-muted-foreground">
+              <Typeset variant="muted" role="status">
                 正在保存…
-              </p>
+              </Typeset>
             )}
           </>
         ) : tab === "logout" ? (
           <>
-            <p className="text-sm text-muted-foreground">
-              退出后需要重新登录才能继续创作。
-            </p>
+            <Typeset variant="muted">退出后需要重新登录才能继续创作。</Typeset>
             <div className="flex justify-end gap-3">
               <Button
                 variant="ghost"
@@ -653,7 +654,7 @@ export function Settings({
                 <FieldGroup>
                   <Field data-disabled={pending}>
                     <FieldLabel htmlFor={`${formFieldId}-field-1`}>
-                      <span>显示名</span>
+                      <Typeset as="span">显示名</Typeset>
                     </FieldLabel>
                     <Input
                       id={`${formFieldId}-field-1`}
@@ -676,19 +677,20 @@ export function Settings({
                       aria-describedby={`${formFieldId}-bio-count`}
                       placeholder="介绍一下自己"
                     />
-                    <p
+                    <Typeset
+                      variant="caption"
                       id={`${formFieldId}-bio-count`}
-                      className="text-right text-xs text-muted-foreground"
+                      className="text-right"
                     >
                       {Array.from(bio).length > 100
                         ? "简介不能超过100字 · "
                         : ""}
                       {Array.from(bio).length}/100
-                    </p>
+                    </Typeset>
                   </Field>
                   <Field>
                     <FieldLabel htmlFor={`${formFieldId}-field-2`}>
-                      <span>邮箱</span>
+                      <Typeset as="span">邮箱</Typeset>
                     </FieldLabel>
                     <Input
                       id={`${formFieldId}-field-2`}
@@ -755,7 +757,7 @@ export function Settings({
             />
           ) : preferences ? (
             <>
-              <h2>创作偏好</h2>
+              <Typeset as="h2">创作偏好</Typeset>
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -767,7 +769,7 @@ export function Settings({
                 <FieldGroup>
                   <Field data-disabled={pending}>
                     <FieldLabel htmlFor={`${formFieldId}-field-4`}>
-                      <span>新草稿提示词后缀</span>
+                      <Typeset as="span">新草稿提示词后缀</Typeset>
                     </FieldLabel>
                     <Textarea
                       id={`${formFieldId}-field-4`}
@@ -776,7 +778,7 @@ export function Settings({
                       disabled={pending}
                     />
                   </Field>
-                  <p>保存不会覆盖已有草稿。</p>
+                  <Typeset>保存不会覆盖已有草稿。</Typeset>
                   <Button
                     className="w-fit self-end"
                     disabled={
@@ -805,7 +807,9 @@ export function Settings({
         ) : tab === "security" ? (
           <>
             {row("修改密码", "", "password")}
-            <h3 className="mt-6">登录设备</h3>
+            <Typeset as="h3" className="mt-6">
+              登录设备
+            </Typeset>
             {loadingBlocks.sessions ? (
               <ContentState
                 className="min-h-40"
@@ -830,17 +834,17 @@ export function Settings({
                   className="my-3 grid gap-2 rounded-lg bg-muted/50 p-4"
                   key={item.id}
                 >
-                  <p>
+                  <Typeset>
                     {item.current ? "当前设备 · " : ""}
                     {item.device_summary?.trim() ||
                       (Number.isFinite(Date.parse(item.created_at))
                         ? `登录于 ${new Date(item.created_at).toLocaleString("zh-CN")}`
                         : "设备摘要不可用")}
-                  </p>
-                  <p>
+                  </Typeset>
+                  <Typeset>
                     最近活跃：
                     {new Date(item.last_active_at).toLocaleString("zh-CN")}
-                  </p>
+                  </Typeset>
                   <Button
                     className="w-fit justify-self-end"
                     variant="secondary"
@@ -877,7 +881,9 @@ export function Settings({
             >
               退出其他设备
             </Button>
-            <h3 className="mt-6">本人安全活动</h3>
+            <Typeset as="h3" className="mt-6">
+              本人安全活动
+            </Typeset>
             {loadingBlocks.events ? (
               <ContentState
                 className="min-h-40"
@@ -898,10 +904,10 @@ export function Settings({
               <ContentState className="min-h-40" title="暂无安全活动" />
             ) : (
               events?.items.map((item) => (
-                <p key={item.id} className="my-2 text-sm">
+                <Typeset variant="body" key={item.id} className="my-2">
                   {item.action} · {item.result} ·{" "}
                   {new Date(item.created_at).toLocaleString("zh-CN")}
-                </p>
+                </Typeset>
               ))
             )}
             <PageSizeSelect
@@ -944,10 +950,10 @@ export function Settings({
           </>
         ) : (
           <>
-            <h2>注销账号</h2>
-            <p>
+            <Typeset as="h2">注销账号</Typeset>
+            <Typeset>
               确认后立即无法登录，资料、邮箱占位、作品和作者引用保留。团队成员资格与会话立即撤销，不自动转移资源。
-            </p>
+            </Typeset>
             <Button
               variant="outline"
               disabled={pending}
@@ -973,13 +979,13 @@ export function Settings({
                   />
                 ) : (
                   <>
-                    <p>
+                    <Typeset>
                       关联团队：{impact.team_ids.length}；策略：
                       {impact.policy_version}
-                    </p>
+                    </Typeset>
                     <Field data-disabled={pending}>
                       <FieldLabel htmlFor={`${formFieldId}-field-5`}>
-                        <span>当前密码</span>
+                        <Typeset as="span">当前密码</Typeset>
                       </FieldLabel>
                       <Input
                         id={`${formFieldId}-field-5`}
@@ -1015,7 +1021,7 @@ export function Settings({
                       <>
                         <Field data-disabled={pending}>
                           <FieldLabel htmlFor={`${formFieldId}-field-6`}>
-                            <span>邮箱验证码</span>
+                            <Typeset as="span">邮箱验证码</Typeset>
                           </FieldLabel>
                           <Input
                             id={`${formFieldId}-field-6`}
@@ -1039,7 +1045,9 @@ export function Settings({
                             disabled={pending}
                           />
                           <FieldLabel htmlFor={`${formFieldId}-field-7`}>
-                            <span>我确认立即注销，理解资料与作品保留</span>
+                            <Typeset as="span">
+                              我确认立即注销，理解资料与作品保留
+                            </Typeset>
                           </FieldLabel>
                         </Field>
                         <Button

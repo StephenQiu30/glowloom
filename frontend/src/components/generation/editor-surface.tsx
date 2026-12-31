@@ -5,7 +5,6 @@ import { EditorContent, useEditor } from "@tiptap/react";
 import type { Editor, EditorOptions } from "@tiptap/core";
 
 import { cn } from "cn";
-import "./editor-surface.css";
 
 /** Shared Tiptap lifecycle for prompt and document schemas. */
 export function useEditorSurface(
@@ -24,6 +23,9 @@ export function useEditorSurface(
           ? schemaProps.attributes(state)
           : schemaProps?.attributes),
         ...attributes,
+        ...(variant === "document" && {
+          class: cn(attributes.class, "typeset typeset-document"),
+        }),
         "data-creation-editor": variant,
         // :only-child ignores text nodes. A single hard break between two
         // lines must not make a filled prompt look like an empty paragraph.

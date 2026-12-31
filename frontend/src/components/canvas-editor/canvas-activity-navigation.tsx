@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useImperativeHandle, useEffect, useState, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { ArrowRight, Undo2 } from "lucide-react";
@@ -60,7 +61,9 @@ function LocateActivity({
       onClick={() => locate(peer.clientId)}
     >
       <ParticipantMark color={context.color(peer.actorId)} />
-      <span className="min-w-0 truncate">{name}</span>
+      <Typeset as="span" className="min-w-0 truncate">
+        {name}
+      </Typeset>
       <ArrowRight
         data-icon="inline-end"
         style={{ transform: `rotate(${angle}rad)` }}
@@ -87,9 +90,9 @@ function BusyNotice({
       style={{ top }}
     >
       <ParticipantMark color={context.color(peer.actorId)} />
-      <span className="truncate">
+      <Typeset as="span" className="truncate">
         {name} {canvasActivityLabels[peer.activity!.kind]}，请稍后再试
-      </span>
+      </Typeset>
     </Badge>
   );
 }

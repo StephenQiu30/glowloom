@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import type { CanvasSceneController } from "./canvas-scene";
 import { isShotVideo } from "@/components/canvas/lib/shot-video";
 import {
@@ -5376,7 +5377,9 @@ function CanvasWorkspace({
         const values = contentNode.documentData?.parameters?.values ?? {};
         return (
           <div className="grid gap-3 p-4">
-            <span className="text-sm font-medium">共享生成参数</span>
+            <Typeset as="span" variant="label">
+              共享生成参数
+            </Typeset>
             {Object.keys(values).length ? (
               <dl className="max-h-48 overflow-y-auto text-sm">
                 {Object.entries(values).map(([key, value]) => (
@@ -5389,7 +5392,7 @@ function CanvasWorkspace({
                 ))}
               </dl>
             ) : (
-              <p className="text-sm text-muted-foreground">尚未设置共享参数</p>
+              <Typeset variant="muted">尚未设置共享参数</Typeset>
             )}
             <Button
               variant="outline"
@@ -6522,9 +6525,12 @@ function CanvasWorkspace({
               </DialogDescription>
             </DialogHeader>
             <div>
-              <div className="py-8 text-center text-base font-medium">
+              <Typeset
+                as="div"
+                className="py-8 text-center text-base font-medium"
+              >
                 {"暂未实现"}
-              </div>
+              </Typeset>
             </div>
           </DialogContent>
         </Dialog>

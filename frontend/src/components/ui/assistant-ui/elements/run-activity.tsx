@@ -115,7 +115,8 @@ export function RunActivity({
                     "relative min-w-0 ps-4 pb-2 last:pb-0",
                     "before:absolute before:inset-y-0 before:start-0 before:border-s before:border-border first:before:top-2.5 last:before:bottom-auto last:before:h-2.5 only:before:hidden",
                     "after:absolute after:start-0 after:top-2.5 after:size-1.5 after:-translate-x-1/2 after:-translate-y-1/2 after:rounded-full after:bg-muted-foreground/70 rtl:after:translate-x-1/2",
-                    entry.kind === "commentary" && "text-foreground/85",
+                    entry.kind === "commentary" &&
+                      "whitespace-pre-wrap text-foreground/85",
                   )}
                 >
                   {entry.content}

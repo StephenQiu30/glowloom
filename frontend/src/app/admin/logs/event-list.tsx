@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import { RecordDetails, RecordFields } from "@/components/insights/shared";
 import {
   DataTable,
@@ -109,10 +110,10 @@ export function EventList({
                   {event.attempt_number != null &&
                     " · 第 " + event.attempt_number + " 次尝试"}
                 </div>
-                <div className="text-xs text-muted-foreground">
+                <Typeset as="div" variant="caption">
                   {sources[event.service] ?? event.service}
                   {!requests && event.location && " · " + event.location}
-                </div>
+                </Typeset>
                 {compact && (
                   <time
                     dateTime={event.occurred_at}
@@ -132,14 +133,18 @@ export function EventList({
               <>
                 <Signal outcome={event.outcome} />
                 {requests && event.status_code != null && (
-                  <span className="ml-1 text-xs tabular-nums">
+                  <Typeset as="span" className="ml-1 text-xs tabular-nums">
                     {event.status_code}
-                  </span>
+                  </Typeset>
                 )}
                 {compact && event.duration_ms != null && (
-                  <div className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+                  <Typeset
+                    as="div"
+                    variant="caption"
+                    className="whitespace-nowrap tabular-nums"
+                  >
                     {event.duration_ms} ms
-                  </div>
+                  </Typeset>
                 )}
               </>
             ),
@@ -218,9 +223,12 @@ export function EventList({
                             {value}
                           </Button>
                         ) : (
-                          <span className="wrap-anywhere select-all">
+                          <Typeset
+                            as="span"
+                            className="wrap-anywhere select-all"
+                          >
                             {value}
-                          </span>
+                          </Typeset>
                         )}
                       </dd>
                     </Fragment>

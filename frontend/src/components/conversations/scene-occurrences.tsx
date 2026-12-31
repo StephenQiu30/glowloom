@@ -1,4 +1,6 @@
 "use client";
+import { QuoteReply } from "@/components/ui/assistant-ui/elements/quote-reply";
+import { Typeset } from "@/components/ui/typeset";
 import { useState } from "react";
 import useSWR, { SWRConfig } from "swr";
 import {
@@ -94,9 +96,13 @@ function Overview({ pid, writable, open, reload }: Props & Actions) {
     );
   }
   if (head.error || episodes.error)
-    return <p role="alert">{readErrorMessage(head.error ?? episodes.error)}</p>;
+    return (
+      <Typeset role="alert">
+        {readErrorMessage(head.error ?? episodes.error)}
+      </Typeset>
+    );
   if (head.isLoading || episodes.isLoading)
-    return <p role="status">正在读取分集…</p>;
+    return <Typeset role="status">正在读取分集…</Typeset>;
   return (
     <div className="grid min-w-0 gap-3">
       {live && draft && live !== draft && (
@@ -114,9 +120,7 @@ function Overview({ pid, writable, open, reload }: Props & Actions) {
         </Button>
       )}
       {!vid || !rows.length || !split?.confirmed_split_set_id ? (
-        <p className="text-sm text-muted-foreground">
-          请在短剧工作室保存剧本并确认分集。
-        </p>
+        <Typeset variant="muted">请在短剧工作室保存剧本并确认分集。</Typeset>
       ) : published ? (
         <Book
           pid={pid}
@@ -128,10 +132,10 @@ function Overview({ pid, writable, open, reload }: Props & Actions) {
         />
       ) : (
         <>
-          <p className="text-sm">
+          <Typeset variant="body">
             这版剧本共 {rows.length}{" "}
             集。采用后，可按原文逐场核对人物、场景和道具。
-          </p>
+          </Typeset>
           <ol className="grid max-h-48 gap-2 overflow-auto text-sm">
             {rows.map((ep) => (
               <li key={ep.id} className="wrap-anywhere">
@@ -225,11 +229,11 @@ function Book({
   )
     return (
       <div className="grid gap-2">
-        <p role="alert" className="text-sm">
+        <Typeset variant="body" role="alert">
           {error || results.error
             ? readErrorMessage(error ?? results.error)
             : "版本已更新，请重新读取。"}
-        </p>
+        </Typeset>
         <Button size="sm" variant="outline" onClick={reload}>
           重新读取
         </Button>
@@ -323,24 +327,28 @@ function Book({
         </div>
       )}
       {!coverage ? (
-        <p role="status">正在读取场次…</p>
+        <Typeset role="status">正在读取场次…</Typeset>
       ) : (
         <>
-          <p className="text-sm text-muted-foreground" role="status">
+          <Typeset variant="muted" role="status">
             已核对 {coverage.verified}/{coverage.scenes} 场 ·{" "}
             {coverage.reviewed}/{coverage.lines} 行
             {!!coverage.unassigned &&
               " · 未归场 " + coverage.unassigned + " 行"}
             {!!coverage.unbound_speakers &&
               " · 说话人未绑定 " + coverage.unbound_speakers + " 行"}
-          </p>
+          </Typeset>
           {filters.queue ? (
             <div className="grid min-w-0 gap-2">
               {missing.map((ep) => (
                 <div key={ep.id} className="flex flex-wrap items-center gap-2">
-                  <span className="min-w-0 flex-1 text-sm wrap-anywhere">
+                  <Typeset
+                    as="span"
+                    variant="body"
+                    className="min-w-0 flex-1 wrap-anywhere"
+                  >
                     第 {ep.seq_no} 集　{ep.title} · 待分场
-                  </span>
+                  </Typeset>
                   {writable && (
                     <Button
                       size="sm"
@@ -375,34 +383,34 @@ function Book({
                   <span className="min-w-0 flex-1 wrap-anywhere">
                     {place(pos)}
                   </span>
-                  <span className="text-xs text-muted-foreground">
+                  <Typeset as="span" variant="caption">
                     {pos.reason === "context_changed"
                       ? "需复核"
                       : labelOf(failures, pos.reason) ||
                         labelOf(queueStatus, pos.status)}
-                  </span>
+                  </Typeset>
                 </Button>
               ))}
             </div>
           ) : (
             <>
-              <p className="text-sm">
+              <Typeset variant="body">
                 已确认在场或使用 {page?.visible_scenes} 场 · 声音{" "}
                 {page?.voice_scenes} 场 · 提及 {page?.mention_scenes} 场
-              </p>
+              </Typeset>
               {!coverage.complete && (
-                <p className="text-xs text-muted-foreground">
+                <Typeset variant="caption">
                   {filters.timeline
                     ? "自动建议不计入已确认场次。"
                     : "还有内容未核对，以下仅列已确认记录。"}
-                </p>
+                </Typeset>
               )}
               {!page?.items?.length && (
-                <p className="text-sm text-muted-foreground">
+                <Typeset variant="muted">
                   {filters.timeline
                     ? "当前范围暂无记录。"
                     : "当前范围暂无已确认记录。"}
-                </p>
+                </Typeset>
               )}
               {page?.items?.map((item, i) => (
                 <article key={i} className="grid min-w-0 gap-1 text-sm">
@@ -433,7 +441,7 @@ function Book({
                       {place(item.position)}
                     </Button>
                   )}
-                  <p className="wrap-anywhere text-muted-foreground">
+                  <Typeset className="wrap-anywhere text-muted-foreground">
                     {[
                       item.automatic
                         ? "待核对"
@@ -448,15 +456,15 @@ function Book({
                     ]
                       .filter(Boolean)
                       .join(" · ")}
-                  </p>
+                  </Typeset>
                   {item.previous &&
                     (item.previous.scene_no === 0 ? (
-                      <p className="text-xs text-muted-foreground">
+                      <Typeset variant="caption">
                         前次建议 · 第 {item.previous.episode_no} 集 ·{" "}
                         {item.previous.subject?.name}{" "}
                         {item.previous.polarity === "negative" ? "否定" : ""}
                         {labelOf(relations, item.previous.relation)}
-                      </p>
+                      </Typeset>
                     ) : (
                       <Button
                         size="sm"
@@ -472,9 +480,7 @@ function Book({
                       </Button>
                     ))}
                   {item.evidence?.map((e, j) => (
-                    <blockquote key={j} className="wrap-anywhere">
-                      「{e.quote?.text}」
-                    </blockquote>
+                    <QuoteReply key={j}>「{e.quote?.text}」</QuoteReply>
                   ))}
                 </article>
               ))}

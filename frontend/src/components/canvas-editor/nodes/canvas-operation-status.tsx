@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
 import { createPortal } from "react-dom";
@@ -220,9 +221,9 @@ function OperationStatus({
   ) {
     if (!candidate)
       return (
-        <p role="status" className="p-2 text-sm">
+        <Typeset variant="body" role="status" className="p-2">
           本次任务尚无可采用的视频。
-        </p>
+        </Typeset>
       );
     return (
       <div

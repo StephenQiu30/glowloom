@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { EffectPresets } from "./effect-presets";
 import { useSpaceSwitchGuard } from "@/components/spaces/space-switch-guard";
 import { Badge } from "@/components/ui/badge";
@@ -1981,7 +1982,7 @@ function EditorWorkspace({
         />
       ) : (
         <div className="rounded border p-3 text-sm">
-          <p>输入保留在草稿中，以下问题会阻止生成：</p>
+          <Typeset>输入保留在草稿中，以下问题会阻止生成：</Typeset>
           <ul className="list-inside list-disc">
             {issues.map((issue, i) => (
               <li key={i}>{issue}</li>
@@ -2084,7 +2085,7 @@ function EditorWorkspace({
   const submissionPanel = current.submission && (
     <div className="flex flex-col gap-4" aria-label="生成确认">
       {current.submission.state === "accepted" ? (
-        <p className="text-sm text-muted-foreground">已提交生成</p>
+        <Typeset variant="muted">已提交生成</Typeset>
       ) : (
         <>
           <QuoteCostDetail
@@ -2093,9 +2094,9 @@ function EditorWorkspace({
             summaryOnly
           />
           {quoteNotice && (
-            <p role="status" className="text-sm text-muted-foreground">
+            <Typeset variant="muted" role="status">
               {quoteNotice}
-            </p>
+            </Typeset>
           )}
         </>
       )}
@@ -2389,9 +2390,9 @@ function EditorWorkspace({
       {canvasToolbar}
       {!compact && (
         <div className="flex flex-wrap items-center gap-2">
-          <span role="status" className="text-sm text-muted-foreground">
+          <Typeset as="span" variant="muted" role="status">
             {canvas ? "随画布保存" : saveState} · r{revision}
-          </span>
+          </Typeset>
           <Button
             variant="outline"
             disabled={pending || (entryLayout && frozen)}
@@ -2417,9 +2418,9 @@ function EditorWorkspace({
       {draftsLoaded && !compact && (
         <div className="rounded border p-3" aria-label="服务端草稿">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-sm text-muted-foreground">
+            <Typeset variant="muted">
               {drafts.length ? "选择要恢复的草稿" : "暂无保存草稿"}
-            </p>
+            </Typeset>
             <Button
               variant="ghost"
               size="sm"
@@ -2468,7 +2469,9 @@ function EditorWorkspace({
       )}
       {branches.length > 0 && (
         <div className="space-y-2 rounded border p-3">
-          <p>发现 {branches.length} 份本地分支；请选择，不会自动覆盖。</p>
+          <Typeset>
+            发现 {branches.length} 份本地分支；请选择，不会自动覆盖。
+          </Typeset>
           {branches.map((b) => (
             <div key={b.replicaId} className="flex flex-wrap gap-2">
               <span>
@@ -2614,13 +2617,13 @@ function EditorWorkspace({
                 )}
               {audioModeControl ??
                 (seed.creationType === "music" ? (
-                  <span className="px-2 text-xs text-muted-foreground">
+                  <Typeset as="span" variant="caption" className="px-2">
                     {creationModeLabel(draft.mode ?? "music_song")}
-                  </span>
+                  </Typeset>
                 ) : seed.creationType === "audio" ? (
-                  <span className="px-2 text-xs text-muted-foreground">
+                  <Typeset as="span" variant="caption" className="px-2">
                     {creationModeLabel(draft.mode ?? "text2audio")}
-                  </span>
+                  </Typeset>
                 ) : (
                   !compactVisual &&
                   !canvasText &&
@@ -2748,7 +2751,7 @@ function EditorWorkspace({
           <div className="grid gap-3 sm:grid-cols-2">
             <Field data-disabled={frozen || !session}>
               <FieldLabel htmlFor={`${formFieldId}-field-1`}>
-                <span>生成模型</span>
+                <Typeset as="span">生成模型</Typeset>
               </FieldLabel>
               <Select
                 disabled={frozen || !session}
@@ -2796,7 +2799,7 @@ function EditorWorkspace({
             </Field>
             <Field data-disabled={frozen || !model || !session}>
               <FieldLabel htmlFor={`${formFieldId}-field-2`}>
-                <span>生成模式</span>
+                <Typeset as="span">生成模式</Typeset>
               </FieldLabel>
               <Select
                 disabled={frozen || !model || !session}
@@ -2894,26 +2897,26 @@ function EditorWorkspace({
               服务端 r{serverConflict.revision}
               ；本地正文、引用和参数仍保留。采用服务端会打开新的编辑实例；本地分支继续可找回。
             </DialogDescription>
-            <pre className="max-h-60 overflow-auto text-xs">
+            <Typeset as="pre" className="max-h-60 overflow-auto text-xs">
               {JSON.stringify(
                 { local: draft, server: serverConflict.draft },
                 null,
                 2,
               )}
-            </pre>
+            </Typeset>
             <Button
               disabled={pending}
               onClick={() => void run(() => resolveDraftConflict(false))}
             >
               采用服务端
             </Button>
-            <p className="text-sm">
+            <Typeset variant="body">
               覆盖前编号调整：
               {reconcileLabels(draft, serverConflict.draft).changes.join(
                 "；",
               ) || "无需改号"}
               。原本地分支保留。
-            </p>
+            </Typeset>
             <Button
               disabled={pending}
               onClick={() => void run(() => resolveDraftConflict(true))}
@@ -2936,13 +2939,13 @@ function EditorWorkspace({
             <DialogDescription>
               仅删除当前模式不认识的参数，并补充默认值。参考素材及角色需在卡片中明确修复；不会自动删除。
             </DialogDescription>
-            <pre className="max-h-64 overflow-auto text-xs">
+            <Typeset as="pre" className="max-h-64 overflow-auto text-xs">
               {JSON.stringify(
                 { before: draft.params, after: conversion.params },
                 null,
                 2,
               )}
-            </pre>
+            </Typeset>
             <Button
               disabled={seq !== conversion.seq}
               onClick={() => {
@@ -2996,9 +2999,9 @@ function EditorWorkspace({
               </DialogDescription>
             </DialogHeader>
             {quoteNotice && (
-              <p role="status" className="text-sm text-muted-foreground">
+              <Typeset variant="muted" role="status">
                 {quoteNotice}
-              </p>
+              </Typeset>
             )}
             <DialogFooter>
               {directCanvasSubmission ? (
@@ -3059,11 +3062,11 @@ function EditorWorkspace({
       )}
       {!sourceReady && !compact && (
         <div>
-          <p role="status">
+          <Typeset role="status">
             {sourceCheck?.key === sourceKey
               ? "参考已失效或暂时无法核验，请重新选择或重新核验。"
               : "正在核验参考权限与版本…"}
-          </p>
+          </Typeset>
           {sourceCheck?.key === sourceKey && (
             <Button
               variant="outline"

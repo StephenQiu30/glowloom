@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import {
@@ -322,9 +323,9 @@ export function SubjectNodeVoice({
       <UnifiedSubjectVoiceControls owner={voice} disabled={disabled} />
       {ready && !applied && (
         <>
-          <p className="text-sm">
+          <Typeset variant="body">
             {ready.name} 已生成。加入当前项目后可保存为此主体音色。
-          </p>
+          </Typeset>
           <Button
             variant="outline"
             disabled={disabled || busy}
@@ -357,9 +358,9 @@ export function SubjectNodeVoice({
           </Button>
         )}
       {(busy || (attempt && !applied)) && (
-        <p className="text-xs text-muted-foreground">
+        <Typeset variant="caption">
           关闭编辑不会取消已提交的配音或音频转移任务。
-        </p>
+        </Typeset>
       )}
       {error && <FeedbackToast message={error} />}
     </div>

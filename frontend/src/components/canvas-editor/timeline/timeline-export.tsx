@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { useCanvasPreviewOnly } from "../lib/canvas-media-context.ts";
 import { defaultTimelineResolution } from "./timeline-aspect-ratio.ts";
 import { ExportHistory, exportHistoryPageSize } from "./export-history";
@@ -852,7 +853,9 @@ function TimelineExportSession({
                 className="size-3"
               />
             )}
-            <span role="status">{status}</span>
+            <Typeset as="span" role="status">
+              {status}
+            </Typeset>
             {error && <FeedbackToast message={error} />}
             {running && !disabled && (
               <Button
@@ -878,7 +881,9 @@ function TimelineExportSession({
               )}
             {job?.status === "succeeded" &&
               job.settings?.destination === "canvas" &&
-              !onAddToCanvas && <span>打开时间线后可添加到画布</span>}
+              !onAddToCanvas && (
+                <Typeset as="span">打开时间线后可添加到画布</Typeset>
+              )}
             {job?.status === "succeeded" &&
               delivery !== "working" &&
               (job.settings?.destination !== "canvas" || onAddToCanvas) && (

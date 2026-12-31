@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { useState } from "react";
 import { BookOpen, Maximize2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -63,16 +64,17 @@ export function ScriptAsset({
         </Button>
       </header>
       <div className="px-6 pb-3">
-        <h2
+        <Typeset
+          as="h2"
           className="line-clamp-3 text-lg leading-snug font-semibold wrap-anywhere"
           title={title}
         >
           {title}
-        </h2>
-        <p className="mt-2 text-xs text-muted-foreground">
+        </Typeset>
+        <Typeset variant="caption" className="mt-2">
           {adopted ? "已采用" : "剧本草稿"}
           {episodes.length > 0 && " · 共 " + episodes.length + " 集"}
-        </p>
+        </Typeset>
       </div>
       {current ? (
         <>
@@ -102,13 +104,13 @@ export function ScriptAsset({
           </div>
         </>
       ) : (
-        <p role="status" className="px-6 text-sm text-muted-foreground">
+        <Typeset variant="muted" role="status" className="px-6">
           {failed
             ? "目录读取失败，请打开剧本核对"
             : pending
               ? "正在读取分集…"
               : "尚未确认分集，可打开剧本查看原文"}
-        </p>
+        </Typeset>
       )}
     </section>
   );

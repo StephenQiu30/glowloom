@@ -1,21 +1,26 @@
+import { Typeset } from "@/components/ui/typeset";
 export function RequestCredits({ request }: { request: API.RequestLogRecord }) {
   const { credits, charged_credits: charged } = request;
   return (
     <>
-      <div>实扣 {charged ?? "—"} 积分</div>
+      <Typeset as="div">实扣 {charged ?? "—"} 积分</Typeset>
       {credits && (
         <>
-          <div>预占 {credits.reserved ?? "—"} 积分</div>
-          <div>最多扣 {credits.authorized ?? "—"} 积分</div>
-          {!!credits.held && <div>仍冻结 {credits.held} 积分</div>}
-          {!!credits.extra_charged && (
-            <div>补扣 {credits.extra_charged} 积分</div>
+          <Typeset as="div">预占 {credits.reserved ?? "—"} 积分</Typeset>
+          <Typeset as="div">最多扣 {credits.authorized ?? "—"} 积分</Typeset>
+          {!!credits.held && (
+            <Typeset as="div">仍冻结 {credits.held} 积分</Typeset>
           )}
-          {!!credits.released && <div>已退回 {credits.released} 积分</div>}
+          {!!credits.extra_charged && (
+            <Typeset as="div">补扣 {credits.extra_charged} 积分</Typeset>
+          )}
+          {!!credits.released && (
+            <Typeset as="div">已退回 {credits.released} 积分</Typeset>
+          )}
           {!!credits.overage && (
-            <div className="col-span-2 text-muted-foreground">
+            <Typeset as="div" className="col-span-2 text-muted-foreground">
               超出授权 {credits.overage} 积分，未扣款
-            </div>
+            </Typeset>
           )}
         </>
       )}
@@ -77,5 +82,9 @@ export function AttemptUsage({
   else
     text = `Token：输入 ${usage.input_tokens ?? "—"} / 输出 ${usage.output_tokens ?? "—"} / 合计 ${usage.total_tokens ?? "—"}`;
   if (!text) return null;
-  return <div className="text-muted-foreground">{text}</div>;
+  return (
+    <Typeset as="div" className="text-muted-foreground">
+      {text}
+    </Typeset>
+  );
 }

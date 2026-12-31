@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import type { ComponentProps } from "react";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
@@ -22,7 +23,8 @@ export function EmptyStateGreeting({
   ...props
 }: ComponentProps<"h2">) {
   return (
-    <h2
+    <Typeset
+      as="h2"
       data-slot="empty-state-greeting"
       className={cn(
         "animate-in text-center text-2xl font-medium tracking-tight duration-(--ui-motion-duration-layout) fill-mode-both fade-in slide-in-from-bottom-1 motion-reduce:animate-none",

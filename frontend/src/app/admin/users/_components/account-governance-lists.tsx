@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { PageSizeSelect } from "@/components/ui/page-size-select";
@@ -183,10 +184,10 @@ export function AccountGovernanceLists({
               className="flex-col items-stretch"
             >
               <article>
-                <p className="break-all">
+                <Typeset className="break-all">
                   {i.email} · {i.status}
-                </p>
-                <p>有效期至 {i.expires_at}</p>
+                </Typeset>
+                <Typeset>有效期至 {i.expires_at}</Typeset>
                 {i.status === "pending" ? (
                   <div className="flex gap-2">
                     {[true, false].map((resend) => (
@@ -303,10 +304,10 @@ export function AccountGovernanceLists({
               className="flex-col items-start"
             >
               <article>
-                <p className="break-all">
+                <Typeset className="break-all">
                   {p.kind} · {p.target_user_id} · {p.status}
-                </p>
-                <p>{p.reason}</p>
+                </Typeset>
+                <Typeset>{p.reason}</Typeset>
                 {p.status === "pending" ? (
                   <Button
                     variant="outline"

@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useId, useRef, useState } from "react";
 import useSWR from "swr";
 import {
@@ -154,9 +155,9 @@ function Editor({
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between gap-3 text-sm">
-        <h3 className="font-medium">
+        <Typeset as="h3" className="font-medium">
           可选线路{reviewed.length > 1 && " · 已选 " + settings.members.length}
-        </h3>{" "}
+        </Typeset>{" "}
         <div className="flex">
           <IconAction
             label="管理渠道与凭据"
@@ -227,7 +228,9 @@ function Editor({
                     </FieldLabel>
                   </Field>
                   {!m.eligible ? (
-                    <p className="text-sm text-destructive">已失效</p>
+                    <Typeset variant="body" className="text-destructive">
+                      已失效
+                    </Typeset>
                   ) : null}
                   <Collapsible
                     className="text-sm"
@@ -242,7 +245,7 @@ function Editor({
                       <ChevronDown className="size-4 group-data-[state=open]:rotate-180" />
                     </CollapsibleTrigger>
                     <CollapsibleContent className="mt-2 space-y-2">
-                      <p className="text-xs text-muted-foreground">
+                      <Typeset variant="caption">
                         {[
                           m.max_concurrency != null &&
                             "并发 " + count(m.max_concurrency),
@@ -252,7 +255,7 @@ function Editor({
                         ]
                           .filter(Boolean)
                           .join(" · ")}
-                      </p>
+                      </Typeset>
                       {choice ? (
                         <div className="grid grid-cols-2 gap-3">
                           <Field>
@@ -325,9 +328,9 @@ function Editor({
               ))}
           </ul>
           {invalid ? (
-            <p role="status" className="text-sm text-muted-foreground">
+            <Typeset variant="muted" role="status">
               {invalid}
-            </p>
+            </Typeset>
           ) : null}
         </section>
         {(multiple || settings.maxAttempts > 1) && (
@@ -392,30 +395,34 @@ function Editor({
         </div>
         {preview ? (
           <section className="space-y-3 border-t pt-4">
-            <h3 className="font-medium">
+            <Typeset as="h3" className="font-medium">
               分配试算 · {stamp(preview.observedAt)}
-            </h3>
-            <p className="text-sm text-muted-foreground">
+            </Typeset>
+            <Typeset variant="muted">
               加入 {added.length}，移除 {removed.length}
               。试算不占用额度，实际分配取决于请求到达时的可用资源。
-            </p>
+            </Typeset>
             {removed.map((m) => (
-              <p key={m.member_id} className="text-sm wrap-anywhere">
+              <Typeset
+                variant="body"
+                key={m.member_id}
+                className="wrap-anywhere"
+              >
                 停止新分配 · {names.get(m.member_id ?? "") ?? "失效线路"}
-              </p>
+              </Typeset>
             ))}
             <Decision data={preview} names={names} />
             {!preview.order?.length ? (
-              <p className="text-sm text-destructive">
+              <Typeset variant="body" className="text-destructive">
                 没有可承接的新线路，请先检查额度和熔断状态。
-              </p>
+              </Typeset>
             ) : null}
           </section>
         ) : null}
         {problem ? (
-          <p role="alert" className="text-sm text-destructive">
+          <Typeset variant="body" role="alert" className="text-destructive">
             {problem}
-          </p>
+          </Typeset>
         ) : null}
       </form>
       <ReviewMember

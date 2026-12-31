@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import {
   useEffectEvent,
   useLayoutEffect,
@@ -94,9 +95,9 @@ export function CanvasReferenceChips({
           aria-label="画布选区"
         >
           {references.task === "produce" && (
-            <span className="text-xs text-muted-foreground">
+            <Typeset as="span" variant="caption">
               制作 {references.nodes.length} 镜
-            </span>
+            </Typeset>
           )}
           {references.nodes.map((node) => (
             <DropdownMenu key={node.id}>
@@ -112,7 +113,9 @@ export function CanvasReferenceChips({
                   disabled={disabled}
                 >
                   <CanvasMentionIcon kind={node.kind} />
-                  <span className="truncate">{node.title}</span>
+                  <Typeset as="span" className="truncate">
+                    {node.title}
+                  </Typeset>
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent

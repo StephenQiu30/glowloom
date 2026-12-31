@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useId } from "react";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -28,9 +29,9 @@ export function CreationTypeFields({
       aria-label={`${creationTypes.find((item) => item.id === type)?.label}专属选项`}
     >
       {type === "agent" && (
-        <p className="text-xs text-muted-foreground">
+        <Typeset variant="caption">
           选择项目后开始图片创作会话，规划与生成分别确认积分。
-        </p>
+        </Typeset>
       )}
       {type === "music" && (
         <>
@@ -74,23 +75,23 @@ export function CreationTypeFields({
             <ToggleGroupItem value="omni_audio">全能配音</ToggleGroupItem>
           </ToggleGroup>
           {draft.mode === "omni_audio" && (
-            <p className="text-xs text-muted-foreground">
+            <Typeset variant="caption">
               用文字描述角色、台词与时间段，最长 120 秒。可参考最多 3 条音频或 1
               张图片。
-            </p>
+            </Typeset>
           )}
         </>
       )}
       {type === "avatar" && (
-        <p className="text-sm text-muted-foreground">
+        <Typeset variant="muted">
           选择项目后添加角色图片与讲话音频，支持 720p 和 1080p。音频需少于 60
           秒。
-        </p>
+        </Typeset>
       )}
       {type === "motion" && (
-        <p className="text-sm text-muted-foreground">
+        <Typeset variant="muted">
           选择项目后添加角色图片与动作视频。视频最长 30 秒，支持裁剪首秒。
-        </p>
+        </Typeset>
       )}
     </div>
   );

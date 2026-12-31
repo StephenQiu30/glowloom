@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { LoadingState } from "@/components/layout/loading-state";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -236,9 +237,9 @@ export function ReferenceSearch({
                 )}
                 <span className="min-w-0 break-all">
                   {item.name}
-                  <span className="block text-xs text-muted-foreground">
+                  <Typeset as="span" variant="caption" className="block">
                     {kinds[kind]} · {item.id}
-                  </span>
+                  </Typeset>
                 </span>
               </CommandItem>
             ))}
@@ -264,7 +265,7 @@ export function ReferenceSearch({
                   }
                 />
                 <FieldLabel htmlFor={`${formFieldId}-field-1-${fieldIndex0}`}>
-                  <span>{item.name}</span>
+                  <Typeset as="span">{item.name}</Typeset>
                 </FieldLabel>
               </Field>
             ))}

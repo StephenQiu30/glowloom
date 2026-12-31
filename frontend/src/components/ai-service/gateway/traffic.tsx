@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { Overview, bars } from "./overview";
 import { useState } from "react";
 import useSWR from "swr";
@@ -140,9 +141,9 @@ function Totals({
               s.p95_ms ?? 0,
               true,
             )}
-            <p className="mt-3 text-xs text-muted-foreground">
+            <Typeset variant="caption" className="mt-3">
               首内容样本 {count(s.ttft_samples)} 条
-            </p>
+            </Typeset>
           </>,
         ],
         [
@@ -157,9 +158,9 @@ function Totals({
               ],
               total,
             )}
-            <p className="mt-3 text-xs text-muted-foreground">
+            <Typeset variant="caption" className="mt-3">
               上游限流 {count(s.limited_attempts)} 次
-            </p>
+            </Typeset>
           </>,
         ],
       ]}
@@ -228,7 +229,9 @@ export function GatewayTraffic({
   const activity = usage ? "用量与对账" : "路由与请求";
   return (
     <div ref={ref} className="admin-page @container">
-      <h1 className="sr-only">{activity}</h1>
+      <Typeset as="h1" className="sr-only">
+        {activity}
+      </Typeset>
       <PageActionToolbar
         label={activity + "工具栏"}
         filters={
@@ -345,9 +348,9 @@ export function GatewayTraffic({
         </ButtonGroup>
       </PageActionToolbar>
       {ignored ? (
-        <p role="status" className="text-sm text-muted-foreground">
+        <Typeset variant="muted" role="status">
           链接中有无法识别的筛选条件，已忽略。请核对当前范围。
-        </p>
+        </Typeset>
       ) : null}
       {extra.length || !first || paused || filters.day ? (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
@@ -355,9 +358,9 @@ export function GatewayTraffic({
             <span key={v}>{v}</span>
           ))}
           {filters.day ? (
-            <span>{filters.day} · 北京时间</span>
+            <Typeset as="span">{filters.day} · 北京时间</Typeset>
           ) : !live ? (
-            <span>已暂停跟随</span>
+            <Typeset as="span">已暂停跟随</Typeset>
           ) : null}
           {extra.length ? (
             <Button variant="link" size="sm" onClick={reset}>
@@ -371,9 +374,9 @@ export function GatewayTraffic({
       ) : (
         <>
           {error ? (
-            <p role="alert" className="text-sm text-destructive">
+            <Typeset variant="body" role="alert" className="text-destructive">
               刷新失败，当前显示上次成功读取的记录。
-            </p>
+            </Typeset>
           ) : null}
           {data && first && !rows.length && !error ? (
             <section className="flex min-h-72 flex-col items-center justify-center gap-3 rounded-xl border bg-card p-6 text-center">
@@ -385,7 +388,7 @@ export function GatewayTraffic({
                 <Activity className="size-8" />
                 <span className="h-px w-12 bg-border" />
               </div>
-              <h2 className="font-medium">
+              <Typeset as="h2" className="font-medium">
                 {extra.length
                   ? "没有符合条件的请求"
                   : (filters.day ??
@@ -396,11 +399,11 @@ export function GatewayTraffic({
                         all: "",
                       }[defaultWindow(filters, usage)] ??
                       "") + "暂无请求"}
-              </h2>
+              </Typeset>
               {live && (
-                <p className="text-sm text-muted-foreground">
+                <Typeset variant="muted">
                   正在自动刷新，新请求会显示在这里
-                </p>
+                </Typeset>
               )}
               <div className="flex gap-2">
                 {!filters.day &&
@@ -465,10 +468,8 @@ export function GatewayTraffic({
                     header: "更新（北京时间）",
                     cell: ({ row: { original: r } }) => (
                       <div className="space-y-1 tabular-nums">
-                        <p>{stamp(r.updated_at, true)}</p>
-                        <p className="text-xs text-muted-foreground">
-                          {short(r.id)}
-                        </p>
+                        <Typeset>{stamp(r.updated_at, true)}</Typeset>
+                        <Typeset variant="caption">{short(r.id)}</Typeset>
                       </div>
                     ),
                   },
@@ -477,12 +478,10 @@ export function GatewayTraffic({
                     header: "来源 / 主体",
                     cell: ({ row: { original: r } }) => (
                       <div className="max-w-40">
-                        <p className="truncate" title={caller(r)}>
+                        <Typeset className="truncate" title={caller(r)}>
                           {caller(r)}
-                        </p>
-                        <p className="text-xs text-muted-foreground">
-                          {short(r.actor_id)}
-                        </p>
+                        </Typeset>
+                        <Typeset variant="caption">{short(r.actor_id)}</Typeset>
                       </div>
                     ),
                   },
@@ -515,10 +514,12 @@ export function GatewayTraffic({
                       const a = r.attempts?.at(-1);
                       return (
                         <div className="max-w-44">
-                          <p className="truncate">{a?.channel_name ?? "—"}</p>
-                          <p className="truncate text-xs text-muted-foreground">
+                          <Typeset className="truncate">
+                            {a?.channel_name ?? "—"}
+                          </Typeset>
+                          <Typeset variant="caption" className="truncate">
                             {r.attempts?.length ?? 0} 次 · {reason(a)}
-                          </p>
+                          </Typeset>
                         </div>
                       );
                     },

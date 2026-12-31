@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -144,7 +145,7 @@ function ConsumptionSummary({ calendar }: { calendar: Calendar }) {
         <div key={label} className="grid min-w-0 gap-1">
           <dt className="text-xs text-muted-foreground">{label}</dt>
           <dd className="font-medium wrap-anywhere tabular-nums">
-            {value.toLocaleString("zh-CN")} <small>{unit}</small>
+            {value.toLocaleString("zh-CN")} <Typeset as="small">{unit}</Typeset>
           </dd>
         </div>
       ))}

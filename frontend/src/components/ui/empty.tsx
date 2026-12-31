@@ -1,3 +1,4 @@
+import { uiTypeset } from "@/components/ui/typeset";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "cn";
 
@@ -59,6 +60,7 @@ function EmptyTitle({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="empty-title"
       className={cn(
+        uiTypeset,
         "font-heading text-sm font-medium tracking-tight",
         className,
       )}
@@ -72,6 +74,7 @@ function EmptyDescription({ className, ...props }: React.ComponentProps<"p">) {
     <div
       data-slot="empty-description"
       className={cn(
+        uiTypeset,
         "text-sm/relaxed text-muted-foreground [&>a]:underline [&>a]:underline-offset-4 [&>a:hover]:text-primary",
         className,
       )}

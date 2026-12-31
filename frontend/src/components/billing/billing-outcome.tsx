@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import { formatCreditMicros } from "./credit-amount";
 import { Button } from "@/components/ui/button";
 
@@ -59,13 +60,13 @@ export function BillingOutcomeView({
       aria-label="费用与交付"
       className="flex min-w-0 flex-col gap-2 rounded border p-3 text-sm"
     >
-      <p>
+      <Typeset>
         {chargeLabel} ·{" "}
         {generationNotSent(outcome)
           ? "生成请求未发出"
           : (deliveryLabels[outcome?.delivery_state ?? "pending"] ??
             deliveryLabels.pending)}
-      </p>
+      </Typeset>
       <dl className="flex flex-wrap gap-x-4 gap-y-1">
         {outcome?.reserved_micros != null && (
           <div>
@@ -74,21 +75,25 @@ export function BillingOutcomeView({
           </div>
         )}
         {outcome?.charged_micros != null && (
-          <div>实扣：{format(outcome.charged_micros)}</div>
+          <Typeset as="div">实扣：{format(outcome.charged_micros)}</Typeset>
         )}
         {outcome?.released_micros != null && (
-          <div>预留释放：{format(outcome.released_micros)}</div>
+          <Typeset as="div">
+            预留释放：{format(outcome.released_micros)}
+          </Typeset>
         )}
         {outcome?.refunded_micros != null && (
-          <div>已入账退款：{format(outcome.refunded_micros)}</div>
+          <Typeset as="div">
+            已入账退款：{format(outcome.refunded_micros)}
+          </Typeset>
         )}
       </dl>
       {outcome?.reconciliation_required && (
-        <p>费用仍需核查。请保留原任务，不要重复消费。</p>
+        <Typeset>费用仍需核查。请保留原任务，不要重复消费。</Typeset>
       )}
       {outcome?.provider_settlement_state &&
         outcome.provider_settlement_state !== "unknown" && (
-          <p>
+          <Typeset>
             上游结算观察：
             {(
               {
@@ -98,7 +103,7 @@ export function BillingOutcomeView({
                 refunded: "上游报告退款，平台入账仍需核查",
               } as Record<string, string>
             )[outcome.provider_settlement_state] ?? "待核验"}
-          </p>
+          </Typeset>
         )}
       {outcome?.delivery_state === "recoverable" && onRecover && (
         <Button variant="outline" disabled={pending} onClick={onRecover}>

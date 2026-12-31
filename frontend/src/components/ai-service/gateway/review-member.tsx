@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { useId, useRef, useState } from "react";
 import { reviewGatewayMember } from "@/api/aiGateway";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
@@ -65,7 +66,9 @@ export function ReviewMember({
   if (!s || !options.length) return null;
   return (
     <section className="space-y-3 border-t pt-4">
-      <h3 className="font-medium">添加备用线路</h3>
+      <Typeset as="h3" className="font-medium">
+        添加备用线路
+      </Typeset>
       <Field>
         <FieldLabel htmlFor={id + "option"}>供应商与密钥</FieldLabel>
         <NativeSelect
@@ -115,9 +118,9 @@ export function ReviewMember({
         </>
       ) : null}
       {problem ? (
-        <p role="alert" className="text-sm text-destructive">
+        <Typeset variant="body" role="alert" className="text-destructive">
           {problem}
-        </p>
+        </Typeset>
       ) : null}
     </section>
   );

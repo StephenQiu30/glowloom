@@ -137,6 +137,36 @@ export default defineConfig([
       ],
     },
   },
+  {
+    files: ["src/**/*.tsx"],
+    ignores: ["src/components/ui/**", "**/rich-text-content.tsx"],
+    rules: {
+      "react/forbid-elements": [
+        "error",
+        {
+          forbid: [
+            "p",
+            "h1",
+            "h2",
+            "h3",
+            "h4",
+            "h5",
+            "h6",
+            "blockquote",
+            "pre",
+            "code",
+            "small",
+            "strong",
+            "em",
+          ].map((element) => ({
+            element,
+            message:
+              "文字使用 Typeset 或对应的 shadcn、assistant-ui 组件。富文档由内容渲染器生成语义节点。",
+          })),
+        },
+      ],
+    },
+  },
   globalIgnores([
     ".next/**",
     "out/**",

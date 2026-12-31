@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Store } from "lucide-react";
@@ -10,7 +11,7 @@ export function ProductUtilityNavigation() {
         <Button asChild size="sm" data-size="toolbar" variant="ghost">
           <Link href="/billing/recharge" title="积分超市">
             <Store aria-hidden="true" />
-            <span>积分超市</span>
+            <Typeset as="span">积分超市</Typeset>
           </Link>
         </Button>
       </ToolbarGroup>

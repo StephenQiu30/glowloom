@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { useEffect, useRef, useState, type SetStateAction } from "react";
 import dynamic from "next/dynamic";
 import { useSpace } from "@/components/spaces/space-context";
@@ -385,12 +386,14 @@ function SubjectLibrary({
               aria-label="主体批量操作"
               data-asset-batch={embedded || undefined}
             >
-              <span
+              <Typeset
+                as="span"
+                variant="muted"
                 role="status"
-                className="text-sm text-muted-foreground tabular-nums"
+                className="tabular-nums"
               >
                 已选择 {selected.length} 项内容
-              </span>
+              </Typeset>
               <Button
                 size="lg"
                 variant="ghost"
@@ -511,7 +514,9 @@ function SubjectLibrary({
                   <Plus className="size-5 text-muted-foreground" />
                 </span>
                 <span className="resource-card-info unified-subject-info">
-                  <span className="resource-card-title block">新建主体</span>
+                  <Typeset as="span" className="resource-card-title block">
+                    新建主体
+                  </Typeset>
                   <span
                     className="resource-card-meta-placeholder"
                     aria-hidden="true"
@@ -592,13 +597,13 @@ function SubjectLibrary({
                         (writable && !batch && !onSelect) || undefined
                       }
                     >
-                      <p
+                      <Typeset
                         className="resource-card-title truncate"
                         title={subject.name}
                       >
                         {subject.name}
-                      </p>
-                      <p
+                      </Typeset>
+                      <Typeset
                         className="resource-card-caption truncate text-muted-foreground"
                         suppressHydrationWarning
                       >
@@ -611,7 +616,7 @@ function SubjectLibrary({
                             ? "created"
                             : "updated",
                         )}
-                      </p>
+                      </Typeset>
                     </div>
                     {writable && !batch && !onSelect ? (
                       <DropdownMenu>

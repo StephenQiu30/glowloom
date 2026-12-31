@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { useState } from "react";
 import useSWR from "swr";
 import {
@@ -56,7 +57,7 @@ export function SceneReview({ pid, position, writable, back }: Props) {
         返回出场列表
       </Button>
       {error ? (
-        <p role="alert">{readErrorMessage(error)}</p>
+        <Typeset role="alert">{readErrorMessage(error)}</Typeset>
       ) : data ? (
         <ReviewBody
           key={data.revision}
@@ -66,7 +67,7 @@ export function SceneReview({ pid, position, writable, back }: Props) {
           done={back}
         />
       ) : (
-        <p role="status">正在读取本场…</p>
+        <Typeset role="status">正在读取本场…</Typeset>
       )}
     </section>
   );
@@ -82,14 +83,14 @@ function RawLine({ line, episode }: { line: API.SceneLine; episode?: string }) {
     () => getScriptEpisodeSourceText({ eid: episode!, from, to }),
     { shouldRetryOnError: false },
   );
-  if (error) return <p role="alert">{readErrorMessage(error)}</p>;
+  if (error) return <Typeset role="alert">{readErrorMessage(error)}</Typeset>;
   return (
     <div className="text-xs wrap-anywhere text-muted-foreground">
       {end > start ? (
         <>
-          <span>
+          <Typeset as="span">
             原文 {from}–{to}　
-          </span>
+          </Typeset>
           {data?.text}
           {from > start && (
             <Button
@@ -195,7 +196,9 @@ function FactPicker({
               className="max-w-full"
               onClick={() => choose(v.value)}
             >
-              <span className="truncate">{v.label}</span>
+              <Typeset as="span" className="truncate">
+                {v.label}
+              </Typeset>
             </Button>
           ))}
         </div>
@@ -262,9 +265,9 @@ function FactPicker({
           setRange(end > start ? [start, end] : null);
         }}
       />
-      <p className="text-xs wrap-anywhere text-muted-foreground">
+      <Typeset variant="caption" className="wrap-anywhere">
         {quote ? "依据「" + quote.text + "」" : "请在正文中选取 1–360 个字"}
-      </p>
+      </Typeset>
       <div className="flex flex-wrap justify-end gap-2">
         <Button variant="ghost" size="sm" onClick={cancel}>
           取消
@@ -330,16 +333,18 @@ function ReviewBody({
   }
   return (
     <>
-      <h3 className="text-sm font-medium wrap-anywhere">{place(pos)}</h3>
+      <Typeset as="h3" variant="label" className="wrap-anywhere">
+        {place(pos)}
+      </Typeset>
       {pos?.reason === "context_changed" && (
-        <p role="status" className="text-sm text-muted-foreground">
+        <Typeset variant="muted" role="status">
           原文或主体已变更，请重新核对本场。
-        </p>
+        </Typeset>
       )}
       {!subjects.length && (
-        <p className="text-sm text-muted-foreground">
+        <Typeset variant="muted">
           先在资产库确认人物、场景或道具，再补录关系。
-        </p>
+        </Typeset>
       )}
       <div className="min-w-0 divide-y">
         {lines.map((line, i) => {
@@ -369,7 +374,7 @@ function ReviewBody({
                 )}
                 {labelOf(lineTypes, line.type)} {line.speaker}
                 {hits.some((h) => (h.candidates?.length ?? 0) > 1) && (
-                  <span>同名待辨</span>
+                  <Typeset as="span">同名待辨</Typeset>
                 )}
                 <Button
                   variant="link"
@@ -394,9 +399,9 @@ function ReviewBody({
                     </Button>
                   )}
               </div>
-              <p className="text-sm wrap-anywhere">
+              <Typeset variant="body" className="wrap-anywhere">
                 {line.text || "无独立场头"}
-              </p>
+              </Typeset>
               {sheet.suggestions
                 ?.filter(
                   (f) =>
@@ -411,12 +416,13 @@ function ReviewBody({
                     <span className="min-w-0 flex-1 wrap-anywhere">
                       待核对 · {factLabel(f, subjects)}
                       {f.quotes?.slice(1).map((q) => (
-                        <span
+                        <Typeset
+                          as="span"
                           key={q.line_key}
                           className="block text-muted-foreground"
                         >
                           指代依据 · {q.text}
-                        </span>
+                        </Typeset>
                       ))}
                     </span>
                     {writable &&
@@ -473,9 +479,9 @@ function ReviewBody({
         >
           <div className="min-w-0 flex-1 wrap-anywhere">
             {factLabel(f, subjects)}
-            <p className="text-xs text-muted-foreground">
+            <Typeset variant="caption">
               {f.quotes?.map((q) => q.text).join("　")}
-            </p>
+            </Typeset>
           </div>
           {writable && (
             <Button
@@ -513,9 +519,9 @@ function ReviewBody({
               onValueChange={setIssue}
               disabled={submit.locked}
             />
-            <span className="ml-auto text-xs text-muted-foreground">
+            <Typeset as="span" variant="caption" className="ml-auto">
               已核 {checked.length}/{lines.length} 行
-            </span>
+            </Typeset>
           </div>
           {submit.failure && <FeedbackToast message={submit.failure} />}
           <div className="flex flex-wrap justify-end gap-2">

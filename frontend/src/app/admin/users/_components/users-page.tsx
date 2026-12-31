@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import {
   ChoiceFilter,
   DateRangeFilter,
@@ -279,10 +280,10 @@ function UserAdministration() {
             : undefined,
         sort: visibleColumns.created ? undefined : sort,
         headerControl: (
-          <div className="flex min-w-0 items-center gap-1">
+          <Typeset as="div" className="flex min-w-0 items-center gap-1">
             用户{!mobile && verified}
             {!visibleColumns.created && sortButton}
-          </div>
+          </Typeset>
         ),
       },
       cell: ({ row }) => {
@@ -308,18 +309,20 @@ function UserAdministration() {
                 {user.id === session.actor.id &&
                   (mobile ? " · 我" : " · 当前账号")}
               </span>
-              <span
-                className="text-xs break-all whitespace-normal text-muted-foreground max-md:truncate"
+              <Typeset
+                as="span"
+                variant="caption"
+                className="break-all whitespace-normal max-md:truncate"
                 title={user.email}
               >
                 {user.email}
-              </span>
+              </Typeset>
               {!visibleColumns.role && (
-                <span className="text-xs text-muted-foreground">
+                <Typeset as="span" variant="caption">
                   {isPlatformAdmin(user.platform_role)
                     ? "平台管理员"
                     : "创作者"}
-                </span>
+                </Typeset>
               )}
             </div>
           </div>
@@ -400,7 +403,9 @@ function UserAdministration() {
     );
   return (
     <div ref={ref} className="admin-page">
-      <h1 className="sr-only">用户管理</h1>
+      <Typeset as="h1" className="sr-only">
+        用户管理
+      </Typeset>
       <PageActionToolbar
         label="用户目录操作"
         filters={
@@ -575,9 +580,9 @@ function UserAdministration() {
             page &&
             page.items.length > 0 &&
             !page.items.some(canSelectUser) ? (
-            <p role="status" className="sr-only">
+            <Typeset role="status" className="sr-only">
               本页没有可批量操作的账号。已注销账号和当前登录账号不可选。
-            </p>
+            </Typeset>
           ) : null}
           <DataTable
             columns={columns}

@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import Link from "next/link";
 import { useState } from "react";
 import { ArrowRight, RefreshCw, Sparkle } from "lucide-react";
@@ -45,7 +46,9 @@ export function CreditWalletSummary({
     );
   }
   if (!wallet?.enabled)
-    return <p role="status">{walletStatus(wallet, false, error)}</p>;
+    return (
+      <Typeset role="status">{walletStatus(wallet, false, error)}</Typeset>
+    );
   const secondary = [
     walletMetrics.held,
     walletMetrics.spent,
@@ -56,16 +59,14 @@ export function CreditWalletSummary({
   return (
     <div className="grid gap-3">
       <div className="flex flex-wrap items-baseline justify-between gap-1">
-        <p className="font-medium">
+        <Typeset className="font-medium">
           {wallet.member ? "我可用的积分" : walletMetrics.available.label}
-        </p>
-        <p className="text-xs text-muted-foreground">
-          {payerLabel(wallet.payer)}
-        </p>
+        </Typeset>
+        <Typeset variant="caption">{payerLabel(wallet.payer)}</Typeset>
       </div>
-      <p className="text-2xl font-semibold wrap-anywhere tabular-nums">
+      <Typeset className="text-2xl font-semibold wrap-anywhere tabular-nums">
         {formatCredits(spendableCredits(wallet))}
-      </p>
+      </Typeset>
       <Separator />
       <dl className="grid gap-1.5">
         {wallet.member ? (
@@ -83,7 +84,9 @@ export function CreditWalletSummary({
               <dd>{memberLimit(wallet.member)}</dd>
             </div>
             {wallet.member.paused && (
-              <div className="text-muted-foreground">已暂停消费</div>
+              <Typeset as="div" className="text-muted-foreground">
+                已暂停消费
+              </Typeset>
             )}
           </>
         ) : (
@@ -160,9 +163,9 @@ export function CreditPopover({
               className="canvas-toolbar-button tabular-nums"
             >
               <Sparkle aria-hidden="true" data-icon="inline-start" />
-              <span className="max-w-20 truncate max-md:hidden">
+              <Typeset as="span" className="max-w-20 truncate max-md:hidden">
                 {formatCredits(available)}
-              </span>
+              </Typeset>
             </Button>
           </PopoverTrigger>
         </HoverCardTrigger>
@@ -209,9 +212,7 @@ export function CreditPopover({
           ) : (
             <div className="flex flex-col gap-3">
               <Separator />
-              <p className="text-xs text-muted-foreground">
-                画布同步完成后可前往账单。
-              </p>
+              <Typeset variant="caption">画布同步完成后可前往账单。</Typeset>
             </div>
           )}
         </PopoverContent>

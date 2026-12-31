@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import {
   ChoiceFilter,
   QueryBar,
@@ -285,16 +286,17 @@ function TeamAdministration() {
               </AvatarFallback>
             </Avatar>
             <div className="flex min-w-0 flex-col gap-1">
-              <span
+              <Typeset
+                as="span"
                 className="wrap-anywhere whitespace-normal max-md:line-clamp-2"
                 title={teamName}
               >
                 {row.original.name}
-              </span>
+              </Typeset>
               {mobile ? (
-                <span className="text-xs text-muted-foreground">
+                <Typeset as="span" variant="caption">
                   {row.original.member_count ?? 0} 位成员
-                </span>
+                </Typeset>
               ) : null}
             </div>
           </div>
@@ -488,7 +490,9 @@ function TeamAdministration() {
   ) : null;
   return (
     <div ref={ref} className="admin-page">
-      <h1 className="sr-only">平台团队</h1>
+      <Typeset as="h1" className="sr-only">
+        平台团队
+      </Typeset>
       <PageActionToolbar
         label="团队管理工具栏"
         filters={
@@ -671,10 +675,12 @@ function TeamAdministration() {
 
           {team?.id ? (
             <section className="flex min-w-0 flex-col gap-4">
-              <h2 className="text-xl font-medium">{team.name}</h2>
-              <p className="break-all">
+              <Typeset as="h2" className="text-xl font-medium">
+                {team.name}
+              </Typeset>
+              <Typeset className="break-all">
                 {team.id} · {teamStatuses(team).join(" · ")}
-              </p>
+              </Typeset>
               <Collapsible>
                 <CollapsibleTrigger asChild>
                   <Button variant="outline">编辑团队资料</Button>

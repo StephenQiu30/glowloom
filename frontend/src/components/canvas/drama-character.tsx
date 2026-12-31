@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import { useState } from "react";
 import {
   ChevronDown,
@@ -357,14 +358,14 @@ export function DramaAssetCard({
     <div className="flex shrink-0 items-center gap-2 text-xs">
       <div className="min-w-0">
         <div className="flex items-center gap-1.5">
-          <span className="truncate text-sm font-medium">
+          <Typeset as="span" variant="label" className="truncate">
             {assetVariant(data)}
-          </span>
+          </Typeset>
           <Badge variant="secondary">待补充</Badge>
         </div>
-        <p className="mt-1 truncate text-muted-foreground">
+        <Typeset className="mt-1 truncate text-muted-foreground">
           出现集数：{episodeLabels(data.episodes)}
-        </p>
+        </Typeset>
       </div>
       <Button
         disabled={disabled}

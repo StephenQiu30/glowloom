@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { useEffect, useRef, useState } from "react";
 import {
   Music,
@@ -288,13 +289,19 @@ export function TimelineMusicPanel({
                     </span>
                   </Avatar>
                   <span className="flex min-w-0 flex-1 flex-col items-start gap-1 text-left">
-                    <span className="w-full truncate">{name}</span>
-                    <span className="w-full truncate text-xs text-muted-foreground tabular-nums">
+                    <Typeset as="span" className="w-full truncate">
+                      {name}
+                    </Typeset>
+                    <Typeset
+                      as="span"
+                      variant="caption"
+                      className="w-full truncate tabular-nums"
+                    >
                       {duration ? timelineRulerTime(duration) : "音频"} ·{" "}
                       {score
                         ? score.mood + " · " + score.instrument
                         : "项目音乐"}
-                    </span>
+                    </Typeset>
                   </span>
                 </Button>
                 <ItemActions>
@@ -315,9 +322,9 @@ export function TimelineMusicPanel({
                 {active && (
                   <div className="flex w-full flex-col gap-1 px-1 pb-1">
                     {score && (
-                      <span className="text-xs text-muted-foreground">
+                      <Typeset as="span" variant="caption">
                         {library.source} · {score.tempo}
-                      </span>
+                      </Typeset>
                     )}
                     <audio
                       ref={bind}

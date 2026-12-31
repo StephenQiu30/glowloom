@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import {
   useMemo,
   useRef,
@@ -174,14 +175,14 @@ function DirectorCard({
         <Camera className="director-card-icon" aria-hidden />
       )}
       <div className="flex flex-wrap items-center justify-center gap-2">
-        <strong>3D导演台</strong>
-        <p>{scene?.mode === "dynamic" ? "动态预演" : "静态预演"}</p>
+        <Typeset as="strong">3D导演台</Typeset>
+        <Typeset>{scene?.mode === "dynamic" ? "动态预演" : "静态预演"}</Typeset>
       </div>
-      <p>
+      <Typeset>
         {scene?.objects.length
           ? `${scene.objects.length} 个物体 · ${scene.cameras.length} 个机位 · ${scene.shots.length} 个镜头`
           : "搭建三维场景，自由调整机位与灯光"}
-      </p>
+      </Typeset>
       {parsed.error && <FieldError>{parsed.error}</FieldError>}
       {/* The wrapper owns the gesture isolation so a disabled button, which
           carries pointer-events:none, cannot leak presses to the card. */}

@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import { useCanvasPreviewOnly } from "../lib/canvas-media-context.ts";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import "./canvas-top-bar.css";
@@ -198,7 +199,7 @@ export function CanvasTopBar({
           disabled={!isProjectID(canvasID)}
         >
           <Forward data-icon="inline-start" />
-          {!compactLayout && <span>分享</span>}
+          {!compactLayout && <Typeset as="span">分享</Typeset>}
         </CanvasToolbarButton>
       </CanvasShareDialog>
     );
@@ -244,7 +245,9 @@ export function CanvasTopBar({
         disabled={!canRenameCanvas}
         onClick={onRenameProject}
       >
-        <span className="truncate">{title}</span>
+        <Typeset as="span" className="truncate">
+          {title}
+        </Typeset>
       </CanvasToolbarButton>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
@@ -348,7 +351,9 @@ export function CanvasTopBar({
                 }}
               >
                 <FolderClosed aria-hidden="true" />
-                <span className="canvas-assets-label">资产管理</span>
+                <Typeset as="span" className="canvas-assets-label">
+                  资产管理
+                </Typeset>
               </CanvasToolbarButton>
             </TooltipTrigger>
             <TooltipContent>资产管理</TooltipContent>
@@ -373,13 +378,15 @@ export function CanvasTopBar({
             {saveControl === undefined ? (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <span
+                  <Typeset
+                    as="span"
+                    variant="caption"
                     role="status"
                     tabIndex={0}
-                    className="canvas-save-status shrink-0 px-1.5 text-xs text-muted-foreground"
+                    className="canvas-save-status shrink-0 px-1.5"
                   >
                     节点未保存
-                  </span>
+                  </Typeset>
                 </TooltipTrigger>
                 <TooltipContent side="bottom">
                   节点编辑仅在当前页面预览，离开会丢失。

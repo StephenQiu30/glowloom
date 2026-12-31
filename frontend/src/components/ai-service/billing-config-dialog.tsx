@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useState } from "react";
 import { SaveIcon } from "lucide-react";
 import {
@@ -86,10 +87,15 @@ export function BillingConfigDialog({
 
         <div className="flex flex-col gap-4 py-1">
           <div className="rounded-lg border bg-muted/40 px-3.5 py-2.5 text-sm">
-            <div className="font-medium">账本积分基准（固定）</div>
-            <div className="mt-0.5 text-muted-foreground tabular-nums">
+            <Typeset as="div" className="font-medium">
+              账本积分基准（固定）
+            </Typeset>
+            <Typeset
+              as="div"
+              className="mt-0.5 text-muted-foreground tabular-nums"
+            >
               1 元 = 10 积分（1 积分 = 0.1 元，结算向上取整）
-            </div>
+            </Typeset>
           </div>
 
           <FieldGroup className="gap-4">
@@ -133,9 +139,9 @@ export function BillingConfigDialog({
             <div className="rounded-lg border px-3.5 py-2.5 text-xs text-muted-foreground tabular-nums">
               示例：官方 $1 / 1M Token → 采购 ¥{samplePurchaseCNY.toFixed(2)} →
               售价 ¥{sampleSaleCNY.toFixed(2)} →{" "}
-              <span className="font-medium text-foreground">
+              <Typeset as="span" className="font-medium text-foreground">
                 {sampleCredits} 积分
-              </span>
+              </Typeset>
             </div>
           )}
         </div>

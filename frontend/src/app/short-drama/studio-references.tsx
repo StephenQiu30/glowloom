@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { useEffect, useRef, useState } from "react";
 import { AtSign, Info, FolderOpen, Link2, Plus, Upload, X } from "lucide-react";
@@ -269,7 +270,7 @@ export function StudioReferences({
                 >
                   <X />
                 </Button>
-                <p className="truncate text-xs">{item.title}</p>
+                <Typeset className="truncate text-xs">{item.title}</Typeset>
               </div>
             ))}
           </div>
@@ -478,7 +479,7 @@ export function VideoLinkDialog({
             我有使用权限，且无待授权真人内容。
           </FieldLabel>
         </Field>
-        {pending && <p role="status">正在解析并保存视频…</p>}
+        {pending && <Typeset role="status">正在解析并保存视频…</Typeset>}
         {error && <FeedbackToast message={error} />}
         <DialogFooter>
           <Button variant="secondary" disabled={pending} onClick={onClose}>

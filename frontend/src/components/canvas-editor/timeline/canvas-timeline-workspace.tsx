@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -1179,7 +1180,11 @@ function TimelineWorkspace({
       ) : projectSelector ? (
         <div className="min-w-0 flex-1">{projectSelector}</div>
       ) : (
-        !toolbarHost && <h2 className="ml-1.5 text-sm">时间线</h2>
+        !toolbarHost && (
+          <Typeset as="h2" variant="body" className="ml-1.5">
+            时间线
+          </Typeset>
+        )
       )}
       {!projectSelector && <div className="flex-1" />}
       {!compact && (
@@ -1390,7 +1395,11 @@ function TimelineWorkspace({
                           </span>
                         )}
                       </span>
-                      {list && <span className="truncate">{item.title}</span>}
+                      {list && (
+                        <Typeset as="span" className="truncate">
+                          {item.title}
+                        </Typeset>
+                      )}
                     </Button>
                   </HoverCardTrigger>
                   <HoverCardContent
@@ -1402,11 +1411,13 @@ function TimelineWorkspace({
                     <div className="aspect-video overflow-hidden rounded-lg bg-muted">
                       <TimelineThumbnail media={asset} kind={item.kind} />
                     </div>
-                    <p className="truncate text-sm">{item.title}</p>
+                    <Typeset variant="body" className="truncate">
+                      {item.title}
+                    </Typeset>
                     {durationText && (
-                      <span className="text-xs text-muted-foreground">
+                      <Typeset as="span" variant="caption">
                         {durationText}
-                      </span>
+                      </Typeset>
                     )}
                   </HoverCardContent>
                 </HoverCard>
@@ -1594,7 +1605,7 @@ function TimelineWorkspace({
         return (
           <Alert role="alert" key={assetID}>
             <AlertDescription>
-              <span>{message}</span>
+              <Typeset as="span">{message}</Typeset>
               <Button
                 variant="outline"
                 size="sm"
@@ -1732,7 +1743,9 @@ function TimelineWorkspace({
               </Tabs>
             ) : (
               <>
-                <h2 className="px-1 text-sm font-medium">资产库</h2>
+                <Typeset as="h2" variant="label" className="px-1">
+                  资产库
+                </Typeset>
                 {assetBrowser}
               </>
             )}
@@ -2091,7 +2104,7 @@ function TimelineWorkspace({
                         >
                           <Plus />
                           {compact && timeline.clips.length === 0 && (
-                            <span>添加素材到时间线</span>
+                            <Typeset as="span">添加素材到时间线</Typeset>
                           )}
                         </Button>,
                         track.id,
@@ -2290,9 +2303,12 @@ function TimelineWorkspace({
                             }}
                           >
                             {textTrack ? (
-                              <span className="block truncate px-2 text-left text-xs">
+                              <Typeset
+                                as="span"
+                                className="block truncate px-2 text-left text-xs"
+                              >
                                 {clip.text}
-                              </span>
+                              </Typeset>
                             ) : (
                               <>
                                 <TimelineThumbnail

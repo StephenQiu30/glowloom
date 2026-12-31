@@ -78,7 +78,7 @@
 .canvas-subject-name-edit span {
   margin-left: 4px;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: var(--ui-text-caption);
   font-weight: 400;
   color: var(--subject-secondary);
 }
@@ -202,7 +202,7 @@
   background: var(--cover-overlay);
   padding: 4px 8px;
   border-radius: 8px;
-  font-size: 12px;
+  font-size: var(--ui-text-caption);
 }
 @media (hover: hover) {
   .canvas-subject-video:not(:hover, :focus-within, :fullscreen)
@@ -217,7 +217,7 @@
   padding: 20px;
   border: none;
   gap: 0;
-  font-size: 13px;
+  font-size: var(--ui-text-body);
   color: var(--subject-secondary);
 }
 .canvas-subject-empty [data-slot="empty-content"] {
@@ -229,7 +229,7 @@
   width: 100%;
   height: 36px;
   gap: 6px;
-  font-size: 13px;
+  font-size: var(--ui-text-body);
   font-weight: 500;
   color: var(--subject-secondary);
 }
@@ -334,8 +334,8 @@
   padding: 7px 12px;
   gap: 8px;
   border-radius: 8px;
-  font-size: 13px;
-  line-height: 22px;
+  font-size: var(--ui-text-body);
+  line-height: var(--ui-leading-section);
   cursor: pointer;
 }
 .canvas-subject-audio {
@@ -381,11 +381,11 @@
 }
 .canvas-subject-add-menu[data-voice="true"] [role="menuitem"] {
   padding: 9px 12px;
-  line-height: 20px;
+  line-height: var(--ui-leading-body);
 }
 .canvas-subject-add-menu [data-slot="dropdown-menu-label"] {
   padding: 6px 12px;
-  line-height: 20px;
+  line-height: var(--ui-leading-body);
 }
 .canvas-subject-add-menu [role="separator"] {
   margin: 2px 8px 1px;
@@ -412,7 +412,7 @@
   padding-inline: 8px;
   justify-content: flex-start;
   gap: 16px;
-  font-size: 12px;
+  font-size: var(--ui-text-caption);
   font-variant-numeric: tabular-nums;
   background: color-mix(in srgb, currentColor 4%, transparent);
 }
@@ -481,7 +481,7 @@
   min-height: 68px;
 }
 .canvas-subject-import [data-slot="dialog-title"] {
-  font-size: 16px;
+  font-size: var(--ui-text-title);
   font-weight: 500;
 }
 .canvas-subject-import-tools {
@@ -497,7 +497,7 @@
   scrollbar-width: none;
 }
 .canvas-subject-import-tools [role="tab"] {
-  font-size: 13px;
+  font-size: var(--ui-text-body);
   font-weight: 400;
   padding-inline: 8px;
 }
@@ -508,7 +508,7 @@
 .canvas-subject-search input[data-slot] {
   width: 100%;
   height: 36px;
-  font-size: 13px;
+  font-size: var(--ui-text-body);
   border-radius: 8px;
   padding-left: 32px;
   background: transparent;
@@ -571,8 +571,8 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 13px;
-  line-height: 22px;
+  font-size: var(--ui-text-body);
+  line-height: var(--ui-leading-section);
   font-weight: 400;
 }
 .canvas-subject-import-card [role="checkbox"] {
@@ -610,12 +610,12 @@
   gap: 8px;
 }
 .canvas-subject-import > [data-slot="dialog-footer"] > span {
-  font-size: 13px;
+  font-size: var(--ui-text-body);
 }
 .canvas-subject-import > [data-slot="dialog-footer"] > button:last-child {
   min-width: 80px;
   height: 36px;
-  font-size: 13px;
+  font-size: var(--ui-text-body);
 }
 @media (max-width: 720px) {
   .canvas-subject-import[data-slot="dialog-content"] {
@@ -681,7 +681,7 @@
   padding: var(--editor-padding) 44px 16px var(--editor-padding);
 }
 .canvas-subject-editor [data-slot="dialog-description"] {
-  font-size: 12px;
+  font-size: var(--ui-text-caption);
 }
 .canvas-subject-editor-fields {
   min-height: 0;
@@ -737,6 +737,6 @@
   height: 32px;
   padding: 4px 8px 4px 6px;
   gap: 4px;
-  line-height: 22px;
-  font-size: 13px;
+  line-height: var(--ui-leading-section);
+  font-size: var(--ui-text-body);
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "cn";
 import { IconAction } from "@/components/ui/icon-action";
@@ -72,12 +73,14 @@ export function ListPagination(props: NumberedProps | CursorProps) {
       )}
     >
       {!compact && summary && (
-        <span
+        <Typeset
+          as="span"
+          variant="muted"
           aria-hidden="true"
-          className="text-sm text-muted-foreground tabular-nums"
+          className="tabular-nums"
         >
           {summary}
-        </span>
+        </Typeset>
       )}
       <div className="ml-auto flex flex-wrap items-center gap-3">
         {!compact && onPageSizeChange && (

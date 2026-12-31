@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 
 import { useEffect, useId, useRef, useState } from "react";
@@ -213,10 +214,10 @@ export function DirectorImportDialog(props: DirectorImportDialogProps) {
           }}
         />
         {model && (
-          <p role="status" className="text-sm text-muted-foreground">
+          <Typeset variant="muted" role="status">
             {model.file.name} · {model.meshes} 个网格 · {model.triangles}{" "}
             个三角面 · {model.animations.length} 个动画
-          </p>
+          </Typeset>
         )}
         <Label className="flex items-center gap-2">
           <Checkbox
@@ -230,7 +231,7 @@ export function DirectorImportDialog(props: DirectorImportDialogProps) {
         </Label>
         {error && <FeedbackToast message={error} />}
         {busy && (
-          <p role="status">
+          <Typeset role="status">
             {!model
               ? "正在转换模型…"
               : progress === null
@@ -238,14 +239,14 @@ export function DirectorImportDialog(props: DirectorImportDialogProps) {
                 : progress < 100
                   ? `正在上传 ${progress}%`
                   : "正在确认上传结果…"}
-          </p>
+          </Typeset>
         )}
         {unconfirmed && !busy && (
-          <p className="text-sm text-muted-foreground">
+          <Typeset variant="muted">
             {asset
               ? "重试会使用已上传的模型。"
               : "结果待确认，重试将使用原上传请求。"}
-          </p>
+          </Typeset>
         )}
         <div className="flex justify-end gap-2">
           {busy ? (

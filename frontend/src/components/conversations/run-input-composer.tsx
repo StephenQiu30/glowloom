@@ -1,9 +1,11 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { submitRunInput } from "@/api/agent";
 import { captureRequestContext, RequestError } from "@/lib/request";
 import { Button } from "@/components/ui/button";
+import { FieldError, FieldDescription } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
@@ -209,17 +211,17 @@ export function RunInputComposer({
     result.status !== "pending" && (
       <div className="mb-2 flex flex-wrap items-center gap-2 rounded-xl bg-muted px-3 py-2 text-sm max-sm:[&_button]:min-h-11 pointer-coarse:[&_button]:min-h-11">
         <div className="min-w-0 flex-1 max-sm:basis-full">
-          <span role="status" className="text-muted-foreground">
+          <Typeset as="span" role="status" className="text-muted-foreground">
             {recovered
               ? "已撤回，当前输入已保留"
               : result.status === "conflict"
                 ? "补充已进入处理或排队已结束，无法撤回。"
                 : "未确认撤回结果，输入已保留。"}
-          </span>
+          </Typeset>
           {recovered && (
-            <p className="max-h-24 overflow-auto wrap-anywhere whitespace-pre-wrap">
+            <FieldDescription className="max-h-24 overflow-auto wrap-anywhere whitespace-pre-wrap">
               {recovered.entry.text}
-            </p>
+            </FieldDescription>
           )}
         </div>
         {recovered && (
@@ -260,17 +262,21 @@ export function RunInputComposer({
         {(stale || sending) && (
           <div className="mb-2 flex flex-wrap items-center gap-2 rounded-xl bg-muted px-3 py-2 text-sm max-sm:[&_button]:min-h-11 pointer-coarse:[&_button]:min-h-11">
             <div className="min-w-0 flex-1 max-sm:basis-full">
-              <span role="status" className="text-muted-foreground">
+              <Typeset
+                as="span"
+                role="status"
+                className="text-muted-foreground"
+              >
                 {sending
                   ? "正在核对回执"
                   : error ||
                     (attempt
                       ? "当前任务已切换，补充未发送"
                       : "本轮已结束，补充未发送")}
-              </span>
-              <p className="line-clamp-3 wrap-anywhere whitespace-pre-wrap">
+              </Typeset>
+              <FieldDescription className="line-clamp-3 wrap-anywhere whitespace-pre-wrap">
                 {text}
-              </p>
+              </FieldDescription>
             </div>
             {!sending && (
               <>
@@ -352,9 +358,9 @@ export function RunInputComposer({
           }}
         />
         {!acknowledged && (error || tooLong) && (
-          <p role="alert" className="px-2 text-xs text-destructive">
+          <FieldError className="px-2">
             {tooLong ? "每次最多输入 4000 个字符" : error}
-          </p>
+          </FieldError>
         )}
         <ComposerToolbar className="flex-wrap">
           <ToggleGroup

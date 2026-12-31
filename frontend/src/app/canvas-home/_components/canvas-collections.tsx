@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import Link from "next/link";
 import { useState } from "react";
 import { toolsById } from "@/app/ai-tools/_components/catalog";
@@ -38,7 +39,9 @@ function CanvasHighlights() {
   return (
     <section aria-labelledby="canvas-highlights">
       <div className={styles.heading}>
-        <h2 id="canvas-highlights">亮点功能</h2>
+        <Typeset as="h2" id="canvas-highlights">
+          亮点功能
+        </Typeset>
       </div>
       <OverflowNavigation label="亮点功能" overlay>
         <ul className={styles.highlights}>
@@ -59,7 +62,9 @@ function CanvasHighlights() {
                     <ToolCover tool={tool} eager={index === 0} />
                   </span>
                   <span className={styles.caption}>
-                    <span className={styles.title}>{tool.name}</span>
+                    <Typeset as="span" className={styles.title}>
+                      {tool.name}
+                    </Typeset>
                     <span
                       className={styles.summary}
                       id={`highlight-${tool.id}`}
@@ -86,7 +91,9 @@ function RecentCanvasSection() {
   return (
     <section className={recentStyles.recent} aria-labelledby="canvas-recent">
       <div className={styles.heading}>
-        <h2 id="canvas-recent">最近画布</h2>
+        <Typeset as="h2" id="canvas-recent">
+          最近画布
+        </Typeset>
         <Button variant="ghost" size="sm" asChild={!locked} disabled={locked}>
           {locked ? (
             "全部"
@@ -138,7 +145,9 @@ export function CanvasCollections() {
       <RecentCanvasSection />
       <section aria-labelledby="canvas-works">
         <div className={styles.heading}>
-          <h2 id="canvas-works">画布作品</h2>
+          <Typeset as="h2" id="canvas-works">
+            画布作品
+          </Typeset>
           <Button variant="ghost" size="sm" asChild>
             <Link
               href="/assets?view=history&kind=video"

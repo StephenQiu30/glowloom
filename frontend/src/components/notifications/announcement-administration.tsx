@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -213,7 +214,9 @@ export function AnnouncementAdministration({ id }: { id: string }) {
         ) : null}
       </div>
       <Separator />
-      <p className="break-words whitespace-pre-wrap">{content.body}</p>
+      <Typeset className="break-words whitespace-pre-wrap">
+        {content.body}
+      </Typeset>
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-8 gap-y-4 text-sm">
         <dt className="text-muted-foreground">展示位置</dt>
         <dd>

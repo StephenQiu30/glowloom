@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { useEffect, useId, useRef, useState } from "react";
 import dynamic from "next/dynamic";
@@ -407,12 +408,14 @@ export function UnifiedSubjectEditor({
                       placeholder="请输入名称"
                       className="h-10 pr-16"
                     />
-                    <span
-                      className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs text-muted-foreground"
+                    <Typeset
+                      as="span"
+                      variant="caption"
+                      className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2"
                       aria-live="polite"
                     >
                       {name.length} / 20
-                    </span>
+                    </Typeset>
                   </div>
                 </Field>
                 <Field>
@@ -528,9 +531,9 @@ export function UnifiedSubjectEditor({
                   ) : (
                     <div className="flex h-full min-w-0 flex-col items-center justify-center gap-4 px-4 text-center">
                       <ImagePlus className="size-9 text-muted-foreground" />
-                      <p className="text-sm text-muted-foreground">
+                      <Typeset variant="muted">
                         上传主图，将素材拖拽至此处或从以下选择
-                      </p>
+                      </Typeset>
                       <div className="flex flex-wrap justify-center gap-2">
                         <Button
                           type="button"
@@ -562,10 +565,12 @@ export function UnifiedSubjectEditor({
                   className="flex flex-wrap items-center gap-2 rounded-lg border p-3"
                   aria-label="待确认上传"
                 >
-                  <p className="w-full text-sm">上传尚未完成确认</p>
-                  <p className="w-full text-xs text-muted-foreground">
+                  <Typeset variant="body" className="w-full">
+                    上传尚未完成确认
+                  </Typeset>
+                  <Typeset variant="caption" className="w-full">
                     若文件已上传，会保留在个人素材中。
-                  </p>
+                  </Typeset>
                   <Button
                     ref={uploadReturnFocus}
                     type="button"

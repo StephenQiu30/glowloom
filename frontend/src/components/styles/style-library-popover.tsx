@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { PageSizeSelect } from "@/components/ui/page-size-select";
 import { useEffect, useRef, useState, type ReactElement } from "react";
@@ -384,14 +385,16 @@ function ScopedStyleLibrary({
                       )}
                     </span>
                     <span className="flex w-full min-w-0 items-center justify-center gap-1">
-                      <span className="truncate">{item.name}</span>
+                      <Typeset as="span" className="truncate">
+                        {item.name}
+                      </Typeset>
                       {value?.id === item.id ? <Check /> : null}
                     </span>
                   </Button>
                   {!item.references_available ? (
-                    <span className="text-xs text-muted-foreground">
+                    <Typeset as="span" variant="caption">
                       参考图不可用
-                    </span>
+                    </Typeset>
                   ) : null}
                   {item.owned && item.can_edit ? (
                     <div className="flex justify-end gap-1">
@@ -461,9 +464,9 @@ function ScopedStyleLibrary({
               >
                 <ChevronLeft />
               </Button>
-              <span className="text-xs text-muted-foreground">
+              <Typeset as="span" variant="caption">
                 第 {index + 1} 页
-              </span>
+              </Typeset>
               <Button
                 variant="outline"
                 size="icon"

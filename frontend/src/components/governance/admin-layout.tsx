@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { IconAction } from "@/components/ui/icon-action";
 import { X } from "lucide-react";
 import type { ReactNode } from "react";
@@ -61,10 +62,10 @@ export function SelectionBar({
       className="flex-wrap"
       data-toolbar-selection
     >
-      <span className="text-sm" aria-live="polite">
+      <Typeset as="span" variant="body" aria-live="polite">
         已选 {count}
         {total === undefined ? "" : ` / ${total}`} 项
-      </span>
+      </Typeset>
       <IconAction
         variant="ghost"
         disabled={disabled}

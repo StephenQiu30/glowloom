@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { Pie, PieChart } from "recharts";
 import { ChartContainer, type ChartConfig } from "@/components/ui/chart";
 
@@ -38,9 +39,12 @@ export function BillingBalanceChart({
         aria-label="各类余额均为零"
         className="mx-auto grid size-28 shrink-0 place-items-center"
       >
-        <span className="grid size-[94%] place-items-center rounded-full border-12 border-muted-foreground/25 text-lg font-medium tabular-nums">
+        <Typeset
+          as="span"
+          className="grid size-[94%] place-items-center rounded-full border-12 border-muted-foreground/25 text-lg font-medium tabular-nums"
+        >
           0
-        </span>
+        </Typeset>
       </div>
     );
   }

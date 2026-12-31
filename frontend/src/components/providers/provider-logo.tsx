@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import Image from "next/image";
 import useSWR from "swr";
 import { getProviderLogo } from "@/api/media";
@@ -31,9 +32,9 @@ function BuiltinProviderLogo({
       <span className="inline-flex min-w-0 items-center gap-1">
         <Icon aria-hidden="true" className={cn("size-5 shrink-0", className)} />
         {!iconOnly && (
-          <span className="truncate">
+          <Typeset as="span" className="truncate">
             {metadata?.display_name ?? adapterKey ?? "其他服务"}
-          </span>
+          </Typeset>
         )}
       </span>
     );

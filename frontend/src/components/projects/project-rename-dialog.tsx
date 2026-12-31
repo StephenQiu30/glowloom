@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useEffect, useId, useRef, useState } from "react";
 import { updateProject } from "@/api/projects";
 import { ensureSessionFresh } from "@/components/auth/session";
@@ -255,10 +256,11 @@ function RenameBody({
             }}
             aria-describedby={`${fieldId}-status`}
           />
-          <p
+          <Typeset
+            variant="muted"
             id={`${fieldId}-status`}
             role="status"
-            className="my-3 text-sm text-muted-foreground"
+            className="my-3"
           >
             {loading
               ? "正在读取当前名称…"
@@ -271,7 +273,7 @@ function RenameBody({
                     : attempt
                       ? "原改名结果未知，保留原名称、版本与幂等键。"
                       : `当前名称：${project.name}`)}
-          </p>
+          </Typeset>
           <DialogFooter>
             {!!readError && (
               <Button

@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import {
   ChoiceFilter,
   QueryBar,
@@ -155,7 +156,9 @@ export function AnnouncementList() {
   return (
     <PageLayout screen="platform/notifications" hideSearch>
       <div ref={ref} className="admin-page">
-        <h1 className="sr-only">通知管理</h1>
+        <Typeset as="h1" className="sr-only">
+          通知管理
+        </Typeset>
         <PageActionToolbar
           label="通知管理工具栏"
           filters={

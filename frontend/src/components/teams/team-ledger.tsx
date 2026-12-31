@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { getTeamCredits, getTeamSecurityEvents } from "@/api/identity";
@@ -138,13 +139,13 @@ function CreditSummary({
       </dl>
       {!page.manager &&
         (m?.paused || team.role === "viewer" || team.status === "archived") && (
-          <p className="mt-2 text-sm text-muted-foreground">
+          <Typeset variant="muted" className="mt-2">
             {team.status === "archived"
               ? "团队已归档，仅可查看。"
               : team.role === "viewer"
                 ? "只读成员不可消费。"
                 : "已暂停消费，仍可编辑团队内容。"}
-          </p>
+          </Typeset>
         )}
     </div>
   );
@@ -213,7 +214,9 @@ export function TeamLedger({ team, reload, events = false }: Props) {
       )}
       {manager && (
         <div className="flex min-w-0 flex-col gap-2">
-          <h3 className="text-sm font-medium">{title}</h3>
+          <Typeset as="h3" variant="label">
+            {title}
+          </Typeset>
           <PageActionToolbar
             local
             label={title + "操作"}
@@ -301,12 +304,13 @@ export function TeamLedger({ team, reload, events = false }: Props) {
                 <div title={e.actor_id}>
                   {name(e.actor_id)}
                   {e.target_user_id && (
-                    <div
-                      className="text-xs text-muted-foreground"
+                    <Typeset
+                      as="div"
+                      variant="caption"
                       title={e.target_user_id}
                     >
                       {name(e.target_user_id)}
-                    </div>
+                    </Typeset>
                   )}
                   <MobileEntryTime value={e.created_at} />
                 </div>
@@ -318,9 +322,7 @@ export function TeamLedger({ team, reload, events = false }: Props) {
               cell: ({ row: { original: e } }) => (
                 <div className="whitespace-normal">
                   {actions[e.action] ?? e.action}
-                  <p className="text-xs text-muted-foreground">
-                    {eventSummary(e)}
-                  </p>
+                  <Typeset variant="caption">{eventSummary(e)}</Typeset>
                 </div>
               ),
             },
@@ -330,9 +332,7 @@ export function TeamLedger({ team, reload, events = false }: Props) {
               cell: ({ row: { original: e } }) => (
                 <div className="max-w-60 break-words whitespace-normal">
                   {e.result === "success" ? "成功" : "失败"}
-                  {e.reason && (
-                    <p className="text-xs text-muted-foreground">{e.reason}</p>
-                  )}
+                  {e.reason && <Typeset variant="caption">{e.reason}</Typeset>}
                 </div>
               ),
             },

@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import type { ReactNode } from "react";
 import { CircleAlert, Inbox, type LucideIcon } from "lucide-react";
 import { cn } from "cn";
@@ -42,7 +43,6 @@ export function ContentState({
 
   const Icon =
     icon === undefined ? (state === "error" ? CircleAlert : Inbox) : icon;
-  const Heading = heading;
   return (
     <Empty
       className={cn("workspace-content-state min-h-48", className)}
@@ -55,7 +55,7 @@ export function ContentState({
           </EmptyMedia>
         ) : null}
         <EmptyTitle>
-          <Heading>{title}</Heading>
+          <Typeset as={heading}>{title}</Typeset>
         </EmptyTitle>
         {description ? (
           <EmptyDescription>{description}</EmptyDescription>

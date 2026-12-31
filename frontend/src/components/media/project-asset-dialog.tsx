@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { PageSizeSelect } from "@/components/ui/page-size-select";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
@@ -402,10 +403,7 @@ export function ProjectAssetDialog({
           </Tabs>
           {confirmError && <FeedbackToast message={confirmError} />}
           <DialogFooter className="canvas-material-footer">
-            <p
-              className="mr-auto text-xs text-muted-foreground"
-              aria-live="polite"
-            >
+            <Typeset variant="caption" className="mr-auto" aria-live="polite">
               {tab === "assets"
                 ? dramaLibrary
                   ? `已选择 ${selected.length} 个素材`
@@ -415,7 +413,7 @@ export function ProjectAssetDialog({
                   : unifiedSubject
                     ? `已选择：${unifiedSubject.name}`
                     : "请选择一个主体"}
-            </p>
+            </Typeset>
             {tab === "assets" && selected.length > 0 && (
               <Button
                 variant="ghost"
@@ -784,9 +782,9 @@ function MaterialList({
         )}
       </div>
       {kind === "document" && !allowDocuments && (
-        <p className="text-xs text-muted-foreground">
+        <Typeset variant="caption">
           可浏览项目文档；文档解析与添加到画布尚未接入。
-        </p>
+        </Typeset>
       )}
       <div className="canvas-material-content" data-canvas-wheel-scroll>
         {error && !loading && (

@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import {
   NativeSelect,
   NativeSelectOption,
@@ -95,24 +96,28 @@ export function ScriptWorkflow({
           </Button>
         </div>
       ) : !book.data ? (
-        <p role="status">正在读取分集…</p>
+        <Typeset role="status">正在读取分集…</Typeset>
       ) : (
         <>
           <TabsContent value="故事设定" className="space-y-6">
             <section className="space-y-2">
-              <h3 className="text-base font-semibold">故事概览</h3>
-              <p className="text-sm text-muted-foreground">
+              <Typeset as="h3" className="text-base font-semibold">
+                故事概览
+              </Typeset>
+              <Typeset variant="muted">
                 全剧 {episodes.length} 集 ·{" "}
                 {book.data.reduce((n, e) => n + e.scenes.length, 0)} 个场标
-              </p>
-              <p className="mt-4 text-xs text-muted-foreground">开篇原文</p>
-              <p className="line-clamp-4 text-[15px] leading-7">
+              </Typeset>
+              <Typeset variant="caption" className="mt-4">
+                开篇原文
+              </Typeset>
+              <Typeset className="line-clamp-4 text-section leading-7">
                 {book.data[0]?.lines
                   .map(layoutLine)
                   .find(
                     (l, j) => l && j > 0 && !book.data![0]!.scenes.includes(j),
                   )}
-              </p>
+              </Typeset>
             </section>
             {(["character", "location", "prop"] as const).map((k, i) => {
               const entries = [...groups[k]].sort(
@@ -122,12 +127,16 @@ export function ScriptWorkflow({
               return (
                 <section className="border-t pt-5" key={k}>
                   <header className="mb-2 flex items-center justify-between">
-                    <h3 className="font-semibold">
+                    <Typeset as="h3" className="font-semibold">
                       {["人物", "场景", "道具"][i]}候选{" "}
-                      <span className="ml-1 text-xs font-normal text-muted-foreground">
+                      <Typeset
+                        as="span"
+                        variant="caption"
+                        className="ml-1 font-normal"
+                      >
                         {entries.length}
-                      </span>
-                    </h3>
+                      </Typeset>
+                    </Typeset>
                     {entries.length > 5 && (
                       <Button
                         variant="ghost"
@@ -153,17 +162,21 @@ export function ScriptWorkflow({
                         title="查看首次标注的分集"
                         onClick={() => open(hits[0]!)}
                       >
-                        <span className="truncate">{name}</span>
-                        <span className="ml-auto text-xs text-muted-foreground">
+                        <Typeset as="span" className="truncate">
+                          {name}
+                        </Typeset>
+                        <Typeset
+                          as="span"
+                          variant="caption"
+                          className="ml-auto"
+                        >
                           第 {hits[0]! + 1} 集起 · 共 {hits.length} 集
-                        </span>
+                        </Typeset>
                         <ChevronRight className="text-muted-foreground" />
                       </Button>
                     ))}
                   {!entries.length && (
-                    <p className="text-sm text-muted-foreground">
-                      原文暂无明确标注
-                    </p>
+                    <Typeset variant="muted">原文暂无明确标注</Typeset>
                   )}
                 </section>
               );
@@ -171,9 +184,9 @@ export function ScriptWorkflow({
           </TabsContent>
           <TabsContent value="分集大纲">
             <div className="mb-4 flex items-center justify-between gap-2">
-              <span className="text-sm text-muted-foreground">
+              <Typeset as="span" variant="muted">
                 原文摘录 · 共 {episodes.length} 集
-              </span>
+              </Typeset>
               <Picker episodes={episodes} index={index} open={open} />
             </div>
             {episodes.length > 10 && (
@@ -213,27 +226,41 @@ export function ScriptWorkflow({
                         onClick={() => open(i)}
                       >
                         <span className="flex items-center gap-3">
-                          <strong className="shrink-0 text-[15px]">
+                          <Typeset
+                            as="strong"
+                            className="shrink-0 text-section"
+                          >
                             第 {e.seq_no ?? i + 1} 集
-                          </strong>
-                          <span className="truncate text-sm">
+                          </Typeset>
+                          <Typeset
+                            as="span"
+                            variant="body"
+                            className="truncate"
+                          >
                             {title.replace(
                               /^(?:第\s*\d+\s*集|EP(?:ISODE)?\s*\d+)\s*[:：-]?/i,
                               "",
                             )}
-                          </span>
-                          <span className="ml-auto shrink-0 text-xs text-muted-foreground">
+                          </Typeset>
+                          <Typeset
+                            as="span"
+                            variant="caption"
+                            className="ml-auto shrink-0"
+                          >
                             {scenes.length} 场标 ·{" "}
                             {
                               assets.filter((a) => a.kind === "character")
                                 .length
                             }{" "}
                             人物候选
-                          </span>
+                          </Typeset>
                         </span>
-                        <span className="mt-2 line-clamp-2 text-[14px] leading-6 text-muted-foreground">
+                        <Typeset
+                          as="span"
+                          className="mt-2 line-clamp-2 text-(length:--ui-text-prompt) leading-6 text-muted-foreground"
+                        >
                           {excerpt || title}
-                        </span>
+                        </Typeset>
                       </Button>
                     </li>
                   );
@@ -268,9 +295,9 @@ export function ScriptWorkflow({
                   {all ? "单集阅读" : "连续阅读"}
                 </Button>
                 {!all && props.lockedIDs?.includes(episodes[index]!.id) && (
-                  <span className="text-xs text-muted-foreground">
+                  <Typeset as="span" variant="caption">
                     资产已拆解，本集已锁定
-                  </span>
+                  </Typeset>
                 )}
                 {!all && proceed && row && (
                   <>
@@ -304,10 +331,11 @@ export function ScriptWorkflow({
               <ScriptReading text={row.lines.join("\n")} />
             ) : (
               row && (
-                <article className="space-y-3 text-[15px] leading-7 wrap-anywhere">
+                <article className="space-y-3 text-section leading-7 wrap-anywhere">
                   {row.lines.map((line, j) =>
                     !line.trim() ? null : row.scenes.includes(j) || j === 0 ? (
-                      <h3
+                      <Typeset
+                        as="h3"
                         className={
                           j === 0
                             ? "mt-6 text-xl font-semibold"
@@ -316,14 +344,18 @@ export function ScriptWorkflow({
                         key={j}
                       >
                         {row.scenes.includes(j) && (
-                          <span className="mb-1 block text-xs font-normal text-muted-foreground">
+                          <Typeset
+                            as="span"
+                            variant="caption"
+                            className="mb-1 block font-normal"
+                          >
                             第 {row.scenes.indexOf(j) + 1} 场
-                          </span>
+                          </Typeset>
                         )}
                         {layoutLine(line)}
-                      </h3>
+                      </Typeset>
                     ) : (
-                      <p
+                      <Typeset
                         className={
                           /^\*\*.+\*\*$/.test(line.trim())
                             ? "mt-5 mb-0 font-semibold"
@@ -332,7 +364,7 @@ export function ScriptWorkflow({
                         key={j}
                       >
                         {layoutLine(line)}
-                      </p>
+                      </Typeset>
                     ),
                   )}
                 </article>

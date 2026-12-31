@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import Link from "next/link";
 import { isShotField, shotFields } from "./shot-fields";
 import { useRef, useState } from "react";
@@ -213,10 +214,10 @@ function Decision({
       }
       className="my-2 grid min-w-0 gap-2 text-sm wrap-anywhere"
     >
-      <p className="font-medium">
+      <Typeset className="font-medium">
         {ordinal && "选中第 " + ordinal + " 项 · "}
         {label}修改建议
-      </p>
+      </Typeset>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5">
         <dt className="text-muted-foreground">原文</dt>
         <dd className="text-muted-foreground">{before}</dd>
@@ -249,12 +250,18 @@ function Decision({
           </>
         )}
         {state.data?.status === "adopted" && (
-          <span role="status" title={`画布修订 ${state.data.content_revision}`}>
+          <Typeset
+            as="span"
+            role="status"
+            title={`画布修订 ${state.data.content_revision}`}
+          >
             已采用
-          </span>
+          </Typeset>
         )}
         {state.data?.status === "discarded" && (
-          <span role="status">已放弃</span>
+          <Typeset as="span" role="status">
+            已放弃
+          </Typeset>
         )}
         {locate ? (
           <Button

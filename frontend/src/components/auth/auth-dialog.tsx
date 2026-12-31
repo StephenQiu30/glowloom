@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useRef, useState, type RefObject } from "react";
 import Image from "next/image";
 import { BrandMark } from "@/components/brand/brand";
@@ -84,7 +85,7 @@ function OpenAuthDialog({
         <div className="auth-dialog-panel">
           <div className="auth-dialog-brand" aria-hidden="true">
             <BrandMark />
-            <span>织光</span>
+            <Typeset as="span">织光</Typeset>
           </div>
           <DialogHeader>
             <DialogTitle>

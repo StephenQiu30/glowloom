@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import Link from "next/link";
 import { useOptionalSession } from "@/components/auth/session";
 import { useSpace } from "@/components/spaces/space-context";
@@ -34,7 +35,7 @@ function SubjectCards({ actor, space }: { actor: string; space: string }) {
   if (list.loading || !list.available)
     return <ContentState state="loading" title="正在读取主体" />;
   if (!list.page?.items.length)
-    return <p className="text-sm text-muted-foreground">当前空间暂无主体</p>;
+    return <Typeset variant="muted">当前空间暂无主体</Typeset>;
   return (
     <div className={styles.topicGrid}>
       {list.page.items.map((item) => (
@@ -87,7 +88,7 @@ export function StudioSubjects() {
   return (
     <section aria-label="主体">
       <div className={styles.sectionHeading}>
-        <h3>主体</h3>
+        <Typeset as="h3">主体</Typeset>
         <Button variant="ghost" size="sm" asChild>
           <Link href="/assets?view=subjects">查看主体库</Link>
         </Button>
@@ -99,9 +100,7 @@ export function StudioSubjects() {
           space={selected.id}
         />
       ) : (
-        <p className="text-sm text-muted-foreground">
-          登录并选择创作空间后可查看你的主体。
-        </p>
+        <Typeset variant="muted">登录并选择创作空间后可查看你的主体。</Typeset>
       )}
     </section>
   );

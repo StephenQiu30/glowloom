@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -82,9 +83,9 @@ export function TimedAnnouncementDialog({
             消息通知，可暂停自动关闭或稍后前往通知中心查看。
           </DialogDescription>
         </DialogHeader>
-        <p className="max-h-64 overflow-y-auto break-words whitespace-pre-wrap">
+        <Typeset className="max-h-64 overflow-y-auto break-words whitespace-pre-wrap">
           {announcement.body}
-        </p>
+        </Typeset>
         <DialogFooter>
           {!announcement.manual_close ? (
             <Button

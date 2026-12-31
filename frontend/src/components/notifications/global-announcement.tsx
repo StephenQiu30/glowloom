@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import Link from "next/link";
 import { useRef } from "react";
 import { useAnnouncementExpiry } from "./use-announcement-countdown";
@@ -89,7 +90,9 @@ export function AnnouncementDetail({
           <DialogTitle className="pr-10">{announcement.title}</DialogTitle>
           <DialogDescription>系统公告</DialogDescription>
         </DialogHeader>
-        <p className="break-words whitespace-pre-wrap">{announcement.body}</p>
+        <Typeset className="break-words whitespace-pre-wrap">
+          {announcement.body}
+        </Typeset>
         <DialogFooter>
           {action ? (
             <Button asChild>

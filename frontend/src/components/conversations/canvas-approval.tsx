@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import {
   createContext,
   useContext,
@@ -290,7 +291,7 @@ export function CanvasQuoteNode({
     >
       <ImagePlus className="size-7 text-muted-foreground" aria-hidden />
       <div className="space-y-1" role="status">
-        <p className="text-sm font-medium">{notice ?? "等待确认生图"}</p>
+        <Typeset variant="label">{notice ?? "等待确认生图"}</Typeset>
         {!notice && (
           <div className="text-xs text-muted-foreground">
             <QuoteCostDetail

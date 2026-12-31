@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useState } from "react";
 import Link from "next/link";
 import useSWR from "swr";
@@ -82,13 +83,15 @@ export function PublicWork({ id }: { id: string }) {
       ) : (
         <article className="flex min-w-0 flex-col gap-6">
           <header className="flex flex-col gap-2">
-            <h1 className="text-2xl font-semibold break-words">{data.title}</h1>
-            <p className="text-sm text-muted-foreground">
+            <Typeset as="h1" className="text-2xl font-semibold break-words">
+              {data.title}
+            </Typeset>
+            <Typeset variant="muted">
               <time dateTime={data.created_at}>
                 {new Date(data.created_at).toLocaleDateString("zh-CN")}
               </time>{" "}
               · AI 生成作品
-            </p>
+            </Typeset>
           </header>
           {failedMedia === data.media_url ? (
             <ContentState
@@ -117,16 +120,21 @@ export function PublicWork({ id }: { id: string }) {
             />
           )}
           {data.description && (
-            <p className="break-words whitespace-pre-wrap">
+            <Typeset className="break-words whitespace-pre-wrap">
               {data.description}
-            </p>
+            </Typeset>
           )}
           {data.prompt !== undefined && (
             <section className="flex flex-col gap-2">
-              <h2 className="text-sm font-medium">公开提示词</h2>
-              <p className="text-sm break-words whitespace-pre-wrap text-muted-foreground">
+              <Typeset as="h2" variant="label">
+                公开提示词
+              </Typeset>
+              <Typeset
+                variant="muted"
+                className="break-words whitespace-pre-wrap"
+              >
                 {data.prompt || "无提示词"}
-              </p>
+              </Typeset>
             </section>
           )}
         </article>

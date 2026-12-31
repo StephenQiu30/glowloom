@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { teamRoleLabel } from "@/components/teams/team-labels";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { PageSizeSelect } from "@/components/ui/page-size-select";
@@ -64,7 +65,7 @@ export function PlatformTeamInvitations({
   }, [teamID, status, reload, retry, pageSize]);
   return (
     <section className="grid gap-3" aria-label="团队历史邀请">
-      <h3>团队历史邀请</h3>
+      <Typeset as="h3">团队历史邀请</Typeset>
       <Select
         value={status || "all"}
         onValueChange={(value) => {
@@ -136,10 +137,10 @@ export function PlatformTeamInvitations({
           className="flex-col items-start"
         >
           <article>
-            <p className="break-all">
+            <Typeset className="break-all">
               {i.email} · {teamRoleLabel(i.team_role ?? "member")}
-            </p>
-            <p>
+            </Typeset>
+            <Typeset>
               {(
                 {
                   pending: "待接受",
@@ -150,7 +151,7 @@ export function PlatformTeamInvitations({
                 } as Record<string, string>
               )[i.status ?? ""] ?? "状态待确认"}{" "}
               · 有效期至 {i.expires_at}
-            </p>
+            </Typeset>
             {i.status === "pending" ? (
               <Button
                 variant="outline"

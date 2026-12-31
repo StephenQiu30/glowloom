@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useRef, useState } from "react";
 import { adoptProductTake, changePackaging } from "@/api/agent";
 import { ProjectTakePicker } from "@/components/assets/project-take-picker";
@@ -57,19 +58,20 @@ export function ProductShots({
       }
     }
   }
-  if (items.error) return <p role="alert">{readErrorMessage(items.error)}</p>;
+  if (items.error)
+    return <Typeset role="alert">{readErrorMessage(items.error)}</Typeset>;
   if (!current)
     return (
-      <p role="status">
+      <Typeset role="status">
         {items.isLoading ? "正在读取包装…" : "商品版本已不可用。"}
-      </p>
+      </Typeset>
     );
   const block = busy || disabled;
   return (
     <section className="grid min-w-0 gap-2 text-sm" aria-label="商品镜头">
-      <p className="wrap-anywhere">
+      <Typeset className="wrap-anywhere">
         第二镜包装 · {current.packaging} · {current.brand_color}
-      </p>
+      </Typeset>
       {middle?.shot_digest && middle.node_id && options.length > 0 && (
         <div className="flex min-w-0 flex-wrap gap-1">
           <OptionSelect
@@ -111,7 +113,7 @@ export function ProductShots({
             key={node_id}
             className="flex min-w-0 flex-wrap items-center gap-1"
           >
-            <span>第{index + 1}镜</span>
+            <Typeset as="span">第{index + 1}镜</Typeset>
             <ProjectTakePicker
               key={shot_digest}
               owner={owner}

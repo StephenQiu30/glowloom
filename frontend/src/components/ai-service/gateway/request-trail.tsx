@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { Button } from "@/components/ui/button";
 import {
   ChevronRight,
@@ -143,15 +144,19 @@ export function RequestTrail({
       className="space-y-4 rounded-xl border bg-card p-4"
     >
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="mr-auto flex items-center gap-2 text-sm font-medium">
+        <Typeset
+          as="h2"
+          variant="label"
+          className="mr-auto flex items-center gap-2"
+        >
           {live && <span className="size-2 rounded-full bg-primary" />}
           {live ? "实时路由" : "请求路径"}
           {(r.attempts?.length ?? 0) > 1 && (
-            <span className="text-xs text-muted-foreground">
+            <Typeset as="span" variant="caption">
               {attemptLabel(r)} · {r.attempts?.length} 次尝试
-            </span>
+            </Typeset>
           )}
-        </h2>
+        </Typeset>
         <Button
           size="sm"
           variant="ghost"
@@ -240,15 +245,17 @@ export function RequestTrail({
             className="flex min-w-0 flex-col items-center gap-2 lg:flex-row"
           >
             <div className="w-full min-w-0 flex-1 space-y-1 rounded-lg border bg-background p-3">
-              <p className="flex items-center gap-1 text-xs text-muted-foreground">
+              <Typeset variant="caption" className="flex items-center gap-1">
                 <Icon aria-hidden="true" className="size-4" />
                 {name}
-              </p>
-              <p className="text-sm font-medium wrap-anywhere">{title}</p>
+              </Typeset>
+              <Typeset variant="label" className="wrap-anywhere">
+                {title}
+              </Typeset>
               {desc && (
-                <p className="text-xs wrap-anywhere text-muted-foreground">
+                <Typeset variant="caption" className="wrap-anywhere">
                   {desc}
-                </p>
+                </Typeset>
               )}
             </div>
             {i < 3 ? (
@@ -294,22 +301,24 @@ function RecordedDecision({
       {decisions.length ? (
         decisions.map((decision, i) => (
           <section key={i}>
-            <p className="text-sm text-muted-foreground">
+            <Typeset variant="muted">
               第 {decision.attemptNo ?? i + 1} 次选择 ·{" "}
               {stamp(decision.observedAt, true)} · 实例{" "}
               {short(decision.instance)}
-            </p>
+            </Typeset>
             <Decision data={decision} names={names} />
           </section>
         ))
       ) : (
-        <p className="text-sm text-muted-foreground">
+        <Typeset variant="muted">
           未找到该单的选择快照，无法还原候选排序。
-        </p>
+        </Typeset>
       )}
       {data?.recent?.length ? (
         <section>
-          <h4 className="text-sm font-medium">关联入口事件</h4>
+          <Typeset as="h4" variant="label">
+            关联入口事件
+          </Typeset>
           <ul className="divide-y text-sm">
             {data.recent.map((r) => (
               <li
@@ -341,9 +350,9 @@ function Attempt({
   return (
     <li className="space-y-3 py-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <h4 className="font-medium wrap-anywhere">
+        <Typeset as="h4" className="font-medium wrap-anywhere">
           {a.attempt_no} · {a.channel_name ?? "未记录渠道"}
-        </h4>
+        </Typeset>
         <Status value={a.proof_kind ?? a.state} />
       </div>
       <ValueList
@@ -373,12 +382,12 @@ function Attempt({
         ]}
       />
       {a.proof_kind ? (
-        <p className="text-xs text-muted-foreground">
+        <Typeset variant="caption">
           {a.proof_kind === "rejected"
             ? "对方明确拒绝且未计费。"
             : "已确认未发送。"}
           {a.failure_code ? "原因码 " + a.failure_code : ""}
-        </p>
+        </Typeset>
       ) : null}
     </li>
   );
@@ -421,9 +430,9 @@ export function RequestDetails({
         </SheetHeader>
         <div className="min-w-0 space-y-5 px-4 pb-6">
           {error || (data && !data.items?.length) ? (
-            <p role="alert" className="text-destructive">
+            <Typeset role="alert" className="text-destructive">
               订单未能更新，显示选中时的记录。
-            </p>
+            </Typeset>
           ) : null}
           <ValueList
             items={[
@@ -451,19 +460,19 @@ export function RequestDetails({
             ]}
           />
           <section className="space-y-3 border-t pt-4">
-            <h3 className="font-medium">选择依据</h3>
+            <Typeset as="h3" className="font-medium">
+              选择依据
+            </Typeset>
             {r.id && r.source !== "legacy" ? (
               <RecordedDecision evidence={evidence} item={r} />
             ) : (
-              <p className="text-sm text-muted-foreground">
-                历史记录未保存选择快照。
-              </p>
+              <Typeset variant="muted">历史记录未保存选择快照。</Typeset>
             )}
           </section>
           <section className="border-t pt-4">
-            <h3 className="font-medium">
+            <Typeset as="h3" className="font-medium">
               实际尝试 · {r.attempts?.length ?? 0}
-            </h3>
+            </Typeset>
             {r.attempts?.length ? (
               <ol className="divide-y">
                 {r.attempts.map((a) => (
@@ -479,16 +488,18 @@ export function RequestDetails({
                 ))}
               </ol>
             ) : (
-              <p className="my-2 text-sm text-muted-foreground">
+              <Typeset variant="muted" className="my-2">
                 尚无上游尝试记录。
-              </p>
+              </Typeset>
             )}
-            <p className="text-xs text-muted-foreground">
+            <Typeset variant="caption">
               首内容从本次上游流式调用开始计算，忽略响应头与空帧。型号来自请求记录和上游声明，中转内部转发路径无法独立验证。
-            </p>
+            </Typeset>
           </section>
           <section className="space-y-3 border-t pt-4">
-            <h3 className="font-medium">交付与账务</h3>
+            <Typeset as="h3" className="font-medium">
+              交付与账务
+            </Typeset>
             <ValueList
               items={[
                 ["业务状态", <Status key="status" value={r.state} />],
@@ -508,9 +519,9 @@ export function RequestDetails({
               ]}
             />
             {r.state === "unknown" ? (
-              <p className="text-sm text-destructive">
+              <Typeset variant="body" className="text-destructive">
                 结果待核对。请按原单和实际回执对账，避免重复发送或推定退款。
-              </p>
+              </Typeset>
             ) : null}
           </section>
         </div>

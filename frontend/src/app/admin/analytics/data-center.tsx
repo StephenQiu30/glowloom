@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { ReportFilters } from "./report-filters";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { useState } from "react";
@@ -299,7 +300,9 @@ function BusinessReport({ admin }: { admin: boolean }) {
             })),
           ]}
         />
-        <h1 className="sr-only">{views[activeView]}</h1>
+        <Typeset as="h1" className="sr-only">
+          {views[activeView]}
+        </Typeset>
         {reportToolbar}
         {activeView === "credits" ? (
           <CreditsAnalyticsPanel actorID={actorID} />

@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { OptionSelect } from "@/components/ui/option-select";
@@ -36,7 +37,7 @@ export function ProductBriefs({
         </Button>
       </div>
     );
-  if (!items.data) return <p role="status">正在读取商品…</p>;
+  if (!items.data) return <Typeset role="status">正在读取商品…</Typeset>;
   const ask =
     mode === "create" || !items.data.length || (mode === "version" && current);
   if (ask)
@@ -73,19 +74,19 @@ export function ProductBriefs({
       />
       {current && (
         <div className="min-w-0 space-y-1 text-sm wrap-anywhere">
-          <p className="font-medium">
+          <Typeset className="font-medium">
             {current.name} · {current.sku}
-          </p>
-          <p className="text-muted-foreground">
+          </Typeset>
+          <Typeset className="text-muted-foreground">
             {current.packaging} · {current.brand_color}
-          </p>
+          </Typeset>
           <ul className="list-inside list-disc">
             {current.approved_claims.map((c) => (
               <li key={c}>{c}</li>
             ))}
           </ul>
           {current.unavailable && (
-            <p role="alert">包装图已变化，请保存新版本。</p>
+            <Typeset role="alert">包装图已变化，请保存新版本。</Typeset>
           )}
         </div>
       )}

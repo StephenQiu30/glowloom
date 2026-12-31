@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import { useRef, useState, type ReactNode } from "react";
 import { assertCanvasSubjectSourcePreview } from "../lib/canvas-subject-connection-preview.ts";
 import {
@@ -273,7 +274,7 @@ function CanvasCreateMenu({
                 <CommandItem
                   key={option.type}
                   value={option.title}
-                  className="canvas-connection-create-item h-9 min-h-9 gap-2 rounded-lg px-3 py-[9px] text-[13px] leading-[22px]"
+                  className="canvas-connection-create-item h-9 min-h-9 gap-2 rounded-lg px-3 py-[9px] text-sm leading-[22px]"
                   title={option.reason}
                   disabled={option.disabled}
                   onSelect={() => {
@@ -281,7 +282,7 @@ function CanvasCreateMenu({
                   }}
                 >
                   {option.icon}
-                  <span>{option.title}</span>
+                  <Typeset as="span">{option.title}</Typeset>
                   {option.reason ? (
                     <span className="sr-only">{option.reason}</span>
                   ) : null}

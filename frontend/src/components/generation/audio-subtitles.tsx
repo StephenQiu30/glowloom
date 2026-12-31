@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { Button } from "@/components/ui/button";
 import {
   Collapsible,
@@ -52,27 +53,29 @@ export function AudioSubtitles({ subtitle }: { subtitle: API.AudioSubtitle }) {
       <CollapsibleContent className="max-h-72 overflow-auto rounded-lg border p-3">
         {(subtitle.sentences ?? []).map((sentence, index) => (
           <div key={index} className="mb-3 space-y-1">
-            <p className="text-xs text-muted-foreground">
+            <Typeset variant="caption">
               {timestamp(sentence.start_time ?? 0)} —{" "}
               {timestamp(sentence.end_time ?? 0)}
-            </p>
-            <p className="text-sm whitespace-pre-wrap">{sentence.text}</p>
+            </Typeset>
+            <Typeset variant="body" className="whitespace-pre-wrap">
+              {sentence.text}
+            </Typeset>
             {!!sentence.words?.length && (
               <div className="flex flex-wrap gap-2" aria-label="字级时间戳">
                 {sentence.words.map((word, i) => (
-                  <span key={i} className="text-xs text-muted-foreground">
+                  <Typeset as="span" variant="caption" key={i}>
                     {word.text} {timestamp(word.start_time ?? 0)}–
                     {timestamp(word.end_time ?? 0)}
-                  </span>
+                  </Typeset>
                 ))}
               </div>
             )}
           </div>
         ))}
         {!subtitle.sentences?.length && (
-          <p className="text-sm whitespace-pre-wrap">
+          <Typeset variant="body" className="whitespace-pre-wrap">
             {subtitle.text || "供应商未返回字幕分句。"}
-          </p>
+          </Typeset>
         )}
       </CollapsibleContent>
     </Collapsible>

@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { Users } from "lucide-react";
 import { ContentState } from "@/components/layout/content-state";
 import { useSpace } from "@/components/spaces/space-context";
@@ -16,7 +17,9 @@ export function TeamsManagement({ teamID }: { teamID?: string }) {
 
   return (
     <>
-      <h1 className="sr-only">我的团队</h1>
+      <Typeset as="h1" className="sr-only">
+        我的团队
+      </Typeset>
       {active ? (
         <TeamDetails key={active} id={active} />
       ) : error ? (

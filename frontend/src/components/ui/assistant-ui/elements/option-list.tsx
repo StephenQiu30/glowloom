@@ -25,7 +25,7 @@ export interface OptionListProps extends Omit<
 }
 
 const row =
-  "flex min-w-0 w-full items-start gap-2.5 rounded-xl px-2.5 py-2 text-start text-[13.5px] leading-5 wrap-anywhere transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none";
+  "flex min-w-0 w-full items-start gap-2.5 rounded-xl px-2.5 py-2 text-start text-sm leading-5 wrap-anywhere transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none";
 
 export function OptionList({
   options,

@@ -132,7 +132,7 @@
   border-radius: 0;
   color: inherit;
   background: transparent;
-  font-size: 0.8125rem;
+  font-size: var(--ui-text-body);
   line-height: 1.25rem;
 }
 .canvas-note-reactions {

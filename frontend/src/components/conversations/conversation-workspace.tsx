@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { canvasConversationHref } from "@/components/canvas/assistant/canvas-conversation";
 import {
   RunInputComposer,
@@ -51,7 +52,8 @@ import { useConversation, type ConversationOptions } from "./use-conversation";
 import dynamic from "next/dynamic";
 import type { ProjectSource } from "./project-citation";
 import { ErrorState } from "@/components/ui/assistant-ui/elements/error-state";
-import { FieldSet } from "@/components/ui/field";
+import { EmptyDescription } from "@/components/ui/empty";
+import { FieldSet, FieldDescription } from "@/components/ui/field";
 import { FeedbackNotice } from "@/components/feedback/feedback-notice";
 import { Button } from "@/components/ui/button";
 import {
@@ -676,7 +678,7 @@ export function ConversationWorkspace({
     >
       {c.evidenceSource && readable && (
         <div className="flex items-center gap-2 px-2 text-sm">
-          <span>本轮引用 · {c.evidenceSource.title}</span>
+          <Typeset as="span">本轮引用 · {c.evidenceSource.title}</Typeset>
           <Button
             variant="ghost"
             size="sm"
@@ -892,9 +894,7 @@ export function ConversationWorkspace({
                 (textReference ? "想拍什么？" : "聊聊你想创作什么。")}
             </EmptyStateGreeting>
             {!panelEmptyMessage && textReference && (
-              <p className="text-sm text-muted-foreground">
-                说说创意，或引用镜头和素材。
-              </p>
+              <EmptyDescription>说说创意，或引用镜头和素材。</EmptyDescription>
             )}
           </EmptyState>
         ) : (
@@ -995,10 +995,10 @@ export function ConversationWorkspace({
           </FieldSet>
         )}
         {options.writable === false ? (
-          <p className="px-4 pb-4 text-sm text-muted-foreground">
+          <FieldDescription className="px-4 pb-4">
             {panel ? "当前画布为只读。" : "当前空间为只读。"}
             {projectActions}
-          </p>
+          </FieldDescription>
         ) : (
           (alternateComposer?.(projectActions, settingsTriggerId) ?? (
             <RunInputComposer

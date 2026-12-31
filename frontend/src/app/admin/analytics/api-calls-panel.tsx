@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { EventList } from "@/app/admin/logs/event-list";
 import { useCompactTable } from "@/components/governance/use-compact-table";
 import { DataTable } from "@/components/layout/data-table";
@@ -274,10 +275,10 @@ function EndpointRanking({
               compact ? (
                 <>
                   <div>{ep.location || displayStage(ep.operation)}</div>
-                  <div className="text-xs text-muted-foreground">
+                  <Typeset as="div" variant="caption">
                     {sources[ep.service] ?? ep.service}
                     {ep.location && " · " + displayStage(ep.operation)}
-                  </div>
+                  </Typeset>
                   <time
                     dateTime={ep.last_seen_at}
                     className="text-xs text-muted-foreground tabular-nums"
@@ -311,14 +312,20 @@ function EndpointRanking({
                 {ep.calls.toLocaleString("zh-CN")}
                 {compact && (
                   <div className="text-xs text-muted-foreground tabular-nums">
-                    <div>成功 {formatRate(ep.ok_calls, ep.calls)}</div>
+                    <Typeset as="div">
+                      成功 {formatRate(ep.ok_calls, ep.calls)}
+                    </Typeset>
                     {ep.error_calls + ep.timeout_calls > 0 && (
-                      <div className="text-destructive">
+                      <Typeset as="div" className="text-destructive">
                         失败 {ep.error_calls} · 超时 {ep.timeout_calls}
-                      </div>
+                      </Typeset>
                     )}
-                    <div>均值 {formatMs(ep.avg_duration_ms)}</div>
-                    <div>P95 {formatMs(ep.p95_duration_ms)}</div>
+                    <Typeset as="div">
+                      均值 {formatMs(ep.avg_duration_ms)}
+                    </Typeset>
+                    <Typeset as="div">
+                      P95 {formatMs(ep.p95_duration_ms)}
+                    </Typeset>
                   </div>
                 )}
               </>

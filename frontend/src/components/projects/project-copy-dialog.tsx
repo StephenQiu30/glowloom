@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { pageBusinessMemory } from "@/lib/page-business-memory";
 
@@ -235,10 +236,10 @@ export function ProjectCopyDialog({
           </div>
         )}
         {job && (
-          <p role="status">
+          <Typeset role="status">
             {labels[job.status]}
             {job.failure_code ? ` · ${job.failure_code}` : ""}
-          </p>
+          </Typeset>
         )}
         {error && <FeedbackToast message={error} />}
         <DialogFooter>

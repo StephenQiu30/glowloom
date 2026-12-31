@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import type { ReactNode } from "react";
 import { Film } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -51,7 +52,9 @@ export function EpisodeTile({
             {title}
           </CardTitle>
           {summary && (
-            <p className="text-xs leading-5 text-muted-foreground">{summary}</p>
+            <Typeset variant="caption" className="leading-5">
+              {summary}
+            </Typeset>
           )}
           <div className="mt-auto flex flex-wrap justify-end gap-2 self-end">
             {children}

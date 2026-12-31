@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -47,10 +48,10 @@ export function CanvasTextSettingsPopover({
           className={buttonClassName || "max-w-resource-menu justify-start"}
         >
           {<Settings2 data-icon="inline-start" />}
-          <span className="truncate">
+          <Typeset as="span" className="truncate">
             {"推理"} · {reasoningEffortLabel(config.reasoningEffort)}
             {onCountChange ? ` · ${`${count} 次`}` : ""}
-          </span>
+          </Typeset>
         </Button>
       </PopoverTrigger>
       <PopoverContent

@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import {
   Tooltip,
   TooltipContent,
@@ -25,7 +26,6 @@ import {
 import { RequestError } from "@/lib/request";
 import { ScriptReading } from "./script-reading";
 import { layoutLine } from "./script-assets";
-import styles from "./project-workspace.module.css";
 
 type ConfirmedEpisode = API.Episode & { id: string };
 const maxScalarRead = 65_536;
@@ -96,7 +96,7 @@ export function ScriptEpisodeReader({
       ref={root}
       className="grid min-w-0 grid-cols-1 gap-5 rounded-xl bg-foreground/[0.04] p-4 sm:p-7"
     >
-      <h3>
+      <Typeset as="h3">
         <Button
           variant="ghost"
           className="bg-transparent!"
@@ -108,9 +108,11 @@ export function ScriptEpisodeReader({
             data-icon="inline-start"
             className={anyOpen ? "rotate-90" : undefined}
           />
-          <span className="text-lg font-semibold">剧本正文</span>
+          <Typeset as="span" className="text-lg font-semibold">
+            剧本正文
+          </Typeset>
         </Button>
-      </h3>
+      </Typeset>
       {episodes.map((episode, index) => (
         <Collapsible
           data-reader-row=""
@@ -125,7 +127,7 @@ export function ScriptEpisodeReader({
             )
           }
         >
-          <h4 className="flex min-w-0 items-center">
+          <Typeset as="h4" className="flex min-w-0 items-center">
             <CollapsibleTrigger asChild>
               <Button
                 variant="ghost"
@@ -135,18 +137,18 @@ export function ScriptEpisodeReader({
                   data-icon="inline-start"
                   className="group-data-[state=open]:rotate-90"
                 />
-                <span className="truncate text-base font-medium">
+                <Typeset as="span" className="truncate text-base font-medium">
                   {book ? (
                     <>
                       第 {episode.seq_no ?? index + 1} 集.{" "}
-                      <span className="text-muted-foreground">
+                      <Typeset as="span" className="text-muted-foreground">
                         {episodeSubtitle(episode.title ?? "") || "未命名"}
-                      </span>
+                      </Typeset>
                     </>
                   ) : (
                     layoutLine(episode.title ?? "") || `第 ${index + 1} 集`
                   )}
-                </span>
+                </Typeset>
               </Button>
             </CollapsibleTrigger>
             {onSingle && (
@@ -196,7 +198,7 @@ export function ScriptEpisodeReader({
                 <TooltipContent>资产已拆解，本集剧本不可修改</TooltipContent>
               </Tooltip>
             )}
-          </h4>
+          </Typeset>
           <CollapsibleContent className="py-2 pl-2 sm:pl-8">
             {book ? (
               <Body episode={episode} value={book[index]!.lines.join("\n")} />
@@ -262,14 +264,15 @@ export function EpisodeBody({
   if (text.error) {
     return (
       <div className="flex items-center gap-2">
-        <p role="alert">无法读取本集正文</p>
+        <Typeset role="alert">无法读取本集正文</Typeset>
         <Button size="sm" variant="ghost" onClick={() => void text.mutate()}>
           重试
         </Button>
       </div>
     );
   }
-  if (text.data === undefined) return <p role="status">正在读取本集正文…</p>;
+  if (text.data === undefined)
+    return <Typeset role="status">正在读取本集正文…</Typeset>;
   return <Body episode={episode} value={text.data} />;
 }
 function Body({
@@ -286,5 +289,9 @@ function Body({
       ? value.slice(firstBreak + 1).trimStart()
       : value;
   if (/^#{1,6}\s/m.test(value) && body) return <ScriptReading text={body} />;
-  return <p className={styles.prose}>{body || "本集暂无正文。"}</p>;
+  return (
+    <Typeset className="text-section leading-relaxed wrap-anywhere whitespace-pre-wrap">
+      {body || "本集暂无正文。"}
+    </Typeset>
+  );
 }

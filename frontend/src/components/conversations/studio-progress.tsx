@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useStudioEvents } from "./use-studio-events";
 import useSWR, { useSWRConfig } from "swr";
 import { useCallback } from "react";
@@ -135,7 +136,7 @@ export function StudioProgress({
     ]);
   }, [refreshCoverage, mutate, owner, pid]);
   const stream = useStudioEvents(owner, pid, canvas, tasks.mutate, reconcile);
-  if (stream?.denied) return <p role="status">制作状态暂不可用</p>;
+  if (stream?.denied) return <Typeset role="status">制作状态暂不可用</Typeset>;
   const t = tasks.data;
   const statuses =
     t &&
@@ -161,8 +162,8 @@ export function StudioProgress({
     .filter(Boolean)
     .join(" ｜ ");
   return summary ? (
-    <p className="shrink-0 px-3 py-1 text-xs leading-5 text-muted-foreground">
+    <Typeset variant="caption" className="shrink-0 px-3 py-1 leading-5">
       {summary}
-    </p>
+    </Typeset>
   ) : null;
 }

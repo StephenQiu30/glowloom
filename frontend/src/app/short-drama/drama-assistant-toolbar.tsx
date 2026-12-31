@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useState } from "react";
 import useSWRInfinite from "swr/infinite";
 import {
@@ -122,7 +123,9 @@ export function DramaAssistantToolbar({
             aria-label="对话记录"
             title={title || "短剧助手"}
           >
-            <span className="truncate">{title || "短剧助手"}</span>
+            <Typeset as="span" className="truncate">
+              {title || "短剧助手"}
+            </Typeset>
             <ChevronDown />
           </Button>
         </DropdownMenuTrigger>
@@ -152,9 +155,9 @@ export function DramaAssistantToolbar({
               disabled={locked}
               onSelect={() => onSelect(s.id)}
             >
-              <span className="flex-1 truncate">
+              <Typeset as="span" className="flex-1 truncate">
                 {s.id === sessionID ? title : s.title}
-              </span>
+              </Typeset>
               {sessionID === s.id && <Check aria-label="当前对话" />}
             </DropdownMenuItem>
           ))}

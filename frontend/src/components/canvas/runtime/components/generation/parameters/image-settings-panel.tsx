@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { MediaRatioIcon } from "@/components/canvas/runtime/components/generation/parameters/media-ratio-icon";
 import {
@@ -123,7 +124,9 @@ export function ImageSettingsPanel({
       }}
     >
       {showTitle ? (
-        <div className="text-lg font-semibold">{"图像设置"}</div>
+        <Typeset as="div" className="text-lg font-semibold">
+          {"图像设置"}
+        </Typeset>
       ) : null}
       <Field>
         <FieldLabel>{"质量"}</FieldLabel>

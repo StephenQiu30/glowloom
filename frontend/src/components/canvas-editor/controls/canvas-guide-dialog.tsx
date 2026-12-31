@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import type { ReactNode } from "react";
 import {
   Dialog,
@@ -86,13 +87,17 @@ export function CanvasGuideDialog({
           <div className="grid gap-6 md:grid-cols-3">
             {shortcutGroups.map((group) => (
               <section key={group.title} className="flex flex-col gap-3">
-                <h3 className="font-medium">{group.title}</h3>
+                <Typeset as="h3" className="font-medium">
+                  {group.title}
+                </Typeset>
                 {group.items.map(([label, keys]) => (
                   <div
                     key={label}
                     className="flex flex-wrap items-center justify-between gap-2 text-xs"
                   >
-                    <span className="text-muted-foreground">{label}</span>
+                    <Typeset as="span" className="text-muted-foreground">
+                      {label}
+                    </Typeset>
                     <KbdGroup>
                       {keys.map((key) => (
                         <Kbd key={key}>{key}</Kbd>
@@ -102,10 +107,10 @@ export function CanvasGuideDialog({
                 ))}
               </section>
             ))}
-            <p className="border-t pt-3 text-xs text-muted-foreground md:col-span-3">
+            <Typeset variant="caption" className="border-t pt-3 md:col-span-3">
               输入文字时，选择、删除与撤销只作用于文字。Esc
               每次关闭最上层；弹层打开时，画布快捷键暂停。
-            </p>
+            </Typeset>
           </div>
         ) : (
           <ol className="flex list-decimal flex-col gap-4 pl-5">

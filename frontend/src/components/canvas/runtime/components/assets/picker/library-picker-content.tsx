@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { ContentState } from "@/components/layout/content-state";
 import { useEffect, useRef, useState } from "react";
@@ -122,9 +123,7 @@ export function LibraryPickerContent({
     );
   return (
     <div className="flex min-h-40 flex-col items-start gap-3 p-3">
-      <p className="text-sm text-muted-foreground">
-        选择项目素材，或上传文件添加到画布。
-      </p>
+      <Typeset variant="muted">选择项目素材，或上传文件添加到画布。</Typeset>
       <div className="flex flex-wrap gap-2">
         <Button onClick={() => setOpen(true)}>选择素材</Button>
         <Button

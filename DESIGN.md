@@ -154,7 +154,11 @@ AI 服务连接详情使用居中 Dialog。默认显示连接状态、Key 操作
 
 首页、探索、资产、主体、画布及账号共用 Neutral 主题 token 与官方组件变体；普通提示和 Toast 保持中性色，操作失败与提交结果使用官方 Sonner 提示，不在表单、弹窗或页面顶部另插入错误框。页面不覆盖组件的颜色、字重与焦点环，不叠加全局亮蓝轮廓；原生链接和画布交互仍保留可见焦点。弹窗和菜单统一使用 popover 表面，输入控件和复选框沿用组件默认状态。New/Hot 等推荐标签通过文字表达，使用官方 outline Badge，不增加营销色。
 
-业务界面的按钮、表单控件、复选框、字段分组、折叠面板及表格统一使用官方 shadcn/ui 组合，不在页面内手写同类 HTML 控件。已有原生选择值与 FormData 契约的设置表单使用官方 NativeSelect/NativeSelectOption；字段通过 FieldLabel 与唯一 id 关联。折叠面板使用 Collapsible，收起后保留表单节点，避免丢失未保存内容。引用检索使用官方 Command，关闭客户端重复过滤，方向键与回车由组件管理；类型选择和批量勾选在命令列表之外，不触发单条插入。灵感预览使用 DialogTrigger，关闭后回到对应卡片。ESLint 阻止在组件库之外重新引入手写控件及对应 ARIA 角色；form、main、section、文本和媒体等必要语义元素保留，不创建只为改名的包装组件。
+业务界面的按钮、表单控件、复选框、字段分组、折叠面板及表格统一使用官方 shadcn/ui 组合，不在页面内手写同类 HTML 控件。已有原生选择值与 FormData 契约的设置表单使用官方 NativeSelect/NativeSelectOption；字段通过 FieldLabel 与唯一 id 关联。折叠面板使用 Collapsible，收起后保留表单节点，避免丢失未保存内容。引用检索使用官方 Command，关闭客户端重复过滤，方向键与回车由组件管理；类型选择和批量勾选在命令列表之外，不触发单条插入。灵感预览使用 DialogTrigger，关闭后回到对应卡片。ESLint 阻止在组件库之外重新引入手写控件及对应 ARIA 角色。保留 form、main、section 和媒体等必要语义元素，不创建只为改名的包装组件。
+
+全站文字使用 [shadcn Typeset](https://ui.shadcn.com/docs/typeset)。页面标题、正文、标签和说明使用 [Typeset](frontend/src/components/ui/typeset.tsx) 的界面预设，按语义选择标题层级。控件优先用 shadcn 的标题、说明和状态槽，沿用控件的尺寸与行高。对话正文、协议、剧本和画布富文档在内容根节点应用排版，渲染器负责生成语义节点。交互分镜和表单保留组件的布局与操作。
+
+Agent 消息、回复操作、来源、引用、输入队列、上下文用量和模型选择优先组合 [assistant-ui Elements](frontend/src/components/ui/assistant-ui/README.md)。模型目录、会话、权限和费用沿用业务数据源。
 
 页面和控件使用项目语义 token；错误、禁用、选中和焦点不能只靠颜色区分。所有菜单、弹窗与抽屉保持官方键盘、焦点与可访问名称；导航使用明确当前项语义。
 

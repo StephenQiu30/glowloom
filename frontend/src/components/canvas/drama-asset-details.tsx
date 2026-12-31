@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import { useId, useState } from "react";
 import { ChevronDown, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -80,9 +81,9 @@ function EpisodePicker({
     >
       <PopoverTrigger asChild>
         <Button id={id} variant="outline" className="w-full justify-between">
-          <span className="truncate">
+          <Typeset as="span" className="truncate">
             {selected.length ? episodeLabels(selected) : "输入出现集数"}
-          </span>
+          </Typeset>
           <ChevronDown data-icon="inline-end" />
         </Button>
       </PopoverTrigger>
@@ -108,9 +109,9 @@ function EpisodePicker({
                   >
                     第 {episode.number} 集
                     {entry?.id && entry.id !== episode.id && (
-                      <span className="text-xs text-muted-foreground">
+                      <Typeset as="span" variant="caption">
                         原分集
-                      </span>
+                      </Typeset>
                     )}
                     <Checkbox
                       checked={!!entry}
@@ -147,9 +148,7 @@ function EpisodePicker({
                 </InputGroupButton>
               </InputGroupAddon>
             </InputGroup>
-            <p className="text-xs text-muted-foreground">
-              手动标记仅保存在画布中。
-            </p>
+            <Typeset variant="caption">手动标记仅保存在画布中。</Typeset>
           </div>
         )}
       </PopoverContent>

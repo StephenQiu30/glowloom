@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import { Button } from "@/components/ui/button";
 import {
   Popover,
@@ -58,10 +59,10 @@ export function CanvasImageSettingsPopover({
           className={buttonClassName || "max-w-generation-panel justify-start"}
         >
           {<Settings2 data-icon="inline-start" />}
-          <span className="truncate">
+          <Typeset as="span" className="truncate">
             {imageQualityLabel(quality)} · {imageSizeLabel(activeSize)} ·{" "}
             {`${count} 张`}
-          </span>
+          </Typeset>
         </Button>
       </PopoverTrigger>
       <PopoverContent

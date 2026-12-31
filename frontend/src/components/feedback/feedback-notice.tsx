@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useState } from "react";
 import type { Action } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -28,7 +29,7 @@ export function FeedbackNotice({
       >
         <div className="min-w-0 flex-1 break-words">
           {message}
-          {description && <p>{description}</p>}
+          {description && <Typeset>{description}</Typeset>}
         </div>
         <Button size="sm" variant="ghost" onClick={action.onClick}>
           {action.label}

@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import Link from "next/link";
 import {
   useEffect,
@@ -151,11 +152,13 @@ export function NotificationDetail({
               />
             ) : null}
             {item.status === "disabled" || item.status === "expired" ? (
-              <p className="text-sm text-muted-foreground">
+              <Typeset variant="muted">
                 {item.status === "expired" ? "此通知已结束" : "此通知已下线"}
-              </p>
+              </Typeset>
             ) : null}
-            <p className="break-words whitespace-pre-wrap">{item.body}</p>
+            <Typeset className="break-words whitespace-pre-wrap">
+              {item.body}
+            </Typeset>
             <DialogFooter>
               {readFailed ? (
                 <Button

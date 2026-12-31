@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import {
   CanvasLayoutMenu,
   type CanvasLayoutMode,
@@ -128,9 +129,9 @@ export function CanvasSelectionToolbar({
           onMouseDown={(event) => event.stopPropagation()}
           onPointerDown={(event) => event.stopPropagation()}
         >
-          <span className="self-center px-3 tabular-nums">
+          <Typeset as="span" className="self-center px-3 tabular-nums">
             {nodes.length} 节点
-          </span>
+          </Typeset>
           <span className="h-3 w-px bg-border" aria-hidden />
           {canGroup && onStack && (
             <SelectionAction
@@ -150,7 +151,7 @@ export function CanvasSelectionToolbar({
                   aria-label="编组"
                 >
                   <Group className="size-4" />
-                  <span>编组</span>
+                  <Typeset as="span">编组</Typeset>
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent
@@ -172,7 +173,7 @@ export function CanvasSelectionToolbar({
                 aria-label="布局"
               >
                 <LayoutDashboard className="size-4" />
-                <span>布局</span>
+                <Typeset as="span">布局</Typeset>
               </Button>
             </CanvasLayoutMenu>
           )}
@@ -257,7 +258,7 @@ function SelectionAction({
           aria-label={title}
         >
           {icon}
-          {label && <span>{label}</span>}
+          {label && <Typeset as="span">{label}</Typeset>}
         </Button>
       </TooltipTrigger>
       <TooltipContent side="top">{title}</TooltipContent>

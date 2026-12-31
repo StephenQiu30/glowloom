@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useLayoutEffect, useMemo, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 
@@ -109,9 +110,9 @@ function PointerLabel({
       {labelPosition && (
         <Badge variant="secondary" className="max-w-60" style={labelPosition}>
           <ParticipantMark color={color} />
-          <span className="min-w-0 truncate">
+          <Typeset as="span" className="min-w-0 truncate">
             {caption ? `${name} · ${caption}` : name}
-          </span>
+          </Typeset>
         </Badge>
       )}
     </div>
@@ -191,12 +192,12 @@ function SharedNodeActivity({
         scale: "var(--canvas-presence-screen-scale, 1)",
       }}
     >
-      <span className="min-w-0 truncate">
+      <Typeset as="span" className="min-w-0 truncate">
         {firstProfile.self ? "你" : firstProfile.name}、
         {secondProfile.self ? "你" : secondProfile.name}
         {actors.length > 2 && `等 ${actors.length} 人`}
         {" · 同时操作"}
-      </span>
+      </Typeset>
     </Badge>,
     target,
   );

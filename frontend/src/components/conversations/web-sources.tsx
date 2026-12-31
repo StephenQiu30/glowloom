@@ -1,9 +1,4 @@
-import {
-  Collapsible,
-  CollapsibleTrigger,
-  CollapsibleContent,
-} from "@/components/ui/collapsible";
-import { ChevronDown } from "lucide-react";
+import { Typeset } from "@/components/ui/typeset";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import type { ProjectSource } from "./project-citation";
@@ -71,7 +66,9 @@ export function replyCitations(
           title={title}
           aria-label={`查看网页来源 · ${title}`}
         >
-          <span className="truncate">{item.host}</span>
+          <Typeset as="span" className="truncate">
+            {item.host}
+          </Typeset>
         </a>
       </Button>,
     );
@@ -95,39 +92,4 @@ export function replyCitations(
       );
     }
   return citations;
-}
-
-export function WebSources({
-  events,
-  sources = webSources(events),
-}: {
-  events?: API.CommittedEvent[];
-  sources?: ReturnType<typeof webSources>;
-}) {
-  if (!sources.length) return null;
-  return (
-    <Collapsible className="min-w-0 text-xs text-muted-foreground">
-      <CollapsibleTrigger className="flex items-center gap-1 [&[data-state=open]>svg]:rotate-180">
-        <ChevronDown aria-hidden className="size-3" />
-        网页来源 · {sources.length}
-      </CollapsibleTrigger>
-      <CollapsibleContent>
-        <ul className="mt-2 space-y-2">
-          {sources.map((item) => (
-            <li key={item.id}>
-              <a
-                href={item.url}
-                rel="noopener noreferrer"
-                target="_blank"
-                className="block truncate hover:underline focus-visible:underline"
-              >
-                [{item.id}] {item.title || item.host}
-              </a>
-              <span>{item.host}</span>
-            </li>
-          ))}
-        </ul>
-      </CollapsibleContent>
-    </Collapsible>
-  );
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { FadeReveal } from "@/components/motion";
 import {
   DEFAULT_PAGE_SIZE,
@@ -393,12 +394,9 @@ export function AssetCanvasList({
       className="flex-wrap"
       aria-label="画布操作"
     >
-      <span
-        role="status"
-        className="text-sm text-muted-foreground tabular-nums"
-      >
+      <Typeset as="span" variant="muted" role="status" className="tabular-nums">
         已选择{chosen.length}项内容
-      </span>
+      </Typeset>
       <Button
         size="lg"
         onPointerDown={rememberDialogTrigger}
@@ -492,9 +490,7 @@ export function AssetCanvasList({
         </Button>
       )}
       {chosen.length > 100 && (
-        <p className="text-sm text-muted-foreground">
-          本产品每次最多操作100项，请减少选择。
-        </p>
+        <Typeset variant="muted">本产品每次最多操作100项，请减少选择。</Typeset>
       )}
       {error && !tailError && (
         <ContentState
@@ -854,12 +850,14 @@ export function AssetCanvasList({
                     disabled={locked}
                     onChange={(event) => setName(event.target.value)}
                   />
-                  <span
+                  <Typeset
+                    as="span"
+                    variant="caption"
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-muted-foreground tabular-nums"
+                    className="pointer-events-none absolute inset-y-0 right-3 flex items-center tabular-nums"
                   >
                     {name.length} / 50
-                  </span>
+                  </Typeset>
                 </div>
               </Field>
               <DialogFooter className="m-0 flex-row justify-end gap-2 border-0 bg-transparent p-0">

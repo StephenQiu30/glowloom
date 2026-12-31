@@ -136,16 +136,6 @@
   padding-inline: 0.875rem;
 }
 
-.canvas-conversation-attribution {
-  display: block;
-  flex: none;
-  padding: var(--assistant-gutter);
-  line-height: 1rem;
-  text-align: center;
-  color: var(--muted-foreground);
-  font-size: 0.625rem;
-}
-
 .canvas-window-move,
 .canvas-window-height,
 .canvas-window-right {

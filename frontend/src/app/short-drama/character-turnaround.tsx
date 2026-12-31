@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useState } from "react";
 import useSWR from "swr";
 import { bindCharacterImage } from "@/api/agent";
@@ -132,9 +133,11 @@ export function CharacterTurnaround({
           </DialogDescription>
         </DialogHeader>
         {isLoading ? (
-          <p role="status">正在读取造型…</p>
+          <Typeset role="status">正在读取造型…</Typeset>
         ) : error || !valid ? (
-          <p role="alert">角色设定已变化或不可用，请返回资产库重新核对。</p>
+          <Typeset role="alert">
+            角色设定已变化或不可用，请返回资产库重新核对。
+          </Typeset>
         ) : (
           <>
             {available.length > 1 ? (
@@ -154,10 +157,10 @@ export function CharacterTurnaround({
                 ))}
               </NativeSelect>
             ) : (
-              <p className="text-sm">
+              <Typeset variant="body">
                 {look?.name ??
                   (requiresLook ? "请先为角色确认造型" : "默认造型")}
-              </p>
+              </Typeset>
             )}
             {items.length > 0 && (
               <NativeSelect
@@ -340,7 +343,9 @@ export function BatchTurnaround({
               每人选一个缺图造型，最多 20 人。发送后逐项核价，确认后才会生成。
             </DialogDescription>
           </DialogHeader>
-          {rows.length === 0 && <p role="status">当前筛选下没有缺图的角色。</p>}
+          {rows.length === 0 && (
+            <Typeset role="status">当前筛选下没有缺图的角色。</Typeset>
+          )}
           {rows.map(
             ({ id, name, valid, index, pin, available, item, look }) => (
               <div className="grid gap-2" key={id}>
@@ -369,7 +374,7 @@ export function BatchTurnaround({
                     {index >= 0 && index + 1 + " · "}
                     {name}
                   </span>
-                  <span className="text-muted-foreground">
+                  <Typeset as="span" className="text-muted-foreground">
                     {!valid
                       ? "请先确认当前设定"
                       : available.length === 0
@@ -377,7 +382,7 @@ export function BatchTurnaround({
                         : available.length === 1
                           ? available[0]?.name
                           : null}
-                  </span>
+                  </Typeset>
                 </Label>
                 {item && available.length > 1 && (
                   <NativeSelect

@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { ShineText } from "@/components/motion";
 import SpotlightCard from "@/components/ui/react-bits/SpotlightCard";
 import Link from "next/link";
@@ -78,9 +79,9 @@ export function ToolsDirectory() {
   return (
     <PageLayout screen="ai-tools">
       <div className="tool-directory">
-        <h1 className="tool-directory-heading">
+        <Typeset as="h1" className="tool-directory-heading">
           <ShineText variant="keyword">创作</ShineText>所需 一应俱全
-        </h1>
+        </Typeset>
         <Tabs
           ref={categoryGroup}
           value={active}
@@ -112,7 +113,9 @@ export function ToolsDirectory() {
                   className="tool-directory-section"
                 >
                   {tab === "全部" && (
-                    <h2 className="tool-directory-section-title">{name}</h2>
+                    <Typeset as="h2" className="tool-directory-section-title">
+                      {name}
+                    </Typeset>
                   )}
                   <ul className="tool-directory-grid">
                     {tools.map((tool, index) => {

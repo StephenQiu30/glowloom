@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useId, useState } from "react";
 import useSWR from "swr";
 import { getGatewayProtection, saveGatewayProtection } from "@/api/aiGateway";
@@ -35,7 +36,8 @@ export function ApplicationProtection({
     return (
       <Retry title="读取应用保护策略失败" action={() => void policy.mutate()} />
     );
-  if (!policy.data?.impact) return <p role="status">正在读取应用限额…</p>;
+  if (!policy.data?.impact)
+    return <Typeset role="status">正在读取应用限额…</Typeset>;
   return (
     <ProtectionEditor
       key={application}
@@ -105,21 +107,23 @@ function ProtectionEditor({
   return (
     <section className="space-y-4 border-t pt-4" aria-label="应用保护策略">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-medium">应用保护策略</h3>
+        <Typeset as="h3" className="font-medium">
+          应用保护策略
+        </Typeset>
         <Identifier value={application} name="应用 ID" />
       </div>
       <div className="space-y-1 text-sm">
-        <p>
+        <Typeset>
           {impact?.rpm_limit
             ? trafficClass(impact.traffic_class) +
               " · " +
               count(impact.rpm_limit) +
               " 次/分"
             : "跟随网关上限 · 交互"}
-        </p>
-        <p className="text-xs text-muted-foreground">
+        </Typeset>
+        <Typeset variant="caption">
           {effect} 同名应用共用限额，各授权的积分预算独立。
-        </p>
+        </Typeset>
       </div>
       {enabled ? (
         <form
@@ -170,9 +174,9 @@ function ProtectionEditor({
             个应用对话，达到上限时立即拒绝。
           </FieldDescription>
           {problem ? (
-            <p role="alert" className="text-sm text-destructive">
+            <Typeset variant="body" role="alert" className="text-destructive">
               {problem}
-            </p>
+            </Typeset>
           ) : null}
           <Button type="submit" disabled={!valid}>
             {pending ? "正在保存" : "保存流量设置"}

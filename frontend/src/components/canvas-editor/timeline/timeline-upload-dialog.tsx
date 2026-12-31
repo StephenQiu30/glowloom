@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { FieldError } from "@/components/ui/field";
 
 import { useEffect, useId, useRef, useState } from "react";
@@ -344,9 +345,9 @@ function TimelineUploadSession({
         {items.length > 0 && (
           <>
             {!score && (
-              <p role="status" className="text-xs text-muted-foreground">
+              <Typeset variant="caption" role="status">
                 共{items.length}个 · 已就绪{ready}个 · 失败{failed}个
-              </p>
+              </Typeset>
             )}
             <ul
               aria-label="素材导入结果"
@@ -358,13 +359,15 @@ function TimelineUploadSession({
                   className="flex flex-col gap-1.5 rounded-lg bg-muted/40 p-3"
                 >
                   <div className="flex items-center justify-between gap-3">
-                    <span
-                      className="min-w-0 truncate text-sm"
+                    <Typeset
+                      as="span"
+                      variant="body"
+                      className="min-w-0 truncate"
                       title={item.file.name}
                     >
                       {item.file.name}
-                    </span>
-                    <span className="shrink-0 text-xs text-muted-foreground">
+                    </Typeset>
+                    <Typeset as="span" variant="caption" className="shrink-0">
                       {
                         {
                           waiting: "待上传",
@@ -376,7 +379,7 @@ function TimelineUploadSession({
                           failed: "失败",
                         }[item.state]
                       }
-                    </span>
+                    </Typeset>
                   </div>
                   {item.state === "uploading" && (
                     <Progress
@@ -386,7 +389,9 @@ function TimelineUploadSession({
                     />
                   )}
                   {item.error && (
-                    <p className="text-xs text-destructive">{item.error}</p>
+                    <Typeset className="text-xs text-destructive">
+                      {item.error}
+                    </Typeset>
                   )}
                   {item.state === "failed" &&
                     !item.validation &&
@@ -423,9 +428,9 @@ function TimelineUploadSession({
           </div>
         )}
         {blocked && (
-          <p role="status" className="text-xs text-muted-foreground">
+          <Typeset variant="caption" role="status">
             当前时间线不可写入。
-          </p>
+          </Typeset>
         )}
         <DialogFooter>
           <Button variant="secondary" onClick={close}>

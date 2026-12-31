@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useState } from "react";
 import Link from "next/link";
 import { Users } from "lucide-react";
@@ -93,7 +94,9 @@ function NotificationBody({
       <ItemContent className="min-w-0 gap-1">
         <div className="flex min-w-0 items-start gap-2">
           <ItemTitle className="min-w-0 flex-1">
-            <span className="line-clamp-2 wrap-anywhere">{item.title}</span>
+            <Typeset as="span" className="line-clamp-2 wrap-anywhere">
+              {item.title}
+            </Typeset>
           </ItemTitle>
           {!item.read && (
             <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-primary">
@@ -106,7 +109,7 @@ function NotificationBody({
             {item.body}
           </ItemDescription>
         )}
-        <p className="text-xs text-muted-foreground">
+        <Typeset variant="caption">
           <time dateTime={item.occurred_at} title={date}>
             {relativeTimestamp(ageInMinutes, date)}
           </time>
@@ -115,7 +118,7 @@ function NotificationBody({
             : item.status === "disabled"
               ? " · 已下线"
               : ""}
-        </p>
+        </Typeset>
       </ItemContent>
     </>
   );

@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { MetricValue } from "@/components/motion";
 import { logHref } from "./log-href";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
@@ -133,9 +134,9 @@ export function Overview({ r, href }: { r: Report; href: Href }) {
                 </CardTitle>
               </CardHeader>
               <CardContent className="flex flex-wrap items-center gap-1.5 tabular-nums">
-                <span className="text-xs text-muted-foreground">
+                <Typeset as="span" variant="caption">
                   上期 {baseline}
-                </span>
+                </Typeset>
                 {difference !== null && difference !== 0 && (
                   <Badge variant="secondary">
                     {difference > 0 ? "+" : ""}

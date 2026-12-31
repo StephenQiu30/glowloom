@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { useEffect, useId, useRef, useState } from "react";
 import { Eye, EyeOff } from "lucide-react";
 import { changePassword, getSession } from "@/api/identity";
@@ -161,9 +162,9 @@ export function PasswordChange({
       aria-label="修改密码"
       onSubmit={(e) => void handleSubmit(e)}
     >
-      <p className="text-sm text-muted-foreground">
+      <Typeset variant="muted">
         验证当前密码后更新登录密码。保存后其他设备上的登录会话将自动退出。
-      </p>
+      </Typeset>
       {error ? (
         <FeedbackToast message={error} onDismiss={() => setError("")} />
       ) : null}

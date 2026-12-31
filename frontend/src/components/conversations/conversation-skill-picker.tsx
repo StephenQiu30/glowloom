@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import { WandSparkles } from "lucide-react";
 import Image from "next/image";
 import {
@@ -10,6 +11,7 @@ import {
 } from "@/components/ui/command";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
+import { PopoverTitle, PopoverDescription } from "@/components/ui/popover";
 import { Input } from "@/components/ui/input";
 import type { ConversationSkillPin } from "./conversation-context";
 import { isSameSkillVersion } from "./conversation-state";
@@ -85,13 +87,13 @@ export function ConversationSkillPicker({
           </Button>
         </div>
       ) : loading || !skills.length ? (
-        <p role="status" className="px-3 py-2 text-sm text-muted-foreground">
+        <PopoverDescription role="status" className="px-3 py-2">
           {loading
             ? "正在读取技能…"
             : search.trim()
               ? "没有匹配的技能"
               : "暂无可用技能"}
-        </p>
+        </PopoverDescription>
       ) : (
         <Command
           label="创作技能"
@@ -141,22 +143,29 @@ export function ConversationSkillPicker({
                     />
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-1.5">
-                        <span className="truncate text-sm font-medium">
+                        <Typeset as="span" variant="label" className="truncate">
                           {skill.name}
                           {skill.version && !skill.builtin_name
                             ? " · " + skill.version
                             : ""}
-                        </span>
+                        </Typeset>
                         {(showSearch || !skill.builtin_name) && (
-                          <span className="shrink-0 rounded bg-muted px-1 text-[10px] text-muted-foreground">
+                          <Typeset
+                            as="span"
+                            className="shrink-0 rounded bg-muted px-1 text-[10px] text-muted-foreground"
+                          >
                             {methodSource(skill)}
-                          </span>
+                          </Typeset>
                         )}
                       </span>
                       {(showSearch || !skill.enabled) && (
-                        <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+                        <Typeset
+                          as="span"
+                          variant="caption"
+                          className="mt-0.5 block truncate"
+                        >
                           {!skill.enabled ? "当前不可用" : skill.description}
-                        </span>
+                        </Typeset>
                       )}
                     </span>
                   </CommandItem>
@@ -187,10 +196,10 @@ export function ConversationSkillPicker({
             />
           )}
           <div className="p-3">
-            <p className="font-medium">{active.name}</p>
-            <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
+            <PopoverTitle>{active.name}</PopoverTitle>
+            <PopoverDescription className="mt-1">
               {active.description}
-            </p>
+            </PopoverDescription>
           </div>
         </aside>
       )}

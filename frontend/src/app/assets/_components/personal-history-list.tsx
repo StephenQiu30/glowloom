@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import {
   hasAssetFilters,
   type AssetFilters,
@@ -485,12 +486,9 @@ export function PersonalHistoryList({
       className="flex-wrap"
       aria-label="生成历史操作"
     >
-      <span
-        role="status"
-        className="text-sm text-muted-foreground tabular-nums"
-      >
+      <Typeset as="span" variant="muted" role="status" className="tabular-nums">
         已选择{selected.length}项内容
-      </span>
+      </Typeset>
       <Button
         size="lg"
         variant="ghost"
@@ -643,26 +641,26 @@ export function PersonalHistoryList({
         </Button>
       )}
       {originalOnly && (
-        <p className="text-sm text-muted-foreground">
+        <Typeset variant="muted">
           所选文档仅提供原件，不支持PDF或Markdown转换。
-        </p>
+        </Typeset>
       )}
       {batch &&
         kind === "document" &&
         selected.some(hasOriginalDocument) &&
         selected.some(hasDocumentBody) && (
-          <p className="text-sm text-muted-foreground">
+          <Typeset variant="muted">
             正文按所选格式导出，其余文档下载原件。
-          </p>
+          </Typeset>
         )}
       {batch && kind === "document" && selected.length > 50 && (
-        <p role="status" className="text-sm text-muted-foreground">
+        <Typeset variant="muted" role="status">
           文档一次最多收藏50项，请减少选择。
-        </p>
+        </Typeset>
       )}
 
       {batch && kind === "image" && selected.length > 7 && (
-        <p className="text-sm text-muted-foreground">最多选择7项发布</p>
+        <Typeset variant="muted">最多选择7项发布</Typeset>
       )}
       {error && !tailError && (
         <ContentState
@@ -717,12 +715,13 @@ export function PersonalHistoryList({
           aria-labelledby={`history-date-${group.date}`}
           className="grid min-w-0 gap-3"
         >
-          <h2
+          <Typeset
+            as="h2"
             id={`history-date-${group.date}`}
             className="text-xl leading-7 font-medium tracking-[-0.01em]"
           >
             {group.title}
-          </h2>
+          </Typeset>
           <div className="resource-card-grid asset-history-grid">
             {group.cards.map((card) => (
               <HistoryResultCard
@@ -775,7 +774,10 @@ export function PersonalHistoryList({
           className={downloadResults.length ? "grid gap-1 text-sm" : "sr-only"}
         >
           {downloadResults.map((item) => (
-            <p key={`${item.key}:${item.outputID}`} className="break-words">
+            <Typeset
+              key={`${item.key}:${item.outputID}`}
+              className="break-words"
+            >
               {item.title} · {item.outputID.slice(0, 8)} ·{" "}
               {item.format === "original"
                 ? "原件"
@@ -783,7 +785,7 @@ export function PersonalHistoryList({
                   ? "PDF"
                   : "Markdown"}
               ：{item.ok ? "已开始下载" : item.message || "下载失败，请重试。"}
-            </p>
+            </Typeset>
           ))}
         </section>
       )}
@@ -831,9 +833,13 @@ export function PersonalHistoryList({
                 <ChevronLeft />
               </Button>
               {detailIndex >= 0 && (
-                <span className="min-w-12 text-center text-xs text-muted-foreground tabular-nums">
+                <Typeset
+                  as="span"
+                  variant="caption"
+                  className="min-w-12 text-center tabular-nums"
+                >
                   {detailIndex + 1} / {cards.length}
-                </span>
+                </Typeset>
               )}
               <Button
                 type="button"
@@ -864,9 +870,9 @@ export function PersonalHistoryList({
               assetActions={
                 !detail.canManage ? (
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-sm text-muted-foreground">
+                    <Typeset as="span" variant="muted">
                       {detail.task.author_name}
-                    </span>
+                    </Typeset>
                     {detail.canDownload && (
                       <Button
                         variant="secondary"

@@ -1,3 +1,4 @@
+import { Typeset } from "@/components/ui/typeset";
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -162,8 +163,12 @@ export function MarketingTools({
                 alt=""
                 className="object-cover"
               />
-              <span className="relative text-sm font-medium">{title}</span>
-              <span className="relative text-xs text-white/80">{summary}</span>
+              <Typeset as="span" variant="label" className="relative">
+                {title}
+              </Typeset>
+              <Typeset as="span" className="relative text-xs text-white/80">
+                {summary}
+              </Typeset>
             </Button>
           ))}
         </div>

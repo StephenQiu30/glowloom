@@ -1,5 +1,6 @@
 "use client";
 
+import { Typeset } from "@/components/ui/typeset";
 import type { ReactNode } from "react";
 import { Plus, Sparkle } from "lucide-react";
 import { NewCanvasButton } from "./new-canvas-button";
@@ -13,7 +14,9 @@ export function NewCanvasTile({ decoration }: { decoration?: ReactNode }) {
         <Plus className={styles.plus} />
         <Sparkle className={styles.spark} />
       </span>
-      <span className={styles.label}>新建画布</span>
+      <Typeset as="span" className={styles.label}>
+        新建画布
+      </Typeset>
     </NewCanvasButton>
   );
 }

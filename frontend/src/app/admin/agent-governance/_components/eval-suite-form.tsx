@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { useState } from "react";
 import { createEvalSuite, updateEvalSuite } from "@/api/agentGovernance";
 import { Input } from "@/components/ui/input";
@@ -123,9 +124,9 @@ export function SuiteForm({
         defaultValue={suite?.description}
       />
       {unknown.length > 0 && (
-        <p role="alert" className="text-sm">
+        <Typeset variant="body" role="alert">
           保存后将移除不可用的评分器 {unknown.map((g) => g.id).join("、")}
-        </p>
+        </Typeset>
       )}
       <FieldSet className="space-y-3">
         <FieldLegend className="text-sm font-medium">评分器和权重</FieldLegend>

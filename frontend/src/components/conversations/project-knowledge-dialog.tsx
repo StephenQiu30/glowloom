@@ -1,4 +1,6 @@
 "use client";
+import { QuoteReply } from "@/components/ui/assistant-ui/elements/quote-reply";
+import { Typeset } from "@/components/ui/typeset";
 import { useEffect, useEffectEvent, useState } from "react";
 import useSWR, { SWRConfig } from "swr";
 import {
@@ -65,8 +67,8 @@ function Original({
       });
     return () => controller.abort();
   }, [projectID, source]);
-  if (error) return <p role="alert">{error}</p>;
-  if (!result) return <p role="status">正在核对来源…</p>;
+  if (error) return <Typeset role="alert">{error}</Typeset>;
+  if (!result) return <Typeset role="status">正在核对来源…</Typeset>;
   const item = result.items?.[0],
     resolved = projectSource(item);
   if (
@@ -79,25 +81,25 @@ function Original({
     resolved.kind !== source.kind
   )
     return (
-      <p role="status">
+      <Typeset role="status">
         {result.status === "changed"
           ? "来源已换版，请重新搜索。"
           : "此版本已不可读取。"}
-      </p>
+      </Typeset>
     );
   return (
     <article className="grid gap-3">
-      <h3 className="font-medium">{item.title}</h3>
-      <p className="text-xs text-muted-foreground">
+      <Typeset as="h3" className="font-medium">
+        {item.title}
+      </Typeset>
+      <Typeset variant="caption">
         {sourceKinds[source.kind]} · 修订 {item.revision} · 第 {source.part} 段
         {item.start != null &&
           item.end != null &&
           ` · ${item.position_unit === "millisecond" ? "毫秒" : "字符"} ${item.start}–${item.end}`}
         {item.draft && " · 草稿"}
-      </p>
-      <blockquote className="border-l-2 pl-3 break-words whitespace-pre-wrap">
-        {item.excerpt}
-      </blockquote>
+      </Typeset>
+      <QuoteReply className="whitespace-pre-wrap">{item.excerpt}</QuoteReply>
       {resolved.kind === "episode" && (
         <Button
           size="sm"
@@ -266,17 +268,19 @@ function Knowledge({
             <Button disabled={!text.trim()}>搜索</Button>
           </form>
           {search.error ? (
-            <p role="alert">{readErrorMessage(search.error)}</p>
+            <Typeset role="alert">{readErrorMessage(search.error)}</Typeset>
           ) : search.isLoading ? (
-            <p role="status">正在搜索…</p>
+            <Typeset role="status">正在搜索…</Typeset>
           ) : (
             search.data && (
               <>
                 {search.data.script_index_pending && (
-                  <p role="status">剧本正在索引，可先查看现有结果。</p>
+                  <Typeset role="status">
+                    剧本正在索引，可先查看现有结果。
+                  </Typeset>
                 )}
                 {search.data.status === "ambiguous" && (
-                  <p>有多个同名来源，请选择。</p>
+                  <Typeset>有多个同名来源，请选择。</Typeset>
                 )}
                 {search.data.items?.length ? (
                   <ul className="grid gap-2">
@@ -292,12 +296,20 @@ function Knowledge({
                               onClick={() => setSource(s)}
                             >
                               {s.title}
-                              <span className="ml-2 text-xs text-muted-foreground">
+                              <Typeset
+                                as="span"
+                                variant="caption"
+                                className="ml-2"
+                              >
                                 {sourceKinds[s.kind]} · 第 {s.part} 段
-                              </span>
-                              <span className="line-clamp-2 block text-sm text-muted-foreground">
+                              </Typeset>
+                              <Typeset
+                                as="span"
+                                variant="muted"
+                                className="line-clamp-2 block"
+                              >
                                 {item.excerpt}
-                              </span>
+                              </Typeset>
                             </Button>
                           </li>
                         )
@@ -305,7 +317,7 @@ function Knowledge({
                     })}
                   </ul>
                 ) : (
-                  <p role="status">当前项目没有匹配的原文。</p>
+                  <Typeset role="status">当前项目没有匹配的原文。</Typeset>
                 )}
                 {query && (!!query.after_part || !!nextAfterPart) && (
                   <nav aria-label="分集原文分页" className="flex gap-2">

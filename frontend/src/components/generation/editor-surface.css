@@ -23,51 +23,13 @@
     border-radius: 2px;
     background: var(--creation-track);
   }
-  :is([data-creation-editor="document"], .rich-text-readonly) p {
-    margin-block: 0 0.5em;
+  .rich-text-readonly {
+    font-size: inherit;
+    line-height: inherit;
+    color: inherit;
   }
-  :is([data-creation-editor="document"], .rich-text-readonly) :is(h1, h2, h3) {
-    font-weight: 600;
-    line-height: 1.4;
-    margin-block: 0.75em 0.5em;
-  }
-  :is([data-creation-editor="document"], .rich-text-readonly) h1 {
-    font-size: 1.5em;
-  }
-  :is([data-creation-editor="document"], .rich-text-readonly) h2 {
-    font-size: 1.25em;
-  }
-  :is([data-creation-editor="document"], .rich-text-readonly) h3 {
-    font-size: 1.1em;
-  }
-  :is([data-creation-editor="document"], .rich-text-readonly) :is(ul, ol) {
-    padding-left: 1.5em;
-    margin-block: 0.5em;
-  }
-  :is([data-creation-editor="document"], .rich-text-readonly) ul {
-    list-style: disc;
-  }
-  :is([data-creation-editor="document"], .rich-text-readonly) ol {
-    list-style: decimal;
-  }
-  :is([data-creation-editor="document"], .rich-text-readonly) li p {
-    margin: 0;
-  }
-  :is([data-creation-editor="document"], .rich-text-readonly) blockquote {
-    border-left: 3px solid var(--border);
-    padding-left: 0.75em;
-    color: var(--muted-foreground);
-  }
-  :is([data-creation-editor="document"], .rich-text-readonly) pre {
-    overflow-x: auto;
-    border-radius: var(--radius);
-    background: var(--muted);
-    padding: 0.75rem;
-    font-family: var(--font-geist-mono);
-  }
-  :is([data-creation-editor="document"], .rich-text-readonly) a {
-    color: var(--ring);
-    text-decoration: underline;
+  .typeset-document {
+    --typeset-flow: 0.5em;
   }
 }
 

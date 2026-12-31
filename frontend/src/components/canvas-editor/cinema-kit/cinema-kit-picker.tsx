@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { toast } from "@/components/feedback/notification";
 import { useRef, useState } from "react";
@@ -207,7 +208,7 @@ export function CinemaKitPicker({
                   );
                 }}
               />
-              <p>{editing.colors.length} 个颜色</p>
+              <Typeset>{editing.colors.length} 个颜色</Typeset>
               <div className="cinema-color-list">
                 {editing.colors.map((c, i) => (
                   <div key={i}>
@@ -375,7 +376,7 @@ export function CinemaKitPicker({
                       <span className="cinema-create-tile">
                         <Plus />
                       </span>
-                      <span>创建配色</span>
+                      <Typeset as="span">创建配色</Typeset>
                     </AssetCardButton>
                   </PopoverTrigger>
                   <PopoverContent
@@ -448,7 +449,9 @@ export function CinemaKitPicker({
                           ))}
                         </span>
                       </span>
-                      <span className="cinema-preset-label">{p.name}</span>
+                      <Typeset as="span" className="cinema-preset-label">
+                        {p.name}
+                      </Typeset>
                     </ToggleGroupItem>
                   ))}
                 </ToggleGroup>
@@ -502,7 +505,7 @@ export function CinemaKitPicker({
                     );
                   })}
                 </div>
-                <h3>{style}</h3>
+                <Typeset as="h3">{style}</Typeset>
               </div>
               <div className="cinema-style-carousel">
                 <Button

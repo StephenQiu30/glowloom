@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { useState } from "react";
 import useSWR, { SWRConfig } from "swr";
 import { listAgentSessions } from "@/api/agent";
@@ -51,9 +52,9 @@ export function ProductAd({
             onChange={setProject}
           />
           {!project && (
-            <span className="text-sm text-muted-foreground">
+            <Typeset as="span" variant="muted">
               请选择创作项目
-            </span>
+            </Typeset>
           )}
         </div>
         {project && (
@@ -177,7 +178,9 @@ function ProductWorkspace({
                 </Button>
               )}
               {history.error && (
-                <p role="alert">{readErrorMessage(history.error)}</p>
+                <Typeset role="alert">
+                  {readErrorMessage(history.error)}
+                </Typeset>
               )}
             </div>
           </>
@@ -209,11 +212,11 @@ function ProductWorkspace({
           />
         </div>
       ) : (
-        <p className="m-auto text-sm text-muted-foreground">
+        <Typeset variant="muted" className="m-auto">
           {!project.canvas_id
             ? "请选择已有画布的项目。"
             : "选定商品版本后，可以制作三镜分镜或核对卖点。"}
-        </p>
+        </Typeset>
       )}
     </div>
   );

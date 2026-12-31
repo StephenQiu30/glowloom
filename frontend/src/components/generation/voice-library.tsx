@@ -1,4 +1,5 @@
 "use client";
+import { Typeset } from "@/components/ui/typeset";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 
 import dynamic from "next/dynamic";
@@ -181,13 +182,15 @@ export function VoiceLibrary({
         />
         <VoiceFilters value={filters} onChange={setFilters} filter />
         {loading ? (
-          <p role="status">正在读取音色…</p>
+          <Typeset role="status">正在读取音色…</Typeset>
         ) : (
           <div className="grid gap-3 sm:grid-cols-2">
             {publicVoices.map((voice) => (
               <article key={voice.id} className="rounded-xl border p-4">
                 <div className="flex items-center justify-between">
-                  <h3 className="font-medium">{voice.name}</h3>
+                  <Typeset as="h3" className="font-medium">
+                    {voice.name}
+                  </Typeset>
                   <Button
                     size="icon-sm"
                     variant="ghost"
@@ -210,9 +213,9 @@ export function VoiceLibrary({
                     <Star className={voice.favorite ? "fill-current" : ""} />
                   </Button>
                 </div>
-                <p className="my-3 text-xs text-muted-foreground">
+                <Typeset variant="caption" className="my-3">
                   系统音色 · 文字配音
-                </p>
+                </Typeset>
                 <Button
                   variant="outline"
                   disabled={busy}
@@ -227,7 +230,9 @@ export function VoiceLibrary({
             {mine.map((voice) => (
               <article key={voice.id} className="min-w-0 rounded-xl border p-4">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="truncate font-medium">{voice.name}</h3>
+                  <Typeset as="h3" className="truncate font-medium">
+                    {voice.name}
+                  </Typeset>
                   <Button
                     size="icon-sm"
                     variant="ghost"
@@ -248,9 +253,9 @@ export function VoiceLibrary({
                     <Star className={voice.favorite ? "fill-current" : ""} />
                   </Button>
                 </div>
-                <p className="my-2 text-xs text-muted-foreground">
+                <Typeset variant="caption" className="my-2">
                   我的音色 · 参考音频
-                </p>
+                </Typeset>
                 <div className="my-3 overflow-hidden [&_audio]:w-full">
                   <ProjectMediaPreview
                     projectID={projectID}
@@ -298,16 +303,16 @@ export function VoiceLibrary({
               </article>
             ))}
             {!mine.length && !publicVoices.length && !error && (
-              <p className="py-6 text-sm text-muted-foreground">
+              <Typeset variant="muted" className="py-6">
                 没有匹配的音色
-              </p>
+              </Typeset>
             )}
           </div>
         )}
         {error && !deleting && (
           <Alert role="alert">
             <AlertDescription>
-              <p>{error}</p>
+              <Typeset>{error}</Typeset>
               <Button
                 variant="outline"
                 onClick={() => {
@@ -567,12 +572,12 @@ function CreateVoice({
           onChange={setTags}
           disabled={busy || !!request}
         />
-        <p className="text-xs text-muted-foreground">
+        <Typeset variant="caption">
           不超过 30 秒、10 MB。使用清晰、单人说话的片段。
-        </p>
+        </Typeset>
         {asset?.id && (
           <>
-            <p>{asset.file_name}</p>
+            <Typeset>{asset.file_name}</Typeset>
             <ProjectMediaPreview
               projectID={projectID}
               id={asset.id}
@@ -596,9 +601,9 @@ function CreateVoice({
         >
           {busy ? "正在保存…" : request ? "恢复保存结果" : "保存音色"}
         </Button>
-        <p className="text-xs text-muted-foreground">
+        <Typeset variant="caption">
           保存为参考音色，不代表已训练供应商音色。保存结果未确认时请在本页重试；重新打开页面后可从音色库核对。
-        </p>
+        </Typeset>
         {picker && (
           <ProjectMediaPicker
             projectID={projectID}
