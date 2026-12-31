@@ -294,13 +294,29 @@ function referenceKeys(
   const title = sourceWords(name);
   if (kind === "location") return [places?.get(title) ?? title];
   const owned = kind === "prop" && /^(.+?)'s (.+)$/u.exec(title);
-  if (!owned) return [title];
+  if (!owned) {
+    // An article on a descriptive English prop does not create a second
+    // object. Keep single words, quoted names and title case intact.
+    if (
+      /["“”「」]/u.test(name) ||
+      /^(?:[Tt]he|[Aa]n?)\s+[A-Z][a-z]/u.test(name.trim())
+    )
+      return [title];
+    const plain = title.replace(/^(?:the|an?) (?=[a-z-]+ [a-z-]+(?: |$))/u, "");
+    return plain !== title && !plain.includes(" of ")
+      ? [title, plain]
+      : [title];
+  }
+  const object = owned[2]!;
+  // Match “train toy” and “toy train” only for the same identified owner.
+  const toy = /^([a-z]+(?: [a-z]+)?) toy$/u.exec(object);
+  const item = toy ? "toy " + toy[1] : object;
   return sameRoleNames(owned[1]!, cast).map(
-    (owner) => sourceWords(owner) + "'s " + owned[2]!,
+    (owner) => sourceWords(owner) + "'s " + item,
   );
 }
 
-function matchingAssets(
+export function matchingAssets(
   kind: AssetKind,
   name: string,
   cast: string[],
@@ -892,8 +908,12 @@ async function archive(
   }
   const linkedProps: QuotedProp[] = [];
   // Check explicit owners before bare names regardless of model order.
-  const priority = (node: Node) =>
-    Number(node.kind === "prop" && !sourceWords(node.title).includes("'s "));
+  const priority = (node: Node) => {
+    if (node.kind !== "prop") return 0;
+    const name = sourceWords(node.title);
+    if (name.includes("'s ")) return 0;
+    return /^(?:an?|the) /u.test(name) ? 2 : 1;
+  };
   previews.sort((a, b) => priority(a) - priority(b));
   for (const { kind, title, node, params, p } of previews) {
     signal.throwIfAborted();

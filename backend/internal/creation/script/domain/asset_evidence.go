@@ -20,6 +20,10 @@ var (
 	actionStart  = regexp.MustCompile(`(?i)(?:(?:^|[.!?,;:]\s+)(?:(?:then|as|with|while|meanwhile|suddenly|behind them|beside them|nearby|the) )?|(?:^|\s)and )$`)
 	carriedActor = regexp.MustCompile(`(?i)\b(?:lifts?|carries|carrying|cradles?|embraces?|gathers?) (?:(?:a|an|the) )?(?:(?:unconscious|injured|sleeping|bleeding) )?$`)
 	hanStart     = regexp.MustCompile(`(?:^|[，。；：、\s])$`)
+	// A bare pronoun is not a reusable project identity. Keep that card
+	// available for review, even when the words occur in an action line.
+	unboundProp  = regexp.MustCompile(`(?i)^(?:a |an |the )?(?:his|her|their|our|your|my|its)\s+`)
+	settingIntro = regexp.MustCompile(`^(?:amidst|amid|in|during|under|through|against) the (?:[a-z-]+ ){0,4}[a-z-]+,\s+`)
 	ownerUse     = regexp.MustCompile(`(?i)^(?:raises|holds|checks|lifts|taps|grabs|opens|clutches|retrieves|uses|pulls out|looks (?:down )?at|stares (?:blankly )?at|(?:struggles to )?speaks? into|dials on|glances at|crawls (?:through [a-z ]{1,20} )?toward)\s+(?:(?:the )?(?:dead )?screen of )?(?:his|her|their) (?:own )?(?:(?:dead|buzzing|broken|flashing|personal|holographic) )?$`)
 )
 
@@ -45,6 +49,9 @@ func ScreenplayAssetEvidence(book, body, kind, name string) string {
 		forms = actorForms(book, name)
 	case "prop":
 		object = evidenceKey(name)
+		if unboundProp.MatchString(object) {
+			return ""
+		}
 		if left, right, ok := strings.Cut(object, "'s "); ok {
 			if left == "" || strings.Contains(right, "'s ") {
 				return ""
@@ -168,6 +175,12 @@ func propOnStage(line, object, owner string, forms []string) bool {
 			return true
 		}
 		for _, clause := range strings.FieldsFunc(subjectKey(line), func(r rune) bool { return strings.ContainsRune(".!?:;", r) }) {
+			clause = strings.TrimSpace(clause)
+			// Accept a short setting followed by a named actor, but never
+			// strip an arbitrary clause referring to another speaker.
+			if intro := settingIntro.FindString(clause); intro != "" && !uncertainItem.MatchString(intro) {
+				clause = strings.TrimPrefix(clause, intro)
+			}
 			tail, ok := strings.CutPrefix(evidenceKey(clause), name+" ")
 			if !ok {
 				continue

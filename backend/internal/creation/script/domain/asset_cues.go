@@ -23,7 +23,7 @@ var (
 	// Limit inferred ownership to a single subject acting on a personal
 	// object. A pronoun alone or an interaction with someone else is ambiguous.
 	possessiveObject = regexp.MustCompile(`\b([A-Z][a-zA-Z'-]+(?: [A-Z][a-zA-Z'-]+)?)['’][sS]\s+(` + personalObject + `)\b`)
-	subjectObject    = regexp.MustCompile(`\b([A-Z][a-zA-Z'-]+(?: [A-Z][a-zA-Z'-]+)?)\s+(?i:raises|holds|checks|lifts|taps|grabs|opens|clutches|retrieves|uses|pulls out|looks (?:down )?at|stares (?:blankly )?at|speaks? into|dials on|glances at)\s+(?i:his|her|their)\s+(?i:own\s+)?(` + personalObject + `)\b`)
+	subjectObject    = regexp.MustCompile(`\b([A-Z][a-zA-Z'-]+(?: [A-Z][a-zA-Z'-]+)?)\s+(?i:raises|holds|checks|lifts|taps|grabs|opens|clutches|retrieves|uses|pulls out|looks (?:down )?at|stares (?:blankly )?at|speaks? into|dials on|glances at)\s+(?i:his|her|their)\s+(?i:own\s+)?(?i:(?:dead|buzzing|broken|flashing)\s+)?(` + personalObject + `)\b`)
 	nonOwner         = regexp.MustCompile(`(?i)^(?:he|she|it|they|we|you|this|that|someone|everyone|nobody|a|an|the|her|his|their|its|my|your|our|who|what|mom|dad|father|mother|uncle|aunt|one|at|on|in|to|for|with|and|but|then|suddenly|meanwhile)(?: |$)`)
 )
 

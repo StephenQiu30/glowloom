@@ -8,6 +8,7 @@ import {
   sameRoleNames,
   processBookGroups,
   sameQuotedProp,
+  matchingAssets,
   bookPlan,
   bookAssetManifest,
   checkedNodes,
@@ -646,5 +647,45 @@ it("分组末尾不足三集以及跨组时不重发、不跳过、不越界", a
     expect([...seen].sort((a, b) => a - b)).toEqual(
       Array.from({ length: count }, (_, i) => i),
     );
+  }
+});
+
+it("道具按英文冠词和同一物主的玩具词序复用，保留不同归属、修饰词和一对多歧义", () => {
+  const entry = (name: string, n: number) =>
+    ({ name, head: { id: id(n), kind: "prop" } }) as API.Summary;
+  const cargo = entry("A HEAVY CARGO TRUCK", 2),
+    other = entry("heavy cargo truck", 3),
+    toy = entry("MAE PARK's steam-train toy", 4);
+  const find = (name: string, items = [cargo, toy], cast = ["MAE PARK"]) =>
+    matchingAssets("prop", name, cast, items);
+  expect(find("The heavy cargo truck")).toEqual([cargo]);
+  expect(find("heavy cargo truck")).toEqual([cargo]);
+  expect(find("a small cargo truck")).toEqual([]);
+  expect(find("Leo's heavy cargo truck")).toEqual([]);
+  expect(find("the heavy cargo truck", [cargo, other])).toHaveLength(2);
+  expect(find("Mae’s toy steam-train")).toEqual([toy]);
+  expect(find("Leo’s toy steam-train")).toEqual([]);
+  expect(find("Mae’s toy steam-train", [toy], ["MAE PARK", "MAE LEE"])).toEqual(
+    [],
+  );
+  expect(find("Mae’s steam-train")).toEqual([]);
+  expect(find("toy steam-train")).toEqual([]);
+  expect(find("Mae’s toy red steam-train")).toEqual([]);
+  expect(
+    matchingAssets("location", "The heavy cargo truck", [], [cargo]),
+  ).toEqual([]);
+});
+
+it("书名及归属不明的道具不按普通物件做冠词替换", () => {
+  const title = (name: string) =>
+    ({ name, head: { id: id(20), kind: "prop" } }) as API.Summary;
+  for (const [name, stored] of [
+    ["The Hidden Garden", "Hidden Garden"],
+    ["The Last Train", "Last Train"],
+    ["The red box of photos", "red box of photos"],
+    ["the watch", "watch"],
+    ["her wrist terminal", "wrist terminal"],
+  ]) {
+    expect(matchingAssets("prop", name!, [], [title(stored!)])).toEqual([]);
   }
 });

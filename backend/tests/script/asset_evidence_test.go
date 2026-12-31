@@ -105,3 +105,34 @@ func TestScreenplayAssetSeparatesActionAndPossession(t *testing.T) {
 		require.Equal(t, c.ok, got != "", c.action)
 	}
 }
+
+func TestPropEvidenceRequiresAnIdentifiableTitleAndSupportsSettingPrefixes(t *testing.T) {
+	const cast = "MARA FOX (26) enters.\n"
+	for _, sample := range []struct {
+		line, name string
+		ok         bool
+	}{
+		{"Amidst the pouring rain, Mara stares at her dead wrist terminal screen.", "Mara's wrist terminal", true},
+		{"Under the dark awning, Mara checks her buzzing phone.", "Mara Fox's phone", true},
+		{"During the storm, Mara taps her tablet.", "Mara's tablet", true},
+		{"Under the dark awning, Mara checks her buzzing phone.", "Leo's phone", false},
+		{"If the line drops, Mara checks her phone.", "Mara's phone", false},
+		{"Leo claims, Mara checks her phone.", "Mara's phone", false},
+		{"Amidst the pouring rain, she looks at her phone.", "Mara's phone", false},
+		{"In the office, Mara holds his phone.", "his phone", false},
+		{"She looks at her necklace.", "her necklace", false},
+		{"They drop their own bags.", "their own bags", false},
+		{"He raises his own glass.", "his own glass", false},
+		{"Mara holds her phone.", "phone", true},
+		{"Mara holds her phone.", "Mara's phone", true},
+	} {
+		text := "## EPISODE 1\n" + sample.line
+		quote := domain.ScreenplayAssetEvidence(cast+text, text, "prop", sample.name)
+		require.Equal(t, sample.ok, quote != "", sample.line+" / "+sample.name)
+		if sample.ok {
+			require.Equal(t, sample.line, quote)
+		}
+	}
+	text := "## EPISODE 1\nAmidst the pouring rain, Mara stares at her dead wrist terminal screen."
+	require.Contains(t, domain.ScreenplayAssetCues(text), domain.AssetCue{Kind: "prop", Basis: "owner", Name: "Mara's wrist terminal", Quote: "Mara stares at her dead wrist terminal"})
+}
