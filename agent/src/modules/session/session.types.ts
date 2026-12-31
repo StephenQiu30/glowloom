@@ -27,6 +27,7 @@ export interface RunEvent {
 
 export interface SessionView {
   id: string;
+  request_id?: string;
   actor_id: string;
   org_id: string;
   scope_id: string;

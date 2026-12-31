@@ -371,6 +371,8 @@ declare namespace API {
   type AssetDraftDecision = {
     digest?: string;
     expected_revision?: number;
+    /** LookSplitSetID opts a new character into looks derived from the verified book. */
+    look_split_set_id?: string;
     target_id?: string;
   };
 
@@ -7338,6 +7340,26 @@ declare namespace API {
     update_time?: string;
   };
 
+  type ProjectSession = {
+    actor_id: string;
+    canvas_id?: string;
+    created_at?: string;
+    execution_revision: number;
+    id: string;
+    org_id: string;
+    pinned?: boolean;
+    project_id: string;
+    request_id?: string;
+    run?: RunSnapshot;
+    scope_id: string;
+    title: string;
+  };
+
+  type ProjectSessionPage = {
+    items: ProjectSession[];
+    next_cursor?: string;
+  };
+
   type ProjectState = {
     adopted_version_id?: string;
     draft_version_id?: string;
@@ -8791,11 +8813,6 @@ declare namespace API {
     device_summary: string;
     id: string;
     last_active_at: string;
-  };
-
-  type SessionPage = {
-    items: SessionView[];
-    next_cursor?: string;
   };
 
   type SessionPageView = {

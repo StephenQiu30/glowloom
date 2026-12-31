@@ -457,6 +457,7 @@ export class RunRuntimeFactory {
         userGoal,
         source,
         assetExcerpt,
+        assetCues,
         shotChange,
         hasSelection,
         hasMediaPins,
@@ -467,6 +468,7 @@ export class RunRuntimeFactory {
               userGoal: input.goal,
               source: undefined,
               assetExcerpt: undefined,
+              assetCues: undefined,
               shotChange: undefined,
               hasSelection: false,
               hasMediaPins: false,
@@ -791,7 +793,12 @@ export class RunRuntimeFactory {
         tools,
         context,
         observation,
-        delivery: {...delivery, confirmed, assetExcerpt},
+        delivery: {
+          ...delivery,
+          confirmed,
+          assetExcerpt,
+          assetCues: flow ? undefined : assetCues,
+        },
         graph: permitsCanvasWrite(tools.limit) ? graph : undefined,
         userGoal: interaction?.answer
           ? userGoal +

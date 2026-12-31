@@ -80,7 +80,11 @@ func (b *Boundary) readScriptExcerpt(ctx context.Context, in domain.CallInput) (
 	if err != nil {
 		return domain.CallReceipt{}, err
 	}
-	raw, err := json.Marshal(map[string]any{"source": pin, "text": text, "continuity_text": continuityText(continuity)})
+	result := map[string]any{"source": pin, "text": text, "continuity_text": continuityText(continuity)}
+	if cues := script.ScreenplayAssetCues(text); len(cues) > 0 {
+		result["asset_cues"] = cues
+	}
+	raw, err := json.Marshal(result)
 	if err != nil {
 		return domain.CallReceipt{}, err
 	}

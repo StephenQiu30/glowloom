@@ -24,7 +24,7 @@ func NewService(store Store, now func() time.Time) *Service { return &Service{st
 func (s *Service) Change(ctx context.Context, actor Actor, c Command) (Receipt, error) {
 	return s.change(ctx, actor, c, nil, nil)
 }
-func (s *Service) change(ctx context.Context, actor Actor, c Command, draft *DraftOrigin, sheet *Turnaround) (Receipt, error) {
+func (s *Service) change(ctx context.Context, actor Actor, c Command, candidate *DraftCandidate, sheet *Turnaround) (Receipt, error) {
 	if s == nil || s.store == nil || s.now == nil {
 		return Receipt{}, ErrUnavailable
 	}
@@ -32,8 +32,13 @@ func (s *Service) change(ctx context.Context, actor Actor, c Command, draft *Dra
 	if err != nil {
 		return Receipt{}, err
 	}
-	if draft != nil {
-		hash = domain.ContentSHA([]byte(hash + draft.Digest))
+	var draft *DraftOrigin
+	if candidate != nil {
+		draft = &candidate.Source
+		hash, err = candidate.fingerprint(hash)
+		if err != nil {
+			return Receipt{}, err
+		}
 	} else if sheet != nil {
 		hash = sheet.fingerprint(hash)
 	}
@@ -57,6 +62,11 @@ func (s *Service) change(ctx context.Context, actor Actor, c Command, draft *Dra
 			if c.Action == "create" {
 				if err := setContent(&v, c); err != nil {
 					return Receipt{}, err
+				}
+				if candidate != nil {
+					for _, l := range candidate.Looks {
+						v.Character.Looks = append(v.Character.Looks, newLook(l))
+					}
 				}
 			}
 		} else {
@@ -257,6 +267,10 @@ func setContent(v *domain.Version, c Command) error {
 	return nil
 }
 
+func newLook(l LookInput) domain.LookContent {
+	return domain.LookContent{ID: uuid.New(), Name: l.Name, Description: l.Description, Default: l.Default, AppliesTo: slices.Clone(l.AppliesTo)}
+}
+
 func changeVersion(ctx context.Context, tx Transaction, actor Actor, c Command, v *domain.Version) error {
 	switch c.Action {
 	case CreateLibraryRole:
@@ -280,7 +294,7 @@ func changeVersion(ctx context.Context, tx Transaction, actor Actor, c Command, 
 				v.Character.Looks[i].Default = false
 			}
 		}
-		v.Character.Looks = append(v.Character.Looks, domain.LookContent{ID: uuid.New(), Name: l.Name, Description: l.Description, Default: l.Default, AppliesTo: l.AppliesTo})
+		v.Character.Looks = append(v.Character.Looks, newLook(*l))
 		return nil
 	case "look_update", "look_default", "look_delete", "references":
 		index := slices.IndexFunc(v.Character.Looks, func(l domain.LookContent) bool { return l.ID == *c.LookID })

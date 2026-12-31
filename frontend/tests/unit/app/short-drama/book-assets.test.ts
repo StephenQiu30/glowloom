@@ -1,6 +1,7 @@
 import { expect, it } from "@jest/globals";
 import {
   scriptCast,
+  scriptPlaceAliases,
   requiresReview,
   assetFailure,
   sameRoleNames,
@@ -223,4 +224,107 @@ it("原文可补回漏卡的说话人、完整场头和明确所属的道具，�
       (r) => r.kind === "character",
     ),
   ).toBe(false);
+});
+
+it("复用复合场头两处和无台词动作主体，排除对白里转述的动作", () => {
+  const item = (kind: API.Kind, name: string, n: number) => ({
+    name,
+    head: {
+      id: id(n),
+      project_id: id(1),
+      kind,
+      current_version_id: id(50 + n),
+      confirmed_version_id: id(50 + n),
+    },
+  });
+  const entries = new Map<"character" | "prop" | "location", API.Summary[]>([
+    [
+      "character",
+      [
+        item("character", "MIRA LEE", 2),
+        item("character", "JACK", 3),
+        item("character", "JILL", 4),
+      ],
+    ],
+    [
+      "location",
+      [item("location", "CENTRAL ROAD", 5), item("location", "JACK'S CAR", 6)],
+    ],
+  ]);
+  const text =
+    "### I/E. CENTRAL ROAD / JACK’S CAR – NIGHT\nJack slams his foot on the pedal, with Mira leaning against him.\n**JACK**\n\nJill walks through the door.\nCaller ID: Jill.";
+  expect(
+    Array.from(
+      new Set(
+        reuseFromScript(id(1), text, ["MIRA LEE"], entries).map(
+          (r) => r.entry_id,
+        ),
+      ),
+    ).sort(),
+  ).toEqual([id(2), id(3), id(5), id(6)]);
+});
+it("多人共用同类物品时逐句核对所有者，不能以触碰、来电或对话代替归属", () => {
+  const text =
+    "Mira taps Leo's wrist terminal. At the door, Nina struggles to speak into her wrist terminal. Caller ID: Mira.";
+  expect(
+    requiresReview("prop", "Nina Fox's wrist terminal", "", text, ["NINA FOX"]),
+  ).toBe(false);
+  expect(requiresReview("prop", "Mira’s wrist terminal", "", text)).toBe(true);
+  expect(
+    requiresReview("prop", "Leo Lane’s wrist terminal", "", text, ["LEO LANE"]),
+  ).toBe(false);
+  expect(
+    requiresReview("prop", "Leo Lee’s wrist terminal", "", text, ["LEO LANE"]),
+  ).toBe(true);
+  expect(
+    requiresReview(
+      "prop",
+      "Mira's wrist terminal",
+      "",
+      "Mira holds the door for Leo. His wrist terminal vibrates.",
+    ),
+  ).toBe(true);
+  expect(
+    requiresReview(
+      "prop",
+      "Nina's phone",
+      "",
+      "Nina tells Mira about her phone.",
+    ),
+  ).toBe(true);
+});
+it("同前缀复合场头简写只在全剧唯一且没有独立同名地点时复用", () => {
+  const text =
+    "### INT. HOUSE – HALL / LIFT – NIGHT\n### EXT. HOUSE – LIFT – DAY";
+  const aliases = scriptPlaceAliases(text);
+  const entries = new Map<"character" | "prop" | "location", API.Summary[]>([
+    [
+      "location",
+      [
+        {
+          name: "HOUSE – LIFT",
+          head: {
+            id: id(9),
+            kind: "location",
+            project_id: id(1),
+            confirmed_version_id: id(7),
+            current_version_id: id(7),
+          },
+        },
+      ],
+    ],
+  ]);
+  expect(
+    reuseFromScript(id(1), text.split("\n")[0]!, [], entries, [], aliases),
+  ).toEqual([{ entry_id: id(9), kind: "location", version_id: id(7) }]);
+  for (const conflict of ["TOWER – LIFT", "LIFT"]) {
+    expect(
+      scriptPlaceAliases(text + "\n### INT. " + conflict + " – DAY").size,
+    ).toBe(0);
+  }
+  expect(
+    scriptPlaceAliases(
+      "### I/E. RIVER ROAD / CAB – DAY\n### EXT. GARAGE – CAB – NIGHT",
+    ).size,
+  ).toBe(0);
 });

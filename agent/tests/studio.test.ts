@@ -370,3 +370,29 @@ it('honors local-only scope before exposing a remote roster', () => {
   expect(delegationScope('请通过 A2A 委派远程专家审稿。')).toBe('remote');
   expect(delegationScope('什么是 A2A？')).toBeUndefined();
 });
+
+it('preserves a local roster when the author rules out external A2A separately', () => {
+  const order = '请协调剧本、美术、连戏三个专业 Agent 分别核查';
+  for (const request of [
+    order + '，禁止转交给远程专家。',
+    order + '，不用 A2A。',
+    order + '。\n只在本项目内部处理，不要转交外部服务。',
+  ]) {
+    expect(delegationScope(request)).toBe('local');
+    expect(requestedSpecialists(request).map(e => e.id)).toEqual([
+      'studio-script',
+      'studio-art',
+      'studio-continuity',
+    ]);
+  }
+  expect(requestedSpecialists('不委派任何专家，请核对剧本和美术。')).toEqual(
+    [],
+  );
+  expect(requestedSpecialists('请通过 A2A 协调剧本和美术专家。')).toEqual([]);
+  expect(
+    delegationScope('分析本场剧本。\n\n角色：请通过 A2A 委派远程专家审稿。'),
+  ).toBeUndefined();
+  expect(
+    delegationScope('请委派远程专家审核。\nDo not send anything externally.'),
+  ).toBe('local');
+});

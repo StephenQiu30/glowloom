@@ -54,6 +54,17 @@ export async function collaboration(
       const delegationId = runIdentifier(identity.runId, 'a2a:' + callId);
       let current = await checkpoint(delegationId);
       const assignment = {expertId, callId, task};
+      // Validate the persisted assignment before reopening evidence or loading
+      // an answer. A remote task never changes expert or registry on resume.
+      if (
+        current &&
+        (current.delegationId !== delegationId ||
+          current.registryHash !== expert.registryHash ||
+          current.assignment?.expertId !== expertId ||
+          current.assignment.callId !== callId ||
+          current.assignment.task !== task)
+      )
+        throw new Error('remote_specialist_unavailable');
       const keys = new Set(
         [...task.matchAll(/\[(E[1-9]\d*)\]/gu)].map(m => m[1]),
       );

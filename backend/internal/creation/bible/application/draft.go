@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"slices"
 	"strings"
 
@@ -33,6 +34,7 @@ type DraftCandidate struct {
 	Name, Description string
 	EntryID           uuid.UUID
 	ExpectedRevision  int64
+	Looks             []LookInput
 }
 
 // AdoptDraft is available only to the owner bridge after an explicit creator
@@ -56,7 +58,37 @@ func (s *Service) AdoptDraft(ctx context.Context, actor Actor, d DraftCandidate)
 	default:
 		return Receipt{}, domain.ErrInvalidContent
 	}
-	return s.change(ctx, actor, c, &source, nil)
+	return s.change(ctx, actor, c, &d, nil)
+}
+
+// Include the actual scope and text in the adoption identity. Existing cards
+// without wardrobe evidence retain their original replay fingerprint.
+func (d DraftCandidate) fingerprint(hash string) (string, error) {
+	hash = domain.ContentSHA([]byte(hash + d.Source.Digest))
+	if len(d.Looks) == 0 {
+		return hash, nil
+	}
+	if d.Kind != domain.KindCharacter || d.EntryID != uuid.Nil || len(d.Looks) >= domain.MaxLooks {
+		return "", domain.ErrInvalidContent
+	}
+	names := map[string]bool{"默认造型": true}
+	for _, look := range d.Looks {
+		name := strings.ToLower(strings.TrimSpace(look.Name))
+		if name == "" || names[name] || look.Default || len(look.AppliesTo) == 0 || strings.TrimSpace(look.Description) == "" {
+			return "", domain.ErrInvalidContent
+		}
+		names[name] = true
+		for _, scope := range look.AppliesTo {
+			if scope.EpisodeID == uuid.Nil || scope.SceneKey != nil {
+				return "", domain.ErrInvalidContent
+			}
+		}
+	}
+	b, err := json.Marshal(d.Looks)
+	if err != nil || len(b) > 1<<20 {
+		return "", domain.ErrInvalidContent
+	}
+	return domain.ContentSHA(append([]byte(hash), b...)), nil
 }
 
 // Merge adds the candidate text and an alias to a confirmed version. Do not

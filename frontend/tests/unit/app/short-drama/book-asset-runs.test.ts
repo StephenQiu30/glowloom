@@ -1,0 +1,124 @@
+import { expect, it, jest, beforeEach } from "@jest/globals";
+import { webcrypto } from "node:crypto";
+import { RequestError } from "@/lib/request";
+jest.doMock("@/api/agent", () => ({
+  getAgentRun: jest.fn(),
+  getAgentSubmission: jest.fn(),
+  listAgentSessions: jest.fn(),
+}));
+const { getAgentRun, getAgentSubmission, listAgentSessions } =
+  require("@/api/agent") as typeof import("@/api/agent");
+const { bookScope, existingBookRun, bookSessions, requestKey } =
+  require("@/app/short-drama/book-asset-runs") as typeof import("@/app/short-drama/book-asset-runs");
+const id = (n: number) =>
+  "10000000-0000-4000-8000-" + String(n).padStart(12, "0");
+const signal = new AbortController().signal;
+const input = { owner: "reader", pid: id(1), version: id(2), signal };
+const scope = "book-assets/reader/" + id(1) + "/" + id(2) + "/" + id(3);
+const sid = id(8);
+const submission = (n: number) => ({
+  root_run_id: id(n),
+  session_id: sid,
+  submission_id: id(100 + n),
+  status: "accepted",
+  execution_revision: n,
+});
+const snapshot = (
+  n: number,
+  status: string,
+  code = "domain_contract_mismatch",
+) =>
+  ({
+    ...submission(n),
+    goal: "",
+    manifest: {},
+    messages_page: { items: [], through: "0:0" },
+    events: [],
+    execution_available: true,
+    snapshot_cursor: "0:0",
+    state: { status, execution_revision: n, failure: { code } },
+  }) satisfies API.RunSnapshot;
+beforeEach(() => {
+  jest.resetAllMocks();
+  Object.defineProperty(globalThis, "crypto", {
+    configurable: true,
+    value: webcrypto,
+  });
+});
+it("只读恢复通过原请求键检索本项目同版本会话，支持分页和改名", async () => {
+  expect(bookScope(input, id(3))).toBe(scope);
+  const request_id = await requestKey(scope);
+  const row = {
+    request_id,
+    project_id: id(1),
+    title: "已改名",
+    id: sid,
+    canvas_id: id(5),
+  } as API.ProjectSession;
+  jest
+    .mocked(listAgentSessions)
+    .mockResolvedValueOnce({
+      items: [{ ...row, request_id: id(9) }],
+      next_cursor: id(6),
+    })
+    .mockResolvedValueOnce({ items: [row] });
+  const sessions = await bookSessions(input, [id(3), id(4)]);
+  expect([...sessions.keys()]).toEqual([id(3)]);
+  expect(sessions.get(id(3))?.id).toBe(sid);
+  expect(getAgentSubmission).not.toHaveBeenCalled();
+});
+it("跨越已失败的旧尝试恢复最新成功回执，不生成新请求", async () => {
+  for (const n of [11, 12, 13]) {
+    jest.mocked(getAgentSubmission).mockResolvedValueOnce(submission(n));
+    jest
+      .mocked(getAgentRun)
+      .mockResolvedValueOnce(snapshot(n, n === 13 ? "completed" : "failed"));
+  }
+  const found = await existingBookRun(input, id(3), sid);
+  expect(found.snapshot?.root_run_id).toBe(id(13));
+  expect(found.nextRequest).toBeUndefined();
+  expect(
+    jest.mocked(getAgentSubmission).mock.calls.map(([p]) => p.requestId),
+  ).toEqual(
+    await Promise.all(
+      ["", id(11), id(12)].map((prev) => requestKey(scope + "/run/" + prev)),
+    ),
+  );
+});
+it("仅已知失败且下一次受理不存在才允许显式重试，未知结果和网络错误不放行", async () => {
+  jest
+    .mocked(getAgentSubmission)
+    .mockResolvedValueOnce(submission(11))
+    .mockRejectedValueOnce(new RequestError("not_found", 404));
+  jest.mocked(getAgentRun).mockResolvedValueOnce(snapshot(11, "failed"));
+  expect((await existingBookRun(input, id(3), sid)).nextRequest).toBe(
+    await requestKey(scope + "/run/" + id(11)),
+  );
+  jest.mocked(getAgentSubmission).mockResolvedValueOnce(submission(12));
+  jest
+    .mocked(getAgentRun)
+    .mockResolvedValueOnce(snapshot(12, "failed", "execution_outcome_unknown"));
+  expect(
+    (await existingBookRun(input, id(3), sid)).nextRequest,
+  ).toBeUndefined();
+  jest
+    .mocked(getAgentSubmission)
+    .mockRejectedValueOnce(new RequestError("offline", 503));
+  await expect(existingBookRun(input, id(3), sid)).rejects.toMatchObject({
+    status: 503,
+  });
+});
+it("拒绝循环、跨会话与串单的回执", async () => {
+  jest.mocked(getAgentSubmission).mockResolvedValue(submission(11));
+  jest.mocked(getAgentRun).mockResolvedValue(snapshot(11, "failed"));
+  await expect(existingBookRun(input, id(3), sid)).rejects.toMatchObject({
+    code: "invalid_receipt",
+  });
+  await expect(existingBookRun(input, id(3), id(7))).rejects.toMatchObject({
+    code: "invalid_receipt",
+  });
+  jest.mocked(getAgentRun).mockResolvedValue(snapshot(12, "completed"));
+  await expect(existingBookRun(input, id(3), sid)).rejects.toMatchObject({
+    code: "invalid_receipt",
+  });
+});

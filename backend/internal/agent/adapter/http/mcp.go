@@ -12,6 +12,8 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
@@ -131,6 +133,37 @@ func annotationsForTool(desc app.ToolDescriptor) *mcp.ToolAnnotations {
 	}
 }
 
+// Report only typed failures. Database and gRPC messages may carry private
+// content and must never decide whether a tool is safe to repeat.
+func mcpExecutionCode(err error) string {
+	rpcCode := status.Code(err)
+	var database interface{ SQLState() string }
+	switch {
+	case errors.Is(err, domain.ErrGrant), errors.Is(err, domain.ErrNotFound), errors.Is(err, identity.ErrForbidden),
+		errors.Is(err, identity.ErrSessionInvalid), rpcCode == codes.PermissionDenied, rpcCode == codes.Unauthenticated:
+		return "agent_access_denied"
+	case errors.Is(err, context.Canceled), rpcCode == codes.Canceled:
+		return "agent_cancelled"
+	}
+	if httpStatus, code := businessProblem(err); httpStatus != http.StatusServiceUnavailable {
+		return code
+	}
+	switch {
+	case errors.Is(err, context.DeadlineExceeded), rpcCode == codes.DeadlineExceeded:
+		return "agent_deadline_exceeded"
+	case rpcCode == codes.Unavailable:
+		return "agent_unavailable"
+	case errors.Is(err, domain.ErrUnavailable):
+		return domain.ErrUnavailable.Error()
+	case errors.As(err, &database):
+		switch database.SQLState() {
+		case "40001", "40P01", "55P03":
+			return "agent_storage_contention"
+		}
+	}
+	return "agent_tool_failed"
+}
+
 func (h *BusinessHandler) newOfficialMCPServer(publicSearch bool) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{
 		Name:    "glowloom-business-mcp",
@@ -190,8 +223,7 @@ func (h *BusinessHandler) newOfficialMCPServer(publicSearch bool) *mcp.Server {
 					// A rejected grant is a definitive refusal before invocation. Keep
 					// underlying scope and membership details out of the model response.
 					if errors.Is(err, domain.ErrGrant) || errors.Is(err, domain.ErrNotFound) || errors.Is(err, identity.ErrForbidden) {
-						const code = "agent_access_denied"
-						return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: code}}, StructuredContent: map[string]any{"code": code}}, nil
+						return mcpToolError("agent_access_denied", nil), nil
 					}
 					return nil, err
 				}
@@ -208,12 +240,7 @@ func (h *BusinessHandler) newOfficialMCPServer(publicSearch bool) *mcp.Server {
 				return nil, errors.New("tool executor unavailable")
 			}
 			if execErr != nil {
-				return &mcp.CallToolResult{
-					IsError: true,
-					Content: []mcp.Content{
-						&mcp.TextContent{Text: execErr.Error()},
-					},
-				}, nil
+				return mcpToolError(mcpExecutionCode(execErr), nil), nil
 			}
 			payload, _ := json.Marshal(result)
 			return &mcp.CallToolResult{

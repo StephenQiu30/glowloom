@@ -96,9 +96,16 @@ func testShippedSceneCards(t *testing.T, custom int) {
 		if n == 3 {
 			titles = titles[:1]
 		}
+		text := "阿禾递出红车票。原文：站台告别。"
+		// The first asset answer repeats only the prompt. The next one is
+		// grounded inside the selected range, not in a neighbouring scene.
+		if kind == "prop" && n > 4 {
+			titles = []string{"玻璃窗"}
+			text = "原文“玻璃窗反光”。"
+		}
 		var cards []map[string]string
 		for _, title := range titles {
-			cards = append(cards, map[string]string{"title": fmt.Sprintf("%s-%d", title, n), "kind": kind, "text": "阿禾递出红车票。原文：站台告别。"})
+			cards = append(cards, map[string]string{"title": fmt.Sprintf("%s-%d", title, n), "kind": kind, "text": text})
 		}
 		content, _ := json.Marshal(map[string]any{"reply": "已整理本场", "cards": cards})
 		response, err := json.Marshal(map[string]any{"output": string(content), "usage": map[string]int{"input_tokens": 4, "output_tokens": 4}, "stop_reason": "stop", "model_key": "boundary-fixture"})
@@ -259,8 +266,14 @@ func testShippedSceneCards(t *testing.T, custom int) {
 	require.Equal(t, nodes, reused["nodes"])
 	require.Equal(t, written["content_revision"], reused["content_revision"])
 	submit("drama-scene-shots", "", "failed")
+	unrelated := submit("drama-scene-assets", "", "failed")
+	require.Contains(t, fmt.Sprint(unrelated.State.Failure), "domain_contract_mismatch")
+	for _, e := range unrelated.Events {
+		require.NotContains(t, e.Payload, "canvas_draft")
+	}
 	asset := delivery(submit("drama-scene-assets", "", "completed"))
 	require.Len(t, asset["nodes"], 1)
+	require.Contains(t, fmt.Sprint(asset["nodes"]), "玻璃窗")
 	var count int64
 	require.NoError(t, env.db.Raw("SELECT count(*) FROM canvas.node WHERE document_id=? AND NOT is_delete", doc.ID).Scan(&count).Error)
 	require.EqualValues(t, 4, count)

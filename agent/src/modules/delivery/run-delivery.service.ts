@@ -1,5 +1,9 @@
 import type {Logger} from 'pino';
 import {
+  type AssetCue,
+  supplementAssetCards,
+} from '@/modules/delivery/screenplay-assets.helper.js';
+import {
   permitsCanvasWrite,
   dialogueLength,
   requestedFraming,
@@ -19,6 +23,7 @@ import type {PinnedSkill} from '@/modules/skill/skill-definition.loader.js';
 import type {DeliveryRegistryService} from '@/modules/delivery/delivery-registry.service.js';
 import {
   type recoverDraft,
+  type ReadDraftReceipt,
   type ScriptExcerptPin,
   type ShotChange,
   draftInstructions,
@@ -183,9 +188,11 @@ export async function prepareDelivery(
 type Delivery = Awaited<ReturnType<typeof prepareDelivery>> & {
   confirmed?: Awaited<ReturnType<typeof recoverDraft>>;
   assetExcerpt?: string | undefined;
+  assetCues?: AssetCue[] | undefined;
 };
 interface DeliveryOptions {
   runId: string;
+  readReceipt?: ReadDraftReceipt;
   signal: AbortSignal;
   logger: Logger;
   tools: Pick<RunTools, 'discoveredTools' | 'authorize'>;
@@ -198,6 +205,7 @@ export async function deliverEpisode(
     tools,
     signal,
     logger,
+    readReceipt,
     generate,
     emit,
     onUnconfirmed,
@@ -236,6 +244,7 @@ export async function deliverEpisode(
     reason =>
       logger.warn({runId, reason}, 'Storyboard canvas write not acknowledged'),
     expectedShots,
+    readReceipt,
   );
   return {
     details: {episode_storyboard: progress},
@@ -295,6 +304,7 @@ export async function deliverReply(
     framing,
     confirmed,
     assetExcerpt,
+    assetCues,
     estimateDialogue,
   }: Delivery,
   {
@@ -302,6 +312,7 @@ export async function deliverReply(
     tools,
     signal,
     logger,
+    readReceipt,
     registry,
     source,
     shotChange,
@@ -481,6 +492,19 @@ export async function deliverReply(
             'domain_contract_mismatch',
             '整批资产卡都无法与所选剧本中的名称或原句对应，未写入画布。请核对选文后重试。',
           );
+        if (
+          source &&
+          assetExcerpt &&
+          assetCues?.length &&
+          !confirmed &&
+          output?.type === 'canvas-cards' &&
+          output.count === undefined &&
+          draftKinds.size === 3 &&
+          draftKinds.has('character') &&
+          draftKinds.has('scene') &&
+          draftKinds.has('prop')
+        )
+          result.cards = supplementAssetCards(result.cards, assetCues);
         if (requestedShots && result.cards.length !== requestedShots)
           throw new DomainError(
             'domain_contract_mismatch',
@@ -528,6 +552,7 @@ export async function deliverReply(
                 {runId, reason},
                 'Canvas draft write not acknowledged',
               ),
+            readReceipt,
           ));
         if (
           (output?.type === 'canvas-cards' || storyboard) &&

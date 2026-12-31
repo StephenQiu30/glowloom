@@ -30,6 +30,8 @@ import { captureRequestContext, RequestError } from "@/lib/request";
 import { readErrorMessage } from "@/lib/read-error";
 import {
   analyzeBook,
+  inspectBookTasks,
+  type BookTask,
   groupSize,
   batchWidth,
   type EpisodeResult,
@@ -46,6 +48,86 @@ type Props = {
   digest?: string;
   onScript: () => void;
 };
+
+function SessionLink({
+  pid,
+  row,
+}: {
+  pid: string;
+  row: { no: number; sid?: string; canvas?: string };
+}) {
+  if (!row.sid || !row.canvas) return null;
+  return (
+    <a
+      className="underline underline-offset-2"
+      aria-label={"查看第 " + row.no + " 集会话"}
+      target="_blank"
+      rel="noreferrer"
+      href={
+        "/short-drama/" +
+        pid +
+        "?" +
+        new URLSearchParams({
+          tab: "assets",
+          session: row.sid,
+          canvas: row.canvas,
+        })
+      }
+    >
+      查看会话
+    </a>
+  );
+}
+
+function TaskHistory({ pid, tasks }: { pid: string; tasks: BookTask[] }) {
+  if (!tasks.length)
+    return (
+      <Typeset role="status" variant="muted">
+        尚未找到这版剧本的全剧拆解任务。
+      </Typeset>
+    );
+  const written = tasks.filter((t) => t.cards > 0);
+  const retryable = tasks.filter((t) => t.retryRun).length;
+  return (
+    <Collapsible className="grid min-w-0 gap-2 rounded-lg bg-muted/50 p-3">
+      <Typeset role="status" className="font-medium tabular-nums">
+        找到 {tasks.length} 集任务 · 已写卡 {written.length} 集
+        {retryable ? " · 失败 " + retryable + " 集" : ""}
+      </Typeset>
+      <Typeset variant="caption">
+        其中 {written.filter((t) => t.currentReferences > 0).length}{" "}
+        集已有引用，包含手动添加的内容。此次只读取回执，未发起生成。
+      </Typeset>
+      <CollapsibleTrigger asChild>
+        <Button variant="ghost" size="sm" className="justify-self-start">
+          查看任务明细
+        </Button>
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <ol className="grid max-h-44 gap-2 overflow-y-auto pr-1 text-sm tabular-nums">
+          {tasks.map((t) => (
+            <li
+              key={t.no}
+              className="flex flex-wrap items-center justify-between gap-1"
+            >
+              <span className="wrap-anywhere">
+                第 {t.no} 集 · {t.status}
+                {t.cards
+                  ? " · " +
+                    t.cards +
+                    " 张卡 · " +
+                    t.currentReferences +
+                    " 条引用"
+                  : ""}
+              </span>
+              <SessionLink pid={pid} row={t} />
+            </li>
+          ))}
+        </ol>
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
 
 export function BookAssetsDialog({
   open,
@@ -78,6 +160,8 @@ export function BookAssetsDialog({
   const task = useRef<AbortController | null>(null);
   useEffect(() => () => task.current?.abort(), []);
   const [busy, setBusy] = useState(false);
+  const [checking, setChecking] = useState("");
+  const [history, setHistory] = useState<BookTask[]>();
   const [rows, setRows] = useState<EpisodeResult[]>([]);
   const [warning, setWarning] = useState("");
   const [choice, setChoice] = useState("");
@@ -88,6 +172,40 @@ export function BookAssetsDialog({
   const model = models.data?.find((m) => m.key === choice);
   const needsScript = !version || !total;
   const ready = canvas && digest && version && model?.key && !models.error;
+  const allowedRetries = new Set([
+    ...rows.flatMap((r) => (r.error && r.rid ? [r.rid] : [])),
+    ...(history ?? []).flatMap((t) => (t.retryRun ? [t.retryRun] : [])),
+  ]);
+  async function inspect() {
+    if (!canvas || !version || task.current) return;
+    const controller = new AbortController();
+    task.current = controller;
+    const { signal } = captureRequestContext(controller.signal);
+    setBusy(true);
+    setWarning("");
+    setChecking("正在读取已有会话…");
+    setHistory(undefined);
+    try {
+      const latest = await inspectBookTasks(
+        { owner, pid, canvas, version, episodes, signal },
+        (done, count) =>
+          setChecking("正在核对 " + done + " / " + count + " 集任务"),
+      );
+      signal.throwIfAborted();
+      setHistory(latest);
+    } catch (cause) {
+      if (!signal.aborted)
+        setWarning(
+          cause instanceof RequestError
+            ? readErrorMessage(cause)
+            : "暂时无法核对已有任务，请稍后重试。",
+        );
+    } finally {
+      task.current = null;
+      setChecking("");
+      setBusy(false);
+    }
+  }
   async function start() {
     if (!ready || !canvas || !version || !digest || !model?.key || task.current)
       return;
@@ -97,6 +215,7 @@ export function BookAssetsDialog({
     setBusy(true);
     setWarning("");
     try {
+      setHistory(undefined);
       await analyzeBook(
         {
           owner,
@@ -110,7 +229,7 @@ export function BookAssetsDialog({
         },
         rows,
         setRows,
-        !!failures,
+        allowedRetries,
       );
     } catch (cause) {
       setWarning(
@@ -155,7 +274,7 @@ export function BookAssetsDialog({
               ? "先采用剧本并确认分集，再按原文拆解角色、场景和道具。"
               : "按已确认的 " +
                 total +
-                " 集逐集读取原文，核对后自动建立项目设定和分集引用。根据发言人、场头和明确归属的道具补充引用已确认资产。有歧义的留待核对。"}
+                " 集提取角色、场景和道具，自动入库并关联分集。新角色会附上原文明确的造型和适用集数。已有设定保持不变，疑似冲突留待核对。"}
           </DialogDescription>
         </DialogHeader>
         {!needsScript &&
@@ -193,10 +312,17 @@ export function BookAssetsDialog({
                 {groupSize}{" "}
                 集共用一张项目画布，首组使用主画布。按模型实际用量计费，不生成图片或视频。
               </Typeset>
-              {(busy || rows.length > 0) && (
+              {checking && (
+                <Typeset role="status" className="tabular-nums">
+                  {checking}
+                </Typeset>
+              )}
+              {history && <TaskHistory pid={pid} tasks={history} />}
+              {((busy && !checking) || rows.length > 0) && (
                 <div className="grid gap-2 rounded-lg bg-muted/50 p-3">
                   <Typeset role="status" className="font-medium tabular-nums">
-                    {busy ? "正在解析 · " : ""}已关联 {done} / {total} 集
+                    {busy && !checking ? "正在解析 · " : ""}已关联 {done} /{" "}
+                    {total} 集
                     {failures > 0 ? " · " + failures + " 集未完成" : ""}
                   </Typeset>
                   <Progress
@@ -210,16 +336,16 @@ export function BookAssetsDialog({
                     （含原文补充{" "}
                     {rows.reduce((s, r) => s + (r.supplemental ?? 0), 0)} 次）
                   </Typeset>
-                  {busy && (
+                  {busy && !checking && (
                     <Typeset variant="caption">
                       请保持页面打开。暂停后可继续核对已提交任务。
                     </Typeset>
                   )}
                 </div>
               )}
-              {failures > 0 && !busy && (
+              {(failures > 0 || allowedRetries.size > 0) && !busy && (
                 <Typeset variant="muted">
-                  继续时会先核对已有回执。重新请求模型会产生费用，已关联的分集不会重新生成。
+                  继续时会复用已完成的写卡回执。仅重试已核对的失败任务，重试及尚未解析的分集按实际用量计费。
                 </Typeset>
               )}
               {reviews.length > 0 && (
@@ -227,25 +353,7 @@ export function BookAssetsDialog({
                   {reviews.map((r) => (
                     <div key={r.no} className="wrap-anywhere">
                       第 {r.no} 集 · {r.error ?? "待核对"} {r.review.join("、")}{" "}
-                      {r.sid && (
-                        <a
-                          className="underline"
-                          target="_blank"
-                          rel="noreferrer"
-                          href={
-                            "/short-drama/" +
-                            pid +
-                            "?" +
-                            new URLSearchParams({
-                              tab: "assets",
-                              session: r.sid,
-                              canvas: r.canvas!,
-                            })
-                          }
-                        >
-                          查看会话
-                        </a>
-                      )}
+                      <SessionLink pid={pid} row={r} />
                     </div>
                   ))}
                 </div>
@@ -272,26 +380,7 @@ export function BookAssetsDialog({
                                 ? "（原文补充 " + r.supplemental + " 条）"
                                 : ""}
                             </span>
-                            {r.sid && (
-                              <a
-                                className="underline"
-                                aria-label={"查看第 " + r.no + " 集会话"}
-                                target="_blank"
-                                rel="noreferrer"
-                                href={
-                                  "/short-drama/" +
-                                  pid +
-                                  "?" +
-                                  new URLSearchParams({
-                                    tab: "assets",
-                                    session: r.sid,
-                                    canvas: r.canvas!,
-                                  })
-                                }
-                              >
-                                查看会话
-                              </a>
-                            )}
+                            <SessionLink pid={pid} row={r} />
                           </li>
                         ))}
                     </ol>
@@ -304,7 +393,7 @@ export function BookAssetsDialog({
         <DialogFooter>
           {busy ? (
             <Button variant="outline" onClick={() => task.current?.abort()}>
-              暂停派发
+              {checking ? "停止核对" : "暂停派发"}
             </Button>
           ) : needsScript ? (
             <Button
@@ -318,13 +407,20 @@ export function BookAssetsDialog({
           ) : done === total ? (
             <Button onClick={() => onOpenChange(false)}>完成</Button>
           ) : (
-            <Button disabled={!ready} onClick={() => void start()}>
-              {failures
-                ? "重试失败并继续入库"
-                : rows.length
-                  ? "继续解析并入库"
-                  : "确认解析并自动入库"}
-            </Button>
+            <>
+              {canvas && digest && (
+                <Button variant="outline" onClick={() => void inspect()}>
+                  核对已有任务
+                </Button>
+              )}
+              <Button disabled={!ready} onClick={() => void start()}>
+                {allowedRetries.size
+                  ? "重试失败并继续入库"
+                  : rows.length || history?.length
+                    ? "继续解析并入库"
+                    : "确认解析并自动入库"}
+              </Button>
+            </>
           )}
         </DialogFooter>
       </DialogContent>

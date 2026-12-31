@@ -139,7 +139,7 @@ export class SessionViewRepository {
     limit = 20,
     cursor?: string,
   ): Promise<{items: SessionView[]; next_cursor?: string}> {
-    return this.sessionPage(visibleScope(identity), limit, cursor);
+    return this.sessionPage(visibleScope(identity), limit, cursor, true);
   }
 
   listHistory(
@@ -170,6 +170,7 @@ export class SessionViewRepository {
     where: Prisma.ServiceSessionWhereInput,
     limit: number,
     cursor?: string,
+    includeCreationKey = false,
   ): Promise<{items: SessionView[]; next_cursor?: string}> {
     const safeLimit = Math.min(Math.max(limit, 1), 50);
     if (
@@ -195,7 +196,10 @@ export class SessionViewRepository {
     });
     const page = rows.slice(0, safeLimit);
     return {
-      items: page.map(toSessionView),
+      items: page.map(row => ({
+        ...toSessionView(row),
+        ...(includeCreationKey ? {request_id: row.requestId} : {}),
+      })),
       ...(rows.length > safeLimit ? {next_cursor: page.at(-1)!.id} : {}),
     };
   }

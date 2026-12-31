@@ -1,10 +1,15 @@
 import {
+  bookScope,
+  bookSessions,
+  existingBookRun,
+  requestKey,
+} from "./book-asset-runs";
+import {
   adoptAgentAssetDraft,
   createAgentRun,
   createAgentSession,
   getAgentEpisodeProduction,
   getAgentRun,
-  getAgentSubmission,
   previewAgentAssetDraft,
   setAgentEpisodeProduction,
 } from "@/api/agent";
@@ -13,16 +18,15 @@ import { queryScriptOccurrences } from "@/api/scriptOccurrence";
 import { isProjectID } from "@/components/projects/project";
 import { emptyPromptDraft } from "@/components/generation/prompt-document";
 import type { ScriptExcerpt } from "@/components/conversations/use-conversation";
-import {
-  isApprovalOutcomeUnknown,
-  terminalStatuses,
-} from "@/components/conversations/conversation-state";
+import { terminalStatuses } from "@/components/conversations/conversation-state";
 import { RequestError } from "@/lib/request";
 import { readErrorMessage } from "@/lib/read-error";
 import { readBook } from "./script-analysis";
 import {
   assetNameKey,
   matchingDefinitions,
+  layoutLine,
+  placeHeading,
   projectDefinitions,
   scriptAssets,
   type AssetKind,
@@ -200,26 +204,6 @@ async function linkEpisode(
   );
 }
 
-// A tab reload resumes the same accepted submission. A new paid request is
-// possible only after a known failure and another explicit user decision.
-async function requestKey(key: string) {
-  const bytes = new Uint8Array(
-    await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key)),
-  );
-  bytes[6] = (bytes[6]! & 15) | 128;
-  bytes[8] = (bytes[8]! & 63) | 128;
-  const hex = Array.from(bytes.slice(0, 16), (b) =>
-    b.toString(16).padStart(2, "0"),
-  ).join("");
-  return [
-    hex.slice(0, 8),
-    hex.slice(8, 12),
-    hex.slice(12, 16),
-    hex.slice(16, 20),
-    hex.slice(20),
-  ].join("-");
-}
-
 // Only use unambiguous screenplay introductions for short-name matching.
 // Narrative mentions alone are not a sufficient basis for an alias.
 export function scriptCast(text: string) {
@@ -253,9 +237,62 @@ function sourceWords(value: string) {
     .trim();
 }
 
-function referenceKeys(kind: AssetKind, name: string, cast: string[]) {
+// Resolve "BUILDING – A / B" only when the complete "BUILDING – B"
+// also occurs in this book, with no other address or standalone B.
+export function scriptPlaceAliases(text: string) {
+  const byRoom = new Map<string, Set<string>>();
+  const shortForms = new Map<string, Set<string>>();
+  const add = (
+    table: Map<string, Set<string>>,
+    room: string,
+    place: string,
+  ) => {
+    const values = table.get(room) ?? new Set<string>();
+    values.add(place);
+    table.set(room, values);
+  };
+  const separator = /\s+-\s+|\s*[–—·]\s*/u;
+  for (const line of text.split("\n")) {
+    const heading = layoutLine(line);
+    if (!placeHeading.test(heading)) continue;
+    const name = scriptAssets(line).find(
+      (item) => item.kind === "location",
+    )?.name;
+    if (!name) continue;
+    const [first, ...rest] = name.split(/\s+[/／]\s+/u);
+    const prefix = first!.split(separator).slice(0, -1).join(" ");
+    for (const [index, part] of [first!, ...rest].entries()) {
+      const room = sourceWords(part.split(separator).at(-1)!);
+      if (!room) continue;
+      if (index && prefix && !separator.test(part))
+        add(shortForms, room, sourceWords(prefix + " " + part));
+      else add(byRoom, room, sourceWords(part));
+    }
+  }
+  const keys = new Map<string, string>();
+  for (const [room, candidates] of shortForms) {
+    const places = byRoom.get(room);
+    const first = candidates.values().next().value;
+    if (
+      candidates.size === 1 &&
+      places?.size === 1 &&
+      first &&
+      places.has(first)
+    )
+      keys.set(room, first);
+  }
+  return keys;
+}
+
+function referenceKeys(
+  kind: AssetKind,
+  name: string,
+  cast: string[],
+  places?: ReadonlyMap<string, string>,
+) {
   if (kind === "character") return sameRoleNames(name, cast).map(assetNameKey);
   const title = sourceWords(name);
+  if (kind === "location") return [places?.get(title) ?? title];
   const owned = kind === "prop" && /^(.+?)'s (.+)$/u.exec(title);
   if (!owned) return [title];
   return sameRoleNames(owned[1]!, cast).map(
@@ -269,19 +306,102 @@ function matchingAssets(
   cast: string[],
   list: API.Summary[],
   subjects: API.SceneSubject[] = [],
+  places?: ReadonlyMap<string, string>,
 ) {
-  const keys = referenceKeys(kind, name, cast);
+  const keys = referenceKeys(kind, name, cast, places);
   const matches = new Set(
     [name, ...keys].flatMap((key) => matchingDefinitions(list, key, subjects)),
   );
   for (const entry of list) {
     if (
       entry.name &&
-      referenceKeys(kind, entry.name, cast).some((k) => k && keys.includes(k))
+      referenceKeys(kind, entry.name, cast, places).some(
+        (k) => k && keys.includes(k),
+      )
     )
       matches.add(entry);
   }
   return [...matches];
+}
+
+// A dialogue mentioning an action is not a stage direction. Only use action
+// clauses for silent roles and pronoun-based ownership of a personal object.
+function actionLines(body: string) {
+  const lines: string[] = [];
+  let speech = false;
+  for (const raw of body.split("\n")) {
+    const line = layoutLine(raw);
+    if (!line) continue;
+    if (placeHeading.test(line) || /^\s*#/u.test(raw)) {
+      speech = false;
+      continue;
+    }
+    if (
+      (raw.trim() !== line ||
+        (line === line.toUpperCase() && line !== line.toLowerCase())) &&
+      /^[\p{L}\d][\p{L}\d· ’'_-]{0,38}(?:\s*[(（][^)）]+[)）])?$/u.test(line)
+    ) {
+      speech = true;
+      continue;
+    }
+    if (speech) {
+      speech = false;
+      continue;
+    }
+    if (
+      /^[\p{L}\d· .'’_-]{1,40}(?:[（(][^）)]*[）)])?[：:]/u.test(line) &&
+      !/^CLOSE ON:/iu.test(line)
+    )
+      continue;
+    lines.push(line.replace(/[“"][^”"]*[”"]/gu, " "));
+  }
+  return lines;
+}
+
+function performsAction(lines: string[], name: string) {
+  const key = sourceWords(name);
+  if (!/^[a-z]+(?: [a-z]+){0,2}$/u.test(key)) return false;
+  const subject = new RegExp(
+    "(?:^|[.!?,;:]\\s+)(?:with |while |as )?" +
+      key +
+      "(?:\\s*\\([^)]{1,120}\\))?\\s+(?:leans?|leaning|slams?|walks?|stands?|steps?|runs?|enters?|exits?|kneels?|jumps?|hugs?|smiles?|laughs?|giggles?|nods?|turns?|collapses?|holds?|raises?|crawls?|reaches|stumbles?|sits?|falls?|climbs?|storms?|grabs?|kisses|clutches|returns?)\\b",
+    "iu",
+  );
+  return lines.some((line) => subject.test(line));
+}
+
+function ownerEvidence(
+  body: string,
+  owner: string,
+  object: string,
+  cast: string[],
+  lines?: string[],
+) {
+  const variants = sameRoleNames(owner, cast).map(sourceWords);
+  const source = " " + sourceWords(body) + " ";
+  for (const name of variants) {
+    if (
+      source.includes(" " + name + "'s " + object + " ") ||
+      source.includes(" " + object + " of " + name + " ")
+    )
+      return true;
+  }
+  if (!/^[a-z0-9' ]+$/u.test(object)) return false;
+  const aliases = variants.filter((v) => /^[a-z0-9' ]+$/u.test(v));
+  if (!aliases.length) return false;
+  const subject = "(?:^|[.!?,;:]\\s+)(?:" + aliases.join("|") + ")";
+  const use =
+    "(?:raises|holds|checks|lifts|taps|grabs|opens|clutches|retrieves|uses|pulls out|looks (?:down )?at|stares (?:blankly )?at|(?:struggles to )?speaks? into|dials on|glances at|crawls (?:through [a-z ]{1,20} )?toward)";
+  const evidence = new RegExp(
+    subject +
+      "\\s+" +
+      use +
+      "\\s+(?:(?:the )?(?:dead )?screen of )?(?:his|her|their) (?:own )?(?:(?:dead|buzzing|broken|flashing|personal|holographic) )?" +
+      object +
+      "\\b",
+    "iu",
+  );
+  return (lines ?? actionLines(body)).some((line) => evidence.test(line));
 }
 
 // Only restore an unambiguous confirmed reference. Script clues never create a
@@ -292,6 +412,7 @@ export function reuseFromScript(
   cast: string[],
   entries: Map<AssetKind, API.Summary[]>,
   subjects: API.SceneSubject[] = [],
+  places?: ReadonlyMap<string, string>,
 ) {
   const refs: API.EpisodeReference[] = [];
   function append(kind: AssetKind, name: string) {
@@ -301,6 +422,7 @@ export function reuseFromScript(
       cast,
       entries.get(kind) ?? [],
       subjects,
+      places,
     );
     const head = matches[0]?.head;
     if (
@@ -321,6 +443,7 @@ export function reuseFromScript(
     });
   }
   const lines = body.split("\n");
+  const actions = actionLines(body);
   for (const clue of scriptAssets(body)) {
     if (
       /^\s*[*_#]*(?:人物|角色|场景|道具)\s*[：:]/u.test(
@@ -328,17 +451,25 @@ export function reuseFromScript(
       )
     )
       continue;
-    if (clue.kind === "character" || clue.kind === "location")
-      append(clue.kind, clue.name);
+    if (clue.kind === "character") append("character", clue.name);
+    if (clue.kind === "location")
+      for (const place of clue.name.split(/\s+[/／]\s+/u))
+        append("location", place);
   }
-  const literal = " " + sourceWords(body) + " ";
-  for (const entry of entries.get("prop") ?? []) {
+  for (const entry of entries.get("character") ?? []) {
     if (
       entry.name &&
-      referenceKeys("prop", entry.name, cast).some(
-        (k) => k.includes("'s ") && literal.includes(" " + k + " "),
+      !refs.some((ref) => ref.entry_id === entry.head?.id) &&
+      sameRoleNames(entry.name, cast).some((name) =>
+        performsAction(actions, name),
       )
     )
+      append("character", entry.name);
+  }
+  for (const entry of entries.get("prop") ?? []) {
+    if (!entry.name) continue;
+    const owned = /^(.+?)'s (.+)$/u.exec(sourceWords(entry.name));
+    if (owned && ownerEvidence(body, owned[1]!, owned[2]!, cast, actions))
       append("prop", entry.name);
   }
   return refs;
@@ -364,23 +495,13 @@ function supportedTitle(
     return sameRoleNames(title, cast).some((n) => contains(sourceWords(n)));
   if (contains(name)) return true;
   if (kind === "location") return false;
-  // A short personal title can be inferred from the excerpt. An explicit
-  // conflicting possessive, or an owner with no matching object, cannot.
+  // Each owner needs their own evidence, even when several people use
+  // the same kind of device in this episode.
   const owned = /^(.+?)'s (.+)$/u.exec(name);
   const reversed = /^(.+?) of (.+)$/u.exec(name);
   const owner = owned?.[1] ?? reversed?.[2];
   const object = owned?.[2] ?? reversed?.[1] ?? name;
-  if (owner) {
-    const [first] = owner.split(" ");
-    if (!contains(owner) && !contains(first!)) return false;
-    for (const m of source.matchAll(/(\p{L}+)'s /gu)) {
-      if (
-        (source + " ").startsWith(object + " ", m.index + m[0].length) &&
-        !owner.split(" ").includes(m[1]!)
-      )
-        return false;
-    }
-  }
+  if (owner) return ownerEvidence(body, owner, object, cast);
   if (contains(object)) return true;
   const words = object
     .split(" ")
@@ -449,7 +570,9 @@ function episodeInput(
 ) {
   const draft = emptyPromptDraft();
   const hints = scriptAssets(body)
-    .map((x) => x.name)
+    .flatMap((x) =>
+      x.kind === "location" ? x.name.split(/\s+[/／]\s+/u) : [x.name],
+    )
     .slice(0, 30);
   const normalized = assetNameKey(body);
   const cast = names.filter((name) =>
@@ -458,8 +581,8 @@ function episodeInput(
   const text = [
     "提取本场制作资产。只依据第" +
       part.no +
-      "集选文。按出镜、声音、仅提及区分，简述人物关系与变化。只为出场或发声角色、实际场景、关键可见道具各建一张对应类型卡。勿把转场、字幕、公司名、无名旁白或终端播报当人物。",
-    "标题必须用剧本原语言，不翻译。角色优先全名，不加括号或造型。场景保留完整地点，去内外景和时间。道具使用原文名词，私人物品明确所有者时用原文所有格，不确定时不要猜测。仅被提及的对象放在回复，不放入卡片。严格保留剧本语言的名称，每卡均含一小段逐字原文，用中文引号包围。每卡80字内，写明稳定的外观特征、集号和当前状态。不虚构外貌，不生成媒体。",
+      "集选文。按出镜、声音、仅提及区分，简述人物关系与变化。只为出场或发声角色、实际场景、关键可见道具各建一张对应类型卡。勿把转场、字幕、公司名、无名旁白或终端播报当人物。核对无台词出镜和有身份的广播声。场头中斜线分开的两个实际空间分别建卡，车内场景和可见载具分开判断。",
+    "标题必须用剧本原语言，不翻译。角色优先全名，不加括号或造型。场景保留完整地点，去内外景和时间。道具使用原文名词，私人物品明确所有者时用原文所有格，逐一核对同类道具的所有者，区分使用人和来电者。不确定时不要猜测。仅被提及的对象放在回复，不放入卡片。严格保留剧本语言的名称，每卡均含一小段逐字原文，用中文引号包围。每卡80字内，写明稳定的外观特征、集号和当前状态。不虚构外貌，不生成媒体。",
     repair
       ? "上一次交付未通过校验。重新依据选文输出一个紧凑 JSON 对象，只含 reply 和非空 cards，卡片只含 kind、title、text 三个字符串。原句用中文引号，字段内不用换行。"
       : "",
@@ -480,10 +603,10 @@ async function runEpisode(
   body: string,
   names: string[],
   out: EpisodeResult,
-  retry: boolean,
+  retry: ReadonlySet<string>,
 ) {
-  const { owner, pid, version, signal, model, digest } = input;
-  const scope = ["book-assets", owner, pid, version, part.eid].join("/");
+  const { pid, signal, model, digest } = input;
+  const scope = bookScope(input, part.eid);
   const session = await createAgentSession(
     { pid },
     {
@@ -502,80 +625,61 @@ async function runEpisode(
   );
   out.sid = sid;
   out.canvas = session.canvas_id;
-  let previous = "",
-    revision = session.execution_revision;
-  for (;;) {
-    const request_id = await requestKey(scope + "/run/" + previous);
-    let accepted: API.AcceptedRun;
-    let existing = true;
-    try {
-      accepted = await getAgentSubmission(
-        { pid, sid, requestId: request_id },
-        { signal },
-      );
-    } catch (cause) {
-      if (!(cause instanceof RequestError && cause.status === 404)) throw cause;
-      existing = false;
-      accepted = await createAgentRun(
-        { pid, sid },
-        {
-          request_id,
-          canvas_id: session.canvas_id,
-          expected_execution_revision: revision,
-          input: episodeInput(part, body, names, !!previous),
-          manifest: {
-            model_key: model,
-            params: {},
-            media_preferences: {},
-            skills: [],
-            builtin_skills: [{ name: assetSkill, digest }],
-            studio_context: { episode_id: part.eid },
-            script_excerpt: part.pin,
-          },
+  const { snapshot, nextRequest } = await existingBookRun(input, part.eid, sid);
+  const latest = snapshot?.root_run_id;
+  let rid = latest,
+    initial = snapshot;
+  if (nextRequest && (!snapshot || retry.has(snapshot.root_run_id))) {
+    const accepted = await createAgentRun(
+      { pid, sid },
+      {
+        request_id: nextRequest,
+        canvas_id: session.canvas_id,
+        expected_execution_revision:
+          snapshot?.state.execution_revision ?? session.execution_revision,
+        input: episodeInput(part, body, names, !!snapshot),
+        manifest: {
+          model_key: model,
+          params: {},
+          media_preferences: {},
+          skills: [],
+          builtin_skills: [{ name: assetSkill, digest }],
+          studio_context: { episode_id: part.eid },
+          script_excerpt: part.pin,
         },
-        { signal },
-      );
-    }
-    const rid = accepted.root_run_id;
-    check(accepted.session_id === sid && isProjectID(rid) && rid !== previous);
-    out.rid = rid;
-    for (let i = 0; ; i++) {
-      signal.throwIfAborted();
-      const snap = await getAgentRun({ pid, sid, rid }, { signal });
-      check(snap.session_id === sid && snap.root_run_id === rid);
-      const state = snap.state;
-      if (state.status === "completed") {
-        const event = snap.events.findLast(
-          (e) => e.event_type === "run.completed",
-        );
-        return checkedNodes(
-          event?.payload.canvas_draft,
-          session.canvas_id,
-          part.pin,
-        );
-      }
-      if (terminalStatuses.has(state.status)) {
-        if (
-          existing &&
-          retry &&
-          state.status === "failed" &&
-          !isApprovalOutcomeUnknown(state)
-        ) {
-          previous = rid;
-          revision = state.execution_revision;
-          break;
-        }
-        throw new Error(assetFailure(state.failure?.code));
-      }
-      if (
-        i >= 300 ||
-        state.pending_proposal ||
-        state.status.startsWith("waiting")
-      )
-        throw new Error("请在对应会话核对运行状态后继续。");
-      await new Promise((resolve) => setTimeout(resolve, 1500));
-    }
+      },
+      { signal },
+    );
+    check(accepted.session_id === sid && accepted.root_run_id !== latest);
+    rid = accepted.root_run_id;
+    initial = undefined;
   }
+  check(isProjectID(rid));
+  out.rid = rid;
+  for (let i = 0; ; i++) {
+    signal.throwIfAborted();
+    const snap: API.RunSnapshot =
+      initial ?? (await getAgentRun({ pid, sid, rid }, { signal }));
+    initial = undefined;
+    check(snap.session_id === sid && snap.root_run_id === rid);
+    const state = snap.state;
+    if (state.status === "completed")
+      return receiptNodes(snap, session.canvas_id, part);
+    if (terminalStatuses.has(state.status))
+      throw new Error(assetFailure(state.failure?.code));
+    if (
+      i >= 300 ||
+      state.pending_proposal ||
+      state.status.startsWith("waiting")
+    )
+      throw new Error("请在对应会话核对运行状态后继续。");
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+  }
+}
+
+function receiptNodes(snap: API.RunSnapshot, canvas: string, part: Part) {
+  const event = snap.events.findLast((e) => e.event_type === "run.completed");
+  return checkedNodes(event?.payload.canvas_draft, canvas, part.pin);
 }
 
 async function archive(
@@ -585,6 +689,7 @@ async function archive(
   out: EpisodeResult,
   names: string[],
   body: string,
+  places: ReadonlyMap<string, string>,
 ) {
   const { signal, pid } = input;
   const entries = new Map<AssetKind, API.Summary[]>();
@@ -631,7 +736,14 @@ async function archive(
       continue;
     }
     const list = entries.get(kind)!;
-    const matches = matchingAssets(kind, p.name, names, list, index.subjects);
+    const matches = matchingAssets(
+      kind,
+      p.name,
+      names,
+      list,
+      index.subjects,
+      places,
+    );
     const head = matches[0]?.head;
     if (matches.length || p.entry_id) {
       if (
@@ -660,7 +772,13 @@ async function archive(
     check(!p.adopted_digest && !p.version_id);
     const saved = await adoptAgentAssetDraft(
       params,
-      { digest: p.digest, expected_revision: 0 },
+      {
+        digest: p.digest,
+        expected_revision: 0,
+        ...(kind === "character"
+          ? { look_split_set_id: input.episodes[0]!.split_set_id }
+          : {}),
+      },
       { signal },
     );
     const { entry_id, version_id } = saved;
@@ -690,20 +808,18 @@ async function archive(
   const extracted = new Set(refs.map((r) => r.entry_id));
   const linked = mergeReferences(
     refs,
-    reuseFromScript(pid, body, names, entries, index.subjects),
+    reuseFromScript(pid, body, names, entries, index.subjects, places),
   );
   await linkEpisode(input, part, linked);
   out.linked = linked.length;
   out.supplemental = linked.length - extracted.size;
 }
 
-export async function analyzeBook(
-  input: BookInput,
-  completed: EpisodeResult[],
-  report: (results: EpisodeResult[]) => void,
-  retry: boolean,
-) {
-  const { pid, version, episodes, signal } = input;
+type BookIdentity = Pick<
+  BookInput,
+  "pid" | "version" | "owner" | "signal" | "canvas" | "episodes"
+>;
+async function loadBookPlan({ pid, version, episodes, signal }: BookIdentity) {
   const page = await listScriptSources(
     { pid, version_id: version, limit: 2 },
     { signal },
@@ -714,7 +830,102 @@ export async function analyzeBook(
     page.next_position
   )
     throw new Error("请在单一原稿上使用全剧拆解，多份原稿可逐场选择。");
-  const plan = bookPlan(pid, version, episodes, page.items[0]!);
+  return bookPlan(pid, version, episodes, page.items[0]!);
+}
+
+export type BookTask = {
+  no: number;
+  sid: string;
+  canvas: string;
+  cards: number;
+  currentReferences: number;
+  status: string;
+  retryRun?: string;
+};
+
+// This path never creates a session, starts a run, queues indexing or adopts
+// a definition. Existing project references can also come from manual edits.
+export async function inspectBookTasks(
+  input: BookIdentity,
+  report: (done: number, count: number) => void,
+) {
+  const { pid, signal } = input;
+  const plan = await loadBookPlan(input);
+  const sessions = await bookSessions(
+    input,
+    plan.map((p) => p.eid),
+  );
+  const known = plan.filter((p) => sessions.has(p.eid));
+  const rows: BookTask[] = [];
+  report(0, known.length);
+  for (let i = 0; i < known.length; i += batchWidth) {
+    signal.throwIfAborted();
+    const batch = await Promise.all(
+      known.slice(i, i + batchWidth).map(async (part) => {
+        const session = sessions.get(part.eid)!;
+        const sid = session.id,
+          canvas = session.canvas_id!;
+        const row: BookTask = {
+          no: part.no,
+          sid,
+          canvas,
+          cards: 0,
+          currentReferences: 0,
+          status: "尚未派发",
+        };
+        try {
+          const { snapshot, nextRequest } = await existingBookRun(
+            input,
+            part.eid,
+            sid,
+          );
+          if (!snapshot) return row;
+          const { state } = snapshot;
+          if (state.status === "completed") {
+            row.cards = receiptNodes(snapshot, canvas, part).length;
+            const production = await getAgentEpisodeProduction(
+              { pid, eid: part.eid },
+              { signal },
+            );
+            check(
+              production.episode_id === part.eid &&
+                production.canvas_id === input.canvas,
+            );
+            row.currentReferences = production.definitions?.length ?? 0;
+            row.status = production.needs_review
+              ? "引用待核对"
+              : row.currentReferences
+                ? "已写卡"
+                : "待入库";
+          } else if (state.status === "failed") {
+            if (nextRequest) row.retryRun = snapshot.root_run_id;
+            row.status = assetFailure(state.failure?.code);
+          } else if (terminalStatuses.has(state.status)) row.status = "已停止";
+          else
+            row.status = state.status.startsWith("waiting")
+              ? "等待处理"
+              : "处理中";
+        } catch (error) {
+          signal.throwIfAborted();
+          row.status = issue(error);
+        }
+        return row;
+      }),
+    );
+    rows.push(...batch);
+    report(rows.length, known.length);
+  }
+  return rows;
+}
+
+export async function analyzeBook(
+  input: BookInput,
+  completed: EpisodeResult[],
+  report: (results: EpisodeResult[]) => void,
+  retry: ReadonlySet<string>,
+) {
+  const { pid, version, signal } = input;
+  const plan = await loadBookPlan(input);
   const text = await readBook(
     pid,
     version,
@@ -722,7 +933,9 @@ export async function analyzeBook(
     signal,
     () => {},
   );
-  const names = scriptCast(text.join(""));
+  const book = text.join("");
+  const names = scriptCast(book);
+  const places = scriptPlaceAliases(book);
   const results = new Map(completed.map((r) => [r.no, r]));
   const canvases = new Map<number, string>([[0, input.canvas]]);
   const publish = () =>
@@ -783,6 +996,7 @@ export async function analyzeBook(
             out,
             names,
             text.slice(part.pin.start, part.pin.end).join(""),
+            places,
           );
         } catch (cause) {
           signal.throwIfAborted();

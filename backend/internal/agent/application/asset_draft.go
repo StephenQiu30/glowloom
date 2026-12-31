@@ -19,6 +19,8 @@ type AssetDraft struct {
 
 // AssetDraftDecision contains no client-defined character or provenance.
 type AssetDraftDecision struct {
+	// LookSplitSetID opts a new character into looks derived from the verified book.
+	LookSplitSetID   *uuid.UUID `json:"look_split_set_id,omitempty"`
 	Digest           string     `json:"digest"`
 	TargetID         *uuid.UUID `json:"target_id,omitempty"`
 	ExpectedRevision int64      `json:"expected_revision"`

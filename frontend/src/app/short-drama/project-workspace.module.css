@@ -522,6 +522,16 @@
   text-overflow: ellipsis;
   max-width: 100%;
 }
+.assetCard > span[title] {
+  display: -webkit-box;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.assetSlot:has(> [aria-haspopup="menu"]) .assetCard > span:not(.assetCover) {
+  padding-inline-end: 2.5rem;
+}
 .assetCard > span:nth-child(3) {
   line-height: 1rem;
   color: var(--short-drama-asset-caption);

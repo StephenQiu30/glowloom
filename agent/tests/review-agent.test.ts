@@ -100,6 +100,14 @@ it('recovers one external review after reply loss, verifies binding, rejects dri
     expect((await ask()).text).toContain('复核建议');
     expect((await ask()).text).toContain('复核建议');
     expect(charges).toBe(1);
+    const [key, saved] = [...storedTasks.entries()][0]!;
+    storedTasks.set(key, {
+      ...saved,
+      assignment: {...saved.assignment!, expertId: 'a2a-different'},
+    });
+    await expect(ask()).rejects.toThrow('remote_specialist_unavailable');
+    expect(charges).toBe(1);
+    storedTasks.set(key, saved);
     await expect(
       directory.run(expert, 'same', '变更任务', new AbortController().signal),
     ).rejects.toThrow('remote_specialist_unavailable');

@@ -81,6 +81,128 @@ it('keeps the original operation and payload through a canvas contention retry',
   });
 });
 
+it('reads the exact accepted draft after a timeout without sending another write', async () => {
+  const run = randomUUID();
+  const canvas = randomUUID();
+  const source = {
+    version_id: randomUUID(),
+    source_id: randomUUID(),
+    lineage_id: randomUUID(),
+    start: 5,
+    end: 30,
+  };
+  const result = {
+    status: 'written',
+    canvas_id: canvas,
+    content_revision: '3',
+    source,
+    nodes: [
+      {node_id: randomUUID(), position: 0, kind: card.kind, title: card.title},
+    ],
+  };
+  const read = mockFn().mockResolvedValue({status: 'completed', result});
+  const execute = mockFn().mockResolvedValue({
+    isError: true,
+    structuredContent: {code: 'agent_deadline_exceeded'},
+    content: [{type: 'text', text: 'timeout'}],
+  });
+  const signal = new AbortController().signal;
+  const saved = await writeCanvasDrafts(
+    {canvas_append_drafts: {execute}},
+    run,
+    run,
+    [card],
+    signal,
+    canvas,
+    source,
+    undefined,
+    undefined,
+    read,
+  );
+  expect(saved).toEqual(result);
+  expect(execute).toHaveBeenCalledTimes(1);
+  expect(read).toHaveBeenCalledWith(
+    expect.objectContaining({
+      name: 'canvas_append_drafts',
+      callId: execute.mock.calls[0]?.[0].operation_id,
+      inputHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+    }),
+    signal,
+  );
+});
+
+it('recovers with the same command only after a missing receipt, respecting a later denial', async () => {
+  const run = randomUUID();
+  const read = mockFn().mockResolvedValue(undefined);
+  const execute = mockFn()
+    .mockRejectedValueOnce(new Error('transport'))
+    .mockResolvedValue({
+      isError: true,
+      structuredContent: {code: 'agent_access_denied'},
+      content: [{type: 'text', text: 'agent_unavailable'}],
+    });
+  await expect(
+    writeCanvasDrafts(
+      {canvas_append_drafts: {execute}},
+      run,
+      run,
+      [card],
+      new AbortController().signal,
+      randomUUID(),
+      undefined,
+      undefined,
+      undefined,
+      read,
+    ),
+  ).rejects.toMatchObject({problem: 'denied'});
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(execute).toHaveBeenCalledTimes(2);
+  expect(execute.mock.calls[0]).toEqual(execute.mock.calls[1]);
+});
+
+it.each(['unknown', 'different', 'cancelled', 'invalid'])(
+  'never blindly resends a draft when the receipt check is %s',
+  async scenario => {
+    const run = randomUUID();
+    const abort = new AbortController();
+    const read = mockFn(async () => {
+      if (scenario === 'unknown') throw new Error('receipt unavailable');
+      if (scenario === 'cancelled') abort.abort();
+      return {
+        status: 'completed',
+        result: {status: 'written', canvas_id: randomUUID()},
+      };
+    });
+    const execute = mockFn().mockResolvedValue({
+      isError: true,
+      structuredContent: {
+        code:
+          scenario === 'invalid'
+            ? 'invalid_agent_request'
+            : 'agent_unavailable',
+      },
+      content: [{type: 'text', text: 'agent_revision_conflict'}],
+    });
+    const pending = writeCanvasDrafts(
+      {canvas_append_drafts: {execute}},
+      run,
+      run,
+      [card],
+      abort.signal,
+      randomUUID(),
+      undefined,
+      undefined,
+      undefined,
+      read,
+    );
+    if (scenario === 'cancelled')
+      await expect(pending).rejects.toMatchObject({name: 'AbortError'});
+    else await expect(pending).resolves.toEqual({status: 'pending'});
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledTimes(scenario === 'invalid' ? 0 : 1);
+  },
+);
+
 it.each(['written', 'reused', 'pending'])(
   'only confirms verified scene writes (%s)',
   async status => {
@@ -176,7 +298,7 @@ const toolSchema = {
   mcp: {},
 };
 
-async function assetExcerptFixture() {
+async function assetExcerptFixture(cues?: unknown[], studio = false) {
   const runId = randomUUID();
   const signal = new AbortController().signal;
   const target = {canvas_id: randomUUID(), source_run_id: randomUUID()};
@@ -216,7 +338,12 @@ async function assetExcerptFixture() {
   });
   const text = '## EPISODE 23\nINT. TOWER – NIGHT\nIRIS opens the door.';
   const read = mockFn(async () =>
-    ack({source, text, continuity_text: 'ELENA waits for a train.'}),
+    ack({
+      source,
+      text,
+      continuity_text: 'ELENA waits for a train.',
+      asset_cues: cues,
+    }),
   );
   const execute = mockFn(async ({cards}) =>
     ack({
@@ -244,7 +371,10 @@ async function assetExcerptFixture() {
     scene: undefined,
     evidence: new RunEvidence(),
   };
-  const manifest = {script_excerpt: source};
+  const manifest = {
+    script_excerpt: source,
+    ...(studio ? {studio_context: {episode_id: randomUUID()}} : {}),
+  };
   const input = await prepareRunInput(
     {goal: 'ELENA', manifest},
     runId,
@@ -266,7 +396,7 @@ async function assetExcerptFixture() {
   ) =>
     deliverReply(
       JSON.stringify({reply, cards}),
-      {...delivery, assetExcerpt},
+      {...delivery, assetExcerpt, assetCues: input.assetCues},
       {
         runId,
         signal,
@@ -1098,4 +1228,83 @@ it('distinguishes empty asset cards, malformed JSON and invalid card fields with
     check(JSON.stringify(value) + '\n' + JSON.stringify(value)).valid,
   ).toBe(false);
   expect(check('invalid {\n' + JSON.stringify(value)).valid).toBe(false);
+});
+
+it('uses only pinned cues in an episode asset batch after checking the original draft', async () => {
+  const cues = [
+    {
+      kind: 'scene',
+      basis: 'heading',
+      name: 'TOWER',
+      quote: 'INT. TOWER – NIGHT',
+    },
+    {
+      kind: 'scene',
+      basis: 'heading',
+      name: 'TOWER',
+      quote: 'INT. TOWER – NIGHT',
+    },
+    {
+      kind: 'scene',
+      basis: 'heading',
+      name: 'HARBOR',
+      quote: 'INT. TOWER – NIGHT',
+    },
+    {
+      kind: 'character',
+      basis: 'voice',
+      name: 'ELENA',
+      quote: 'ELENA waits for a train.',
+    },
+    {kind: 'script', basis: 'owner', name: 'TOWER', quote: 'TOWER'},
+  ];
+  const body = [
+    {kind: 'character', title: 'Iris', text: 'IRIS opens the door.'},
+  ];
+  const {send, execute, input} = await assetExcerptFixture(cues, true);
+  await expect(
+    send(
+      [{kind: 'character', title: 'ELENA', text: 'A train.'}],
+      input.assetExcerpt,
+    ),
+  ).rejects.toMatchObject({code: 'domain_contract_mismatch'});
+  expect(execute).not.toHaveBeenCalled();
+  await send(body, input.assetExcerpt);
+  expect(execute.mock.calls[0]?.[0].cards).toEqual([
+    ...body,
+    {
+      kind: 'scene',
+      title: 'TOWER',
+      text: expect.stringContaining('INT. TOWER – NIGHT'),
+    },
+  ]);
+  const partial = await assetExcerptFixture(cues);
+  await partial.send(body, partial.input.assetExcerpt);
+  expect(partial.execute.mock.calls[0]?.[0].cards).toEqual(body);
+});
+
+it('splits a combined place only when both locations share a verified heading', async () => {
+  const {readAssetCues, supplementAssetCards} =
+    await import('@/modules/delivery/screenplay-assets.helper.js');
+  const quote = 'I/E. STREET / SHUTTLE – DAY';
+  const cues = readAssetCues(
+    ['STREET', 'SHUTTLE'].map(name => ({
+      kind: 'scene',
+      basis: 'heading',
+      name,
+      quote,
+    })),
+    quote,
+  );
+  const original = [
+    {kind: 'scene' as const, title: 'STREET / SHUTTLE', text: 'A wide shot.'},
+  ];
+  expect(supplementAssetCards(original, cues).map(c => c.title)).toEqual([
+    'STREET',
+    'SHUTTLE',
+  ]);
+  expect(supplementAssetCards(original, cues.slice(0, 1))[0]).toEqual(
+    original[0],
+  );
+  expect(original[0]?.title).toBe('STREET / SHUTTLE');
 });

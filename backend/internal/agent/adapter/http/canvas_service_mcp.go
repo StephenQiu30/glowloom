@@ -53,7 +53,7 @@ func NewCanvasServiceMCP(
 		}, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			grant, ok := ctx.Value(canvasGrantKey{}).(domain.Grant)
 			if !ok || grant.Scope.CanvasID == nil {
-				return canvasToolError("canvas_grant_invalid", nil), nil
+				return mcpToolError("canvas_grant_invalid", nil), nil
 			}
 			args := req.Params.Arguments
 			if len(args) == 0 {
@@ -63,11 +63,11 @@ func NewCanvasServiceMCP(
 				OperationID string `json:"operation_id"`
 			}
 			if err := json.Unmarshal(args, &identity); err != nil || (desc.Effect == "write" && strings.TrimSpace(identity.OperationID) == "") {
-				return canvasToolError("invalid_canvas_input", nil), nil
+				return mcpToolError("invalid_canvas_input", nil), nil
 			}
 			callID, contractErr := resolveVersionedCall(grant.RootRunID, desc, req.Params, args)
 			if contractErr != nil {
-				return canvasToolError("capability_contract_mismatch", nil), nil
+				return mcpToolError("capability_contract_mismatch", nil), nil
 			}
 			inputHash := domain.Hash(args)
 			result, err := execute(ctx, desc.Name, domain.CallInput{
@@ -77,17 +77,17 @@ func NewCanvasServiceMCP(
 			if err != nil {
 				switch {
 				case errors.Is(err, domain.ErrConflict):
-					return canvasToolError("canvas_conflict", nil), nil
+					return mcpToolError("canvas_conflict", nil), nil
 				case errors.Is(err, domain.ErrNotFound), errors.Is(err, domain.ErrGrant), errors.Is(err, domain.ErrBlocked), errors.Is(err, domain.ErrTerminal):
-					return canvasToolError("canvas_grant_invalid", nil), nil
+					return mcpToolError("canvas_grant_invalid", nil), nil
 				case errors.Is(err, domain.ErrInvalid):
-					return canvasToolError("invalid_canvas_input", nil), nil
+					return mcpToolError("invalid_canvas_input", nil), nil
 				default:
-					return canvasToolError("canvas_unavailable", nil), nil
+					return mcpToolError("canvas_unavailable", nil), nil
 				}
 			}
 			if result.Status != domain.CallStatusCompleted {
-				return canvasToolError("invalid_canvas_input", result.Result), nil
+				return mcpToolError("invalid_canvas_input", result.Result), nil
 			}
 			out := &mcp.CallToolResult{Content: []mcp.Content{}, StructuredContent: result.Result}
 			if desc.Effect == "write" {
@@ -178,7 +178,7 @@ func registerCanvasReceipts(server *mcp.Server, read canvasReceiptReader, writes
 	})
 }
 
-func canvasToolError(code string, details json.RawMessage) *mcp.CallToolResult {
+func mcpToolError(code string, details json.RawMessage) *mcp.CallToolResult {
 	result := map[string]any{"code": code}
 	if len(details) != 0 {
 		result["details"] = details

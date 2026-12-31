@@ -64,7 +64,7 @@ func candidateFromDelivery(delivery draftDelivery, n graph.Node) (bible.DraftCan
 	return out, domain.ErrNotFound
 }
 
-func (b *Boundary) readAssetCandidate(ctx context.Context, a domain.Authority, node uuid.UUID) (bible.DraftCandidate, error) {
+func (b *Boundary) readAssetCandidate(ctx context.Context, a domain.Authority, node uuid.UUID, decision *app.AssetDraftDecision) (bible.DraftCandidate, error) {
 	var out bible.DraftCandidate
 	if a.Scope.CanvasID == nil || node == uuid.Nil {
 		return out, domain.ErrNotFound
@@ -96,7 +96,18 @@ func (b *Boundary) readAssetCandidate(ctx context.Context, a domain.Authority, n
 	}
 	for _, n := range state.CommandDocument.Nodes {
 		if n.ID == node {
-			return candidateFromDelivery(delivery, n)
+			candidate, err := candidateFromDelivery(delivery, n)
+			if err != nil || decision == nil || decision.LookSplitSetID == nil {
+				return candidate, err
+			}
+			if candidate.Kind != setting.KindCharacter || decision.TargetID != nil || decision.ExpectedRevision != 0 {
+				return out, domain.ErrInvalid
+			}
+			if candidate.Source.Digest != decision.Digest {
+				return out, domain.ErrConflict
+			}
+			candidate.Looks, err = b.draftLooks(ctx, a.Scope, delivery.Source, *decision.LookSplitSetID, candidate.Name)
+			return candidate, err
 		}
 	}
 	return out, domain.ErrNotFound
@@ -112,7 +123,7 @@ func (b *Boundary) AssetDraft(ctx context.Context, actor identity.Principal, a d
 	if a.Scope.ActorID != actor.ID || a.Scope.OrgID != actor.OrgID || a.Scope.ScopeID != actor.ScopeID {
 		return result, domain.ErrNotFound
 	}
-	d, err := b.readAssetCandidate(ctx, a, node)
+	d, err := b.readAssetCandidate(ctx, a, node, decision)
 	if err != nil {
 		return result, err
 	}

@@ -5,11 +5,13 @@ import {AGENT_RUNTIME_DEFAULTS} from '@/config/agent-defaults.config.js';
 import {InputIssue} from '@/modules/context/input-observation.helper.js';
 import type {ReferenceRevisionChoice} from '@/modules/tool-calling/reference-revision.policy.js';
 import {
+  type OperationCheckpoint,
   operationCheckpoint,
   readOperationReceipt,
 } from '@/infrastructure/go-business/operation-receipt.client.js';
 import type {BusinessClientConfig} from '@/infrastructure/go-business/business-client.config.js';
 import {z} from 'zod';
+import {readAssetCues} from '@/modules/delivery/screenplay-assets.helper.js';
 import {runIdentifier} from '@/infrastructure/identity/run-identifier.helper.js';
 import {DomainError} from '@/modules/skill/skill-domains.loader.js';
 import type {PinnedSkill} from '@/modules/skill/skill-definition.loader.js';
@@ -63,7 +65,7 @@ export function draftInstructions(allowed: ReadonlySet<z.infer<typeof kinds>>) {
     ...(allowed.has('prop') && allowed.has('character') && allowed.has('scene')
       ? [
           '只输出一个 JSON 对象，reply 为一句简短说明。cards 中每项仅有 kind、title、text 三个非空字符串，禁止其他字段。用中文引号标原句，避免未转义的双引号和字段内换行。标题最多 100 字，正文最多 4000 字。',
-          '标题沿用原文语言，私有道具保留确定的所属人，无法确认归属需注明。仅被提及、屏幕文字和未出场未发声的人物不要建卡。场景保留完整地点，去掉昼夜和内外景标记。',
+          '标题沿用原文语言，私有道具保留确定的所属人，无法确认归属需注明。仅被提及、屏幕文字和未出场未发声的人物不要建卡。场景保留完整地点，去掉昼夜和内外景标记。复合场头按实际地点分别建卡。核对无台词的出镜者和具名画外音，声音不能证明人在现场。区分道具的所有者、使用者和来电人。服饰变化注明穿戴者与原句。',
         ]
       : []),
     '需要创作者补充输入、尚无可交付草稿时，使用空 cards 和明确的回复。单次画布命令最多含 100 张卡片。',
@@ -479,6 +481,7 @@ export async function readScriptExcerpt(
         source: scriptExcerptPin,
         text: z.string().min(1).max(16000),
         continuity_text: z.string().optional(),
+        asset_cues: z.unknown().optional(),
       }),
     })
     .parse(JSON.parse(reply.content[0]!.text));
@@ -490,6 +493,7 @@ export async function readScriptExcerpt(
     throw new InputIssue('script', 'changed');
   return {
     text: result.text,
+    assetCues: readAssetCues(result.asset_cues, result.text),
     prompt: result.continuity_text
       ? `${result.text}\n\n本集已采用的角色与道具设定（仅用于出场主体）：\n${result.continuity_text}`
       : result.text,
@@ -551,6 +555,44 @@ export async function recoverDraft(
   return delivery;
 }
 
+export type ReadDraftReceipt = (
+  op: OperationCheckpoint,
+  signal: AbortSignal,
+) => Promise<unknown>;
+
+const retryableDraftErrors = new Set([
+  'agent_revision_conflict',
+  'agent_deadline_exceeded',
+  'agent_unavailable',
+  'agent_storage_contention',
+]);
+
+function draftFailure(reply: z.infer<typeof envelope>) {
+  if (reply.structuredContent !== undefined) {
+    const code = z
+      .object({
+        code: z
+          .string()
+          .regex(/^(?:agent_[a-z_]{1,48}|invalid_agent_request)$/),
+      })
+      .safeParse(reply.structuredContent).data?.code;
+    return code ?? 'tool_rejected';
+  }
+  // Legacy servers sent text. Only accept known, complete error lines.
+  const message = reply.content[0]?.text.trim() ?? '';
+  if (
+    /^(?:collaboration baseline changed|idempotency conflict)$/i.test(message)
+  )
+    return 'agent_revision_conflict';
+  if (/^SQLSTATE (?:40001|40P01)$/i.test(message))
+    return 'agent_storage_contention';
+  return /^(?:agent_[a-z_]{1,48}|invalid_agent_request|PROJECTION_DRIFT|INVALID_COMMAND_PROJECTION)$/.test(
+    message,
+  )
+    ? message
+    : 'tool_rejected';
+}
+
 export async function writeCanvasDrafts(
   tools: Record<string, unknown>,
   runId: string,
@@ -561,6 +603,7 @@ export async function writeCanvasDrafts(
   source?: z.infer<typeof scriptExcerptPin>,
   sceneKey?: string,
   onWriteIssue?: (reason: string) => void,
+  readReceipt?: ReadDraftReceipt,
 ) {
   const tool = draftTool.safeParse(
     findToolByCanonicalName(tools, 'canvas_append_drafts')?.tool,
@@ -587,43 +630,57 @@ export async function writeCanvasDrafts(
           abortSignal: signal,
         }),
       );
+      signal.throwIfAborted();
       if (!result.success) {
         onWriteIssue?.('invalid_mcp_response');
-        continue;
+      } else if (result.data.isError) {
+        const code = draftFailure(result.data);
+        if (code === 'agent_access_denied')
+          throw new InputIssue('destination', 'denied');
+        onWriteIssue?.(code);
+        if (!retryableDraftErrors.has(code)) break;
+      } else {
+        const written = receipt.parse(
+          JSON.parse(result.data.content[0]!.text),
+        ).result;
+        if (targetCanvas && written.canvas_id !== targetCanvas) break;
+        return written;
       }
-      const message = result.data.content[0]?.text ?? '';
-      if (accessDenied(result.data))
-        throw new InputIssue('destination', 'denied');
-      if (result.data.isError) {
-        const code = z
-          .object({code: z.string().regex(/^agent_[a-z_]+$/)})
-          .safeParse(result.data.structuredContent).data?.code;
-        onWriteIssue?.(
-          code ??
-            message.match(
-              /\b(agent_[a-z_]+|invalid_agent_request|PROJECTION_DRIFT|INVALID_COMMAND_PROJECTION|SQLSTATE [0-9A-Z]{5})\b/,
-            )?.[0] ??
-            'tool_rejected',
-        );
-        if (
-          /baseline changed|idempotency conflict|agent_revision_conflict|agent_unavailable|SQLSTATE (?:40001|40P01)/i.test(
-            code ?? message,
-          )
-        )
-          continue;
-        break;
-      }
-      const written = receipt.parse(JSON.parse(message)).result;
-      if (targetCanvas && written.canvas_id !== targetCanvas) break;
-      return written;
     } catch (error) {
       signal.throwIfAborted();
       if (error instanceof InputIssue) throw error;
       onWriteIssue?.(
-        error instanceof z.ZodError
+        error instanceof z.ZodError || error instanceof SyntaxError
           ? 'invalid_canvas_receipt'
           : 'canvas_write_transport',
       );
+    }
+    // The owner may already have committed. Only an authoritative miss
+    // permits replay with the exact same operation, frozen source and cards.
+    if (readReceipt) {
+      signal.throwIfAborted();
+      try {
+        const op = operationCheckpoint(
+          runId,
+          'canvas_append_drafts',
+          args.operation_id,
+          args,
+        );
+        const saved = await readReceipt(op, signal);
+        signal.throwIfAborted();
+        if (saved === undefined) continue;
+        const delivery = receipt.parse(saved).result;
+        if (
+          (!targetCanvas || delivery.canvas_id === targetCanvas) &&
+          matchesDraftReceipt(delivery, cards, source)
+        )
+          return delivery;
+        onWriteIssue?.('invalid_canvas_receipt');
+      } catch {
+        signal.throwIfAborted();
+        onWriteIssue?.('canvas_receipt_unconfirmed');
+      }
+      break;
     }
   }
   return {status: 'pending' as const};
@@ -761,6 +818,7 @@ export async function runEpisodeStoryboards(
   onUnconfirmed?: (text: string) => void,
   onWriteIssue?: (reason: string) => void,
   expectedShots = 3,
+  readReceipt?: ReadDraftReceipt,
 ) {
   const pin = episodePin.parse(input);
   const tool = draftTool.parse(
@@ -882,6 +940,7 @@ export async function runEpisodeStoryboards(
       scene.source,
       key,
       onWriteIssue,
+      readReceipt,
     );
     if (!matchesDraftReceipt(delivery, cards.cards, scene.source)) {
       onUnconfirmed?.(

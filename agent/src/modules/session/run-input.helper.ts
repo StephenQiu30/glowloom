@@ -24,6 +24,7 @@ import type {RunTools} from '@/modules/mcp/run-tools.service.js';
 import {
   DomainError,
   type DomainSnapshot,
+  studioContext,
 } from '@/modules/skill/skill-domains.loader.js';
 import {
   scriptExcerptPin,
@@ -207,6 +208,7 @@ export async function prepareRunInput(
       userGoal: input.goal,
       source: undefined,
       assetExcerpt: undefined,
+      assetCues: undefined,
       shotChange: undefined,
       hasSelection: false,
       hasMediaPins: false,
@@ -592,6 +594,11 @@ export async function prepareRunInput(
     ...inputContext(observation),
     userGoal,
     source,
+    assetCues:
+      studioContext.safeParse(input.manifest.studio_context).data?.episode_id &&
+      cardOutput?.count === undefined
+        ? excerpt?.assetCues
+        : undefined,
     assetExcerpt: cardOutput?.kinds.every(
       kind => kind === 'character' || kind === 'scene' || kind === 'prop',
     )

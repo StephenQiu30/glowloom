@@ -1,5 +1,6 @@
 "use client";
 
+import { AssetDetail } from "./production-asset-detail";
 import { Typeset } from "@/components/ui/typeset";
 import { saveLibrarySceneCover } from "./library-scene-cover";
 import { LibraryCreate } from "./library-create";
@@ -98,14 +99,7 @@ import {
 import { useScriptWrite } from "./use-script-write";
 import { Button } from "@/components/ui/button";
 import { PageBar } from "@/components/layout/page-toolbar";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogFooter,
-  DialogTitle,
-  DialogDescription,
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { TabsContent, TabsTrigger, Tabs, TabsList } from "@/components/ui/tabs";
 
 const kinds = [
@@ -166,7 +160,11 @@ export function ProductionAssets({
 }) {
   const tab = kinds.find((kind) => kind.id === category)?.id ?? "media";
   const filter = tab === "media" ? category : "all";
-  const [inspect, setInspect] = useState<API.Summary>();
+  const [inspect, setInspect] = useState<{
+    entry: API.Summary;
+    look?: string;
+    kind: Kind;
+  }>();
   const [sheet, setSheet] = useState<{ entry: API.Summary; look?: string }>();
   const [episode, setEpisode] = useState("all");
   const [layout, setLayout] = useState("grid");
@@ -278,7 +276,7 @@ export function ProductionAssets({
       revision == null ||
       !canvasID
     ) {
-      setInspect(entry);
+      setInspect({ entry, kind });
       return;
     }
     const key = crypto.randomUUID();
@@ -1409,7 +1407,11 @@ export function ProductionAssets({
                           className={styles.assetCard}
                           aria-label={display}
                           variant="ghost"
-                          onClick={() => viewDefinition(entry, id)}
+                          onClick={() =>
+                            lookID
+                              ? setInspect({ entry, kind: id, look: lookID })
+                              : viewDefinition(entry, id)
+                          }
                         >
                           <span className={styles.assetCover}>
                             {image ? (
@@ -1430,7 +1432,7 @@ export function ProductionAssets({
                             )}
                             {role && <Badge>{role}</Badge>}
                           </span>
-                          <span>{display}</span>
+                          <span title={display}>{display}</span>
                           {id === "character" &&
                             count === 0 &&
                             layout !== "expanded" && (
@@ -1451,7 +1453,7 @@ export function ProductionAssets({
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
                               <Button
-                                aria-label={"打开" + entry.name + "操作菜单"}
+                                aria-label={"打开" + display + "操作菜单"}
                                 size="icon-sm"
                                 variant="ghost"
                               >
@@ -1568,13 +1570,32 @@ export function ProductionAssets({
           refresh={() => entities.mutate()}
         />
       )}
-      {inspect && tab !== "media" && (
+      {inspect && tab === inspect.kind && (
         <AssetDetail
-          entry={inspect}
+          key={inspect.entry.head?.id}
+          owner={owner}
+          entry={inspect.entry}
+          lookID={inspect.look}
+          episodes={episodes}
           pid={projectID}
           kind={tab}
           close={() => setInspect(undefined)}
-          generate={writable ? onGenerate : undefined}
+          generate={writable && !inspect.look ? onGenerate : undefined}
+          openCanvas={
+            inspect.look && writable && canvasID && !write.locked
+              ? () => viewDefinition(inspect.entry, tab)
+              : undefined
+          }
+          onSheet={
+            inspect.look &&
+            writable &&
+            !write.locked &&
+            inspect.entry.head?.current_version_id &&
+            inspect.entry.head.current_version_id ===
+              inspect.entry.head.confirmed_version_id
+              ? () => setSheet({ entry: inspect.entry, look: inspect.look })
+              : undefined
+          }
         />
       )}
       {tab === "character" && roleUploadError && (
@@ -1694,90 +1715,5 @@ export function ProductionAssets({
         />
       )}
     </section>
-  );
-}
-
-function AssetDetail({
-  entry,
-  pid,
-  kind,
-  close,
-  generate,
-}: {
-  entry: API.Summary;
-  pid: string;
-  kind: Kind;
-  close: () => void;
-  generate?: (prompt: string) => void;
-}) {
-  const id = entry.head?.id;
-  const { data, error, isLoading } = useSWR(
-    id ? [pid, kind, id, entry.head?.current_version_id] : null,
-    () => getBibleEntry({ pid, kind, id: id! }),
-  );
-  const current = data?.current;
-  const description = isLoading
-    ? "正在读取设定"
-    : error
-      ? "读取设定失败"
-      : current?.[kind]?.description;
-  return (
-    <Dialog
-      open
-      onOpenChange={(v) => {
-        if (!v) close();
-      }}
-    >
-      <DialogContent
-        className="min-w-0 sm:max-w-2xl"
-        {...(!description && { "aria-describedby": undefined })}
-      >
-        <DialogHeader className="min-w-0 pr-8">
-          <DialogTitle className="truncate">{entry.name}</DialogTitle>
-          {description && <DialogDescription>{description}</DialogDescription>}
-        </DialogHeader>
-        {current?.character?.looks?.map((look) => (
-          <section key={look.id} className="flex min-w-0 flex-col gap-2">
-            <Typeset as="h3" className="font-medium">
-              {look.name}
-            </Typeset>
-            {look.description && (
-              <Typeset className="text-muted-foreground">
-                {look.description}
-              </Typeset>
-            )}
-            {look.references?.map(
-              (r) =>
-                r.media?.asset_id && (
-                  <div
-                    key={r.role + ":" + r.media.asset_id}
-                    className="relative h-[min(55dvh,28rem)] overflow-hidden rounded-lg bg-muted"
-                  >
-                    <ProjectMediaPreview
-                      id={r.media.asset_id}
-                      projectID={pid}
-                      kind="image"
-                      large
-                      fit="contain"
-                    />
-                  </div>
-                ),
-            )}
-          </section>
-        ))}
-        {generate && (
-          <DialogFooter>
-            <Button
-              onClick={() => {
-                close();
-                generate("请为「" + entry.name + "」生成设定图。");
-              }}
-            >
-              生成
-            </Button>
-          </DialogFooter>
-        )}
-      </DialogContent>
-    </Dialog>
   );
 }

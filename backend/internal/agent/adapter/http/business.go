@@ -56,6 +56,11 @@ func send(c *gin.Context, value any, err error) {
 		c.JSON(200, value)
 		return
 	}
+	status, code := businessProblem(err)
+	httpapi.WriteProblem(c, status, code, nil)
+}
+
+func businessProblem(err error) (int, string) {
 	status, code := 503, "agent_unavailable"
 	switch {
 	case errors.Is(err, domain.ErrInvalid):
@@ -83,7 +88,7 @@ func send(c *gin.Context, value any, err error) {
 	case errors.Is(err, domain.ErrBudget):
 		status, code = 409, "agent_budget_exceeded"
 	}
-	httpapi.WriteProblem(c, status, code, nil)
+	return status, code
 }
 
 // An execution conflict keeps its HTTP status on retries. The authorized

@@ -17,7 +17,7 @@ export const studioSpecialists: readonly Specialist[] = [
     role: 'asset_director',
     stages: [2],
     instructions:
-      '核对角色、场景、道具和造型的采用版本，列出缺图、复用范围与冲突。',
+      '按原句核对角色、场景和道具。明确同一人物换装与多人共用道具的差别，区分所有者和操作者。列出已采用版本、缺图、复用范围与冲突。',
   },
   {
     id: 'studio-board',
@@ -30,7 +30,8 @@ export const studioSpecialists: readonly Specialist[] = [
     id: 'studio-continuity',
     role: 'continuity_reviewer',
     stages: [2, 3, 4, 5],
-    instructions: '独立检查跨集连戏和悬念兑现，列明冲突依据与未核范围。',
+    instructions:
+      '独立检查跨集连戏和悬念兑现，列明冲突依据与未核范围。涉及通信时分别核对呼叫人、设备所有者、实际接听者与发声人。',
   },
   {
     id: 'studio-development',
@@ -390,10 +391,13 @@ export async function episodeReading(
 // A local-only instruction removes the remote directory from the turn. It
 // cannot opt the caller into remote dispatch or authorize sharing sources.
 export function delegationScope(goal: string) {
-  const request = goal.split('\n', 1)[0]!.slice(0, 500);
+  // A following line may further restrict sharing. Never promote a line
+  // in attached material into an affirmative dispatch request.
+  const instructions = goal.slice(0, 1000).split(/\r?\n\s*\r?\n/u, 1)[0]!;
+  const request = instructions.split('\n', 1)[0]!.slice(0, 500);
   if (
-    /(?:只在|仅在|仅限|限于).{0,15}(?:内部|本地|本项目)|(?:不要|禁止|无需|不许|不得|不|别).{0,12}(?:外部|远程|对外|A2A)|local only|no remote/iu.test(
-      request,
+    /(?:只在|仅在|仅限|限于|仅用|只用).{0,15}(?:内部|本地|本项目)|(?:不要|禁止|无需|不许|不得|不|别).{0,12}(?:外部|远程|对外|外发|A2A)|local only|no remote|(?:do not|don't|never) (?:send|share|delegate).{0,40}(?:externally|external|remote|outside)/iu.test(
+      instructions,
     )
   )
     return 'local';
@@ -413,9 +417,8 @@ export function requestedSpecialists(goal: string) {
   if (
     !/(?:协调|委派|分派|协作|分别核查|联合审查)/u.test(heading) ||
     !/(?:专业|专家|智能体|agent|助手|部门)/iu.test(heading) ||
-    /(?:不要|禁止|无需|不必|别|不)(?:协调|委派|分派|协作)|(?:A2A|远程专家)/iu.test(
-      heading,
-    )
+    /(?:不要|禁止|无需|不必|别|不)(?:协调|委派|分派|协作)/iu.test(heading) ||
+    (/(?:A2A|远程专家)/iu.test(heading) && delegationScope(goal) !== 'local')
   )
     return [];
   const roles: Record<string, RegExp> = {

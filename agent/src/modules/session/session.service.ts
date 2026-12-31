@@ -1,4 +1,8 @@
 import {isInsufficientFunds} from '@/modules/gateway/gateway-failure.helper.js';
+import {
+  readOperationReceipt,
+  type OperationCheckpoint,
+} from '@/infrastructure/go-business/operation-receipt.client.js';
 import type {
   RunInput,
   RunInputTarget,
@@ -893,6 +897,8 @@ export class SessionService implements AgentApplication {
       phase = 'agent';
       const deliveryOptions = {
         runId,
+        readReceipt: (op: OperationCheckpoint, signal: AbortSignal) =>
+          readOperationReceipt(this.options.mcpConfig, runId, op, signal),
         tools,
         signal,
         logger: this.options.logger,

@@ -137,3 +137,26 @@ func TestGivenNameCueIsOnlyASuggestion(t *testing.T) {
 		require.Empty(t, idx.Entries[names[0].ID].Aliases)
 	}
 }
+
+func TestScreenplayAssetCuesPreserveEvidenceAndSeparateOwners(t *testing.T) {
+	body := "## EPISODE 4\r\n### I/E. RIVER ROAD / LEO’S CAR – NIGHT\r\n**RIN (O.S.)**\r\n\r\nLeo's watch was expensive.\n**RIN (CONT'D)**\n\nGo.\n**TERMINAL (V.O.)**\n\nOnline.\nMira taps Leo’s wristband. Leo raises his own wrist terminal. Rin holds her phone.\nCLOSE ON: a door.\n"
+	cues := domain.ScreenplayAssetCues(body)
+	var got []string
+	for _, v := range cues {
+		require.Contains(t, body, v.Quote)
+		got = append(got, v.Kind+"/"+v.Basis+"/"+v.Name)
+	}
+	require.ElementsMatch(t, []string{"scene/heading/RIVER ROAD", "scene/heading/LEO’S CAR", "character/speech/RIN", "prop/owner/Leo’s wristband", "prop/owner/Leo's wrist terminal", "prop/owner/Rin's phone"}, got)
+	require.Empty(t, domain.ScreenplayAssetCues("**RIN**\n\nGo."))
+	require.Empty(t, domain.ScreenplayAssetCues("## EPISODE 4\n\nHe holds her phone. The museum displays a watch. Leo tells Mira about his phone. She smiles.\n**MOMENTS LATER**\n\nRain falls."))
+}
+
+func TestScreenplayAssetCuesAvoidCrossEpisodeAndNonHumanSpeakers(t *testing.T) {
+	body := "第1集\n内景：大厅 – 夜\n阿夏（画外音）：走。\n旁白：回忆。\n字幕：明天。\n"
+	cues := domain.ScreenplayAssetCues(body)
+	require.Len(t, cues, 2)
+	require.Equal(t, "大厅", cues[0].Name)
+	require.Equal(t, "voice", cues[1].Basis)
+	require.Equal(t, "阿夏", cues[1].Name)
+	require.Empty(t, domain.ScreenplayAssetCues(body+"\n第2集\n小白：早。"))
+}

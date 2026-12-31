@@ -1,0 +1,119 @@
+import {
+  getAgentRun,
+  getAgentSubmission,
+  listAgentSessions,
+} from "@/api/agent";
+import { isProjectID } from "@/components/projects/project";
+import { isApprovalOutcomeUnknown } from "@/components/conversations/conversation-state";
+import { RequestError } from "@/lib/request";
+import type { BookInput } from "./book-assets";
+
+type Identity = Pick<BookInput, "pid" | "owner" | "version" | "signal">;
+export function bookScope({ owner, pid, version }: Identity, eid: string) {
+  return ["book-assets", owner, pid, version, eid].join("/");
+}
+
+// A tab reload resumes the same accepted submission. A new paid request is
+// possible only after a known failure and another explicit user decision.
+export async function requestKey(key: string) {
+  const bytes = new Uint8Array(
+    await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key)),
+  );
+  bytes[6] = (bytes[6]! & 15) | 128;
+  bytes[8] = (bytes[8]! & 63) | 128;
+  const hex = Array.from(bytes.slice(0, 16), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    hex.slice(12, 16),
+    hex.slice(16, 20),
+    hex.slice(20),
+  ].join("-");
+}
+
+// Session titles are editable. Resolve this actor's exact project, version and
+// episode key from read-only server state, including sessions on other canvases.
+export async function bookSessions(input: Identity, ids: string[]) {
+  const { pid, signal } = input;
+  const keys = new Map(
+    await Promise.all(
+      ids.map(
+        async (eid) => [await requestKey(bookScope(input, eid)), eid] as const,
+      ),
+    ),
+  );
+  const sessions = new Map<string, API.ProjectSession>();
+  const cursors = new Set<string>();
+  let cursor: string | undefined;
+  do {
+    signal.throwIfAborted();
+    const page = await listAgentSessions(
+      { pid, limit: 50, ...(cursor ? { cursor } : {}) },
+      { signal },
+    );
+    for (const row of page.items) {
+      const eid = row.request_id && keys.get(row.request_id);
+      if (!eid) continue;
+      if (
+        row.project_id !== pid ||
+        !isProjectID(row.id) ||
+        !isProjectID(row.canvas_id) ||
+        sessions.has(eid)
+      )
+        throw new RequestError("invalid_receipt");
+      sessions.set(eid, row);
+    }
+    cursor = page.next_cursor;
+    if (cursor) {
+      if (cursors.has(cursor)) throw new RequestError("invalid_receipt");
+      cursors.add(cursor);
+    }
+  } while (cursor && sessions.size < keys.size);
+  return sessions;
+}
+
+// Follow existing successors even on a fresh page. Only an absent receipt
+// after an acknowledged failure can offer a new retry key to the caller.
+export async function existingBookRun(
+  input: Identity,
+  eid: string,
+  sid: string,
+): Promise<{ snapshot?: API.RunSnapshot; nextRequest?: string }> {
+  const { pid, signal } = input;
+  const scope = bookScope(input, eid);
+  let previous: API.RunSnapshot | undefined;
+  const seen = new Set<string>();
+  for (;;) {
+    signal.throwIfAborted();
+    const requestId = await requestKey(
+      scope + "/run/" + (previous?.root_run_id ?? ""),
+    );
+    let accepted: API.AcceptedRun;
+    try {
+      accepted = await getAgentSubmission({ pid, sid, requestId }, { signal });
+    } catch (error) {
+      if (error instanceof RequestError && error.status === 404)
+        return { snapshot: previous, nextRequest: requestId };
+      throw error;
+    }
+    const rid = accepted.root_run_id;
+    if (accepted.session_id !== sid || !isProjectID(rid) || seen.has(rid))
+      throw new RequestError("invalid_receipt");
+    seen.add(rid);
+    const snapshot = await getAgentRun({ pid, sid, rid }, { signal });
+    if (
+      snapshot.session_id !== sid ||
+      snapshot.root_run_id !== rid ||
+      snapshot.submission_id !== accepted.submission_id
+    )
+      throw new RequestError("invalid_receipt");
+    if (
+      snapshot.state.status !== "failed" ||
+      isApprovalOutcomeUnknown(snapshot.state)
+    )
+      return { snapshot };
+    previous = snapshot;
+  }
+}

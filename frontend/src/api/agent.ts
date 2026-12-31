@@ -255,13 +255,16 @@ export async function listAgentSessions(
   options?: RequestOptions,
 ) {
   const { pid: param0, ...queryParams } = params;
-  return request<API.SessionPage>(`/api/projects/${param0}/agent/sessions`, {
-    method: "GET",
-    params: {
-      ...queryParams,
+  return request<API.ProjectSessionPage>(
+    `/api/projects/${param0}/agent/sessions`,
+    {
+      method: "GET",
+      params: {
+        ...queryParams,
+      },
+      ...(options || {}),
     },
-    ...(options || {}),
-  });
+  );
 }
 
 /** 新建项目 Agent 私有会话 POST /api/projects/${param0}/agent/sessions */

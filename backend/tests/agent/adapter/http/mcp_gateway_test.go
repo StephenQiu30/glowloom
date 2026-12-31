@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	stdhttp "net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,11 +12,61 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	agenthttp "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/http"
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 )
+
+func TestMCPWriteErrorIsTypedAndRedacted(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		code string
+	}{
+		{context.DeadlineExceeded, "agent_deadline_exceeded"},
+		{status.Error(codes.DeadlineExceeded, "slow owner"), "agent_deadline_exceeded"},
+		{status.Error(codes.Unavailable, "owner busy"), "agent_unavailable"},
+		{context.Canceled, "agent_cancelled"},
+		{domain.ErrConflict, "agent_revision_conflict"},
+		{errors.Join(domain.ErrGrant, context.DeadlineExceeded), "agent_access_denied"},
+		{domain.ErrInvalid, "invalid_agent_request"},
+		{errors.New("uncategorized"), "agent_tool_failed"},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			token := strings.Repeat("w", 32)
+			router := gin.New()
+			agenthttp.NewBusinessHandler(nil, app.Capabilities{Tools: []app.Tool{{
+				Descriptor: app.ToolDescriptor{Name: "canvas_append_drafts", Effect: "write", ContractVersion: "v1", Replay: "safe"},
+				Execute: func(context.Context, domain.Scope, uuid.UUID, json.RawMessage) (domain.CallResult, error) {
+					return domain.CallResult{}, errors.Join(tc.err, errors.New("private detail: SQLSTATE 40001"))
+				},
+			}}}, token).Register(router)
+			req := httptest.NewRequestWithContext(t.Context(), stdhttp.MethodPost, "/internal/agent-mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"canvas_append_drafts","arguments":{"operation_id":"operation-test"}}}`))
+			req.Header.Set("Authorization", "Bearer "+token)
+			req.Header.Set("X-Agent-Audience", "agent-business")
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Accept", "application/json, text/event-stream")
+			for _, name := range []string{"Actor", "Org", "Scope", "Project", "Run"} {
+				req.Header.Set("X-Glowloom-"+name+"-Id", uuid.NewString())
+			}
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+			var response struct {
+				Result struct {
+					IsError           bool
+					Content           []struct{ Text string }
+					StructuredContent struct{ Code string }
+				}
+			}
+			r := &response.Result
+			if json.Unmarshal(rec.Body.Bytes(), &response) != nil || !r.IsError || len(r.Content) != 1 || r.Content[0].Text != tc.code || r.StructuredContent.Code != tc.code || strings.Contains(rec.Body.String(), "private detail") {
+				t.Fatalf("expected only a safe MCP failure %s, got %s", tc.code, rec.Body.String())
+			}
+		})
+	}
+}
 
 func TestInternalMCPAndGatewayEndpoints(t *testing.T) {
 	gin.SetMode(gin.TestMode)

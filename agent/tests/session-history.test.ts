@@ -1365,6 +1365,24 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
     expect((await post(receipt)).status).toBe(404);
   });
 
+  it('only returns the original creation key inside the project session list', async () => {
+    const owner = identity();
+    const requestId = randomUUID();
+    const session = await service.createSession({
+      identity: owner,
+      requestId,
+      title: 'Book',
+    });
+    const page = await service.listSessions(owner);
+    expect(page.items).toEqual([
+      expect.objectContaining({id: session.id, request_id: requestId}),
+    ]);
+    expect(await service.getSession(owner, session.id)).not.toHaveProperty(
+      'request_id',
+    );
+    expect((await service.listSessions(identity())).items).toHaveLength(0);
+  });
+
   it('recovers the first direct submission and sorts microsecond ties without extra runs', async () => {
     const owner = identity(),
       operationId = randomUUID();

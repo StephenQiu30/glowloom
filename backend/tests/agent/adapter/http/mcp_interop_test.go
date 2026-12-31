@@ -127,3 +127,62 @@ func TestBusinessMCPAgentInterop(t *testing.T) {
 		t.Fatal("lost operation identity across Agent restarts")
 	}
 }
+
+// Exercise the actual structured MCP error, operation hash, Go read endpoint
+// and TS draft validator across a response lost after the owner committed.
+func TestBusinessMCPDraftReceiptInterop(t *testing.T) {
+	if os.Getenv("GLOWLOOM_TEST_AGENT_MCP_INTEROP") != "1" {
+		t.Skip("requires pnpm build in agent")
+	}
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	owner := &interopOwner{}
+	run, canvas := uuid.New(), uuid.New()
+	var attempts atomic.Int32
+	caps := app.Capabilities{Tools: []app.Tool{{Descriptor: app.ToolDescriptor{
+		Name: "canvas_append_drafts", Effect: "write", ContractVersion: "v1", Replay: "safe",
+	}}}}
+	agenthttp.NewBusinessHandler(owner, caps, strings.Repeat("c", 32)).WithAtomicTools(func(_ context.Context, name string, in domain.CallInput) (domain.CallReceipt, error) {
+		attempts.Add(1)
+		var args struct{ Source json.RawMessage }
+		if json.Unmarshal(in.Input, &args) != nil || len(args.Source) == 0 || in.Grant.RootRunID != run {
+			return domain.CallReceipt{}, domain.ErrInvalid
+		}
+		payload, err := json.Marshal(map[string]any{
+			"status": "written", "canvas_id": canvas, "content_revision": "2", "source": args.Source,
+			"nodes": []any{map[string]any{"node_id": uuid.New(), "position": 0, "kind": "character", "title": "A & B"}},
+		})
+		if err != nil {
+			return domain.CallReceipt{}, err
+		}
+		owner.receipt.Store(&domain.CallReceipt{Kind: "tool", Name: name, ReceiptID: uuid.New(), RootRunID: run, SubmissionID: in.Grant.SubmissionID, Call: in.Call, CallResult: domain.CallResult{Status: domain.CallStatusCompleted, Result: payload}})
+		return domain.CallReceipt{}, context.DeadlineExceeded
+	}).Register(router)
+	server := httptest.NewServer(router)
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "node", "--input-type=module", "-e", `
+ import {createBusinessMcpClient} from './dist/src/infrastructure/go-business/business-mcp.client.js';
+ import {readOperationReceipt} from './dist/src/infrastructure/go-business/operation-receipt.client.js';
+ import {writeCanvasDrafts} from './dist/src/modules/delivery/canvas-drafts.helper.js';
+ const [businessOrigin,runId,canvas]=process.argv.slice(1);
+ const config={businessOrigin,businessToken:'c'.repeat(32)};
+ const client=createBusinessMcpClient(config,{runId,actorId:runId,orgId:runId,scopeId:runId,projectId:runId});
+ try {
+   const pin={version_id:runId,source_id:runId,lineage_id:runId,start:4,end:55};
+   const issues=[];
+   const saved=await writeCanvasDrafts(await client.listTools(),runId,runId,
+     [{kind:'character',title:'A & B',text:'示例 <正文>'}],new AbortController().signal,canvas,pin,undefined,
+     reason=>issues.push(reason),(op,signal)=>readOperationReceipt(config,runId,op,signal));
+   if(saved.status!=='written'||saved.content_revision!=='2'||issues.join()!=='agent_deadline_exceeded')throw new Error('draft recovery failed: '+issues.join());
+ } finally {await client.disconnect()}
+`, server.URL, run.String(), canvas.String())
+	cmd.Dir = "../../../../../agent"
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("draft recovery: %v %s", err, out)
+	}
+	if attempts.Load() != 1 || owner.reads.Load() != 1 {
+		t.Fatalf("draft writes=%d reads=%d", attempts.Load(), owner.reads.Load())
+	}
+}

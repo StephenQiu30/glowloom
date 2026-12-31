@@ -500,6 +500,17 @@ func (h *PublicHandler) checkCanvas(c *gin.Context, scope domain.Scope) bool {
 	return true
 }
 
+// ProjectSession only includes the creator's idempotency key on this
+// actor-scoped project list. It carries no authority for reading a run.
+type ProjectSession struct {
+	runtimeclient.SessionView
+	RequestID *uuid.UUID `json:"request_id,omitempty"`
+}
+type ProjectSessionPage struct {
+	Items      []ProjectSession `json:"items" binding:"required"`
+	NextCursor *string          `json:"next_cursor,omitempty"`
+}
+
 // List reads the current actor's sessions.
 // @Summary 当前项目我的 Agent 会话
 // @ID listAgentSessions
@@ -508,7 +519,7 @@ func (h *PublicHandler) checkCanvas(c *gin.Context, scope domain.Scope) bool {
 // @Param pid path string true "项目UUID"
 // @Param limit query int false "页大小，默认20，最大50"
 // @Param cursor query string false "历史游标"
-// @Success 200 {object} runtimeclient.SessionPage
+// @Success 200 {object} ProjectSessionPage
 // @Router /api/projects/{pid}/agent/sessions [get]
 func (h *PublicHandler) List(c *gin.Context) {
 	scope, ok := h.scope(c, false)
