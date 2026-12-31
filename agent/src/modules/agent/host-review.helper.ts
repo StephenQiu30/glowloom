@@ -194,6 +194,24 @@ export async function prepareReview(
     } while (true);
   }
 
+  // A heading can be searchable before a single passage is indexed. A
+  // no-match receipt is sufficient to report this gap, never a story fact.
+  if (requested.length && !opened.length && gaps.length) {
+    return {
+      reply: JSON.stringify({
+        findings: [
+          {
+            judgment: 'insufficient',
+            statement:
+              gaps.join('') +
+              '请核对已采用的版本和分集，待正文索引就绪后重试。',
+            citations: [],
+          },
+        ],
+      }),
+    };
+  }
+
   // Consult only the same adopted script. Automatic candidates are counted
   // separately and cannot be supplied as manually verified relations.
   let revision: string | undefined;

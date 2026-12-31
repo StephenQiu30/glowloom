@@ -141,6 +141,116 @@ func TestScriptAdoptPGFirstFormalPublicationReplayAndMissingOwnerPreservesOldFac
 	}
 }
 
+func TestAdoptedDraftPassagesAndMissingIndexRecovery(t *testing.T) {
+	db, owner := scriptTestDB(t)
+	for _, tc := range []struct {
+		name          string
+		legacy, mixed bool
+	}{
+		{name: "new adoption"},
+		{name: "legacy empty publication", legacy: true},
+		{name: "legacy partial publication", legacy: true, mixed: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			user, project := scriptActorProject(t, owner)
+			actor := scriptActor(user)
+			store := scriptStore(db)
+			objects := &sourceObjects{data: make(map[string][]byte)}
+			sources := app.NewSourceService(store, objects, time.Now)
+			_, input := sourceCommand()
+			input.ProjectID = project
+			const text = "雨停后，渡船驶入芦苇丛。"
+			input.Sources[0].Document.Content[0].Content[0].Text = text
+			end := len([]rune(text))
+			const other = "船头挂着风铃。"
+			if tc.mixed {
+				_, next := sourceCommand()
+				next.Sources[0].Title = "第二章"
+				next.Sources[0].Status = domain.SourceStatusReady
+				next.Sources[0].Document.Content[0].Content[0].Text = other
+				input.Action = domain.SourceActionImport
+				input.Sources = append(input.Sources, next.Sources[0])
+				end += len([]rune("\n\n" + other))
+			}
+			saved, err := sources.Write(ctx, actor, input)
+			require.NoError(t, err)
+			formal, err := store.ConfirmSplit(ctx, actor, app.SplitCommand{
+				ProjectID: project, VersionID: saved.VersionID, Key: uuid.New(), RequestID: uuid.New(),
+				ExpectedRevision: 1, CandidateSetID: saved.SplitSetID,
+				Boundaries: []domain.EpisodeBoundary{{SeqNo: 1, Title: "归航", Start: 0, End: end}},
+			}, time.Now().UTC())
+			require.NoError(t, err)
+			episode := formal.Episodes[0].ID
+			q := evidence.Query{Text: episode.String(), EpisodeID: &episode, Kinds: []string{"episode_passage"}}
+			unpublished, err := evidencepg.SearchWithScriptIndex(ctx, db, user.ID, user.OrgID, project, q)
+			require.NoError(t, err)
+			require.False(t, unpublished.ScriptIndexPending)
+			require.Empty(t, unpublished.Items)
+			_, err = app.NewAdoptService(store, time.Now).Adopt(ctx, actor, app.AdoptCommand{
+				ProjectID: project, VersionID: saved.VersionID, Key: uuid.New(), RequestID: uuid.New(),
+				ExpectedRevision: formal.ScriptRevision, ExpectedSplitRevision: formal.SplitRevision,
+			})
+			require.NoError(t, err)
+			ref := evidencepg.ScriptIndexRequest{ActorID: user.ID, OrgID: user.OrgID, ProjectID: project, VersionID: saved.VersionID}
+			if tc.legacy {
+				require.NoError(t, owner.Table("workspace.script_evidence_index").Create(map[string]any{
+					"project_id": project, "version_id": saved.VersionID, "ready": true,
+				}).Error)
+				if tc.mixed {
+					chunks := evidencepg.ScriptChunks(ref, *saved.Mappings[1].NewSourceID, other)
+					require.NoError(t, owner.Table("workspace.script_evidence_chunk").Create(&chunks).Error)
+				}
+			}
+			// Keep the original adoption task in place. A completed task's unique
+			// business key cannot be reused for a repair.
+			for range 2 {
+				status, err := evidencepg.SearchWithScriptIndex(ctx, db, user.ID, user.OrgID, project, q)
+				require.NoError(t, err)
+				require.True(t, status.ScriptIndexPending)
+			}
+			query := db.Table("infra.task_work").Select("kind,business_id,reference").
+				Where("kind=? AND business_id LIKE ?", evidencepg.ScriptIndexTask, ref.BusinessID()+"%")
+			if tc.legacy {
+				query = query.Where("business_id <> ?", ref.BusinessID())
+			}
+			var jobs []taskruntime.Job
+			require.NoError(t, query.Scan(&jobs).Error)
+			require.Len(t, jobs, 1)
+			index := agentwire.EvidenceIndexHandler(db, objects)
+			for range 2 {
+				_, err = index(ctx, jobs[0])
+				require.NoError(t, err)
+			}
+			result, err := evidencepg.SearchWithScriptIndex(ctx, db, user.ID, user.OrgID, project, q)
+			require.NoError(t, err)
+			require.False(t, result.ScriptIndexPending)
+			require.Len(t, result.Items, len(input.Sources))
+			require.Equal(t, text, result.Items[0].Excerpt)
+			if tc.mixed {
+				require.Equal(t, other, result.Items[1].Excerpt)
+			}
+			raw, err := evidencepg.Search(db, project, evidence.Query{Text: "芦苇丛", Kinds: []string{"script_source"}})
+			require.NoError(t, err)
+			require.Empty(t, raw.Items)
+			input.Key, input.RequestID, input.Action, input.ExpectedRevision = uuid.New(), uuid.New(), "update", 3
+			input.LineageID, input.BaseVersionID = &saved.Mappings[0].LineageID, &saved.VersionID
+			input.Sources = input.Sources[:1]
+			input.Sources[0].Document.Content[0].Content[0].Text = "未采用的私密修改。"
+			draft, err := sources.Write(ctx, actor, input)
+			require.NoError(t, err)
+			err = sources.VisitAdoptedSourceText(ctx, actor, project, draft.VersionID, nil, func(uuid.UUID, string) error {
+				t.Fatal("unadopted body was visited")
+				return nil
+			})
+			require.ErrorIs(t, err, app.ErrConflict)
+			current, err := evidencepg.SearchWithScriptIndex(ctx, db, user.ID, user.OrgID, project, q)
+			require.NoError(t, err)
+			require.Equal(t, result, current)
+		})
+	}
+}
+
 func TestProjectEvidenceLocatesTwoAdoptedEpisodes(t *testing.T) {
 	db, owner := scriptTestDB(t)
 	actor, project := scriptActorProject(t, owner)

@@ -121,6 +121,58 @@ export function storyboardPreview(raw: string) {
   }
 }
 
+// A scene asset identifies a complete place, including the room. A shooting
+// time belongs to its description. Do not split compounds such as ZERO-G.
+function assetLocations(cards: z.infer<typeof draftResult>['cards']) {
+  const normalized: typeof cards = [];
+  const seen = new Map<string, (typeof cards)[number]>();
+  for (const item of cards) {
+    if (item.kind !== 'scene') {
+      normalized.push(item);
+      continue;
+    }
+    const place = item.title
+      .replace(
+        /^(?:#{1,6}\s+)?(?:INT\.?\/EXT\.|EXT\.?\/INT\.|INT\.|EXT\.|I\/E\.|内外景|内景|外景)[\s:：]+/iu,
+        '',
+      )
+      .replace(
+        /(?:\s+-\s+|\s*[–—·]\s*)(?:DAY|NIGHT|MORNING|AFTERNOON|EVENING|DAWN|DUSK|日|夜|白天|夜晚|黄昏|清晨|傍晚|深夜|黎明)$/iu,
+        '',
+      )
+      .trim();
+    const title = place
+      .replace(/\s+-\s+|\s*[–—·]\s*/gu, ' – ')
+      .replace(/\s+/gu, ' ');
+    const key = title.normalize('NFKC').toLowerCase();
+    const text =
+      place !== item.title && !item.text.includes(item.title)
+        ? item.text + '\n场头：' + item.title
+        : item.text;
+    const candidate = card.safeParse({...item, title, text});
+    if (!candidate.success) {
+      normalized.push(item);
+      continue;
+    }
+    const prior = seen.get(key);
+    if (prior) {
+      if (prior.text === text) continue;
+      const merged = card.safeParse({
+        ...prior,
+        text: prior.text + '\n\n' + text,
+      });
+      if (merged.success) {
+        prior.text = merged.data.text;
+        continue;
+      }
+      // Keep a separate card if the combined source would be truncated.
+    }
+    seen.set(key, candidate.data);
+    normalized.push(candidate.data);
+  }
+  return normalized;
+}
+
 export function parseDraftResult(
   raw: string,
   allowed: ReadonlySet<z.infer<typeof kinds>>,
@@ -132,10 +184,19 @@ export function parseDraftResult(
   try {
     const schema = shape === 'storyboard' ? storyboardResult : draftResult;
     const result = schema.safeParse(JSON.parse(json));
-    return result.success &&
-      result.data.cards.every(card => allowed.has(card.kind))
-      ? result.data
-      : undefined;
+    if (
+      !result.success ||
+      result.data.cards.some(card => !allowed.has(card.kind))
+    )
+      return;
+    if (
+      allowed.size === 3 &&
+      allowed.has('character') &&
+      allowed.has('scene') &&
+      allowed.has('prop')
+    )
+      result.data.cards = assetLocations(result.data.cards);
+    return result.data;
   } catch {
     return undefined;
   }

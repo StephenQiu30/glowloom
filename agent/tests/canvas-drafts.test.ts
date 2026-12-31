@@ -777,3 +777,69 @@ it('repairs a malformed scene once before writing and allows time for the actual
     ],
   });
 });
+
+it('normalizes only the location of asset drafts and retains each scene source and description', () => {
+  const scene = (title: string, text = '旁白') => ({
+    kind: 'scene' as const,
+    title,
+    text,
+  });
+  const prop = {
+    kind: 'prop' as const,
+    title: 'INT. CLOCK – DAY',
+    text: '原文时钟',
+  };
+  const person = {kind: 'character' as const, title: 'NIGHT', text: '名字'};
+  const candidates = [
+    scene(
+      '### INT. INTERSTELLAR MEDICAL CENTER – CORRIDOR – DAY',
+      '第1集第16行，病房外',
+    ),
+    prop,
+    person,
+    scene('Interstellar Medical Center - Corridor', '第1集第133行，车床'),
+    scene(
+      'EXT. INTERSTELLAR MEDICAL CENTER — CORRIDOR — NIGHT',
+      '第1集第155行，夜景',
+    ),
+    scene('INTERSTELLAR MEDICAL CENTER – LANDING PAD – DAY'),
+    scene("STERLING ESTATE – CHILDREN'S CABIN – DAY"),
+    scene('EXT. STERLING ESTATE – ATMOSPHERIC WATER-RECYCLING SHAFT – DAY'),
+    scene('INT./EXT. INTERSTELLAR CLUB - ZERO-G BILLIARDS ROOM - DAY'),
+    scene('外景：医院—走廊—深夜'),
+    scene('INT. NIGHT MARKET – DAY STREET'),
+    scene('NIGHT'),
+    scene('DAY'),
+    scene('SATURDAY NIGHT'),
+    scene('夜市'),
+  ];
+  const raw = JSON.stringify({reply: '分场', cards: candidates});
+  const result = parseDraftResult(
+    raw,
+    new Set(['character', 'scene', 'prop']),
+  )!;
+  expect(result.cards.map(c => c.title)).toEqual([
+    'INTERSTELLAR MEDICAL CENTER – CORRIDOR',
+    prop.title,
+    person.title,
+    'INTERSTELLAR MEDICAL CENTER – LANDING PAD',
+    "STERLING ESTATE – CHILDREN'S CABIN",
+    'STERLING ESTATE – ATMOSPHERIC WATER-RECYCLING SHAFT',
+    'INTERSTELLAR CLUB – ZERO-G BILLIARDS ROOM',
+    '医院 – 走廊',
+    'NIGHT MARKET – DAY STREET',
+    'NIGHT',
+    'DAY',
+    'SATURDAY NIGHT',
+    '夜市',
+  ]);
+  for (const evidence of ['第16行', '第133行', '第155行', 'DAY', 'NIGHT'])
+    expect(result.cards[0]?.text).toContain(evidence);
+  expect(result.cards.slice(1, 3)).toEqual([prop, person]);
+  expect(
+    parseDraftResult(
+      JSON.stringify({reply: '普通场景', cards: [candidates[0]]}),
+      new Set(['scene']),
+    )?.cards,
+  ).toEqual([candidates[0]]);
+});

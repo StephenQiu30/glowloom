@@ -756,13 +756,13 @@ export class RootAgent {
       };
       if (hostReview) {
         episode = null;
-        prompt +=
-          '\n\n' +
-          (await prepareReview(
-            question,
-            read,
-            () => budget.remaining().toolCalls,
-          ));
+        const review = await prepareReview(
+          question,
+          read,
+          () => budget.remaining().toolCalls,
+        );
+        if (typeof review !== 'string') return review.reply;
+        prompt += '\n\n' + review;
       } else {
         const output = await read('studio_status', {});
         signal.throwIfAborted();

@@ -120,8 +120,9 @@ func (s *SourceService) Source(ctx context.Context, actor Actor, project, lineag
 	return SourceDetail{SourceSummary: summary(record, index), Document: document, PlainText: plain, Span: base.Version.Spans[spanIndex], Provenance: record.Provenance}, nil
 }
 
-// VisitAdoptedSourceText reads verified published source text from one
-// authoritative manifest, reusing the source owner's object and hash checks.
+// VisitAdoptedSourceText reads only the current adopted manifest. Adoption
+// publishes the episode text even if its source still has draft editorial
+// status. It does not publish the source as a standalone document.
 func (s *SourceService) VisitAdoptedSourceText(ctx context.Context, actor Actor, project, version uuid.UUID, done map[uuid.UUID]bool, visit func(uuid.UUID, string) error) error {
 	if s == nil || s.store == nil || s.objects == nil || visit == nil {
 		return ErrUnavailable
@@ -133,9 +134,12 @@ func (s *SourceService) VisitAdoptedSourceText(ctx context.Context, actor Actor,
 	if base.State.AdoptedVersionID == nil || *base.State.AdoptedVersionID != version {
 		return ErrConflict
 	}
-	for _, record := range base.Sources {
-		if record.Status != domain.SourceStatusReady && record.Status != domain.SourceStatusCompleted {
-			continue
+	if base.Version == nil || base.Version.ID != version || len(base.Version.SourceIDs) != len(base.Sources) {
+		return ErrUnavailable
+	}
+	for i, record := range base.Sources {
+		if record.ID != base.Version.SourceIDs[i] {
+			return ErrUnavailable
 		}
 		if done[record.ID] {
 			continue
