@@ -208,12 +208,18 @@ try {
   await writing.waitFor({ state: "detached" });
   await page.getByText(/夕阳刚好落在瓶盖边缘/).waitFor();
   const measured = button("上次回答输入 不足 1%");
+  const expectFinalBudget = async () => {
+    const popup = page.getByRole("dialog", { name: "上下文用量" });
+    await popup.getByText("已用 不足 1%", { exact: true }).waitFor();
+    await popup.getByText("3.9k / 1M Token", { exact: true }).waitFor();
+    assert.equal(await meter.getAttribute("aria-valuenow"), "3939");
+    assert.equal(await meter.getAttribute("aria-valuemax"), "1038336");
+    assert.equal(await estimate.count(), 0);
+  };
   await measured.hover();
   await meter.waitFor();
   await measured.click();
-  assert.equal(await meter.getAttribute("aria-valuenow"), "3939");
-  assert.equal(await meter.getAttribute("aria-valuemax"), "1038336");
-  await label("3.9k / 1M Token").waitFor();
+  await expectFinalBudget();
   await page.keyboard.press("Escape");
   await expectFocus(measured);
   console.log(
@@ -283,7 +289,7 @@ try {
   await button("正在处理 2 项任务").waitFor();
   await button("工具失败").click();
   await measured.click();
-  await label("带入 1 轮问答").waitFor();
+  await expectFinalBudget();
   await page.keyboard.press("Escape");
   await button("回复完成 · 1 次工具调用失败").click();
   await page.getByText(/查询可用模型 · 1 次未完成/).waitFor();
@@ -342,12 +348,10 @@ try {
   console.log("Verified retry starts a fresh run.");
   await page.goto(fixture + "?journey&history&theme=dark");
   await measured.click();
-  await label("带入 1 轮问答").waitFor();
-  assert.equal(await meter.getAttribute("aria-valuenow"), "3939");
-  assert.equal(await estimate.count(), 0);
+  await expectFinalBudget();
   await page.keyboard.press("Escape");
   console.log(
-    "Verified that a fresh history load retains final input and context coverage.",
+    "Verified that a fresh history load retains the final input and its budget.",
   );
 
   await send("开始写这一镜，我会中途打断。");
