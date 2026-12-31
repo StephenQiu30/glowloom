@@ -1,3 +1,5 @@
+import { layoutLine } from "@/lib/script-labels";
+export { layoutLine } from "@/lib/script-labels";
 import type { AssetKind } from "@/components/projects/project-definitions";
 export {
   assetLabels,
@@ -12,13 +14,6 @@ export type Suggestion = {
   voiceOnly: boolean;
 };
 
-export function layoutLine(raw: string) {
-  return raw
-    .trim()
-    .replace(/^#{1,6}\s+/u, "")
-    .replace(/^(\*\*|__|\*|_)(.+)\1$/u, "$2")
-    .trim();
-}
 export function assetNameKey(name: string) {
   return name.normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase();
 }

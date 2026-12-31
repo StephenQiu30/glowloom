@@ -1,3 +1,5 @@
+import { layoutLine } from "@/lib/script-labels";
+
 export const lineTypes = {
   heading: "场头",
   action: "动作",
@@ -142,7 +144,7 @@ export function factLabel(
 }
 
 export function place(pos?: API.ScenePosition) {
-  const title = (pos?.heading || pos?.episode_title || "").replace(
+  const title = layoutLine(pos?.heading || pos?.episode_title || "").replace(
     /^第[〇零一二三四五六七八九十百两0-9]+场[\s、：:-]*/,
     "",
   );

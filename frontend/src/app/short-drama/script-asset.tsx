@@ -8,7 +8,7 @@ import {
   NativeSelectOption,
 } from "@/components/ui/native-select";
 import { EpisodeBody } from "./script-episode-reader";
-import { episodeLabel } from "./script-episode-directory";
+import { episodeLabel } from "@/lib/script-labels";
 
 export function ScriptAsset({
   title,

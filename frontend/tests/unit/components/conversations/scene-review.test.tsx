@@ -278,3 +278,93 @@ it("采纳身份揭晓时保留代词和先行词的两处证据", async () => {
   expect(decision.reviewed.sort()).toEqual(["a", "b"]);
   expect(decision.facts[0].quotes).toEqual(quotes);
 });
+
+it("从剧本当前集进入分场，保存后仍停在同一集且正文保持原文", async () => {
+  const title = "## EPISODE 9";
+  const heading = "### EXT. YARD – DAY";
+  script.listScriptEpisodes.mockResolvedValue({
+    head: { confirmed_split_set_id: "split", split_revision: 1 },
+    episodes: [{ seq_no: 9, id: "ninth", title }],
+  });
+  occurrence.queryScriptOccurrences.mockResolvedValue({
+    ...queue,
+    queue: [],
+    coverage: { ...queue.coverage, missing_structures: ["ninth"] },
+  });
+  occurrence.previewEpisodeLines.mockResolvedValue({
+    episode_id: "ninth",
+    title,
+    script_version_id: "v1",
+    script_revision: 4,
+    episode_revision: 1,
+    source_hash: "proof",
+    structure_version: 0,
+    lines: [{ key: "h", text: heading, suggested: "heading" }],
+  });
+  occurrence.confirmEpisodeLines.mockResolvedValue({ structure_version: 1 });
+  const { rerender } = render(
+    <SceneOccurrences pid="project" writable initialEpisodeId="ninth" />,
+  );
+  expect(
+    (await screen.findByRole("combobox", { name: "分集" })).textContent,
+  ).toBe("第 9 集 · EPISODE 9");
+  expect(await screen.findByText("第 9 集 · EPISODE 9 · 待分场")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "核对分场" }));
+  await screen.findByText("EPISODE 9 · 分场核对");
+  expect(screen.getByText(heading)).toBeTruthy();
+  // Refreshing the parent reader may reset its scroll anchor.
+  rerender(<SceneOccurrences pid="project" writable />);
+  occurrence.queryScriptOccurrences.mockResolvedValue({
+    ...queue,
+    queue: [{ ...position, episode_id: "ninth", episode_no: 9, heading }],
+  });
+  fireEvent.click(screen.getByRole("button", { name: "确认分场" }));
+  await screen.findByRole("button", { name: /第 9 集 · 第 1 场 · EXT. YARD/ });
+  expect(
+    occurrence.queryScriptOccurrences.mock.calls.at(-1)?.[1],
+  ).toMatchObject({ episode_id: "ninth" });
+  expect(screen.queryByText(/###/)).toBeNull();
+});
+
+it("查看证据返回时保留跨集条件，剧本切版后清空旧筛选与游标", async () => {
+  occurrence.queryScriptOccurrences.mockResolvedValue({
+    ...queue,
+    items: [{ position, subject: { name: "青岚" }, evidence: [] }],
+  });
+  render(<SceneOccurrences pid="project" writable initialEpisodeId="epi" />);
+  fireEvent.click(await screen.findByRole("button", { name: "跨集变化" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: /第 1 集 · 第 1 场/ }),
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "返回出场列表" }));
+  expect(
+    (await screen.findByRole("button", { name: "跨集变化" })).getAttribute(
+      "aria-pressed",
+    ),
+  ).toBe("true");
+  expect(
+    occurrence.queryScriptOccurrences.mock.calls.at(-1)?.[1],
+  ).toMatchObject({ timeline: true, through_episode: "epi" });
+  fireEvent.click(
+    await screen.findByRole("button", { name: /第 1 集 · 第 1 场/ }),
+  );
+  script.getScriptWorkspace.mockResolvedValue({
+    state: { adopted_version_id: "v2" },
+  });
+  script.listScriptEpisodes.mockResolvedValue({
+    head: { confirmed_split_set_id: "new" },
+    episodes: [{ seq_no: 1, id: "new", title: "第一集 新章" }],
+  });
+  occurrence.queryScriptOccurrences.mockResolvedValue({
+    ...queue,
+    script_version_id: "v2",
+    queue: [],
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "返回出场列表" }));
+  expect(
+    (await screen.findByRole("combobox", { name: "分集" })).textContent,
+  ).toBe("全部分集");
+  expect(
+    occurrence.queryScriptOccurrences.mock.calls.at(-1)?.[1],
+  ).toMatchObject({ queue: true, episode_id: undefined, cursor: undefined });
+});

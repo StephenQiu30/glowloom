@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { OptionSelect } from "@/components/ui/option-select";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
+import { layoutLine } from "@/lib/script-labels";
 import { readErrorMessage } from "@/lib/read-error";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { lineTypes, choices } from "./scene-review-state";
@@ -87,7 +88,7 @@ function Classify({
   return (
     <>
       <Typeset as="h3" variant="label" className="break-words">
-        {source.title} · 分场核对
+        {layoutLine(source.title ?? "") || "本集"} · 分场核对
       </Typeset>
       <div className="max-h-[45dvh] divide-y overflow-auto">
         {lines.map((line, i) => (

@@ -11,7 +11,7 @@ import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { inspectBook, readBook } from "./script-analysis";
 import { assetNameKey, layoutLine } from "./script-assets";
-import { episodeSubtitle } from "./script-episode-directory";
+import { episodeSubtitle } from "@/lib/script-labels";
 import { ScriptReading } from "./script-reading";
 import { ScriptTabs } from "./script-tabs";
 import { ScriptEpisodeReader } from "./script-episode-reader";

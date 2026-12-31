@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { OptionSelect } from "@/components/ui/option-select";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
+import { episodeLabel } from "@/lib/script-labels";
 import { readErrorMessage } from "@/lib/read-error";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { EpisodeLineConfirmation } from "./episode-line-confirmation";
@@ -29,9 +30,27 @@ import {
 } from "./scene-review-state";
 import { useSceneReviewWrite } from "./use-scene-review-write";
 
-type Props = { pid: string; writable: boolean; onUpdated?: () => void };
+type Props = {
+  pid: string;
+  writable: boolean;
+  initialEpisodeId?: string;
+  onUpdated?: () => void;
+};
+type Selection = {
+  version: string;
+  split: string;
+  filters: API.OccurrenceQuery;
+};
 type Panel = { edit: API.ScenePosition } | { episode: string } | { list: true };
 export function SceneOccurrences(props: Props) {
+  return <ProjectOccurrences key={props.pid} {...props} />;
+}
+
+function ProjectOccurrences(props: Props) {
+  // Only the filters survive returning from a scene. Cursors and cached
+  // receipts are tied to the revision before the edit.
+  const [initialEpisodeId] = useState(props.initialEpisodeId);
+  const [selection, setSelection] = useState<Selection>();
   const [panel, setPanel] = useState<Panel>({ list: true });
   const [serial, setSerial] = useState(0);
   function reload() {
@@ -58,14 +77,33 @@ export function SceneOccurrences(props: Props) {
           back={reload}
         />
       ) : (
-        <Overview {...props} reload={reload} open={setPanel} />
+        <Overview
+          {...props}
+          initialEpisodeId={initialEpisodeId}
+          selection={selection}
+          select={setSelection}
+          reload={reload}
+          open={setPanel}
+        />
       )}
     </SWRConfig>
   );
 }
 
 type Actions = { open: (next: Panel) => void; reload: () => void };
-function Overview({ pid, writable, open, reload }: Props & Actions) {
+function Overview({
+  pid,
+  writable,
+  open,
+  reload,
+  initialEpisodeId,
+  selection,
+  select,
+}: Props &
+  Actions & {
+    selection?: Selection;
+    select: (value: Selection) => void;
+  }) {
   const head = useSWR(["scene-book", pid], () => getScriptWorkspace({ pid }));
   const state = head.data?.state;
   const draft = state?.draft_version_id,
@@ -80,6 +118,7 @@ function Overview({ pid, writable, open, reload }: Props & Actions) {
   const submit = useSceneReviewWrite(reload);
   const rows = episodes.data?.episodes ?? [];
   const split = episodes.data?.head;
+  const splitId = split?.confirmed_split_set_id;
   function adopt() {
     if (!vid || !state || !split?.confirmed_split_set_id) return;
     const key = crypto.randomUUID();
@@ -119,10 +158,22 @@ function Overview({ pid, writable, open, reload }: Props & Actions) {
           {showDraft ? "返回已采用剧本" : "查看待采用剧本"}
         </Button>
       )}
-      {!vid || !rows.length || !split?.confirmed_split_set_id ? (
+      {!vid || !rows.length || !splitId ? (
         <Typeset variant="muted">请在短剧工作室保存剧本并确认分集。</Typeset>
       ) : published ? (
         <Book
+          key={live + "/" + splitId}
+          filters={
+            selection?.version === live && selection.split === splitId
+              ? selection.filters
+              : {
+                  queue: true,
+                  episode_id: rows.find((ep) => ep.id === initialEpisodeId)?.id,
+                }
+          }
+          setFilters={(filters) =>
+            select({ version: live, split: splitId, filters })
+          }
           pid={pid}
           writable={writable}
           open={open}
@@ -137,9 +188,9 @@ function Overview({ pid, writable, open, reload }: Props & Actions) {
             集。采用后，可按原文逐场核对人物、场景和道具。
           </Typeset>
           <ol className="grid max-h-48 gap-2 overflow-auto text-sm">
-            {rows.map((ep) => (
+            {rows.map((ep, index) => (
               <li key={ep.id} className="wrap-anywhere">
-                第 {ep.seq_no} 集　{ep.title}
+                {episodeLabel(ep, index)}
               </li>
             ))}
           </ol>
@@ -183,8 +234,15 @@ function Book({
   episodes,
   open,
   reload,
-}: Props & Actions & { episodes: API.Episode[]; vid: string }) {
-  const [filters, setFilters] = useState<API.OccurrenceQuery>({ queue: true });
+  filters,
+  setFilters,
+}: Props &
+  Actions & {
+    episodes: API.Episode[];
+    vid: string;
+    filters: API.OccurrenceQuery;
+    setFilters: (next: API.OccurrenceQuery) => void;
+  }) {
   const [history, setHistory] = useState<string[]>([]);
   const cursor = history.at(-1);
   const { data, error } = useSWR(
@@ -217,8 +275,9 @@ function Book({
   };
   const coverage = page?.coverage;
   const active = episodes.find((e) => e.id === filters.episode_id);
-  const missing = episodes.filter(
-    (ep) => ep.id && data?.coverage?.missing_structures?.includes(ep.id),
+  const unassigned = new Set(data?.coverage?.missing_structures);
+  const missing = episodes.flatMap((ep, index) =>
+    ep.id && unassigned.has(ep.id) ? [{ ep, index }] : [],
   );
   const subjectOptionsList = subjectOptions(data?.subjects ?? []);
   if (
@@ -246,9 +305,9 @@ function Book({
           label={filters.timeline ? "截至分集" : "分集"}
           options={[
             { value: "", label: "全部分集" },
-            ...episodes.map((e) => ({
+            ...episodes.map((e, index) => ({
               value: e.id!,
-              label: "第 " + e.seq_no + " 集 · " + e.title,
+              label: episodeLabel(e, index),
             })),
           ]}
           value={
@@ -340,14 +399,14 @@ function Book({
           </Typeset>
           {filters.queue ? (
             <div className="grid min-w-0 gap-2">
-              {missing.map((ep) => (
+              {missing.map(({ ep, index }) => (
                 <div key={ep.id} className="flex flex-wrap items-center gap-2">
                   <Typeset
                     as="span"
                     variant="body"
                     className="min-w-0 flex-1 wrap-anywhere"
                   >
-                    第 {ep.seq_no} 集　{ep.title} · 待分场
+                    {episodeLabel(ep, index)} · 待分场
                   </Typeset>
                   {writable && (
                     <Button

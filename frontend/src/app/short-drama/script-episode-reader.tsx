@@ -6,7 +6,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { episodeLabel } from "./script-episode-directory";
+import { episodeLabel } from "@/lib/script-labels";
 import {
   DropdownMenu,
   DropdownMenuContent,

@@ -604,6 +604,9 @@ export function ScriptPanel({
             <SceneOccurrences
               key={owner + projectID}
               pid={projectID}
+              initialEpisodeId={
+                readingEpisodes ? episodeDirectory?.current : undefined
+              }
               writable={writable}
               onUpdated={() => {
                 void onChange();
