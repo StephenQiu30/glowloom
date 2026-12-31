@@ -215,7 +215,8 @@ export class RunContext {
     const skillInstructions = explicitlySelected
       ? packages.map(pkg => pkg.instructions).join('\n\n')
       : undefined;
-    const isEvidenceReview = domain?.contract.output.type === 'evidence-review';
+    const output = domain?.contract.output;
+    const isEvidenceReview = output?.type === 'evidence-review';
     const recentHistory = rawHistory.map(turn => ({
       role: turn.role,
       kind: turn.role,
@@ -245,7 +246,9 @@ export class RunContext {
       draftInstructions ??
       (domain
         ? [
-            isEvidenceReview ? evidenceReviewInstructions : undefined,
+            isEvidenceReview
+              ? evidenceReviewInstructions(output.minEpisodes)
+              : undefined,
             `交付类型 ${domain.contract.output.type}。要求：${domain.contract.output.description}`,
             missing.length
               ? `以下工具不可用，仅交付可完成的部分并指出证据缺口：${missing.join(', ')}`

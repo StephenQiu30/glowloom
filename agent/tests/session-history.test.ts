@@ -833,6 +833,10 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
     );
     expect(modelInputs.length - before).toBe(4);
     expect(modelInputs.at(-1)).toContain('studio-continuity');
+    expect(modelInputs.at(-1)).toContain('宿主已收到本轮内部委派的完成回执');
+    expect(modelInputs[before]).not.toContain(
+      '宿主已收到本轮内部委派的完成回执',
+    );
     const quote = await start(
       '生成一张角色三视图，先给我本次一张的真实报价和可确认的创作方案。',
       review.state.execution_revision,

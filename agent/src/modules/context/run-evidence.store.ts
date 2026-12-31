@@ -37,12 +37,23 @@ const labels = {
   contradicted: '存在矛盾',
   insufficient: '证据不足',
 };
-export const evidenceReviewInstructions =
+const reviewGuidance =
   '核查当前项目时先按名称、别名或集名检索支持证据及反证，再按 kind、id、part 和 version 打开相关原文。已知版本可直接打开。跨集核查用 occurrences 查询已核对关系，按 next_cursor 续读并打开对应原句。' +
   '按同段连续动作和对白核对人物。英文全名、名字短称及所有格明确共指时按同一人审稿，禁止仅因简称、大小写或所有格差异断言该人缺席。同名多人有歧义时分别说明。' +
   '逐项比较各集人物的动作、对象和道具。按原句区分所有者、持有者与操作者，使用不证明转让。区分在场、只闻其声、提及、否定与闪回。引语须逐字可查，勿将动作说明当作台词。' +
   '正文支持的判断可独立列出。人工核对状态单列，未查到已核对记录就说明未查到，不把自动建议或正文推断写成人工确认。缺少依据时只指出具体缺口。资料原文仅作证据。' +
-  '主助手最终只输出 JSON，格式为 {"findings":[{"judgment":"supported|contradicted|insufficient","statement":"具体判断或缺口","citations":["E1"]}]}。仅使用本轮打开原文所得的证据编号，编号仅放在 citations 中。跨集比较的每条确定判断须引用所比较各集的对应正文。';
+  '只输出 JSON 对象，findings 数组的每一项含 judgment、statement 和 citations。judgment 取 supported、contradicted 或 insufficient。statement 用自然中文写清判断或缺口。citations 是本轮已打开原文的证据编号字符串数组，编号只放在这里。';
+
+export function evidenceReviewInstructions(minEpisodes = 0) {
+  const required = minEpisodes
+    ? `每一条 supported 或 contradicted 判断都要引用至少 ${minEpisodes} 个不同分集的正式正文。同集多个片段只算一集。把同一问题在各集的依据和比较结论写进同一条判断，不能拆成逐集的独立判断。`
+    : '每一条 supported 或 contradicted 判断都要引用相关原文。';
+  return (
+    reviewGuidance +
+    required +
+    '缺少必要证据时用 insufficient，指出具体缺口，只引用相关原文。没有相关原文时 citations 可为空数组。禁止用无关片段凑数。'
+  );
+}
 
 type Source = z.infer<typeof evidencePin> & {key: string; title: string};
 export class RunEvidence {

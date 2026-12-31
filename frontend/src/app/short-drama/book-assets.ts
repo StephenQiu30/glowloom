@@ -274,6 +274,8 @@ export function assetFailure(code: unknown) {
       return "卡片格式或内容未通过校验，未入库。";
     case "domain_dependency_unavailable":
       return "未收到画布写入回执，请先核对会话。";
+    case "lease_expired_recovered":
+      return "任务中断，原请求的费用可能仍在对账。重试将发起新请求。";
     case "agent_budget_exceeded":
       return "本次任务达到用量上限。";
     case "execution_outcome_unknown":

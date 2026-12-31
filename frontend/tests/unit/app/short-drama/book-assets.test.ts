@@ -121,5 +121,7 @@ it("提及、指令矛盾和翻译标题只保留候选，带动作的出镜描�
 it("卡片格式错误和交付失败提示区分，隐藏内部异常", () => {
   expect(assetFailure("domain_contract_mismatch")).toContain("卡片");
   expect(assetFailure("domain_dependency_unavailable")).toContain("回执");
+  expect(assetFailure("lease_expired_recovered")).toContain("对账");
+  expect(assetFailure("lease_expired_recovered")).toContain("新请求");
   expect(assetFailure("secret_detail")).not.toContain("secret_detail");
 });

@@ -1,6 +1,9 @@
 import {randomUUID} from 'node:crypto';
 import {expect, it} from '@jest/globals';
-import {RunEvidence} from '@/modules/context/run-evidence.store.js';
+import {
+  evidenceReviewInstructions,
+  RunEvidence,
+} from '@/modules/context/run-evidence.store.js';
 import {
   prepareReview,
   requestedEpisodes,
@@ -13,6 +16,14 @@ it('extracts explicit lists, English episode headings and ranges once', () => {
   expect(requestedEpisodes('第 1 集和第 9 集，EPISODE 12')).toEqual([1, 9, 12]);
   expect(requestedEpisodes('第 2–4 集')).toEqual([2, 3, 4]);
   expect(requestedEpisodes('核对第 20 行和第 200 字')).toEqual([]);
+});
+
+it('uses the delivery contract for each judgment without seeding a fake citation', () => {
+  const instructions = evidenceReviewInstructions(3);
+  expect(instructions).toContain('至少 3 个不同分集');
+  expect(instructions).toContain('insufficient');
+  expect(instructions).not.toMatch(/\bE\d+\b/);
+  expect(evidenceReviewInstructions()).not.toContain('不同分集');
 });
 
 const version = randomUUID();
@@ -121,6 +132,10 @@ it('anchors short names, possessives and automatic relations to verified actions
   );
   if (typeof prompt !== 'string') throw new Error('expected a review');
   const data = JSON.parse(prompt.slice(prompt.indexOf('\n') + 1));
+  expect(data.citationGroups).toEqual([
+    {episode: 1, citations: ['E1', 'E2']},
+    {episode: 9, citations: ['E3', 'E4']},
+  ]);
   expect(data.focus).toEqual([
     {
       citation: 'E1',
@@ -169,6 +184,8 @@ it('feeds only reopened current versions to the specialist and requires distinct
     ledger.review('```json\n' + finding(['E1', 'E3']) + '\n```', 2),
   ).toContain('[E3]');
   expect(() => ledger.review(finding(['E1', 'E2']), 2)).toThrow('不同分集');
+  expect(() => ledger.review(finding(['E3']), 2)).toThrow('不同分集');
+  expect(() => ledger.review(finding(['E1', 'E9']), 2)).toThrow('未打开');
 });
 it('refuses a source replaced between search and read', async () => {
   const {read} = fixture(true);
