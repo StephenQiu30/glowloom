@@ -328,3 +328,106 @@ it("同前缀复合场头简写只在全剧唯一且没有独立同名地点时�
     ).size,
   ).toBe(0);
 });
+
+it("人物只被点名、来电屏显或明确声明不建卡时，留给作者核对", () => {
+  const source = "Luca's phone rings. Caller ID: Mia.";
+  expect(
+    requiresReview("character", "Mia", "仅被Luca提及，来电显示。", source),
+  ).toBe(true);
+  expect(
+    requiresReview(
+      "character",
+      "Mia",
+      "屏幕来电显示，不建独立角色卡。",
+      source,
+    ),
+  ).toBe(true);
+  expect(requiresReview("character", "Mia", "Caller ID only", source)).toBe(
+    true,
+  );
+  expect(
+    requiresReview(
+      "character",
+      "Mia",
+      "声音，未出镜",
+      "**MIA (V.O.)**\n\nHello.",
+    ),
+  ).toBe(false);
+  expect(
+    requiresReview(
+      "character",
+      "Mia",
+      "出场，之前仅被Luca提及。",
+      source + " Mia walks in.",
+    ),
+  ).toBe(false);
+});
+
+it("同一动作中先交代姿态再使用随身物品，只有单一明确主体可补充归属", () => {
+  const cast = ["NINA FOX", "LIAM DAWSON"];
+  for (const [source, title] of [
+    [
+      "Nina Fox sits on a sofa, rolling her toy truck across the floor.",
+      "Nina's toy truck",
+    ],
+    [
+      "Nina climbs onto the porch and plays with her red kite.",
+      "Nina's red kite",
+    ],
+    ["Liam smirks with pride, but his phone suddenly BUZZES.", "Liam's phone"],
+    [
+      "Nina drops to her knees. Her silver pendant slips from her hand.",
+      "Nina's silver pendant",
+    ],
+    [
+      "Nina leans against the wall and raises her hand to check her pocket watch.",
+      "Nina's pocket watch",
+    ],
+  ] as const)
+    expect({
+      source,
+      review: requiresReview("prop", title, "", source, cast),
+    }).toEqual({ source, review: false });
+  for (const source of [
+    "Nina talks to Liam, but his phone rings.",
+    "Nina tells her friend about her phone.",
+    "Nina watches a woman. Her phone slips from her hand.",
+    "Nina sits beside Mira, checking her phone.",
+    "Nina glances at Liam, who raises his phone.",
+    "Nina smirks. Liam enters. Her phone rings.",
+    "Nina sits down.\n\nHer phone rings.",
+    "Nina lends Mira her phone.",
+    "**LIAM**\n\nNina sits down and checks her phone.",
+    "Nina never checks her phone.",
+    "Nina stands by a woman. Her phone rings.",
+  ])
+    expect(requiresReview("prop", "Nina's phone", "", source, cast)).toBe(true);
+});
+it("来电屏显和台词中的称呼不能单独充当角色证据，后续发声与出镜可以", () => {
+  const only =
+    "Luca checks his phone. Caller ID: Nina.\n\n**LUCA**\n\nNina? Are you home?";
+  expect(
+    requiresReview("character", "Nina Fox", "Contact.", only, ["NINA FOX"]),
+  ).toBe(true);
+  for (const continuation of [
+    "\n\n**NINA (V.O.)**\n\nYes.",
+    "\n\nNina enters the hall.",
+  ])
+    expect(
+      requiresReview(
+        "character",
+        "Nina Fox",
+        "Speaks or acts.",
+        only + continuation,
+        ["NINA FOX"],
+      ),
+    ).toBe(false);
+});
+it("不能把第二个大写人名或不同人称代词归入首位人物", () => {
+  for (const body of [
+    "Nina sits with LUCY, checking her phone.",
+    "Nina adjusts her collar, but his phone starts ringing.",
+    "Nina stands next to TWO STRANGERS. Her phone rings.",
+  ])
+    expect(requiresReview("prop", "Nina's phone", "", body)).toBe(true);
+});

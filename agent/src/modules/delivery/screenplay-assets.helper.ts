@@ -73,7 +73,26 @@ export function supplementAssetCards(cards: Cards, cues: AssetCue[]): Cards {
   // it when Go found these exact places in the same frozen heading.
   const places = cues.filter(c => c.kind === 'scene');
   const combined: Cards = [];
-  for (const [i, card] of cards.entries()) {
+  const speakers = new Set(
+    cues.filter(c => c.kind === 'character').map(c => key(c.name)),
+  );
+  for (const [i, original] of cards.entries()) {
+    let card = original;
+    if (original.kind === 'character') {
+      // A voice direction is part of a performance, not the character's identity.
+      // Keep unverified qualifiers (age, disguise, etc.) on the original card.
+      const match =
+        /^(.+?)\s*[(（]\s*(V\.?\s*O\.?|O\.?\s*[SC]\.?|ON (?:PHONE|TERMINAL)|画外音|内心独白)\s*[)）]$/iu.exec(
+          original.title,
+        );
+      if (match && speakers.has(key(match[1]!))) {
+        const text = original.text.includes(match[2]!)
+          ? original.text
+          : original.text + '\n声音标记：' + match[2];
+        if (text.length <= 4000)
+          card = {...original, title: match[1]!.trim(), text};
+      }
+    }
     const parts = card.title.split(/\s+[/／]\s+/u);
     const first = places.find(
       c =>

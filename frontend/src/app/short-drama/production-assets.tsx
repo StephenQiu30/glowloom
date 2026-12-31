@@ -257,7 +257,7 @@ export function ProductionAssets({
       }
     });
   }
-  function viewDefinition(entry: API.Summary, kind: Kind) {
+  function openRoleCanvas(entry: API.Summary) {
     const id = entry.head?.id;
     if (
       id &&
@@ -269,16 +269,8 @@ export function ProductionAssets({
       return;
     }
     const revision = entry.head?.revision;
-    if (
-      kind !== "character" ||
-      !writable ||
-      !id ||
-      revision == null ||
-      !canvasID
-    ) {
-      setInspect({ entry, kind });
+    if (!writable || !id || revision == null || !canvasID || write.locked)
       return;
-    }
     const key = crypto.randomUUID();
     void write.submit(async ({ signal }) => {
       const receipt = await openLibraryRole(
@@ -777,7 +769,7 @@ export function ProductionAssets({
       onBoard={onBoard}
       onCanvas={onCanvas}
       onTimeline={onTimeline}
-      onEntry={viewDefinition}
+      onEntry={(entry, kind) => setInspect({ entry, kind })}
     />
   );
   function removeEntry({ kind, entry }: RemovalTarget) {
@@ -1408,9 +1400,7 @@ export function ProductionAssets({
                           aria-label={display}
                           variant="ghost"
                           onClick={() =>
-                            lookID
-                              ? setInspect({ entry, kind: id, look: lookID })
-                              : viewDefinition(entry, id)
+                            setInspect({ entry, kind: id, look: lookID })
                           }
                         >
                           <span className={styles.assetCover}>
@@ -1557,7 +1547,7 @@ export function ProductionAssets({
           </TabsContent>
         ))}
       </Tabs>
-      {active && tab === "character" && sheet && writable && (
+      {active && (all || tab === "character") && sheet && writable && (
         <CharacterTurnaround
           key={sheet.entry.head?.id}
           owner={owner}
@@ -1567,10 +1557,10 @@ export function ProductionAssets({
           images={media.data ?? []}
           close={() => setSheet(undefined)}
           generate={onGenerate}
-          refresh={() => entities.mutate()}
+          refresh={() => groups.character.mutate()}
         />
       )}
-      {inspect && tab === inspect.kind && (
+      {active && inspect && (all || tab === inspect.kind) && (
         <AssetDetail
           key={inspect.entry.head?.id}
           owner={owner}
@@ -1578,22 +1568,29 @@ export function ProductionAssets({
           lookID={inspect.look}
           episodes={episodes}
           pid={projectID}
-          kind={tab}
+          kind={inspect.kind}
           close={() => setInspect(undefined)}
-          generate={writable && !inspect.look ? onGenerate : undefined}
+          generate={
+            writable && !write.locked && inspect.kind !== "character"
+              ? onGenerate
+              : undefined
+          }
           openCanvas={
-            inspect.look && writable && canvasID && !write.locked
-              ? () => viewDefinition(inspect.entry, tab)
+            inspect.kind === "character" &&
+            writable &&
+            canvasID &&
+            !write.locked
+              ? () => openRoleCanvas(inspect.entry)
               : undefined
           }
           onSheet={
-            inspect.look &&
+            inspect.kind === "character" &&
             writable &&
             !write.locked &&
             inspect.entry.head?.current_version_id &&
             inspect.entry.head.current_version_id ===
               inspect.entry.head.confirmed_version_id
-              ? () => setSheet({ entry: inspect.entry, look: inspect.look })
+              ? (look) => setSheet({ entry: inspect.entry, look })
               : undefined
           }
         />

@@ -72,3 +72,32 @@ it("详情版本改变时不展示旧造型，也不允许继续生成", async (
   expect(screen.queryByText("At the station.")).toBeNull();
   expect(screen.queryByRole("button", { name: "角色三视图" })).toBeNull();
 });
+
+it("打开角色仅预览，选择造型后再显式进入对应三视图或画布", async () => {
+  read.mockResolvedValue({ head: entry.head, current });
+  const open = mockFn();
+  const sheet = mockFn();
+  render(
+    <SWRConfig value={{ provider: () => new Map() }}>
+      <AssetDetail
+        owner="actor"
+        pid="project"
+        kind="character"
+        entry={entry}
+        episodes={[{ id: "episode", seq_no: 4 }]}
+        close={() => {}}
+        onSheet={sheet}
+        openCanvas={open}
+      />
+    </SWRConfig>,
+  );
+  expect(await screen.findByText("Red jacket")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "在画布中打开角色" })).toBeTruthy();
+  expect(open).not.toHaveBeenCalled();
+  expect(sheet).not.toHaveBeenCalled();
+  fireEvent.click(
+    screen.getByRole("button", { name: "为「Red jacket」准备三视图" }),
+  );
+  expect(sheet).toHaveBeenCalledWith("second");
+  expect(open).not.toHaveBeenCalled();
+});

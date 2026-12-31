@@ -1308,3 +1308,43 @@ it('splits a combined place only when both locations share a verified heading', 
   );
   expect(original[0]?.title).toBe('STREET / SHUTTLE');
 });
+
+it('limits the three-asset prompt to supported kinds and a valid shape', async () => {
+  const {draftInstructions} =
+    await import('@/modules/delivery/canvas-drafts.helper.js');
+  const prompt = draftInstructions(
+    new Set(['character', 'scene', 'prop'] as const),
+  );
+  expect(prompt).not.toMatch(/\b(?:script|shot)\b|卡片类型"/u);
+  expect(prompt).toContain('"kind":"character"');
+  expect(prompt).toContain('"kind":"scene"');
+  expect(prompt).toContain('"kind":"prop"');
+  expect(draftInstructions(new Set(['script'] as const))).toContain('script');
+});
+
+it('keeps a verified voice marker as context without creating a second character', async () => {
+  const {readAssetCues, supplementAssetCards} =
+    await import('@/modules/delivery/screenplay-assets.helper.js');
+  const line = 'MAYA (V.O.)';
+  const cues = readAssetCues(
+    [{kind: 'character', basis: 'voice', name: 'MAYA', quote: line}],
+    line,
+  );
+  const speaker = {
+    kind: 'character' as const,
+    title: 'Maya（V.O.）',
+    text: '“Hello.”',
+  };
+  const cards = supplementAssetCards(
+    [speaker, {...speaker, title: 'Maya (age 9)'}],
+    cues,
+  );
+  expect(cards.map(c => c.title)).toEqual(['Maya', 'Maya (age 9)']);
+  expect(cards[0]?.text).toContain('V.O.');
+  expect(supplementAssetCards([speaker], [])).toEqual([speaker]);
+  const unrelated = readAssetCues(
+    [{kind: 'character', basis: 'voice', name: 'LUKE', quote: 'LUKE (V.O.)'}],
+    'LUKE (V.O.)',
+  );
+  expect(supplementAssetCards([speaker], unrelated)[0]).toEqual(speaker);
+});

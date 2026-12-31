@@ -58,16 +58,24 @@ export function draftInstructions(allowed: ReadonlySet<z.infer<typeof kinds>>) {
       '{"reply":"先发生什么，再发生什么","cards":[{"kind":"shot","title":"本镜动作","description":"该动作对应的一个原文短句","dialogue":"原句或无","framing":"景别","movement":"运镜","duration_seconds":3}]}',
       '秒数为正数，最多100镜，标题至多100字，其他文字单行至多500字。需要时加 source、image_prompt、video_prompt，分别填写原文、首帧和视频提示词。不要提供 text。缺少创作材料时用空 cards 并在 reply 询问。',
     ].join('\n');
+  if (
+    allowed.size === 3 &&
+    allowed.has('prop') &&
+    allowed.has('character') &&
+    allowed.has('scene')
+  )
+    return [
+      '只输出一个合法 JSON 对象，以 { 开始，以 } 结束。不要 Markdown、前言或尾注。画布写入由系统处理。',
+      '结构示意（请换成选文中确有依据的项目，每项一张，缺失的类型可省略）：',
+      '{"reply":"一句制作提醒","cards":[{"kind":"character","title":"原文角色名","text":"出场或声音依据"},{"kind":"scene","title":"原文地点","text":"空间和时段依据"},{"kind":"prop","title":"原文物品名","text":"可见状态和用途依据"}]}',
+      '每张卡只用 kind、title、text 三个非空字符串。kind 只能为 character、scene、prop，全部小写。原句用中文引号，字段中禁止英文双引号和换行。最多 100 张卡，标题最多 100 字，正文最多 4000 字。无材料用空 cards，在 reply 中说明缺项。',
+      '名称使用原文语言。角色名不加括号，声音状态、造型和原句放入正文。仅被提及或出现在来电显示中的人不建卡。核对无台词出镜者、具名画外音与复合场头的各个实际地点。地点保留完整空间，去掉昼夜和内外景标记。',
+      '核对近景物件、人物拿取或穿戴的物件、交通工具及随剧情反复出现的道具。仅在原文明示所属时按所有者分别命名。无法判定归属时沿用物件原名并注明待核对。不得以接听、操作或屏显身份推定物主。',
+    ].join('\n');
   return [
     '这轮的正式文本结果将存为当前画布上的可编辑草稿。',
     '最终答复只返回一个 JSON 对象，格式 {"reply":"给创作者的回复","cards":[{"kind":"卡片类型","title":"简短名称","text":"可独立阅读和编辑的正文"}]}。',
     `可用卡片类型：${[...allowed].join(', ')}。script 每场一张；character、scene、prop 每个资产候选一张；shot 每镜一张。按原文或镜头顺序排序，正文带原文出处和待补项（有则填写）。`,
-    ...(allowed.has('prop') && allowed.has('character') && allowed.has('scene')
-      ? [
-          '只输出一个 JSON 对象，reply 为一句简短说明。cards 中每项仅有 kind、title、text 三个非空字符串，禁止其他字段。用中文引号标原句，避免未转义的双引号和字段内换行。标题最多 100 字，正文最多 4000 字。',
-          '标题沿用原文语言，私有道具保留确定的所属人，无法确认归属需注明。仅被提及、屏幕文字和未出场未发声的人物不要建卡。场景保留完整地点，去掉昼夜和内外景标记。复合场头按实际地点分别建卡。核对无台词的出镜者和具名画外音，声音不能证明人在现场。区分道具的所有者、使用者和来电人。服饰变化注明穿戴者与原句。',
-        ]
-      : []),
     '需要创作者补充输入、尚无可交付草稿时，使用空 cards 和明确的回复。单次画布命令最多含 100 张卡片。',
   ].join('\n');
 }

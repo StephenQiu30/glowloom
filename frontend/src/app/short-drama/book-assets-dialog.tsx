@@ -96,7 +96,10 @@ function TaskHistory({ pid, tasks }: { pid: string; tasks: BookTask[] }) {
       </Typeset>
       <Typeset variant="caption">
         其中 {written.filter((t) => t.currentReferences > 0).length}{" "}
-        集已有引用，包含手动添加的内容。此次只读取回执，未发起生成。
+        集已有引用，共 {written.reduce((n, t) => n + t.currentReferences, 0)}{" "}
+        次，包含手动添加的内容。已写卡{" "}
+        {written.reduce((n, t) => n + t.cards, 0)}{" "}
+        张。此次只读取回执，未发起生成。
       </Typeset>
       <CollapsibleTrigger asChild>
         <Button variant="ghost" size="sm" className="justify-self-start">
@@ -162,6 +165,7 @@ export function BookAssetsDialog({
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState("");
   const [history, setHistory] = useState<BookTask[]>();
+  const [prior, setPrior] = useState(0);
   const [rows, setRows] = useState<EpisodeResult[]>([]);
   const [warning, setWarning] = useState("");
   const [choice, setChoice] = useState("");
@@ -215,6 +219,8 @@ export function BookAssetsDialog({
     setBusy(true);
     setWarning("");
     try {
+      if (history)
+        setPrior(history.filter((t) => t.currentReferences > 0).length);
       setHistory(undefined);
       await analyzeBook(
         {
@@ -321,10 +327,20 @@ export function BookAssetsDialog({
               {((busy && !checking) || rows.length > 0) && (
                 <div className="grid gap-2 rounded-lg bg-muted/50 p-3">
                   <Typeset role="status" className="font-medium tabular-nums">
-                    {busy && !checking ? "正在解析 · " : ""}已关联 {done} /{" "}
-                    {total} 集
+                    {busy && !checking
+                      ? prior
+                        ? "本次已核验并关联 "
+                        : "正在解析 · 已关联 "
+                      : "已关联 "}
+                    {done} / {total} 集
                     {failures > 0 ? " · " + failures + " 集未完成" : ""}
                   </Typeset>
+                  {prior > 0 && done < total && (
+                    <Typeset variant="caption">
+                      续跑前已有 {prior}{" "}
+                      集包含引用。当前进度按本次重新核验的回执统计。
+                    </Typeset>
+                  )}
                   <Progress
                     value={(100 * done) / total}
                     aria-label="已关联分集"

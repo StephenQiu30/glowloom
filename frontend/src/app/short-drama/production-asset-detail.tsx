@@ -31,7 +31,7 @@ export function AssetDetail({
   episodes: API.Episode[];
   lookID?: string;
   openCanvas?: () => void;
-  onSheet?: () => void;
+  onSheet?: (lookID?: string) => void;
   pid: string;
   kind: Kind;
   close: () => void;
@@ -104,9 +104,21 @@ export function AssetDetail({
         {valid &&
           looks?.map((look) => (
             <section key={look.id} className="flex min-w-0 flex-col gap-2">
-              <Typeset as="h3" className="font-medium wrap-anywhere">
-                {look.name}
-              </Typeset>
+              <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                <Typeset as="h3" className="min-w-0 font-medium wrap-anywhere">
+                  {look.name}
+                </Typeset>
+                {!lookID && look.id && onSheet && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    aria-label={"为「" + look.name + "」准备三视图"}
+                    onClick={() => accept(() => onSheet(look.id))}
+                  >
+                    准备三视图
+                  </Button>
+                )}
+              </div>
               {!!look.applies_to?.length && (
                 <Typeset variant="caption">
                   适用范围 ·{" "}
@@ -143,29 +155,34 @@ export function AssetDetail({
               )}
             </section>
           ))}
-        {valid && (generate || onSheet || openCanvas) && (
-          <DialogFooter>
-            {openCanvas && (
-              <Button variant="outline" onClick={() => accept(openCanvas)}>
-                在画布中打开角色
-              </Button>
-            )}
-            {onSheet && (
-              <Button onClick={() => accept(onSheet)}>角色三视图</Button>
-            )}
-            {generate && (
-              <Button
-                onClick={() =>
-                  accept(() =>
-                    generate("请为「" + entry.name + "」生成设定图。"),
-                  )
-                }
-              >
-                生成
-              </Button>
-            )}
-          </DialogFooter>
-        )}
+        {valid &&
+          (generate ||
+            (onSheet && (lookID || !looks?.length)) ||
+            openCanvas) && (
+            <DialogFooter>
+              {openCanvas && (
+                <Button variant="outline" onClick={() => accept(openCanvas)}>
+                  在画布中打开角色
+                </Button>
+              )}
+              {onSheet && (lookID || !looks?.length) && (
+                <Button onClick={() => accept(() => onSheet(lookID))}>
+                  角色三视图
+                </Button>
+              )}
+              {generate && (
+                <Button
+                  onClick={() =>
+                    accept(() =>
+                      generate("请为「" + entry.name + "」生成设定图。"),
+                    )
+                  }
+                >
+                  准备生成设定图
+                </Button>
+              )}
+            </DialogFooter>
+          )}
       </DialogContent>
     </Dialog>
   );

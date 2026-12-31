@@ -370,6 +370,72 @@ function performsAction(lines: string[], name: string) {
   return lines.some((line) => subject.test(line));
 }
 
+// Keep possessive pronouns inside a single, named stage direction.
+// A second person, a quoted line or a paragraph boundary breaks the link.
+function singleActorPossession(
+  lines: string[],
+  subject: string,
+  object: string,
+) {
+  const starts = new RegExp(subject + "\\s+", "giu");
+  const possessive = new RegExp(
+    "\\b(?:his|her|their) (?:own )?" +
+      object.replaceAll(" ", "[-\\s]+") +
+      "\\b",
+    "iu",
+  );
+  const posture =
+    /^(?:sits?|stands?|walks?|climbs?|leans?|turns?|smiles?|smirks?|grins?|laughs?|runs?|kneels?|drops?|falls?|collapses?|steps?|rushes?|stops?|waits?|adjusts?)\b/iu;
+  const competing =
+    /\b(?:he|she|they|him|them|someone|somebody|everyone|anyone|another|who|woman|man|boy|girl|people|stranger|friend|child|sister|brother|father|mother|wife|husband|colleague|neighbor|guard|partner|driver|customer|passenger|tells?|says?|mentions?|explains?|hands?|borrows?|lends?|gives?|watches?|beside|near|behind|alongside|not|never|without)\b/iu;
+  for (const line of lines) {
+    for (const match of line.matchAll(starts)) {
+      const action = line.slice(
+        match.index + match[0].length,
+        match.index + match[0].length + 280,
+      );
+      if (!posture.test(action)) continue;
+      const use = possessive.exec(action);
+      if (!use || use.index > 145) continue;
+      const between = action.slice(0, use.index).trimEnd();
+      // Allow a body part in a chain such as “raises her hand to check her watch”.
+      const pronoun = use[0].split(" ")[0]?.toLowerCase();
+      if (
+        Array.from(between.matchAll(/\b(?:his|her|their)\b/giu)).some(
+          (m) => m[0].toLowerCase() !== pronoun,
+        )
+      )
+        continue;
+      const context = between.replace(
+        /\b(?:his|her|their) (?:hand|arm|wrist|head|collar|knees?|feet|face)\b/giu,
+        "",
+      );
+      if (
+        competing.test(context) ||
+        /[!?;:‘’“”"]|\b(?:his|her|their)\b/iu.test(context) ||
+        /\b[A-Z][A-Za-z]+\b/u.test(context.slice(1))
+      )
+        continue;
+      if (/\./u.test(between)) {
+        if (!/^[^.]{1,144}\.$/u.test(between)) continue;
+        const after = action.slice(use.index + use[0].length);
+        if (
+          /^\s+(?:slips?|falls?|drops?|rings?|buzzes?|vibrates?|flashes?|lights? up|breaks?)\b/iu.test(
+            after,
+          )
+        )
+          return true;
+      } else if (
+        /(?:,?\s+(?:but|when|as)|,|\b(?:checks?|checking|holds?|holding|opens?|opening|wears?|wearing|rolling|takes? out|taking out|plays? with|playing with|pulls? out|raises?|raising|steps? out of|picks? up|uses?|using|adjusts?|adjusting|reaches for|looks? at|stares? at|clutches|clutching))$/iu.test(
+          between,
+        )
+      )
+        return true;
+    }
+  }
+  return false;
+}
+
 function ownerEvidence(
   body: string,
   owner: string,
@@ -387,7 +453,9 @@ function ownerEvidence(
       return true;
   }
   if (!/^[a-z0-9' ]+$/u.test(object)) return false;
-  const aliases = variants.filter((v) => /^[a-z0-9' ]+$/u.test(v));
+  const aliases = variants
+    .filter((v) => /^[a-z0-9' ]+$/u.test(v))
+    .sort((a, b) => b.length - a.length);
   if (!aliases.length) return false;
   const subject = "(?:^|[.!?,;:]\\s+)(?:" + aliases.join("|") + ")";
   const use =
@@ -401,7 +469,11 @@ function ownerEvidence(
       "\\b",
     "iu",
   );
-  return (lines ?? actionLines(body)).some((line) => evidence.test(line));
+  const actions = lines ?? actionLines(body);
+  return (
+    actions.some((line) => evidence.test(line)) ||
+    singleActorPossession(actions, subject, object)
+  );
 }
 
 // Only restore an unambiguous confirmed reference. Script clues never create a
@@ -512,6 +584,31 @@ function supportedTitle(
   return words.length >= 2 && words.every(contains);
 }
 
+// A name on a screen and a greeting can both refer to an absent caller.
+// Check separately for a speech cue (including voice-over) or an action.
+function hasOnlyCallerLabel(body: string, title: string, cast: string[]) {
+  const labels =
+    /(?:\bcaller\s+id|来电显示)\s*[:：]\s*([^.,!?，。！？;；\r\n]{1,100})/giu;
+  const matches = Array.from(body.matchAll(labels));
+  if (!matches.length) return false;
+  const names = sameRoleNames(title, cast).map(sourceWords).filter(Boolean);
+  const contains = (line: string) =>
+    names.some((name) =>
+      /\p{Script=Han}/u.test(name)
+        ? line.includes(name)
+        : (" " + sourceWords(line) + " ").includes(" " + name + " "),
+    );
+  if (!matches.some((m) => contains(m[1]!))) return false;
+  const rest = body.replace(labels, " ");
+  if (
+    scriptAssets(rest).some(
+      (c) => c.kind === "character" && names.includes(sourceWords(c.name)),
+    )
+  )
+    return false;
+  return !actionLines(rest).some(contains);
+}
+
 export function requiresReview(
   kind: AssetKind,
   title: string,
@@ -520,10 +617,12 @@ export function requiresReview(
   cast: string[] = [],
 ) {
   if (!supportedTitle(kind, title, body, cast)) return true;
+  if (kind === "character" && hasOnlyCallerLabel(body, title, cast))
+    return true;
   // Keep the original candidate visible on the canvas. A model disclaimer
   // is not permission to silently turn a mention into a confirmed asset.
   if (
-    /^(?:【|\[)?(?:仅(?:被)?提及|只是提及|未出场且未发声|mention(?:ed)? only)|不(?:应|予|需|用)?建卡|不(?:出镜|出场)[，、\s]*不发声/iu.test(
+    /^(?:【|\[)?(?:仅(?:被[^，。；\n]{0,40})?提及|只是提及|仅(?:有|作)?来电显示|未出场且未发声|mention(?:ed)? only|caller id only)|不(?:应|予|需|用)?建(?:立)?(?:独立)?(?:人物|角色|资产|道具)?卡|不(?:出镜|出场)[，、\s]*不发声/iu.test(
       description.trim(),
     )
   )
