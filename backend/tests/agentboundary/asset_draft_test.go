@@ -34,7 +34,7 @@ func platformCards(_ context.Context, _ domain.Scope, _ uuid.UUID, raw json.RawM
 	return completed(string(out), 0), err
 }
 
-func (s *chapterStudio) extractPlatform(t *testing.T, source string) (string, map[string]uuid.UUID) {
+func (s *chapterStudio) extractPlatform(t *testing.T, source string) (string, map[string]uuid.UUID, script.SourceReceipt) {
 	t.Helper()
 	var src script.SourceReceipt
 	s.request(t, "/script-sources", map[string]any{"expected_revision": 0, "rights_confirmed": true, "source_kind": "chapter", "title": "回程", "status": "draft", "document": episodeDocument(source), "provenance": map[string]any{}}, &src, 200)
@@ -42,7 +42,8 @@ func (s *chapterStudio) extractPlatform(t *testing.T, source string) (string, ma
 	// Each document paragraph is separated by a blank line in source text.
 	canonical := strings.ReplaceAll(source, "\n", "\n\n")
 	span := map[string]any{"version_id": src.VersionID, "lineage_id": src.Mappings[0].LineageID, "source_id": src.Mappings[0].NewSourceID, "start": 0, "end": len([]rune(canonical))}
-	url, res := s.runSkill(t, "drama-scene-assets", "整理本章的角色、场景和道具", map[string]any{"script_excerpt": span})
+	url, res := s.runSkill(t, "drama-scene-assets", "整理本章的角色、场景和道具，分别建卡，不生成媒体。", map[string]any{"script_excerpt": span, "turn_mode": "canvas-draft"})
+	require.Equal(t, "canvas-draft", res.Manifest["turn_mode"])
 	ids := map[string]uuid.UUID{}
 	for _, e := range res.Events {
 		if d, ok := e.Payload["canvas_draft"].(map[string]any); ok {
@@ -53,12 +54,12 @@ func (s *chapterStudio) extractPlatform(t *testing.T, source string) (string, ma
 		}
 	}
 	require.Len(t, ids, 4)
-	return url, ids
+	return url, ids, src
 }
 
 func TestAuthorAdoptsOnlyChosenSettings(t *testing.T) {
 	s := chapterStudio{episodeStudio: openCreativeStudio(t, true, platformCards)}
-	url, nodes := s.extractPlatform(t, platformChapter)
+	url, nodes, _ := s.extractPlatform(t, platformChapter)
 	endpoint := func(label string) string { return url + "/asset-drafts/" + nodes[label].String() }
 	get := func(label string) app.AssetDraft {
 		t.Helper()
@@ -149,7 +150,7 @@ func TestAuthorAdoptsOnlyChosenSettings(t *testing.T) {
 // pins the exact excerpt plus card, and cannot overwrite another definition.
 func TestAdoptEvidenceOnlyFromTheSelectedCard(t *testing.T) {
 	s := chapterStudio{episodeStudio: openCreativeStudio(t, true, platformCards)}
-	url, nodes := s.extractPlatform(t, "第一集\n"+platformChapter)
+	url, nodes, src := s.extractPlatform(t, "第一集\n"+platformChapter)
 	get := func(title string) (string, app.AssetDraft) {
 		t.Helper()
 		endpoint := url + "/asset-drafts/" + nodes[title].String()
@@ -161,7 +162,7 @@ func TestAdoptEvidenceOnlyFromTheSelectedCard(t *testing.T) {
 	require.Len(t, p.ScriptEvidenceDigest, 64)
 	require.Equal(t, platformChapter, p.ScriptEvidence)
 	require.NotEqual(t, p.Description, p.ScriptEvidence)
-	_, other := get("阿禾")
+	roleURL, other := get("阿禾")
 	require.NotEmpty(t, other.ScriptEvidenceDigest)
 	d := app.AssetDraftDecision{Digest: p.Digest, ScriptEvidenceDigest: other.ScriptEvidenceDigest}
 	requestJSON(t, s.public.Client(), "POST", endpoint, d, nil, 409)
@@ -183,4 +184,32 @@ func TestAdoptEvidenceOnlyFromTheSelectedCard(t *testing.T) {
 	d.TargetID = saved.EntryID
 	d.ExpectedRevision = saved.Revision
 	requestJSON(t, s.public.Client(), "POST", endpoint, d, nil, 422)
+
+	// A full-book character adoption must store a stable wardrobe quote
+	// even before a reference image exists.
+	var view script.EpisodeView
+	s.request(t, "/episodes?version_id="+src.VersionID.String(), nil, &view, 200)
+	var split script.SplitReceipt
+	s.request(t, "/episodes/split/confirm", map[string]any{"version_id": src.VersionID, "expected_revision": src.ScriptRevision, "expected_split_revision": view.Head.SplitRevision, "candidate_set_id": view.Candidate.ID, "boundaries": view.Candidate.Boundaries}, &split, 200)
+	require.Len(t, split.Episodes, 1)
+	var adopted script.AdoptReceipt
+	s.request(t, "/script-versions/"+src.VersionID.String()+"/adopt", map[string]any{"expected_revision": split.ScriptRevision, "expected_split_revision": split.SplitRevision}, &adopted, 200)
+	choice := app.AssetDraftDecision{Digest: other.Digest, ScriptEvidenceDigest: other.ScriptEvidenceDigest, LookSplitSetID: &split.SplitSetID}
+	var role app.AssetDraft
+	decode(t, requestJSON(t, s.public.Client(), "POST", roleURL, choice, nil, 200), &role)
+	require.NotNil(t, role.EntryID)
+	var hero bible.Detail
+	s.request(t, "/bible/character/"+role.EntryID.String(), nil, &hero, 200)
+	looks := hero.Current.Character.Looks
+	require.Len(t, looks, 2)
+	for _, look := range looks {
+		if len(look.AppliesTo) == 0 {
+			continue
+		}
+		require.Len(t, look.AppliesTo, 1)
+		require.Equal(t, split.Episodes[0].ID, look.AppliesTo[0].EpisodeID)
+		require.Equal(t, "原文造型线索 “阿禾穿着一件风衣”。", look.Description)
+		return
+	}
+	t.Fatal("missing scoped wardrobe quote")
 }

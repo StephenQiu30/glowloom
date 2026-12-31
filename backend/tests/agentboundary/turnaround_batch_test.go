@@ -19,8 +19,11 @@ import (
 	agentwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/agent"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
 	biblewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/bible"
+	scriptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/script"
 	bible "github.com/StephenQiu30/glowloom-server/backend/internal/creation/bible/application"
 	setting "github.com/StephenQiu30/glowloom-server/backend/internal/creation/bible/domain"
+	script "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/application"
+	manuscript "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/taskruntime"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/agentfixture"
 )
@@ -37,11 +40,30 @@ func TestTurnaroundBatchOnlyOrdersChosenPeople(t *testing.T) {
 	owner := bible.NewService(biblewire.ProvideBibleStoreWithObjects(db, objects, nil), time.Now)
 	author := biblewire.Actor(actor)
 	pid := scope.ProjectID
+	chapter := scriptwire.ProvideServicesWithObjects(db, objects)
+	writer := scriptwire.Actor(actor)
+	source, err := chapter.Sources.Write(t.Context(), writer, script.SourceCommand{ProjectID: pid, Key: uuid.New(), RequestID: uuid.New(), Action: "create", RightsConfirmed: true, Sources: []script.SourceInput{{Kind: "chapter", Title: "出发", Status: "ready", Document: manuscript.RichDocument{Type: "doc", Content: []manuscript.RichDocument{{Type: "paragraph", Content: []manuscript.RichDocument{{Type: "text", Text: "沈斓穿着红外套。兰姐身穿风衣。"}}}}}}}})
+	require.NoError(t, err)
+	view, err := chapter.Episodes.Episodes(t.Context(), writer, pid, source.VersionID)
+	require.NoError(t, err)
+	split, err := chapter.Episodes.ConfirmSplit(t.Context(), writer, script.SplitCommand{ProjectID: pid, VersionID: source.VersionID, Key: uuid.New(), RequestID: uuid.New(), ExpectedRevision: source.ScriptRevision, ExpectedSplitRevision: view.Head.SplitRevision, CandidateSetID: view.Candidate.ID, Boundaries: view.Candidate.Boundaries})
+	require.NoError(t, err)
+	require.Len(t, split.Episodes, 1)
+	_, err = chapter.Adopt.Adopt(t.Context(), writer, script.AdoptCommand{ProjectID: pid, VersionID: source.VersionID, Key: uuid.New(), RequestID: uuid.New(), ExpectedRevision: split.ScriptRevision, ExpectedSplitRevision: split.SplitRevision})
+	require.NoError(t, err)
+	wardrobe := map[string]string{"沈斓": "原文造型线索 “沈斓穿着红外套”。待核对参考图。", "兰姐": "原文造型线索 “兰姐身穿风衣”。"}
 	create := func(c bible.Command) app.TurnaroundTarget {
 		t.Helper()
 		c.ProjectID, c.Key, c.RequestID, c.Action = pid, uuid.New(), uuid.New(), "create"
 		head, err := owner.Change(t.Context(), author, c)
 		require.NoError(t, err)
+		if c.Character != nil && wardrobe[c.Character.Name] != "" {
+			entry, readErr := owner.Find(t.Context(), author, pid, c.Kind, head.EntryID)
+			require.NoError(t, readErr)
+			current := entry.Current.Character.Looks[0]
+			head, err = owner.Change(t.Context(), author, bible.Command{Action: "look_update", ProjectID: pid, Kind: c.Kind, EntryID: head.EntryID, ExpectedRevision: head.Revision, LookID: &current.ID, Look: &bible.LookInput{Name: "出发", Description: wardrobe[c.Character.Name], Default: true, AppliesTo: []setting.LookScope{{EpisodeID: split.Episodes[0].ID}}}, Key: uuid.New(), RequestID: uuid.New()})
+			require.NoError(t, err)
+		}
 		active, err := owner.Change(t.Context(), author, bible.Command{ProjectID: pid, Action: "confirm", Kind: c.Kind, EntryID: head.EntryID, ExpectedRevision: head.Revision, Key: uuid.New(), RequestID: uuid.New()})
 		require.NoError(t, err)
 		pin := app.TurnaroundTarget{EntryID: head.EntryID, VersionID: head.VersionID, ExpectedRevision: active.Revision}
@@ -137,7 +159,15 @@ func TestTurnaroundBatchOnlyOrdersChosenPeople(t *testing.T) {
 		require.Len(t, order.Items, 4)
 		for i, item := range order.Items {
 			require.Equal(t, selected[i], item.Target)
-			require.Contains(t, item.Prompt, names[[]int{2, 0, 3, 1}[i]])
+			person := names[[]int{2, 0, 3, 1}[i]]
+			require.Contains(t, item.Prompt, person)
+			if cue := wardrobe[person]; cue != "" {
+				require.Contains(t, item.Prompt, strings.TrimSuffix(cue, "待核对参考图。"))
+				require.NotContains(t, item.Prompt, "待核对")
+				require.NotContains(t, item.Prompt, "蓝色外套")
+			} else {
+				require.Contains(t, item.Prompt, "蓝色外套")
+			}
 			for _, excluded := range []string{"未选甲", "纸风筝", "芦苇滩"} {
 				require.NotContains(t, item.Prompt, excluded)
 			}

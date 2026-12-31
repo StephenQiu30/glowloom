@@ -643,12 +643,14 @@ export function requiresReview(
   );
 }
 
-export function assetFailure(code: unknown) {
+export function assetFailure(code: unknown, reason?: unknown) {
   switch (code) {
     case "domain_contract_mismatch":
       return "卡片格式或内容未通过校验，未入库。";
     case "domain_dependency_unavailable":
-      return "未收到画布写入回执，请先核对会话。";
+      if (typeof reason === "string" && reason.startsWith("剧本选段"))
+        return "无法核实剧本选段，请先检查当前版本、权限和选文范围。";
+      return "原稿读取或画布写入未返回完整回执，请先核对会话。";
     case "lease_expired_recovered":
       return "任务中断，原请求的费用可能仍在对账。重试将发起新请求。";
     case "agent_budget_exceeded":
@@ -702,6 +704,31 @@ function episodeInput(
   ];
   return draft;
 }
+function episodeFailure(snap: API.RunSnapshot) {
+  const failure = snap.events.findLast(
+    (e) => e.event_type === "run.failed",
+  )?.payload;
+  return assetFailure(
+    snap.state.failure?.code ?? failure?.code,
+    failure?.reason ?? snap.state.failure?.reason,
+  );
+}
+
+export function bookAssetManifest(part: Part, model: string, digest: string) {
+  // The approved full-book action needs text cards even though it forbids
+  // generating media. Do not derive that distinction from the excerpt.
+  return {
+    turn_mode: "canvas-draft",
+    model_key: model,
+    params: {},
+    media_preferences: {},
+    skills: [],
+    builtin_skills: [{ name: assetSkill, digest }],
+    studio_context: { episode_id: part.eid },
+    script_excerpt: part.pin,
+  };
+}
+
 async function runEpisode(
   input: BookInput,
   part: Part,
@@ -744,15 +771,7 @@ async function runEpisode(
         expected_execution_revision:
           snapshot?.state.execution_revision ?? session.execution_revision,
         input: episodeInput(part, body, names, !!snapshot),
-        manifest: {
-          model_key: model,
-          params: {},
-          media_preferences: {},
-          skills: [],
-          builtin_skills: [{ name: assetSkill, digest }],
-          studio_context: { episode_id: part.eid },
-          script_excerpt: part.pin,
-        },
+        manifest: bookAssetManifest(part, model, digest),
       },
       { signal },
     );
@@ -772,7 +791,7 @@ async function runEpisode(
     if (state.status === "completed")
       return receiptNodes(snap, session.canvas_id, part);
     if (terminalStatuses.has(state.status))
-      throw new Error(assetFailure(state.failure?.code));
+      throw new Error(episodeFailure(snap));
     if (
       i >= 300 ||
       state.pending_proposal ||
@@ -1025,7 +1044,7 @@ export async function inspectBookTasks(
                 : "待入库";
           } else if (state.status === "failed") {
             if (nextRequest) row.retryRun = snapshot.root_run_id;
-            row.status = assetFailure(state.failure?.code);
+            row.status = episodeFailure(snapshot);
           } else if (terminalStatuses.has(state.status)) row.status = "已停止";
           else
             row.status = state.status.startsWith("waiting")

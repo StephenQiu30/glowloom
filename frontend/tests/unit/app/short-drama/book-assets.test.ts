@@ -7,6 +7,7 @@ import {
   assetFailure,
   sameRoleNames,
   bookPlan,
+  bookAssetManifest,
   checkedNodes,
   mergeReferences,
   reuseFromScript,
@@ -462,4 +463,29 @@ it("只提交与本集原文逐字相符的服务端依据", () => {
     evidenceForEpisode({ ...pin, script_evidence: " " }, body),
   ).toBeUndefined();
   expect(evidenceForEpisode(pin, "Mira opens the door.")).toBeUndefined();
+});
+
+it("全剧新任务和重试显式申请文字卡模式，保留已确认的选段和技能", () => {
+  const part = bookPlan(id(1), id(2), [episode], source)[0]!;
+  expect(bookAssetManifest(part, "model", "a".repeat(64))).toEqual({
+    turn_mode: "canvas-draft",
+    model_key: "model",
+    params: {},
+    media_preferences: {},
+    skills: [],
+    builtin_skills: [{ name: "drama-scene-assets", digest: "a".repeat(64) }],
+    studio_context: { episode_id: id(4) },
+    script_excerpt: pin,
+  });
+});
+it("区分读选段失败与画布缺少回执，不回显内部错误", () => {
+  const msg = assetFailure(
+    "domain_dependency_unavailable",
+    "剧本选段暂时无法核实，请稍后重试。",
+  );
+  expect(msg).toContain("剧本选段");
+  expect(msg).not.toContain("回执");
+  expect(
+    assetFailure("domain_dependency_unavailable", "剧本选段 secret"),
+  ).not.toContain("secret");
 });
