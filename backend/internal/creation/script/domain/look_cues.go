@@ -97,6 +97,7 @@ func lookSubject(body, name string) *regexp.Regexp {
 	return regexp.MustCompile(`(?i)\b(?:` + strings.Join(forms, "|") + `)\b`)
 }
 
+// ScreenplayLookCues finds wardrobe evidence for one character in the supplied episode spans.
 func ScreenplayLookCues(body string, episodes []Episode, name string) ([]LookCue, error) {
 	subject := lookSubject(body, name)
 	if subject == nil {

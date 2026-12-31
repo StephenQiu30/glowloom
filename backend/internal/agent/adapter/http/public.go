@@ -506,6 +506,8 @@ type ProjectSession struct {
 	runtimeclient.SessionView
 	RequestID *uuid.UUID `json:"request_id,omitempty"`
 }
+
+// ProjectSessionPage lists one page of the signed-in actor’s project sessions.
 type ProjectSessionPage struct {
 	Items      []ProjectSession `json:"items" binding:"required"`
 	NextCursor *string          `json:"next_cursor,omitempty"`

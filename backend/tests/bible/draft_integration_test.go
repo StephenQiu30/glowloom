@@ -5,6 +5,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+
 	scriptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/script"
 	pg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/bible/adapter/postgres"
 	scriptobjects "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/adapter/objects"
@@ -12,9 +16,6 @@ import (
 	scriptapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/application"
 	scriptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/domain"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
-	"github.com/google/uuid"
-	"github.com/stretchr/testify/require"
-	"gorm.io/gorm"
 
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/creation/bible/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/bible/domain"

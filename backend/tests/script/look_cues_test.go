@@ -1,11 +1,13 @@
 package script_test
 
 import (
-	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/domain"
-	"github.com/google/uuid"
-	"github.com/stretchr/testify/require"
 	"strings"
 	"testing"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+
+	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/domain"
 )
 
 func TestScreenplayLookCuesBindTheWearerAndEpisode(t *testing.T) {
