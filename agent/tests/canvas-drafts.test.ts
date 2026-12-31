@@ -306,8 +306,26 @@ it('blocks a foreign asset batch before the first write, ignoring the goal, repl
     tools,
     signal,
   );
-  await send(unrelated, other.assetExcerpt);
-  expect(execute).toHaveBeenCalledTimes(6);
+  // Renaming an asset Skill cannot bypass its declared output policy.
+  await expect(send(unrelated, other.assetExcerpt)).rejects.toMatchObject({
+    code: 'domain_contract_mismatch',
+  });
+  expect(execute).toHaveBeenCalledTimes(5);
+  const shots = await prepareRunInput(
+    {goal: '拆镜', manifest},
+    runId,
+    {
+      ...domain,
+      contract: {
+        ...domain.contract,
+        output: {type: 'canvas-cards', kinds: ['shot'], description: 'shots'},
+      },
+    },
+    tools,
+    signal,
+  );
+  expect(shots.assetExcerpt).toBeUndefined();
+  expect(shots.userGoal).toContain(JSON.stringify(text).slice(1, -1));
 });
 
 it('rechecks the grant after generation before writing a storyboard scene', async () => {
