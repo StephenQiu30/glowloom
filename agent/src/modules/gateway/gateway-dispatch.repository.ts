@@ -134,7 +134,10 @@ export class GatewayDispatchRepository {
     return {record: this.toDispatchRecord(existing), deduplicated: true};
   }
 
-  async rejectBeforeDispatch(dispatchId: string): Promise<void> {
+  async rejectBeforeDispatch(
+    dispatchId: string,
+    errorCode: 'dispatch_forbidden' | 'insufficient_funds',
+  ): Promise<void> {
     const now = new Date();
     await this.db.gatewayDispatch.updateMany({
       where: {
@@ -145,8 +148,8 @@ export class GatewayDispatchRepository {
       },
       data: {
         status: 'failed',
-        errorCode: 'dispatch_forbidden',
-        // Go rejected authorization before creating a hold.
+        errorCode,
+        // Go rejected admission before creating a hold.
         settlementStatus: 'settled',
         completedAt: now,
         updatedAt: now,

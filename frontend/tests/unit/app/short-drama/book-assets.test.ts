@@ -894,3 +894,35 @@ it("重开时原文证据与自动入库共用判定，保留未核实的卡片�
     pending({ ...p, entry_id: id(5), adopted_digest: "d".repeat(64) }),
   ).toBe(true);
 });
+
+it("明确余额不足时停止补位，仍按顺序归档已派发的任务", async () => {
+  const started: number[] = [];
+  const archived: number[] = [];
+  let stop = false;
+  await processBookGroups(
+    60,
+    new AbortController().signal,
+    async (index) => {
+      started.push(index);
+      return index;
+    },
+    async (index) => {
+      archived.push(index);
+      if (index === 10) stop = true;
+      return index !== 10;
+    },
+    () => stop,
+  );
+  expect(started).toEqual([0, 10, 20, 1]);
+  expect(archived).toEqual(started);
+});
+it("分集回执只展示允许的余额和原稿校验提示", () => {
+  const reason =
+    "整批资产卡都无法与所选剧本中的名称或原句对应，未写入画布。请核对选文后重试。";
+  expect(assetFailure("domain_contract_mismatch", reason)).toBe(reason);
+  expect(
+    assetFailure("domain_contract_mismatch", reason + " secret"),
+  ).not.toContain("secret");
+  expect(assetFailure("insufficient_funds", "secret")).toContain("积分不足");
+  expect(assetFailure("insufficient_funds", "secret")).not.toContain("secret");
+});

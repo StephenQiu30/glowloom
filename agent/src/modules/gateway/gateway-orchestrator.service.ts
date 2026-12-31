@@ -10,6 +10,7 @@ import {
 import {Inject, Injectable, Optional} from '@nestjs/common';
 import type {AssistantMessage, Usage as PiUsage} from '@earendil-works/pi-ai';
 import {createHash, randomUUID} from 'node:crypto';
+import {gatewayFailureMessage} from '@/modules/gateway/gateway-failure.helper.js';
 import {BusinessHttpError} from '@/infrastructure/go-business/business-http.client.js';
 import type {
   GatewayAttemptStatus,
@@ -1159,14 +1160,27 @@ export class GatewayOrchestratorService {
       try {
         plan = await this.businessBridge.resolveDispatchPlan(input);
       } catch (error) {
-        // A transport failure may hide a committed hold. Only a definitive
-        // authorization rejection can close the local dispatch here.
-        if (
-          input.capability === 'text' &&
-          error instanceof BusinessHttpError &&
-          error.status === 403
-        ) {
-          await this.repository?.rejectBeforeDispatch(input.dispatchId);
+        // A lost response may hide a committed hold. Only close a text
+        // reservation on a definitive denial from the business service.
+        if (input.capability === 'text' && error instanceof BusinessHttpError) {
+          if (error.status === 403) {
+            await this.repository?.rejectBeforeDispatch(
+              input.dispatchId,
+              'dispatch_forbidden',
+            );
+          } else if (
+            error.status === 402 &&
+            error.problemCode === 'insufficient_funds'
+          ) {
+            await this.repository?.rejectBeforeDispatch(
+              input.dispatchId,
+              'insufficient_funds',
+            );
+            throw new AgentError(
+              'insufficient_funds',
+              gatewayFailureMessage(error),
+            );
+          }
         }
         throw error;
       }

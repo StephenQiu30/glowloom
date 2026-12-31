@@ -29,6 +29,7 @@ import { readErrorMessage } from "@/lib/read-error";
 import { useAnalysisDialogFocus } from "./use-analysis-dialog-focus";
 import {
   analyzeBook,
+  assetFailure,
   bookRetries,
   inspectBookTasks,
   type BookTask,
@@ -281,6 +282,11 @@ export function BookProgress({
         aria-label="已关联分集"
         aria-valuetext={progress}
       />
+      {rows.some((row) => row.failureCode === "insufficient_funds") && (
+        <Typeset role="alert" className="text-destructive">
+          {assetFailure("insufficient_funds")}
+        </Typeset>
+      )}
       <CollapsibleContent className="grid max-h-[36dvh] min-w-0 gap-3 overflow-y-auto overscroll-contain pt-2">
         <Typeset variant="caption" className="tabular-nums">
           {prior > 0 && `继续前已有 ${prior} 集包含引用。`}

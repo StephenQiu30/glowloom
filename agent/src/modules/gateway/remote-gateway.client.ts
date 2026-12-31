@@ -606,6 +606,7 @@ export class RemoteGatewayClient implements GatewayOrchestratorLike {
       'invalid_request',
       'no_healthy_channel',
       'provider_pre_send_failed',
+      'insufficient_funds',
       'unauthorized',
       'forbidden',
       'unavailable',

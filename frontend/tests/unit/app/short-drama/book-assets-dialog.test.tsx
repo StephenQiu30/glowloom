@@ -195,3 +195,26 @@ it("重开任务明细可按集查未通过原文核对的卡片，未读到回�
   expect(screen.getByText(/第 3 集 .*卡片未核实/)).toBeTruthy();
   expect(screen.queryByRole("list", { name: "第 2 集待核对卡片" })).toBeNull();
 });
+
+it("无需展开详情即可获知余额不足和未完成分集的处理方式", () => {
+  render(
+    <BookProgress
+      pid="pid"
+      rows={[
+        {
+          no: 10,
+          cards: 0,
+          linked: 0,
+          created: 0,
+          review: [],
+          error: "积分不足",
+          failureCode: "insufficient_funds",
+        },
+      ]}
+      prior={0}
+      total={60}
+    />,
+  );
+  expect(screen.getByRole("alert").textContent).toContain("积分不足");
+  expect(screen.getByRole("alert").textContent).toContain("未完成");
+});

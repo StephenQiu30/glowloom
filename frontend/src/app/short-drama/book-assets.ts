@@ -51,6 +51,7 @@ export type EpisodeResult = {
   canvas?: string;
   rid?: string;
   retryRun?: string;
+  failureCode?: string;
   cards: number;
   created: number;
   linked: number;
@@ -696,8 +697,12 @@ export function requiresReview(
 
 export function assetFailure(code: unknown, reason?: unknown) {
   switch (code) {
+    case "insufficient_funds":
+      return "可用积分不足，请先核对付款账户的余额，再重试未完成的分集。";
     case "domain_contract_mismatch":
       if (
+        reason ===
+          "整批资产卡都无法与所选剧本中的名称或原句对应，未写入画布。请核对选文后重试。" ||
         reason === "未返回可写入的卡片，请核对选文。" ||
         reason === "模型没有返回完整的卡片 JSON，未写入画布。" ||
         reason === "缺少有效的制作说明，未写入画布。" ||
@@ -780,14 +785,13 @@ function episodeInput(
   ];
   return draft;
 }
-function episodeFailure(snap: API.RunSnapshot) {
+function episodeFailure(snap: API.RunSnapshot, row?: EpisodeResult) {
   const failure = snap.events.findLast(
     (e) => e.event_type === "run.failed",
   )?.payload;
-  return assetFailure(
-    snap.state.failure?.code ?? failure?.code,
-    failure?.reason ?? snap.state.failure?.reason,
-  );
+  const code: unknown = snap.state.failure?.code ?? failure?.code;
+  if (row && typeof code === "string") row.failureCode = code;
+  return assetFailure(code, failure?.reason ?? snap.state.failure?.reason);
 }
 
 export function bookAssetManifest(part: Part, model: string, digest: string) {
@@ -862,7 +866,7 @@ async function runEpisode(
       return receiptNodes(snap, session.canvas_id, part);
     if (retryableBookRun(state)) out.retryRun = rid;
     if (terminalStatuses.has(state.status))
-      throw new Error(episodeFailure(snap));
+      throw new Error(episodeFailure(snap, out));
     if (
       i >= 300 ||
       state.pending_proposal ||
@@ -1279,6 +1283,7 @@ export async function processBookGroups<T>(
   signal: AbortSignal,
   prepare: (index: number, group: number) => Promise<T>,
   commit: (task: T) => Promise<boolean>,
+  stopDispatch: () => boolean = () => false,
 ) {
   function start(group: number, offset: number) {
     signal.throwIfAborted();
@@ -1287,6 +1292,7 @@ export async function processBookGroups<T>(
     return Promise.allSettled([prepare(group + offset, group)] as const);
   }
   for (let first = 0; first < count; first += groupSize * batchWidth) {
+    if (stopDispatch()) return;
     const groups = Array.from(
       { length: batchWidth },
       (_, n) => first + n * groupSize,
@@ -1301,7 +1307,9 @@ export async function processBookGroups<T>(
         if (result.status === "rejected") throw result.reason;
         if (await commit(result.value)) succeeded = true;
         signal.throwIfAborted();
-        if (!succeeded || offset + 1 >= groupSize) continue;
+        // An explicit payment refusal stops all refills. Drain in-flight
+        // work, including the next offset already started on another canvas.
+        if (!succeeded || offset + 1 >= groupSize || stopDispatch()) continue;
         while (next.length <= i && groups[next.length]! + offset + 1 < count) {
           next.push(start(groups[next.length]!, offset + 1));
         }
@@ -1338,6 +1346,7 @@ export async function analyzeBook(
   const canvases = new Map<number, string>([[0, input.canvas]]);
   const publish = () =>
     report([...results.values()].sort((a, b) => a.no - b.no));
+  let fundsExhausted = false;
   await processBookGroups(
     plan.length,
     signal,
@@ -1371,6 +1380,7 @@ export async function analyzeBook(
         return { part, out, nodes, body };
       } catch (cause) {
         signal.throwIfAborted();
+        if (out.failureCode === "insufficient_funds") fundsExhausted = true;
         out.error = bookIssue(cause, out);
         return { part, out };
       } finally {
@@ -1391,5 +1401,6 @@ export async function analyzeBook(
       publish();
       return !out.error;
     },
+    () => fundsExhausted,
   );
 }

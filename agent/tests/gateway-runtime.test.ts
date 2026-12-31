@@ -487,12 +487,18 @@ describe('AI Runtime Gateway (Design 54)', () => {
   });
 
   describe('GatewayOrchestratorService end-to-end text & streaming with maxRetries: 0', () => {
-    it.each([403, 504, 503])(
-      'only closes an explicitly denied text dispatch (HTTP %i)',
-      async httpStatus => {
+    it.each([
+      [403, 'forbidden', 'dispatch_forbidden'],
+      [402, 'insufficient_funds', 'insufficient_funds'],
+      [402, 'unknown', undefined],
+      [503, 'insufficient_funds', undefined],
+      [504, 'timeout', undefined],
+    ] as const)(
+      'only closes an explicitly denied text dispatch (HTTP %i %s)',
+      async (httpStatus, problem, terminal) => {
         const error = new BusinessHttpError(
           httpStatus,
-          `http_${httpStatus}`,
+          problem,
           'plan rejected',
         );
         const updateMany = jest
@@ -522,18 +528,32 @@ describe('AI Runtime Gateway (Design 54)', () => {
             settleDispatch,
           },
         );
-        await expect(
-          gateway.generateText({
-            identity: {actorId: 'actor', orgId: 'org', scopeId: 'scope'},
-            timeoutMs: 1000,
-            requestId: 'request',
-            idempotencyKey: 'test',
-            modelKey: 'test',
-            messages: [{role: 'user', content: 'hello'}],
-          }),
-        ).rejects.toBe(error);
+        const input = {
+          identity: {actorId: 'actor', orgId: 'org', scopeId: 'scope'},
+          timeoutMs: 1000,
+          requestId: 'request',
+          idempotencyKey: 'test',
+          modelKey: 'test',
+          messages: [{role: 'user' as const, content: 'hello'}],
+        };
+        if (terminal === 'insufficient_funds') {
+          const denied = {
+            code: 'insufficient_funds',
+            statusCode: 402,
+            message: 'gateway:insufficient_funds',
+          };
+          await expect(gateway.generateText(input)).rejects.toMatchObject(
+            denied,
+          );
+          await expect(gateway.streamText(input).next()).rejects.toMatchObject(
+            denied,
+          );
+          expect(updateMany).toHaveBeenCalledTimes(2);
+        } else {
+          await expect(gateway.generateText(input)).rejects.toBe(error);
+        }
         expect(settleDispatch).not.toHaveBeenCalled();
-        if (httpStatus === 403) {
+        if (terminal) {
           expect(updateMany).toHaveBeenCalledWith({
             where: {
               id: 'dispatch',
@@ -543,7 +563,7 @@ describe('AI Runtime Gateway (Design 54)', () => {
             },
             data: expect.objectContaining({
               status: 'failed',
-              errorCode: 'dispatch_forbidden',
+              errorCode: terminal,
               settlementStatus: 'settled',
             }),
           });

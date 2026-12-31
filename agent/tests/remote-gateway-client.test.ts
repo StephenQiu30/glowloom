@@ -27,6 +27,19 @@ function startMockGatewayServer(token: string) {
     for await (const chunk of req)
       chunks.push(Buffer.from(chunk as Uint8Array));
 
+    if (
+      req.url === '/internal/gateway/text' &&
+      JSON.parse(Buffer.concat(chunks).toString()).request_id === 'no-funds'
+    ) {
+      res.writeHead(402, {'content-type': 'application/json'});
+      res.end(
+        JSON.stringify({
+          error: 'insufficient_funds',
+          message: 'gateway:insufficient_funds',
+        }),
+      );
+      return;
+    }
     if (req.url === '/internal/gateway/text') {
       res.writeHead(200, {'content-type': 'application/json'});
       res.end(
@@ -134,6 +147,34 @@ function startMockGatewayServer(token: string) {
 }
 
 describe('RemoteGatewayClient & decoupled Agent role', () => {
+  it('preserves insufficient funds across the separate gateway', async () => {
+    const token = 'g'.repeat(32);
+    const mockGateway = await startMockGatewayServer(token);
+    try {
+      const client = new RemoteGatewayClient({
+        origin: mockGateway.origin,
+        serviceToken: token,
+        httpClient: new HttpClientService(),
+      });
+      await expect(
+        client.generateText({
+          identity: {actorId: 'a', orgId: 'o', scopeId: 's'},
+          requestId: 'no-funds',
+          idempotencyKey: 'no-funds',
+          modelKey: 'test',
+          messages: [{role: 'user', content: 'hi'}],
+        }),
+      ).rejects.toMatchObject({
+        code: 'insufficient_funds',
+        statusCode: 402,
+        message: 'gateway:insufficient_funds',
+      });
+      expect(mockGateway.seenHeaders).toHaveLength(1);
+    } finally {
+      await mockGateway.close();
+    }
+  });
+
   it('executes unary and streaming text over HTTP+SSE and reconstructs Pi AssistantMessage', async () => {
     const token = 'g'.repeat(32);
     const mockGateway = await startMockGatewayServer(token);
