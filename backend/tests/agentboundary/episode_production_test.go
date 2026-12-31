@@ -461,3 +461,64 @@ func episodeDocument(text string) map[string]any {
 	}
 	return map[string]any{"type": "doc", "content": paragraphs}
 }
+
+// A new character look must not silently change or block an existing episode
+// when the editor supplies a reference image for a different asset.
+func TestEpisodeRetainsUnchangedReferences(t *testing.T) {
+	s := chapterStudio{episodeStudio: openEpisodeStudio(t, false)}
+	s.setupChapters(t)
+	project := s.public.URL + "/api/projects/" + s.project.String()
+	put := func(path string, in any, status int) []byte {
+		t.Helper()
+		return requestJSON(t, s.public.Client(), "PUT", project+path, in, map[string]string{"Idempotency-Key": uuid.NewString()}, status)
+	}
+	confirm := func(kind, name, description string) bible.Receipt {
+		t.Helper()
+		var made bible.Receipt
+		s.request(t, "/bible/"+kind, map[string]any{"expected_revision": 0, kind: map[string]string{"name": name, "description": description}}, &made, 200)
+		s.request(t, "/bible/"+kind+"/"+made.EntryID.String()+"/confirm", map[string]any{"expected_revision": made.Revision}, &made, 200)
+		return made
+	}
+	character := confirm("character", "阿禾", "靛蓝风衣")
+	location := confirm("location", "站台", "雨中车站")
+	role := app.EpisodeReference{Kind: "character", EntryID: character.EntryID, VersionID: character.VersionID, ImageID: &s.images[0], ImageRevision: 1}
+	place := app.EpisodeReference{Kind: "location", EntryID: location.EntryID, VersionID: location.VersionID}
+	path := "/agent/episodes/" + s.episodes[0].ID.String() + "/production"
+	var original app.EpisodeProduction
+	decode(t, put(path, app.EpisodeSettings{References: []app.EpisodeReference{role, place}}, 200), &original)
+	require.Len(t, original.Definitions, 2)
+	var frozen app.EpisodeDefinition
+	for _, d := range original.Definitions {
+		if d.EntryID == character.EntryID {
+			frozen = d
+		}
+	}
+	require.NotEmpty(t, frozen.ImageSHA256)
+
+	var changed bible.Receipt
+	asset := "/bible/character/" + character.EntryID.String()
+	decode(t, put(asset, map[string]any{"expected_revision": character.Revision, "character": map[string]string{"name": "阿禾", "description": "银色长裙"}}, 200), &changed)
+	s.request(t, asset+"/confirm", map[string]any{"expected_revision": changed.Revision}, &changed, 200)
+	require.NotEqual(t, role.VersionID, changed.VersionID)
+	put("/agent/episodes/"+s.episodes[1].ID.String()+"/production", app.EpisodeSettings{References: []app.EpisodeReference{role}}, 409)
+	replaced := role
+	replaced.ImageID = &s.images[1]
+	put(path, app.EpisodeSettings{ExpectedRevision: original.Revision, References: []app.EpisodeReference{replaced, place}}, 409)
+
+	place.ImageID, place.ImageRevision = &s.images[1], 1
+	settings := app.EpisodeSettings{ExpectedRevision: original.Revision, References: []app.EpisodeReference{place, role}}
+	var updated, repeated app.EpisodeProduction
+	decode(t, put(path, settings, 200), &updated)
+	require.Equal(t, original.Revision+1, updated.Revision)
+	require.NotEqual(t, original.Continuity, updated.Continuity)
+	require.Contains(t, updated.Definitions, frozen)
+	decode(t, put(path, settings, 200), &repeated)
+	require.Equal(t, updated, repeated)
+
+	var removed app.EpisodeProduction
+	decode(t, put(path, app.EpisodeSettings{ExpectedRevision: updated.Revision, References: []app.EpisodeReference{place}}, 200), &removed)
+	settings.ExpectedRevision = removed.Revision
+	put(path, settings, 409)
+	settings.References[1].VersionID = changed.VersionID
+	put(path, settings, 200)
+}

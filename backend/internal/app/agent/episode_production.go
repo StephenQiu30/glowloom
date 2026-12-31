@@ -119,7 +119,13 @@ func (b *Boundary) readOutline(ctx context.Context, scope domain.Scope, h script
 	return episodeOutline(h.VersionID, body, h.Start, h.End, spans, structure.Scenes)
 }
 
-func freezeDefinitions(ctx context.Context, db *gorm.DB, scope domain.Scope, refs []app.EpisodeReference) ([]app.EpisodeDefinition, error) {
+func freezeDefinitions(ctx context.Context, db *gorm.DB, scope domain.Scope, refs []app.EpisodeReference, current app.EpisodeProduction) ([]app.EpisodeDefinition, error) {
+	pinned := make(map[uuid.UUID]app.EpisodeDefinition, len(current.Definitions))
+	if current.Continuity != "" && !current.NeedsReview {
+		for _, def := range current.Definitions {
+			pinned[def.EntryID] = def
+		}
+	}
 	definitions := make([]app.EpisodeDefinition, 0, len(refs))
 	used := map[uuid.UUID]bool{}
 	refs = slices.Clone(refs)
@@ -129,6 +135,16 @@ func freezeDefinitions(ctx context.Context, db *gorm.DB, scope domain.Scope, ref
 			return nil, domain.ErrInvalid
 		}
 		used[ref.EntryID] = true
+		// Reuse only this episode's exact server-side snapshot. A change to
+		// either the version or the image is a fresh adoption.
+		if prior, ok := pinned[ref.EntryID]; ok && prior.Kind == ref.Kind && prior.VersionID == ref.VersionID &&
+			prior.ImageRevision == ref.ImageRevision && sameStructure(prior.ImageID, ref.ImageID) {
+			if err := checkEpisodeDefinitions(ctx, db, scope, []app.EpisodeDefinition{prior}, true); err != nil {
+				return nil, err
+			}
+			definitions = append(definitions, prior)
+			continue
+		}
 		raw, err := biblepg.ReadEpisodeReference(ctx, db, bible.Kind(ref.Kind), scope.OrgID, scope.ProjectID, ref.EntryID, ref.VersionID)
 		if errors.Is(err, bible.ErrInvalidContent) {
 			return nil, domain.ErrInvalid
@@ -199,7 +215,11 @@ func (b *Boundary) EpisodeProduction(ctx context.Context, scope domain.Scope, id
 				if !sameEpisodeHead(fresh, h) {
 					return domain.ErrConflict
 				}
-				definitions, err := freezeDefinitions(ctx, tx, scope, settings.References)
+				current, err := savedEpisode(ctx, tx, id, h, false)
+				if err != nil {
+					return err
+				}
+				definitions, err := freezeDefinitions(ctx, tx, scope, settings.References, current)
 				if err != nil {
 					return err
 				}
@@ -209,10 +229,6 @@ func (b *Boundary) EpisodeProduction(ctx context.Context, scope domain.Scope, id
 					Scenes      []app.EpisodeScene
 					Definitions []app.EpisodeDefinition
 				}{id, h.StructureID, outline, definitions})
-				current, err := savedEpisode(ctx, tx, id, h, false)
-				if err != nil {
-					return err
-				}
 				if current.Continuity == digest {
 					out = current
 					return nil
