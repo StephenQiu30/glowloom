@@ -111,9 +111,9 @@ it("提及、指令矛盾和翻译标题只保留候选，带动作的出镜描�
   expect(
     requiresReview("character", "Morgan", "【仅提及】无独立动作。", body),
   ).toBe(true);
-  expect(requiresReview("character", "Alex", "仅画外音，未出镜。", body)).toBe(
-    false,
-  );
+  expect(
+    requiresReview("character", "Alex", "仅画外音，未出镜。", "ALEX (V.O.)"),
+  ).toBe(false);
   expect(requiresReview("prop", "白伞", "举起一把白伞", "她举起一把白伞")).toBe(
     false,
   );
@@ -124,4 +124,37 @@ it("卡片格式错误和交付失败提示区分，隐藏内部异常", () => {
   expect(assetFailure("lease_expired_recovered")).toContain("对账");
   expect(assetFailure("lease_expired_recovered")).toContain("新请求");
   expect(assetFailure("secret_detail")).not.toContain("secret_detail");
+});
+it("只有本集原文能支撑的名称才允许自动采纳，整段无关外语不能混入", () => {
+  const body =
+    "INT. CENTRAL HALL – DAY\nALEX taps Mira's positioning wristband.";
+  expect(
+    requiresReview("character", "BERTA", "ALEX smiles at her.", body),
+  ).toBe(true);
+  expect(requiresReview("location", "CITY PARK", "Trees", body)).toBe(true);
+  expect(requiresReview("prop", "Mira's red kite", "ALEX taps it.", body)).toBe(
+    true,
+  );
+  expect(
+    requiresReview("prop", "Alex's positioning wristband", "Alex taps", body),
+  ).toBe(true);
+  expect(
+    requiresReview("prop", "Mira’s positioning wristband", "Taps", body),
+  ).toBe(false);
+  expect(requiresReview("character", "Lex", "Short name", body)).toBe(true);
+  expect(
+    requiresReview("character", "Alex Smith", "Acts", body, ["ALEX SMITH"]),
+  ).toBe(false);
+  expect(
+    requiresReview("character", "Alex Jones", "Acts", body, ["ALEX SMITH"]),
+  ).toBe(true);
+  expect(
+    requiresReview("character", "Alex Smith", "Acts", body, [
+      "ALEX JONES",
+      "ALEX SMITH",
+    ]),
+  ).toBe(true);
+  expect(requiresReview("character", "小月", "说话", "小月举伞")).toBe(false);
+  expect(requiresReview("location", "Central Hall", "", body)).toBe(false);
+  expect(scriptCast("ALEX SMITH (40s, teacher)")).toEqual(["ALEX SMITH"]);
 });

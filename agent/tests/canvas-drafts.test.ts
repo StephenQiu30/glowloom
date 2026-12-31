@@ -1,6 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {createAgentLogger} from '@/infrastructure/observability/agent-logger.factory.js';
 import {RunEvidence} from '@/modules/context/run-evidence.store.js';
+import {prepareRunInput} from '@/modules/session/run-input.helper.js';
 import {DeliveryRegistryService} from '@/modules/delivery/delivery-registry.service.js';
 import {
   deliverEpisode,
@@ -174,6 +175,140 @@ const toolSchema = {
   inputSchema: {type: 'object', properties: {}},
   mcp: {},
 };
+
+it('blocks a foreign asset batch before the first write, ignoring the goal, reply, continuity and episode labels', async () => {
+  const runId = randomUUID();
+  const signal = new AbortController().signal;
+  const target = {canvas_id: randomUUID(), source_run_id: randomUUID()};
+  const source = {
+    version_id: randomUUID(),
+    lineage_id: randomUUID(),
+    source_id: randomUUID(),
+    start: 0,
+    end: 53,
+  };
+  const domain: DomainSnapshot = {
+    digest: 'a'.repeat(64),
+    allowPartial: false,
+    contract: {
+      id: 'drama-scene-assets',
+      title: 'assets',
+      version: '1.0.0',
+      source: 'test',
+      appliesTo: 'test',
+      excludes: 'none',
+      scope: 'current-project',
+      input: {type: 'text', description: 'text'},
+      output: {
+        type: 'canvas-cards',
+        kinds: ['character', 'prop', 'scene'],
+        description: 'assets',
+      },
+      skills: ['drama-scene-assets'],
+      experts: [],
+      tools: [],
+    },
+  };
+  const ack = (result: unknown) => ({
+    content: [
+      {type: 'text', text: JSON.stringify({status: 'completed', result})},
+    ],
+  });
+  const text = '## EPISODE 23\nINT. TOWER – NIGHT\nIRIS opens the door.';
+  const read = mockFn(async () =>
+    ack({source, text, continuity_text: 'ELENA waits for a train.'}),
+  );
+  const execute = mockFn(async ({cards}) =>
+    ack({
+      status: 'written',
+      source,
+      canvas_id: target.canvas_id,
+      content_revision: '1',
+      nodes: cards.map(({title, kind}: typeof card, position: number) => ({
+        title,
+        kind,
+        position,
+        node_id: randomUUID(),
+      })),
+    }),
+  );
+  const tools = {
+    modelTools: {},
+    internalTools: {},
+    discoveredTools: {
+      script_excerpt_read: {...toolSchema, execute: read},
+      canvas_append_drafts: {...toolSchema, execute},
+    },
+    authorize: async () => domain.contract,
+    missing: [],
+    scene: undefined,
+    evidence: new RunEvidence(),
+  };
+  const manifest = {script_excerpt: source};
+  const input = await prepareRunInput(
+    {goal: 'ELENA', manifest},
+    runId,
+    domain,
+    tools,
+    signal,
+  );
+  expect(input.userGoal).toContain('ELENA waits for a train.');
+  const delivery = await prepareDelivery(
+    manifest,
+    [],
+    domain,
+    async () => target,
+  );
+  const send = (cards: unknown[], assetExcerpt: string | undefined) =>
+    deliverReply(
+      JSON.stringify({reply: 'IRIS opens the door.', cards}),
+      {...delivery, assetExcerpt},
+      {
+        runId,
+        signal,
+        tools,
+        source,
+        logger: createAgentLogger('error'),
+        registry: new DeliveryRegistryService(),
+        shotChange: undefined,
+        loadCanvasId: async () => undefined,
+      },
+    );
+  const unrelated = [
+    {
+      kind: 'character',
+      title: 'ELENA',
+      text: '原文“Já pegaram o homem?” 第23集选文',
+    },
+    {
+      kind: 'scene',
+      title: 'INT. POSTO – NIGHT',
+      text: 'EPISODE 23. The night.',
+    },
+  ];
+  await expect(send(unrelated, input.assetExcerpt)).rejects.toMatchObject({
+    code: 'domain_contract_mismatch',
+  });
+  expect(execute).not.toHaveBeenCalled();
+  expect(read).toHaveBeenCalledTimes(1);
+  for (const [title, description, excerpt] of [
+    ['Iris', '走进房间', text],
+    ['Tower', '内景', text],
+    ['入口', '原文“opens the door”', text],
+    ['阿渡', '走进房间', '阿渡把铜铃留在书房。'],
+    ['人物', '原文“铜铃留在书房”', '阿渡把铜铃留在书房。'],
+  ] as const)
+    await send([{kind: 'character', title, text: description}], excerpt);
+  const other = await prepareRunInput(
+    {goal: '写作', manifest},
+    runId,
+    {...domain, contract: {...domain.contract, id: 'other-skill'}},
+    tools,
+    signal,
+  );
+  await send(unrelated, other.assetExcerpt);
+  expect(execute).toHaveBeenCalledTimes(6);
+});
 
 it('rechecks the grant after generation before writing a storyboard scene', async () => {
   const episode = {episode_id: randomUUID(), continuity: 'a'.repeat(64)};

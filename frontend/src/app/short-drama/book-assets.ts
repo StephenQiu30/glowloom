@@ -224,7 +224,7 @@ async function requestKey(key: string) {
 export function scriptCast(text: string) {
   const names = new Set<string>();
   for (const m of text.matchAll(
-    /\b([A-Z][A-Z'-]+ [A-Z][A-Z'-]+)\s*\(\d{1,2}\b/g,
+    /\b([A-Z][A-Z'-]+ [A-Z][A-Z'-]+)\s*\(\d{1,2}s?\b/g,
   ))
     names.add(m[1]!);
   for (const m of text.matchAll(
@@ -245,12 +245,68 @@ export function sameRoleNames(name: string, cast: string[]) {
   return [first, names[0]!];
 }
 
+function sourceWords(value: string) {
+  return assetNameKey(value)
+    .replace(/[’‘]/gu, "'")
+    .replace(/[^\p{L}\p{N}']+/gu, " ")
+    .trim();
+}
+
+function supportedTitle(
+  kind: AssetKind,
+  title: string,
+  body: string,
+  cast: string[],
+) {
+  const name = sourceWords(title);
+  const source = sourceWords(body);
+  if (!name) return false;
+  const contains = (term: string) =>
+    /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(term)
+      ? source.includes(term)
+      : (" " + source + " ")
+          .replaceAll("'s ", " ")
+          .includes(" " + term.replace(/'s$/u, "") + " ");
+  if ((" " + source + " ").includes(" " + name + " ")) return true;
+  if (kind === "character")
+    return sameRoleNames(title, cast).some((n) => contains(sourceWords(n)));
+  if (contains(name)) return true;
+  if (kind === "location") return false;
+  // A short personal title can be inferred from the excerpt. An explicit
+  // conflicting possessive, or an owner with no matching object, cannot.
+  const owned = /^(.+?)'s (.+)$/u.exec(name);
+  const reversed = /^(.+?) of (.+)$/u.exec(name);
+  const owner = owned?.[1] ?? reversed?.[2];
+  const object = owned?.[2] ?? reversed?.[1] ?? name;
+  if (owner) {
+    const [first] = owner.split(" ");
+    if (!contains(owner) && !contains(first!)) return false;
+    for (const m of source.matchAll(/(\p{L}+)'s /gu)) {
+      if (
+        (source + " ").startsWith(object + " ", m.index + m[0].length) &&
+        !owner.split(" ").includes(m[1]!)
+      )
+        return false;
+    }
+  }
+  if (contains(object)) return true;
+  const words = object
+    .split(" ")
+    .filter(
+      (word) =>
+        word.length >= 3 && !/^(the|and|her|his|for|from|with)$/u.test(word),
+    );
+  return words.length >= 2 && words.every(contains);
+}
+
 export function requiresReview(
   kind: AssetKind,
   title: string,
   description: string,
   body: string,
+  cast: string[] = [],
 ) {
+  if (!supportedTitle(kind, title, body, cast)) return true;
   // Keep the original candidate visible on the canvas. A model disclaimer
   // is not permission to silently turn a mention into a confirmed asset.
   if (
@@ -311,7 +367,7 @@ function episodeInput(
     "提取本场制作资产。只依据第" +
       part.no +
       "集选文。按出镜、声音、仅提及区分，简述人物关系与变化。只为出场或发声角色、实际场景、关键可见道具各建一张对应类型卡。勿把转场、字幕、公司名、无名旁白或终端播报当人物。",
-    "标题必须用剧本原语言，不翻译。角色优先全名，不加括号或造型。场景保留完整地点，去内外景和时间。道具使用原文名词，私人物品用原文所属人的名字区分。仅被提及的对象放在回复，不放入卡片。每卡80字内，先写稳定的外观特征，再写集号、当前状态及原文短句。不虚构外貌，不生成媒体。",
+    "标题必须用剧本原语言，不翻译。角色优先全名，不加括号或造型。场景保留完整地点，去内外景和时间。道具使用原文名词，私人物品明确所有者时用原文所有格，不确定时不要猜测。仅被提及的对象放在回复，不放入卡片。严格保留剧本语言的名称，每卡均含一小段逐字原文，用中文引号包围。每卡80字内，写明稳定的外观特征、集号和当前状态。不虚构外貌，不生成媒体。",
     repair
       ? "上一次交付未通过校验。重新依据选文输出一个紧凑 JSON 对象，只含 reply 和非空 cards，卡片只含 kind、title、text 三个字符串。原句用中文引号，字段内不用换行。"
       : "",
@@ -440,20 +496,31 @@ async function archive(
 ) {
   const { signal, pid } = input;
   const entries = new Map<AssetKind, API.Summary[]>();
-  for (const kind of new Set(nodes.map((n) => n.kind))) {
-    signal.throwIfAborted();
-    entries.set(kind, await projectDefinitions(pid, kind));
-  }
-  const index = await queryScriptOccurrences(
-    { pid },
-    { limit: 8, queue: true },
-    { signal },
-  );
+  signal.throwIfAborted();
+  const [index] = await Promise.all([
+    queryScriptOccurrences({ pid }, { limit: 8, queue: true }, { signal }),
+    ...Array.from(new Set(nodes.map((n) => n.kind)), async (kind) => {
+      entries.set(kind, await projectDefinitions(pid, kind));
+    }),
+  ]);
   check(!index.script_version_id || index.script_version_id === input.version);
   const refs: API.EpisodeReference[] = [];
-  for (const { kind, title, node } of nodes) {
-    const params = { pid, sid: out.sid!, rid: out.rid!, node };
-    const p = await previewAgentAssetDraft(params, { signal });
+  // Previews are read-only. Serialize the writes below against each digest.
+  const previews = [];
+  for (let i = 0; i < nodes.length; i += batchWidth) {
+    signal.throwIfAborted();
+    previews.push(
+      ...(await Promise.all(
+        nodes.slice(i, i + batchWidth).map(async ({ kind, title, node }) => {
+          const params = { pid, sid: out.sid!, rid: out.rid!, node };
+          const p = await previewAgentAssetDraft(params, { signal });
+          return { kind, title, node, params, p };
+        }),
+      )),
+    );
+  }
+  for (const { kind, title, node, params, p } of previews) {
+    signal.throwIfAborted();
     check(
       p.canvas_id === out.canvas &&
         p.node_id === node &&
@@ -464,7 +531,10 @@ async function archive(
         p.digest &&
         /^[0-9a-f]{64}$/.test(p.digest),
     );
-    if (!p.entry_id && requiresReview(kind, title, p.description!, body)) {
+    if (
+      !p.entry_id &&
+      requiresReview(kind, title, p.description!, body, names)
+    ) {
       out.review.push(title);
       continue;
     }

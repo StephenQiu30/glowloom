@@ -22,6 +22,7 @@ import {
   type ScriptExcerptPin,
   type ShotChange,
   draftInstructions,
+  hasAssetAnchor,
   parseDraftResult,
   selectedDraftKinds,
   runEpisodeStoryboards,
@@ -181,6 +182,7 @@ export async function prepareDelivery(
 
 type Delivery = Awaited<ReturnType<typeof prepareDelivery>> & {
   confirmed?: Awaited<ReturnType<typeof recoverDraft>>;
+  assetExcerpt?: string | undefined;
 };
 interface DeliveryOptions {
   runId: string;
@@ -262,6 +264,7 @@ export async function deliverReply(
     words,
     framing,
     confirmed,
+    assetExcerpt,
     estimateDialogue,
   }: Delivery,
   {
@@ -440,6 +443,14 @@ export async function deliverReply(
     if (result) {
       assistantText = result.reply;
       if (result.cards.length) {
+        if (
+          assetExcerpt !== undefined &&
+          !hasAssetAnchor(result.cards, assetExcerpt)
+        )
+          throw new DomainError(
+            'domain_contract_mismatch',
+            '整批资产卡都无法与所选剧本中的名称或原句对应，未写入画布。请核对选文后重试。',
+          );
         if (requestedShots && result.cards.length !== requestedShots)
           throw new DomainError(
             'domain_contract_mismatch',

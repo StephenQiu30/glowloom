@@ -22,6 +22,7 @@ it('uses the delivery contract for each judgment without seeding a fake citation
   const instructions = evidenceReviewInstructions(3);
   expect(instructions).toContain('至少 3 个不同分集');
   expect(instructions).toContain('insufficient');
+  expect(instructions).toContain('互相排斥');
   expect(instructions).not.toMatch(/\bE\d+\b/);
   expect(evidenceReviewInstructions()).not.toContain('不同分集');
 });
@@ -132,6 +133,7 @@ it('anchors short names, possessives and automatic relations to verified actions
   );
   if (typeof prompt !== 'string') throw new Error('expected a review');
   const data = JSON.parse(prompt.slice(prompt.indexOf('\n') + 1));
+  expect(data.unreadIntervals).toEqual([{from: 2, to: 8}]);
   expect(data.citationGroups).toEqual([
     {episode: 1, citations: ['E1', 'E2']},
     {episode: 9, citations: ['E3', 'E4']},
