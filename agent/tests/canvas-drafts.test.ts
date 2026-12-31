@@ -176,7 +176,7 @@ const toolSchema = {
   mcp: {},
 };
 
-it('blocks a foreign asset batch before the first write, ignoring the goal, reply, continuity and episode labels', async () => {
+async function assetExcerptFixture() {
   const runId = randomUUID();
   const signal = new AbortController().signal;
   const target = {canvas_id: randomUUID(), source_run_id: randomUUID()};
@@ -259,9 +259,13 @@ it('blocks a foreign asset batch before the first write, ignoring the goal, repl
     domain,
     async () => target,
   );
-  const send = (cards: unknown[], assetExcerpt: string | undefined) =>
+  const send = (
+    cards: unknown[],
+    assetExcerpt: string | undefined,
+    reply = 'IRIS opens the door.',
+  ) =>
     deliverReply(
-      JSON.stringify({reply: 'IRIS opens the door.', cards}),
+      JSON.stringify({reply, cards}),
       {...delivery, assetExcerpt},
       {
         runId,
@@ -274,6 +278,80 @@ it('blocks a foreign asset batch before the first write, ignoring the goal, repl
         loadCanvasId: async () => undefined,
       },
     );
+  return {
+    send,
+    input,
+    text,
+    read,
+    execute,
+    manifest,
+    runId,
+    domain,
+    tools,
+    signal,
+    ack,
+    source,
+    target,
+  };
+}
+
+it('reports only receipted excerpt assets on write and reuse, retaining production guidance', async () => {
+  const {send, input, execute, ack, source, target} =
+    await assetExcerptFixture();
+  const cards = [
+    {kind: 'character', title: 'IRIS', text: '打开入口'},
+    {kind: 'scene', title: 'TOWER', text: '塔楼'},
+    {kind: 'prop', title: 'DOOR', text: '入口'},
+  ];
+  const claim = '按选文抽出九张卡。所有物品已分卡并入库，场景出现了无关角色。';
+  const result = await send(cards, input.assetExcerpt, claim);
+  expect(result.assistantText).not.toContain('九张');
+  expect(result.assistantText).not.toContain('已分卡');
+  expect(result.assistantText).toContain('共 3 张候选卡');
+  for (const label of [
+    '角色 1 张',
+    '场景 1 张',
+    '道具 1 张',
+    'IRIS',
+    'TOWER',
+    'DOOR',
+    '参考图',
+    '草稿已写入画布',
+  ])
+    expect(result.assistantText).toContain(label);
+  execute.mockResolvedValueOnce(
+    ack({
+      status: 'reused',
+      canvas_id: target.canvas_id,
+      content_revision: '1',
+      source,
+      nodes: cards.map(({kind, title}, position) => ({
+        kind,
+        title: position === 1 ? 'CLOCK TOWER' : title,
+        position,
+        node_id: randomUUID(),
+      })),
+    }),
+  );
+  const replay = await send(cards, input.assetExcerpt, claim);
+  expect(replay.assistantText).toContain('CLOCK TOWER');
+  expect(replay.assistantText).toContain('已保留这轮原有的画布草稿');
+  expect(replay.assistantText).not.toMatch(/九张|已分卡|已写入/);
+});
+
+it('blocks a foreign asset batch before the first write, ignoring the goal, reply, continuity and episode labels', async () => {
+  const {
+    send,
+    input,
+    text,
+    read,
+    execute,
+    manifest,
+    runId,
+    domain,
+    tools,
+    signal,
+  } = await assetExcerptFixture();
   const unrelated = [
     {
       kind: 'character',

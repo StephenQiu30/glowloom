@@ -49,6 +49,7 @@ export type EpisodeResult = {
   cards: number;
   created: number;
   linked: number;
+  supplemental?: number;
   review: string[];
   error?: string;
 };
@@ -250,6 +251,97 @@ function sourceWords(value: string) {
     .replace(/[’‘]/gu, "'")
     .replace(/[^\p{L}\p{N}']+/gu, " ")
     .trim();
+}
+
+function referenceKeys(kind: AssetKind, name: string, cast: string[]) {
+  if (kind === "character") return sameRoleNames(name, cast).map(assetNameKey);
+  const title = sourceWords(name);
+  const owned = kind === "prop" && /^(.+?)'s (.+)$/u.exec(title);
+  if (!owned) return [title];
+  return sameRoleNames(owned[1]!, cast).map(
+    (owner) => sourceWords(owner) + "'s " + owned[2]!,
+  );
+}
+
+function matchingAssets(
+  kind: AssetKind,
+  name: string,
+  cast: string[],
+  list: API.Summary[],
+  subjects: API.SceneSubject[] = [],
+) {
+  const keys = referenceKeys(kind, name, cast);
+  const matches = new Set(
+    [name, ...keys].flatMap((key) => matchingDefinitions(list, key, subjects)),
+  );
+  for (const entry of list) {
+    if (
+      entry.name &&
+      referenceKeys(kind, entry.name, cast).some((k) => k && keys.includes(k))
+    )
+      matches.add(entry);
+  }
+  return [...matches];
+}
+
+// Only restore an unambiguous confirmed reference. Script clues never create a
+// new definition, select a draft revision or turn a narrative mention into a role.
+export function reuseFromScript(
+  pid: string,
+  body: string,
+  cast: string[],
+  entries: Map<AssetKind, API.Summary[]>,
+  subjects: API.SceneSubject[] = [],
+) {
+  const refs: API.EpisodeReference[] = [];
+  function append(kind: AssetKind, name: string) {
+    const matches = matchingAssets(
+      kind,
+      name,
+      cast,
+      entries.get(kind) ?? [],
+      subjects,
+    );
+    const head = matches[0]?.head;
+    if (
+      matches.length !== 1 ||
+      head?.project_id !== pid ||
+      head.kind !== kind ||
+      head.deleted ||
+      head.redirect_id ||
+      !isProjectID(head.id) ||
+      !isProjectID(head.confirmed_version_id) ||
+      head.confirmed_version_id !== head.current_version_id
+    )
+      return;
+    refs.push({
+      kind,
+      entry_id: head.id,
+      version_id: head.confirmed_version_id,
+    });
+  }
+  const lines = body.split("\n");
+  for (const clue of scriptAssets(body)) {
+    if (
+      /^\s*[*_#]*(?:人物|角色|场景|道具)\s*[：:]/u.test(
+        lines[clue.sourceLine] ?? "",
+      )
+    )
+      continue;
+    if (clue.kind === "character" || clue.kind === "location")
+      append(clue.kind, clue.name);
+  }
+  const literal = " " + sourceWords(body) + " ";
+  for (const entry of entries.get("prop") ?? []) {
+    if (
+      entry.name &&
+      referenceKeys("prop", entry.name, cast).some(
+        (k) => k.includes("'s ") && literal.includes(" " + k + " "),
+      )
+    )
+      append("prop", entry.name);
+  }
+  return refs;
 }
 
 function supportedTitle(
@@ -499,7 +591,7 @@ async function archive(
   signal.throwIfAborted();
   const [index] = await Promise.all([
     queryScriptOccurrences({ pid }, { limit: 8, queue: true }, { signal }),
-    ...Array.from(new Set(nodes.map((n) => n.kind)), async (kind) => {
+    ...(["character", "location", "prop"] as const).map(async (kind) => {
       entries.set(kind, await projectDefinitions(pid, kind));
     }),
   ]);
@@ -539,15 +631,7 @@ async function archive(
       continue;
     }
     const list = entries.get(kind)!;
-    const candidates =
-      kind === "character" ? sameRoleNames(p.name, names) : [p.name];
-    const matches = [
-      ...new Set(
-        candidates.flatMap((name) =>
-          matchingDefinitions(list, name, index.subjects),
-        ),
-      ),
-    ];
+    const matches = matchingAssets(kind, p.name, names, list, index.subjects);
     const head = matches[0]?.head;
     if (matches.length || p.entry_id) {
       if (
@@ -603,8 +687,14 @@ async function archive(
     out.created++;
   }
   if (!refs.length) throw new Error("没有可自动关联的设定。");
-  await linkEpisode(input, part, refs);
-  out.linked = new Set(refs.map((r) => r.entry_id)).size;
+  const extracted = new Set(refs.map((r) => r.entry_id));
+  const linked = mergeReferences(
+    refs,
+    reuseFromScript(pid, body, names, entries, index.subjects),
+  );
+  await linkEpisode(input, part, linked);
+  out.linked = linked.length;
+  out.supplemental = linked.length - extracted.size;
 }
 
 export async function analyzeBook(

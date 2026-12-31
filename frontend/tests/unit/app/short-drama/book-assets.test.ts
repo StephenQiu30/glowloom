@@ -7,6 +7,7 @@ import {
   bookPlan,
   checkedNodes,
   mergeReferences,
+  reuseFromScript,
 } from "@/app/short-drama/book-assets";
 const id = (n: number) =>
   "50000000-0000-4000-8000-" + String(n).padStart(12, "0");
@@ -157,4 +158,69 @@ it("只有本集原文能支撑的名称才允许自动采纳，整段无关外�
   expect(requiresReview("character", "小月", "说话", "小月举伞")).toBe(false);
   expect(requiresReview("location", "Central Hall", "", body)).toBe(false);
   expect(scriptCast("ALEX SMITH (40s, teacher)")).toEqual(["ALEX SMITH"]);
+});
+
+it("原文可补回漏卡的说话人、完整场头和明确所属的道具，不凭提及推断出场", () => {
+  const item = (kind: API.Kind, name: string, n: number) => ({
+    name,
+    head: {
+      id: id(n),
+      project_id: id(1),
+      kind,
+      current_version_id: id(n + 50),
+      confirmed_version_id: id(n + 50),
+    },
+  });
+  const chars = [
+    item("character", "ALEX LEE", 2),
+    item("character", "Robin", 3),
+  ];
+  const entries = new Map<"character" | "location" | "prop", API.Summary[]>([
+    ["character", chars],
+    [
+      "location",
+      [item("location", "TOWER – OFFICE", 4), item("location", "TOWER", 5)],
+    ],
+    [
+      "prop",
+      [
+        item("prop", "ALEX LEE’S SILVER WATCH", 6),
+        item("prop", "Robin's silver watch", 7),
+        item("prop", "watch", 8),
+      ],
+    ],
+  ]);
+  const body =
+    "### INT. TOWER - OFFICE – DAY\n**ALEX (V.O.)**\nRobin is missing.\nHe taps Alex's silver watch.";
+  expect(reuseFromScript(id(1), "角色：Robin", [], entries, [])).toEqual([]);
+  const refs = reuseFromScript(id(1), body, ["ALEX LEE"], entries, []);
+  expect(refs.map((r) => r.entry_id).sort()).toEqual([id(2), id(4), id(6)]);
+  expect(
+    reuseFromScript(
+      id(1),
+      "Robin only mentions Alex.",
+      ["ALEX LEE"],
+      entries,
+      [],
+    ),
+  ).toEqual([]);
+  expect(reuseFromScript(id(10), body, ["ALEX LEE"], entries, [])).toEqual([]);
+  expect(
+    reuseFromScript(id(1), body, ["ALEX LEE", "ALEX LANE"], entries, []).map(
+      (r) => r.entry_id,
+    ),
+  ).toEqual([id(4)]);
+  chars.push(item("character", "Alex", 9));
+  expect(
+    reuseFromScript(id(1), body, ["ALEX LEE"], entries, []).some(
+      (r) => r.kind === "character",
+    ),
+  ).toBe(false);
+  chars.pop();
+  chars[0]!.head.current_version_id = id(53);
+  expect(
+    reuseFromScript(id(1), body, ["ALEX LEE"], entries, []).some(
+      (r) => r.kind === "character",
+    ),
+  ).toBe(false);
 });

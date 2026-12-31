@@ -155,7 +155,7 @@ export function BookAssetsDialog({
               ? "先采用剧本并确认分集，再按原文拆解角色、场景和道具。"
               : "按已确认的 " +
                 total +
-                " 集逐集读取原文，核对后自动建立项目设定和分集引用。复用同名已确认资产，有歧义的留待核对。"}
+                " 集逐集读取原文，核对后自动建立项目设定和分集引用。根据发言人、场头和明确归属的道具补充引用已确认资产。有歧义的留待核对。"}
           </DialogDescription>
         </DialogHeader>
         {!needsScript &&
@@ -207,6 +207,8 @@ export function BookAssetsDialog({
                     已核验 {rows.reduce((s, r) => s + r.cards, 0)} 张卡 ·
                     本页新建 {rows.reduce((s, r) => s + r.created, 0)} 条 ·
                     分集引用 {rows.reduce((s, r) => s + r.linked, 0)} 次
+                    （含原文补充{" "}
+                    {rows.reduce((s, r) => s + (r.supplemental ?? 0), 0)} 次）
                   </Typeset>
                   {busy && (
                     <Typeset variant="caption">
@@ -266,6 +268,9 @@ export function BookAssetsDialog({
                           >
                             <span>
                               第 {r.no} 集 · {r.cards} 张卡 · {r.linked} 条引用
+                              {r.supplemental
+                                ? "（原文补充 " + r.supplemental + " 条）"
+                                : ""}
                             </span>
                             {r.sid && (
                               <a

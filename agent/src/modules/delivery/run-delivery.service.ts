@@ -253,6 +253,36 @@ interface ReplyOptions extends DeliveryOptions {
   onUnconfirmed?: (draft: string) => void;
 }
 
+// Model prose may invent extra cards or claim an adoption that the canvas
+// receipt cannot prove. Replays can also return a previously edited title.
+function excerptAssetSummary(nodes: readonly {kind: string; title: string}[]) {
+  const groups = [
+    ['character', '角色', '角色造型与参考图'],
+    ['scene', '场景', '场景时段'],
+    ['prop', '道具', '道具归属和使用人'],
+  ] as const;
+  const rows = [],
+    checks = [];
+  for (const [kind, label, check] of groups) {
+    const titles = nodes
+      .filter(n => n.kind === kind)
+      .map(n =>
+        n.title
+          .trim()
+          .replace(/\s+/gu, ' ')
+          .replace(/[\\`*_\[\]<>|]/gu, '\\$&'),
+      );
+    if (!titles.length) continue;
+    rows.push(`- ${label} ${titles.length} 张 · ${titles.join('、')}`);
+    checks.push(check);
+  }
+  return [
+    `共 ${nodes.length} 张候选卡。\n`,
+    ...rows,
+    '\n制作前请对照原文核对' + checks.join('、') + '。',
+  ].join('\n');
+}
+
 export async function deliverReply(
   assistantText: string,
   {
@@ -519,18 +549,22 @@ export async function deliverReply(
           );
         }
         delivery = {...write, canvas_id: draftTarget.canvas_id};
+        const assets =
+          write.status !== 'pending' &&
+          write.nodes?.every(n =>
+            ['character', 'scene', 'prop'].includes(n.kind),
+          )
+            ? write.nodes
+            : undefined;
+        if (assets && write.status !== 'pending' && write.source)
+          assistantText = excerptAssetSummary(assets);
         if (write.status === 'written' && !storyboard) {
-          if (
-            write.nodes?.length &&
-            write.nodes.every(n =>
-              ['character', 'scene', 'prop'].includes(n.kind),
-            )
-          ) {
+          if (assets && !write.source) {
             const count = (kind: string) =>
-              write.nodes!.filter(n => n.kind === kind).length;
+              assets.filter(n => n.kind === kind).length;
             const totals =
               '共 ' +
-              write.nodes.length +
+              assets.length +
               ' 张候选卡，角色 ' +
               count('character') +
               ' 张、场景 ' +
