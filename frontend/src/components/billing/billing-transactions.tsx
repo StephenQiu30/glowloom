@@ -4,16 +4,11 @@ import { Typeset } from "@/components/ui/typeset";
 import Link from "next/link";
 import {
   ArrowRight,
-  LockKeyhole,
-  LockKeyholeOpen,
-  ArrowUpRight,
-  ArrowDownLeft,
   ChevronLeft,
   ChevronRight,
   ReceiptText,
 } from "lucide-react";
 import { ContentState } from "@/components/layout/content-state";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -73,6 +68,7 @@ function MovementDetails({ entry }: { entry: API.WalletEntry }) {
         <Button
           variant="ghost"
           size="sm"
+          className="text-muted-foreground"
           aria-label={`查看${movement.purpose}明细`}
         >
           详情
@@ -175,35 +171,16 @@ export function BillingTransactions({
         )}
       </CardHeader>
       {preview && entries?.length ? (
-        <CardContent>
-          <ul aria-label={title} className="divide-y">
+        <CardContent className="flex grow flex-col">
+          <ul aria-label={title} className="flex grow flex-col divide-y">
             {entries.map((entry, i) => {
               const movement = presentMovement(entry);
               const pending = movement.variant === "outline";
-              const incoming = movement.amount.startsWith("+");
-              const Icon = pending
-                ? entry.kind === "release"
-                  ? LockKeyholeOpen
-                  : LockKeyhole
-                : incoming
-                  ? ArrowDownLeft
-                  : movement.amount.startsWith("−")
-                    ? ArrowUpRight
-                    : ReceiptText;
               return (
                 <li
                   key={entry.id ?? i}
-                  className="flex items-center gap-3 py-4 last:pb-1"
+                  className="flex grow items-center gap-3 py-4 last:pb-1"
                 >
-                  <span
-                    className={
-                      pending
-                        ? "grid size-9 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground"
-                        : "grid size-9 shrink-0 place-items-center rounded-full bg-chart-2/15 text-chart-2"
-                    }
-                  >
-                    <Icon aria-hidden className="size-4" />
-                  </span>
                   <div className="min-w-0 flex-1">
                     <Typeset as="div" variant="label">
                       {movement.label}
@@ -222,7 +199,7 @@ export function BillingTransactions({
                       className={
                         pending
                           ? "wrap-anywhere text-muted-foreground"
-                          : "font-semibold wrap-anywhere"
+                          : "font-medium wrap-anywhere"
                       }
                     >
                       {movement.amount}
@@ -262,12 +239,15 @@ export function BillingTransactions({
                   <TableRow key={entry.id ?? i}>
                     <TableCell className="py-3 whitespace-normal">
                       <div className="flex flex-wrap items-center gap-2">
-                        <Badge variant={movement.variant}>
-                          {movement.label}
-                        </Badge>
                         <Typeset
                           as="span"
-                          className="wrap-anywhere"
+                          className="shrink-0 max-sm:grow sm:w-16"
+                        >
+                          {movement.label}
+                        </Typeset>
+                        <Typeset
+                          as="span"
+                          className="min-w-0 wrap-anywhere text-muted-foreground max-sm:order-last max-sm:basis-full max-sm:text-xs sm:flex-1"
                           title={movement.purpose}
                         >
                           {movement.purpose}
@@ -305,9 +285,7 @@ export function BillingTransactions({
                         "text-right font-medium whitespace-nowrap tabular-nums " +
                         (movement.variant === "outline"
                           ? "text-muted-foreground"
-                          : movement.amount.startsWith("+")
-                            ? "text-chart-2"
-                            : "")
+                          : "")
                       }
                     >
                       {movement.amount}

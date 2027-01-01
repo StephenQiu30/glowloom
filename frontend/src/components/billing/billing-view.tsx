@@ -54,8 +54,8 @@ function BillingOverview({
     <Card
       className={
         wallet?.history_available
-          ? "grid min-w-0 gap-0 py-0 lg:grid-cols-[minmax(21rem,2fr)_3fr]"
-          : "min-w-0 py-0"
+          ? "grid min-w-0 grow gap-0 py-0 lg:grid-cols-[minmax(21rem,2fr)_3fr]"
+          : "min-w-0 grow py-0"
       }
     >
       <div className="flex min-w-0 flex-col gap-5 bg-linear-to-br from-chart-2/10 via-card to-card py-5">
@@ -261,8 +261,11 @@ export function BillingView({
     </Button>
   );
   return (
-    <PageLayout screen="billing">
-      <section className="flex min-w-0 flex-col gap-(--layout-gap)">
+    <PageLayout
+      screen="billing"
+      className={section === "overview" ? "flex flex-col" : undefined}
+    >
+      <section className="flex min-w-0 grow flex-col gap-(--layout-gap)">
         <PageHeader title={billingSections[section].title} hideTitle />
         {section === "overview" ? (
           <BillingOverview

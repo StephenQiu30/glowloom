@@ -46,8 +46,6 @@ function header(...names: string[]) {
   return names.map((value) => ({
     value,
     fontWeight: "bold" as const,
-    backgroundColor: "#273452",
-    color: "#FFFFFF",
   }));
 }
 function credits(value?: string) {
