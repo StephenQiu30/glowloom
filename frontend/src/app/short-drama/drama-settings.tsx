@@ -1,7 +1,7 @@
 "use client";
 import { Typeset } from "@/components/ui/typeset";
 import { useState } from "react";
-import { Paintbrush, Ratio } from "lucide-react";
+import { Paintbrush } from "lucide-react";
 import { toast } from "@/components/feedback/notification";
 import useSWR from "swr";
 import { updateProject } from "@/api/projects";
@@ -10,6 +10,8 @@ import {
   StyleLibraryPopover,
   type StyleOwner,
 } from "@/components/styles/style-library-popover";
+import { PersonalMediaPreview } from "@/components/media/personal-reference-picker";
+import { MediaRatioIcon } from "@/components/canvas/runtime/components/generation/parameters/media-ratio-icon";
 import { readStyle } from "@/components/styles/style-api";
 import { Button } from "@/components/ui/button";
 import { ToolbarGroup } from "@/components/ui/toolbar";
@@ -21,6 +23,10 @@ import {
   DropdownMenuRadioItem,
 } from "@/components/ui/dropdown-menu";
 const ratios = ["9:16", "16:9", "21:9", "3:4", "4:3", "1:1"] as const;
+function FrameIcon({ ratio }: { ratio: string }) {
+  const [width, height] = ratio.split(":").map(Number);
+  return <MediaRatioIcon width={width} height={height} size={18} />;
+}
 export function DramaSettings({
   project,
   owner,
@@ -69,7 +75,7 @@ export function DramaSettings({
     }
   }
   return (
-    <ToolbarGroup separated aria-label="项目画面设置">
+    <ToolbarGroup appearance="plain" separated aria-label="项目画面设置">
       <StyleLibraryPopover
         owner={owner}
         value={style.data ?? null}
@@ -90,12 +96,26 @@ export function DramaSettings({
           aria-label="风格库"
           title={style.data?.name ?? "风格库"}
         >
-          <Paintbrush data-icon="inline-start" />
-          <Typeset as="span" className="hidden max-w-24 truncate md:inline">
+          {style.data?.cover_item_id && style.data.cover_asset_id ? (
+            <span
+              aria-hidden="true"
+              className="relative h-4 w-6 shrink-0 overflow-hidden rounded-sm"
+            >
+              <PersonalMediaPreview
+                itemID={style.data.cover_item_id}
+                assetID={style.data.cover_asset_id}
+                title={style.data.name}
+              />
+            </span>
+          ) : (
+            <Paintbrush data-icon="inline-start" />
+          )}
+          <Typeset as="span" className="hidden max-w-32 truncate md:inline">
             {style.data?.name ?? "风格库"}
           </Typeset>
         </Button>
       </StyleLibraryPopover>
+      <span aria-hidden="true" className="h-3 w-px bg-border" />
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
@@ -105,7 +125,7 @@ export function DramaSettings({
             disabled={busy}
             aria-label={`全局比例 ${project.aspect_ratio}`}
           >
-            <Ratio data-icon="inline-start" />
+            <FrameIcon ratio={project.aspect_ratio} />
             {project.aspect_ratio}
           </Button>
         </DropdownMenuTrigger>
@@ -120,6 +140,7 @@ export function DramaSettings({
           >
             {ratios.map((r) => (
               <DropdownMenuRadioItem key={r} value={r}>
+                <FrameIcon ratio={r} />
                 {r}
               </DropdownMenuRadioItem>
             ))}

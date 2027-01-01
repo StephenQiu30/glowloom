@@ -438,6 +438,7 @@ function ProjectWorkspace(
   const [canvasMentions, setCanvasMentions] = useState<CanvasMentionContext>();
   const [collaborationSlot, setCollaborationSlot] =
     useState<HTMLDivElement | null>(null);
+  const [shareSlot, setShareSlot] = useState<HTMLDivElement | null>(null);
   const [canvasBusy, setCanvasBusy] = useState(false);
   const [assetCategory, setAssetCategory] = useState(initialCategory);
   const [episodeDetail, setEpisodeDetail] = useState(!!initialEpisodeDetail);
@@ -1199,6 +1200,14 @@ function ProjectWorkspace(
         }
       />
     );
+  const projectSettings = stage !== "edit" && (
+    <DramaSettings
+      project={project.data}
+      owner={{ actorId: actorID, scopeId: scopeID }}
+      disabled={!canWrite || locked}
+      refresh={() => project.mutate()}
+    />
+  );
   return (
     <DramaWorkspaceLayout
       assistantID={assistantID}
@@ -1261,14 +1270,7 @@ function ProjectWorkspace(
         </Sidebar>
       }
       settings={
-        stage !== "edit" && (
-          <DramaSettings
-            project={project.data}
-            owner={{ actorId: actorID, scopeId: scopeID }}
-            disabled={!canWrite || locked}
-            refresh={() => project.mutate()}
-          />
-        )
+        canvasMode === "canvas" && mainCanvasID ? null : projectSettings
       }
       projectToolbar={
         <>
@@ -1277,6 +1279,7 @@ function ProjectWorkspace(
               as="h1"
               className={cn(
                 "min-w-0 truncate font-medium",
+                canvasMode === "canvas" && "max-w-28",
                 stage === "assets" && "@max-2xl/stage:sr-only",
                 stage === "edit" && "@max-xs/stage:sr-only",
               )}
@@ -1304,7 +1307,12 @@ function ProjectWorkspace(
             </Typeset>
           )}
           {stage === "assets" && (
-            <div className="flex max-w-full min-w-0 items-center justify-self-start rounded-lg border p-0.5">
+            <div
+              className={cn(
+                "flex max-w-full min-w-0 items-center justify-self-start rounded-lg border p-0.5",
+                canvasMode === "canvas" && "bg-background",
+              )}
+            >
               <ToggleGroup
                 type="single"
                 value={assetView}
@@ -1390,17 +1398,33 @@ function ProjectWorkspace(
           )}
           {canvasMode && (
             <Toolbar
-              ref={setCollaborationSlot}
+              ref={canvasMode === "canvas" ? undefined : setCollaborationSlot}
               className={cn(
                 "min-w-0 gap-1 empty:hidden",
                 (canvasMode === "canvas" || canvasMode === "library") &&
                   "min-h-8 max-w-full flex-1 [scrollbar-width:none] overflow-x-auto @max-2xl/stage:order-last @max-2xl/stage:basis-full",
+                canvasMode === "canvas" &&
+                  "@max-4xl/stage:order-last @max-4xl/stage:basis-full",
                 canvasMode === "episodes" &&
                   "max-w-full flex-1 [scrollbar-width:none] overflow-x-auto @max-2xl/stage:has-[button]:order-last @max-2xl/stage:has-[button]:basis-full",
                 canvasMode === "edit" && "flex-1 @max-5xl/stage:contents",
               )}
               data-stage-toolbar={canvasMode}
-            />
+            >
+              {canvasMode === "canvas" && (
+                <>
+                  <div
+                    ref={setCollaborationSlot}
+                    className="flex min-w-max flex-1 items-center gap-1"
+                  />
+                  {mainCanvasID && projectSettings}
+                  <div
+                    ref={setShareSlot}
+                    className="flex shrink-0 items-center gap-1 empty:hidden"
+                  />
+                </>
+              )}
+            </Toolbar>
           )}
         </>
       }
@@ -1868,6 +1892,7 @@ function ProjectWorkspace(
               canvasMode === "canvas" ? takeLibraryCreation : undefined
             }
             collaborationSlot={collaborationSlot}
+            shareSlot={shareSlot}
             onBusyChange={setCanvasBusy}
             onCanvasMentionsChange={setCanvasMentions}
             projectAssistant={

@@ -90,6 +90,7 @@ import {
 } from "@/components/canvas-editor/connection-state.tsx";
 import { CanvasProviders } from "./editor";
 import CanvasPage from "@/components/canvas-editor/editor/canvas-editor.tsx";
+import { CanvasNodeSummary } from "@/components/canvas-editor/controls/canvas-node-summary";
 import { CanvasNodeSearch } from "@/components/canvas-editor/search/canvas-node-search.tsx";
 import { CanvasTopBar } from "@/components/canvas-editor/controls/canvas-top-bar.tsx";
 import { CanvasShareDialog } from "@/components/canvas-editor/controls/canvas-share-dialog";
@@ -240,6 +241,7 @@ type ProjectCanvasOptions = CanvasWorkspaceExtensions & {
   onDramaCanvas?: () => void;
   dramaScript?: ReactNode;
   /** An adopted script supplies the empty canvas action. null defers while loading. */
+  shareSlot?: HTMLElement | null;
   dramaCanvasStart?: ReactNode;
   dramaEpisodes?: readonly import("@/components/canvas-editor/lib/drama-document").DramaEpisode[];
   collaborationSlot?: HTMLElement | null;
@@ -481,6 +483,7 @@ function CollaborativeEditor({
   onTimelineChange,
   onDramaCanvas,
   dramaScript,
+  shareSlot,
   dramaCanvasStart,
   dramaEpisodes,
   collaborationSlot,
@@ -1006,9 +1009,19 @@ function CollaborativeEditor({
           collaborationSlot &&
           createPortal(
             <div
-              className="flex shrink-0 items-center gap-1"
-              aria-label="协作与分享"
+              className="flex min-w-max flex-1 items-center gap-1"
+              aria-label="画布统计与搜索"
             >
+              {graph && (
+                <div className="hidden @6xl/stage:block">
+                  <CanvasNodeSummary
+                    nodes={graph.nodes}
+                    canvasID={canvasID}
+                    projectID={projectID}
+                  />
+                </div>
+              )}
+              <div className="flex-1" />
               <CanvasNodeSearch
                 dramaProjectID={projectID}
                 nodes={graph?.nodes ?? []}
@@ -1030,6 +1043,13 @@ function CollaborativeEditor({
                   <Search />
                 </Button>
               </CanvasNodeSearch>
+            </div>,
+            collaborationSlot,
+          )}
+        {dramaView === "canvas" &&
+          shareSlot &&
+          createPortal(
+            <>
               {canvasReadStatus && (
                 <Typeset
                   as="span"
@@ -1050,7 +1070,7 @@ function CollaborativeEditor({
                   teamID={teamInviteID}
                 >
                   <Button
-                    variant="ghost"
+                    variant="secondary"
                     size={isMobile ? "icon" : "sm"}
                     className="max-md:size-(--ui-control-size-touch)"
                     aria-label="分享"
@@ -1061,8 +1081,8 @@ function CollaborativeEditor({
                   </Button>
                 </CanvasShareDialog>
               )}
-            </div>,
-            collaborationSlot,
+            </>,
+            shareSlot,
           )}
         <div
           className="canvas-editor-host size-full"

@@ -40,6 +40,21 @@
   flex-direction: column;
   overflow: hidden;
 }
+/* Leave the gaps between controls available for canvas gestures. */
+.workspace[data-canvas-chrome]
+  .stageColumn:not(:has(.inspector:not(:empty)))
+  > header {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 25;
+  pointer-events: none;
+}
+.workspace[data-canvas-chrome]
+  .stageColumn
+  > header
+  :is(button, a, input, [role="combobox"]):not(:disabled) {
+  pointer-events: auto;
+}
 .stageFooter {
   display: flex;
   flex: none;

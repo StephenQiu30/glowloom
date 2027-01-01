@@ -84,6 +84,23 @@ export function DramaWorkspaceLayout({
     observer.observe(editorElement);
     return () => observer.disconnect();
   }, [editorElement]);
+  const toolbarRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const toolbar = toolbarRef.current;
+    const stage = toolbar?.parentElement;
+    if (!canvasAssistant || !toolbar || !stage) return;
+    const observer = new ResizeObserver(() => {
+      stage.style.setProperty(
+        "--drama-canvas-header-height",
+        `${toolbar.offsetHeight}px`,
+      );
+    });
+    observer.observe(toolbar, { box: "border-box" });
+    return () => {
+      observer.disconnect();
+      stage.style.removeProperty("--drama-canvas-header-height");
+    };
+  }, [canvasAssistant]);
   const assistantMaxWidth =
     editorWidth === undefined
       ? CONVERSATION_DEFAULT_WIDTH
@@ -103,7 +120,10 @@ export function DramaWorkspaceLayout({
           aria-label="项目工作区"
           hidden={mobile && open}
         >
-          <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 px-2 py-1.5 @2xl/stage:min-h-16 @2xl/stage:px-4">
+          <header
+            ref={toolbarRef}
+            className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 px-2 py-1.5 @2xl/stage:min-h-16 @2xl/stage:px-4"
+          >
             {projectToolbar}
             <DramaAccountToolbar
               settings={settings}
