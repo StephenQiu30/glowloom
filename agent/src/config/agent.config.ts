@@ -195,12 +195,6 @@ const envSchema = z.object({
     .max(200)
     .default(32),
   GLOWLOOM_REDIS_URL: z.string().optional(),
-  GLOWLOOM_PI_HARNESS_APPROVAL_TTL_MS: z.coerce
-    .number()
-    .int()
-    .min(1000)
-    .max(7 * 24 * 60 * 60 * 1000)
-    .default(AGENT_RUNTIME_DEFAULTS.approvalTtlMs),
   GLOWLOOM_PI_HARNESS_DEFAULT_CONTEXT_WINDOW: z.coerce
     .number()
     .int()
@@ -268,7 +262,6 @@ export interface AgentConfig {
   maxModelRequests: number;
   maxToolSteps: number;
   redisUrl?: string;
-  piHarnessApprovalTtlMs: number;
   piHarnessDefaultContextWindow: number;
   piHarnessDefaultMaxTokens: number;
   langfuse?: {
@@ -399,7 +392,6 @@ export function loadConfig(env: NodeJS.ProcessEnv): AgentConfig {
     maxModelRequests: parsed.GLOWLOOM_AGENT_MAX_MODEL_REQUESTS,
     maxToolSteps: parsed.GLOWLOOM_AGENT_MAX_TOOL_STEPS,
     ...(parsed.GLOWLOOM_REDIS_URL ? {redisUrl: parsed.GLOWLOOM_REDIS_URL} : {}),
-    piHarnessApprovalTtlMs: parsed.GLOWLOOM_PI_HARNESS_APPROVAL_TTL_MS,
     piHarnessDefaultContextWindow:
       parsed.GLOWLOOM_PI_HARNESS_DEFAULT_CONTEXT_WINDOW,
     piHarnessDefaultMaxTokens: parsed.GLOWLOOM_PI_HARNESS_DEFAULT_MAX_TOKENS,

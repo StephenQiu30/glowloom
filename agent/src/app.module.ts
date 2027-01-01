@@ -56,20 +56,25 @@ export class AppModule {
         }))
       : undefined;
 
-    const providers: Provider[] = [SessionSummarizerService];
-    if (options.remoteGateway) {
-      const remote = options.remoteGateway;
-      providers.push({
-        provide: GATEWAY_ORCHESTRATOR_TOKEN,
-        inject: [HttpClientService],
-        useFactory: (httpClient: HttpClientService): GatewayOrchestratorLike =>
-          new RemoteGatewayClient({
-            origin: remote.origin,
-            serviceToken: remote.serviceToken,
-            httpClient,
-          }),
-      });
-    }
+    const remoteGatewayProvider: Provider | undefined = options.remoteGateway
+      ? {
+          provide: GATEWAY_ORCHESTRATOR_TOKEN,
+          inject: [HttpClientService],
+          useFactory: (
+            httpClient: HttpClientService,
+          ): GatewayOrchestratorLike =>
+            new RemoteGatewayClient({
+              origin: options.remoteGateway!.origin,
+              serviceToken: options.remoteGateway!.serviceToken,
+              httpClient,
+            }),
+        }
+      : undefined;
+
+    const providers: Provider[] = [
+      SessionSummarizerService,
+      ...(remoteGatewayProvider ? [remoteGatewayProvider] : []),
+    ];
 
     return {
       module: AppModule,
@@ -80,6 +85,10 @@ export class AppModule {
         GovernanceModule.register({
           serviceToken: options.serviceToken,
           ...(options.prompts ? {prompts: options.prompts} : {}),
+          ...(gatewayModule ? {extraImports: [gatewayModule]} : {}),
+          ...(remoteGatewayProvider
+            ? {extraProviders: [remoteGatewayProvider]}
+            : {}),
         }),
         ...(gatewayModule ? [gatewayModule] : []),
         ...(options.skills ? [SkillModule.register(options.skills)] : []),

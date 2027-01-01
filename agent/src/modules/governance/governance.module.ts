@@ -1,5 +1,5 @@
 import type {PromptRegistry} from '@/infrastructure/observability/prompt-registry.service.js';
-import {Module, type DynamicModule} from '@nestjs/common';
+import {Module, type DynamicModule, type Provider} from '@nestjs/common';
 import {AGENT_SERVICE_TOKEN} from '@/common/injection.tokens.js';
 import {PrismaService} from '@/infrastructure/prisma/prisma.service.js';
 import {ContextMemoryRepository} from '@/modules/context/context-memory.repository.js';
@@ -11,6 +11,8 @@ import {AdminGovernanceController} from '@/modules/governance/admin-governance.c
 export interface GovernanceModuleOptions {
   serviceToken: string;
   prompts?: PromptRegistry;
+  extraImports?: DynamicModule[];
+  extraProviders?: Provider[];
 }
 
 @Module({})
@@ -22,6 +24,7 @@ export class GovernanceModule {
         ContextModule,
         HitlModule,
         EvalModule.register(options.prompts),
+        ...(options.extraImports ?? []),
       ],
       controllers: [AdminGovernanceController],
       providers: [
@@ -32,6 +35,7 @@ export class GovernanceModule {
           useFactory: (prisma?: PrismaService) =>
             prisma ? new ContextMemoryRepository(prisma.client) : undefined,
         },
+        ...(options.extraProviders ?? []),
       ],
     };
   }

@@ -6,7 +6,6 @@ export default [
       'resources/skills/**',
       'node_modules/**',
       'dist/**',
-      'skills/**',
       'src/generated/**',
     ],
   },

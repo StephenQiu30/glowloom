@@ -1,11 +1,14 @@
 import {
   Inject,
   Injectable,
-  Logger,
+  Optional,
   type OnModuleDestroy,
   type OnModuleInit,
 } from '@nestjs/common';
+import type {Logger as PinoLogger} from 'pino';
+import {createAgentLogger} from '@/infrastructure/observability/agent-logger.factory.js';
 import {GatewayDispatchRepository} from '@/modules/gateway/gateway-dispatch.repository.js';
+import {GATEWAY_LOGGER} from '@/modules/gateway/provider-factory.service.js';
 import {
   GATEWAY_BUSINESS_BRIDGE_TOKEN,
   VERIFY_GRANT_RELEASE,
@@ -165,19 +168,25 @@ export class GatewaySettlementRecovery
   private timer?: NodeJS.Timeout;
   private grantCursor: string | undefined;
   private running: Promise<void> | undefined;
-  private readonly logger = new Logger(GatewaySettlementRecovery.name);
+  private readonly logger: PinoLogger;
   constructor(
     private readonly repository: GatewayDispatchRepository,
     @Inject(GATEWAY_BUSINESS_BRIDGE_TOKEN)
     private readonly bridge: GatewayBusinessBridge,
     private readonly normalizer: UsageNormalizerService,
-  ) {}
+    @Optional() @Inject(GATEWAY_LOGGER) logger?: PinoLogger,
+  ) {
+    this.logger = logger ?? createAgentLogger('warn');
+  }
   onModuleInit() {
     this.timer = setInterval(() => {
       if (this.running) return;
       this.running = this.drain(new Date(Date.now() - 60_000))
-        .catch(() => {
-          this.logger.warn('Gateway receipt recovery unavailable');
+        .catch((error: unknown) => {
+          this.logger.warn(
+            {error: error instanceof Error ? error.message : String(error)},
+            'Gateway receipt recovery unavailable',
+          );
         })
         .finally(() => {
           this.running = undefined;
@@ -194,7 +203,11 @@ export class GatewaySettlementRecovery
     for (const row of rows) {
       const report = replay(row, this.normalizer);
       if (report) await reportDispatch(this.bridge, this.repository, report);
-      else this.logger.warn('Invalid persisted gateway receipt');
+      else
+        this.logger.warn(
+          {dispatchId: row.id},
+          'Invalid persisted gateway receipt',
+        );
     }
     // A lost authorization response can leave no attempt to replay. Never
     // assume a timeout proves non-delivery or authorize a replacement here.
@@ -222,8 +235,14 @@ export class GatewaySettlementRecovery
         });
         if (proof.settlementStatus === 'settled' && proof.receiptId === id)
           await this.repository.confirmGrantRelease(before, id, identity);
-      } catch {
-        this.logger.warn('Gateway grant release could not be verified');
+      } catch (error: unknown) {
+        this.logger.warn(
+          {
+            grantId: id,
+            error: error instanceof Error ? error.message : String(error),
+          },
+          'Gateway grant release could not be verified',
+        );
       }
     }
   }

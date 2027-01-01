@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   Headers,
+  Inject,
   Optional,
   Param,
   Patch,
@@ -48,8 +49,18 @@ import {
   interruptStatusSchema,
   upsertHitlPolicySchema,
 } from '@/modules/hitl/hitl.types.js';
+import {GATEWAY_ORCHESTRATOR_TOKEN} from '@/modules/gateway/gateway.types.js';
+import type {GatewayTextGenerator} from '@/modules/orchestration/orchestration.types.js';
+
+const evalJudgeIdentitySchema = z.strictObject({
+  actorId: z.uuid(),
+  orgId: z.uuid(),
+  scopeId: z.uuid(),
+  projectId: z.uuid(),
+});
 const triggerEvalRunSchema = z.strictObject({
   triggerSource: evalTriggerSourceSchema.default('admin_manual'),
+  identity: evalJudgeIdentitySchema.optional(),
 });
 
 function parseBoundedLimit(
@@ -105,6 +116,9 @@ export class AdminGovernanceController {
     private readonly evalRunner: EvalRunnerService,
     private readonly evalCapture: EvalCaptureService,
     @Optional() private readonly contextMemory?: ContextMemoryRepository,
+    @Optional()
+    @Inject(GATEWAY_ORCHESTRATOR_TOKEN)
+    private readonly judgeGateway?: GatewayTextGenerator,
   ) {}
 
   private auth(authorization?: string) {
@@ -132,7 +146,9 @@ export class AdminGovernanceController {
         recentManifestSamples: [],
       };
     }
-    return this.contextMemory.getMemoryHealthOverview(projectId || undefined);
+    return this.contextMemory.getMemoryHealthOverview(
+      projectId ? z.uuid().parse(projectId) : undefined,
+    );
   }
 
   // ---- 3. Dynamic Zero-Hardcoded Evals ----
@@ -149,10 +165,8 @@ export class AdminGovernanceController {
     @Query('domain') domain?: string,
   ) {
     this.auth(authorization);
-    const parsed = domain ? evalDomainSchema.safeParse(domain) : undefined;
-    const items = await this.evalRepo.listDatasets(
-      parsed?.success ? parsed.data : undefined,
-    );
+    const parsedDomain = domain ? evalDomainSchema.parse(domain) : undefined;
+    const items = await this.evalRepo.listDatasets(parsedDomain);
     return {items};
   }
 
@@ -315,6 +329,8 @@ export class AdminGovernanceController {
         suiteIdOrSlug: idOrSlug,
         triggerSource: triggeredBy ? 'admin_manual' : parsed.triggerSource,
         ...(triggeredBy ? {triggeredBy} : {}),
+        ...(this.judgeGateway ? {judgeGateway: this.judgeGateway} : {}),
+        ...(parsed.identity ? {identity: parsed.identity} : {}),
       }),
     );
   }
@@ -379,7 +395,9 @@ export class AdminGovernanceController {
     @Query('projectId') projectId?: string,
   ) {
     this.auth(authorization);
-    return this.hitlCheckpoints.getMetrics(projectId ? {projectId} : undefined);
+    return this.hitlCheckpoints.getMetrics(
+      projectId ? {projectId: z.uuid().parse(projectId)} : undefined,
+    );
   }
 
   @Get('/hitl/interrupts')

@@ -4,14 +4,18 @@ import {
   type ArgumentsHost,
   type ExceptionFilter,
 } from '@nestjs/common';
-import type {FastifyReply} from 'fastify';
+import type {FastifyReply, FastifyRequest} from 'fastify';
 import {ZodError} from 'zod';
 import {AgentError} from '@/common/errors/agent.errors.js';
+import {createAgentLogger} from '@/infrastructure/observability/agent-logger.factory.js';
+
+const filterLogger = createAgentLogger('error');
 
 @Catch()
 export class AgentHttpExceptionFilter implements ExceptionFilter {
   catch(exception: unknown, host: ArgumentsHost): void {
-    const reply = host.switchToHttp().getResponse<FastifyReply>();
+    const http = host.switchToHttp();
+    const reply = http.getResponse<FastifyReply>();
     if (exception instanceof AgentError) {
       void reply.status(exception.statusCode).send({
         error: exception.code,
@@ -31,6 +35,15 @@ export class AgentHttpExceptionFilter implements ExceptionFilter {
       void reply.status(exception.getStatus()).send(exception.getResponse());
       return;
     }
+    const request = http.getRequest<FastifyRequest | undefined>();
+    filterLogger.error(
+      {
+        err: exception,
+        method: request?.method,
+        url: request?.url,
+      },
+      'Unhandled HTTP exception',
+    );
     void reply.status(500).send({
       error: 'internal_error',
       message: 'Internal server error',
