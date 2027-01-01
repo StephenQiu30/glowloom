@@ -44,16 +44,17 @@ func candidateFromDelivery(delivery draftDelivery, i int, n graph.Node) (bible.D
 	}
 	out.Name = strings.TrimSpace(strings.TrimPrefix(n.Title, draftCardLabels[card.Kind]+" · "))
 	evidence, content := draftContent(delivery.CommandID, n)
-	if n.NodeType == graph.NodeTypeImage {
+	switch {
+	case n.NodeType == graph.NodeTypeImage:
 		out.Name = strings.TrimSpace(n.Title)
 		out.Description = evidence
-	} else if n.Config.Composer != nil {
+	case n.Config.Composer != nil:
 		input, err := n.TextInput()
 		if err != nil {
 			return out, domain.ErrConflict
 		}
 		out.Description = strings.TrimSpace(input.PlainText)
-	} else if n.Config.Text != nil {
+	case n.Config.Text != nil:
 		out.Description = strings.TrimSpace(*n.Config.Text)
 	}
 

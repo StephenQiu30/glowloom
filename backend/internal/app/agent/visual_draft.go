@@ -4,10 +4,11 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/google/uuid"
+
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	graph "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
 	prompt "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
-	"github.com/google/uuid"
 )
 
 // Asset evidence belongs to the review flow, never to the model input.
