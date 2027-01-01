@@ -1142,7 +1142,6 @@ function CollaborativeEditor({
               assistantTrigger: projectAssistant?.trigger,
               onOpenAssistant: openConversation,
               onSelectionChange: onOpenProjectAgent ? undefined : syncSelection,
-              toolboxKey: [actorID, scopeID, projectID, canvasID].join("/"),
               onTransferSelection: setTransfer,
               canNavigate: !view.unsafeToLeave,
               frozen: previewOnly || !view.writable || view.migration,

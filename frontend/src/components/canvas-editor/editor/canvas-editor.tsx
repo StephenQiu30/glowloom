@@ -2677,27 +2677,10 @@ function CanvasWorkspace({
     setClearConfirmOpen(false);
   }, [deselectCanvas, setConnections, setNodes]);
 
-  const toolboxKey = "canvas-toolbox/" + documentIntegration?.toolboxKey;
-  const [toolbox, setToolbox] = useState<string[]>(() => {
-    try {
-      const ids: unknown = JSON.parse(localStorage.getItem(toolboxKey) ?? "[]");
-      return Array.isArray(ids)
-        ? ids.filter((id): id is string => typeof id === "string")
-        : [];
-    } catch {
-      return [];
-    }
-  });
+  const toolbox = view.toolbox ?? [];
   function toggleTool(id: string) {
-    const next = toolbox.includes(id)
-      ? toolbox.filter((key) => key !== id)
-      : [...toolbox, id];
-    try {
-      localStorage.setItem(toolboxKey, JSON.stringify(next));
-      setToolbox(next);
-    } catch {
-      warn("无法保存到工具箱");
-    }
+    const keep = toolbox.filter((key) => key !== id && nodeById.has(key));
+    updateView({ toolbox: toolbox.includes(id) ? keep : [id, ...keep] });
   }
   function assetSnapshot(n: CanvasNodeData) {
     return captureCanvasSelection([n], [], new Set([n.id]));
@@ -6150,7 +6133,7 @@ function CanvasWorkspace({
             }
             assetActions={
               toolbarNode &&
-              documentIntegration?.toolboxKey && (
+              documentIntegration?.viewStateKey && (
                 <>
                   {dramaData(toolbarNode)?.kind !== "character" && (
                     <Button

@@ -21,6 +21,7 @@ export type CanvasViewState = {
   backgroundMode: "dots" | "lines" | "blank";
   showImageInfo: boolean;
   showConnections: boolean;
+  toolbox?: string[];
   miniMap: boolean;
   snapToGrid: boolean;
   panel: { open: boolean; width: number; tab: "canvas" | "assets" };
@@ -97,6 +98,16 @@ function whitelist(record: CanvasViewRecord): CanvasViewRecord {
       showConnections,
       miniMap,
       snapToGrid,
+      // Keep only node UUIDs and leave room for the viewport in the 4 KiB record.
+      ...(Array.isArray(record.view.toolbox) && {
+        toolbox: record.view.toolbox
+          .filter(
+            (id) =>
+              typeof id === "string" &&
+              /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id),
+          )
+          .slice(0, 90),
+      }),
       panel: { open: panel.open, width: panel.width, tab: panel.tab },
     },
   };

@@ -1,5 +1,7 @@
 import { expect, it } from "@jest/globals";
 import {
+  writeCanvasView,
+  readCanvasView,
   compactNodeViewport,
   generatorViewport,
   resizeCanvasViewport,
@@ -473,4 +475,34 @@ it("长文本跨出画布时，工具栏仍在可用画布内，画布外节点�
   expect(textToolbarAnchor(normal, viewport).top).toBe(370);
   const outside = new DOMRect(240, 850, 180, 620);
   expect(textToolbarAnchor(outside, viewport)).toBe(outside);
+});
+
+it("persists only pinned node IDs in the existing bounded canvas view", () => {
+  const id = "155d32ec-8460-4556-9902-e92fa1a05785";
+  let saved = "";
+  const storage = {
+    getItem: () => saved,
+    setItem: (_k: string, v: string) => {
+      saved = v;
+    },
+  };
+  expect(
+    writeCanvasView(storage, "view", {
+      schemaVersion: 1,
+      updatedAt: 1,
+      view: {
+        viewport: { x: 0, y: 0, k: 1 },
+        size: { width: 1200, height: 700 },
+        backgroundMode: "dots",
+        showImageInfo: true,
+        showConnections: true,
+        miniMap: false,
+        snapToGrid: false,
+        panel: { open: false, width: 480, tab: "canvas" },
+        toolbox: ["private prompt", id],
+      },
+    }),
+  ).toBe(true);
+  expect(saved).not.toContain("private prompt");
+  expect(readCanvasView(storage, "view")?.view.toolbox).toEqual([id]);
 });
