@@ -11,11 +11,7 @@ export interface CanvasResizeActivity {
 }
 
 export type CanvasActivityKind =
-  | 'select'
-  | 'move'
-  | 'resize'
-  | 'edit'
-  | 'connect';
+  'select' | 'move' | 'resize' | 'edit' | 'connect';
 
 export interface CanvasActivity {
   resize?: CanvasResizeActivity | undefined;
@@ -53,7 +49,9 @@ function parsePoints(value: unknown): PresencePoint[] | undefined {
   return points;
 }
 
-export function parseCanvasActivity(value: unknown): CanvasActivity | undefined {
+export function parseCanvasActivity(
+  value: unknown,
+): CanvasActivity | undefined {
   if (!value || typeof value !== 'object') return undefined;
   const record = value as Record<string, unknown>;
   if (
