@@ -1,4 +1,5 @@
 "use client";
+import { useProductionNodeKinds } from "@/components/projects/use-production-entries";
 import { Typeset } from "@/components/ui/typeset";
 import { DramaStoryboard } from "./drama-storyboard";
 import {
@@ -701,6 +702,11 @@ function CollaborativeEditor({
     [client, projectID, canvasID, dismissOperation],
   );
   const { document: graph, dto } = view;
+  const libraryKinds = useProductionNodeKinds(
+    actorID + "/" + scopeID,
+    projectID,
+    dramaView === "canvas" && !!graph?.nodes.some((n) => n.type === "subject"),
+  );
   const bindingRevision = dto?.revision;
   const mediaContext = useMemo(
     () =>
@@ -1195,6 +1201,9 @@ function CollaborativeEditor({
                   <CanvasCinemaKitNode client={client} nodeID={nodeID} />
                 ) : type === "subject" ? (
                   <CanvasSubjectNode
+                    libraryKind={
+                      libraryKinds === null ? null : libraryKinds?.get(nodeID)
+                    }
                     projectID={projectID}
                     client={client}
                     nodeID={nodeID}

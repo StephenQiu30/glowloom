@@ -130,10 +130,13 @@ export function checkReviewClaim(
     )
   )
     return 'scope';
+  // A negative line spoken by a character is evidence, not the reviewer's
+  // verdict. Inspect the explanation outside quotations for self-refutation.
+  const explanation = compact.replace(/「[^「」]*」|“[^“”]*”|"[^"]*"/gu, '');
   if (
     judgment === 'contradicted' &&
-    /不构成(?:直接)?(?:矛盾|冲突)|(?:并非|而非|没有|未见|不存在|不是)(?:直接|明显|实质性|明确)?(?:的)?(?:矛盾|冲突)/u.test(
-      compact,
+    /(?:不构成|并非|而非|没有|未见|不存在|不是|无|无法确认|无法认定)(?:直接|明显|实质性|明确)?(?:的)?(?:矛盾|冲突|互斥)|证据不足|无法同时确证|不足以(?:证明|判断|认定|成立)/u.test(
+      explanation,
     )
   )
     return '判断与说明不一致';
@@ -155,11 +158,23 @@ export function checkReviewClaim(
   }
   if (
     judgment !== 'insufficient' &&
-    (scope.requireQuotes ||
+    (judgment === 'contradicted' ||
+      scope.requireQuotes ||
       /(?:两|(?<![第0-9])2)集(?:中|里)?(?:都|均|皆)/u.test(compact)) &&
     quoted.size < 2
   )
     return '缺少两个不同分集可定位的原文短句';
+  if (
+    judgment === 'contradicted' &&
+    (!/(?:同一|同场|同日|同刻|同年|同月|同[个件场次]|同[时地]点)/u.test(
+      explanation,
+    ) ||
+      !/(?:互斥|互相排斥|相互排斥|(?:不能|无法|不可能)同时(?:成立|为真|发生)|相反(?:的)?(?:事实|明文|陈述))/u.test(
+        explanation,
+      ))
+  ) {
+    return '未说明同一事实的两种说法为何不能同时成立';
+  }
   if (scope.passages.size && /\p{Script=Han}/u.test(statement)) {
     const words = new Set(
       (pages.length ? pages : [...scope.passages.values()]).flatMap(

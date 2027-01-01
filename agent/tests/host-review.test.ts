@@ -605,3 +605,45 @@ it('marks partial, missing and unrequested episodes separately when the read bud
   expect(view).not.toContain('人工确认 0 条');
   expect(view).toContain('关系记录未读完');
 });
+
+it('requires two located quotes and a single incompatible fact before calling a follow-up a contradiction', async () => {
+  const {ledger, read} = fixture(false, [
+    'At noon Nora locks the door.',
+    'The watch is gone.',
+    'Ivan enters.',
+    'At noon the door was unlocked.',
+  ]);
+  await prepareReview('核对第1、9集的承接。', read, () => 32, ledger);
+  const compare = {
+    judgment: 'supported',
+    citations: ['E1', 'E4'],
+    statement: '两段各自交代门的状态。',
+  };
+  const quotes =
+    '第1集「At noon Nora locks the door」和第9集「At noon the door was unlocked」';
+  const publish = (statement: string) =>
+    ledger.review(
+      JSON.stringify({
+        findings: [compare, {...compare, judgment: 'contradicted', statement}],
+      }),
+      2,
+    );
+  expect(
+    publish(quotes + '对同一时刻这扇门的锁定状态给出相反明文，不能同时成立。'),
+  ).toContain('存在矛盾');
+  for (const statement of [
+    '同一把锁的状态不能同时成立。',
+    quotes + '只是先后发生，前后处置相反。',
+    quotes + '不是同一时点，不构成明确矛盾，证据不足。',
+    quotes + '显示同一扇门，但没有直接互斥明文。',
+    quotes + '涉及同一主体，但无法同时确证行动经过。',
+    quotes + '是先后动作，称呼并存而非互斥。',
+    '第1集「At noon Nora locks the door」与第9集「the door shuts」对同一时刻互斥。',
+  ]) {
+    const answer = publish(statement);
+    expect(answer).not.toContain('存在矛盾');
+    expect(answer).not.toContain(statement);
+    expect(answer).toContain('第 2 项已略过');
+    expect(answer).toContain(compare.statement);
+  }
+});

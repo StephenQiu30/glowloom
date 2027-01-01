@@ -1,3 +1,4 @@
+import "@/components/canvas-editor/node-styles.css";
 import { notFound } from "next/navigation";
 import { isProjectID } from "@/components/projects/project";
 import { DramaProject } from "../drama-project";

@@ -15,7 +15,7 @@ import {
   EmptyContent,
 } from "@/components/ui/empty";
 import { Spinner } from "@/components/ui/spinner";
-import { useProductionEntries } from "./use-production-entries";
+import { useProductionEntries } from "@/components/projects/use-production-entries";
 
 const icons = { character: UserRound, location: MapPin, prop: Boxes };
 

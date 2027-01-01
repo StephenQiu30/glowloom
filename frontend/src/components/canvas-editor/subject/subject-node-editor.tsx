@@ -95,6 +95,7 @@ export function SubjectNodeEditor({
   voiceRecovery,
   initialSelection,
   focusVoice = false,
+  allowVoice = true,
   onClose,
 }: {
   client: CanvasYjsLiveSession;
@@ -109,6 +110,7 @@ export function SubjectNodeEditor({
   voiceRecovery: SubjectNodeVoiceRecovery;
   initialSelection?: SubjectMediaSelection;
   focusVoice?: boolean;
+  allowVoice?: boolean;
   onClose: () => void;
 }) {
   const selectCanvasMedia = useContext(CanvasMediaSelectionContext);
@@ -569,7 +571,8 @@ export function SubjectNodeEditor({
                 </div>
               </section>
             )}
-            {(local.primary?.kind !== "video" || local.voice) && (
+            {((allowVoice && local.primary?.kind !== "video") ||
+              local.voice) && (
               <section aria-label="音色" className="grid gap-2">
                 <Typeset as="h3">音色</Typeset>
                 <SubjectNodeVoice

@@ -12,6 +12,8 @@ import {
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import {
   AtSign,
+  MapPin,
+  Box,
   Sparkles,
   SquareUserRound,
   Contact,
@@ -19,6 +21,10 @@ import {
   Settings2,
   X,
 } from "lucide-react";
+import {
+  assetLabels,
+  type AssetKind,
+} from "@/components/projects/project-definitions";
 import { getSubjectVersion } from "@/api/subjects";
 import { Button } from "@/components/ui/button";
 import { SubjectMediaMenu, SubjectVoicePreview } from "./subject-media-menu";
@@ -71,7 +77,9 @@ export function CanvasSubjectNode({
   actorID,
   scopeID,
   projectID,
+  libraryKind,
 }: {
+  libraryKind?: AssetKind | null;
   client: CanvasYjsLiveSession;
   nodeID: string;
   actorID: string;
@@ -249,6 +257,16 @@ export function CanvasSubjectNode({
     view.writable && !view.migration && (!subjectID || !!subject || !!local);
   const description = local?.description ?? subject?.description ?? "";
   const imageSubject = local?.primary?.kind === "image";
+  const characterTools =
+    libraryKind === undefined || libraryKind === "character";
+  const Placeholder =
+    libraryKind === "location"
+      ? MapPin
+      : libraryKind === "prop"
+        ? Box
+        : libraryKind === null
+          ? Box
+          : SquareUserRound;
   const referenceSizes = local?.references.map(({ asset_id, binding_id }) => {
     const bound = binding_id
       ? subject?.references.find((media) => media.binding_id === binding_id)
@@ -573,7 +591,7 @@ export function CanvasSubjectNode({
           event.stopPropagation();
       }}
     >
-      {canEdit && imageSubject && (
+      {characterTools && canEdit && imageSubject && (
         <div
           className="canvas-subject-style"
           role="toolbar"
@@ -669,7 +687,7 @@ export function CanvasSubjectNode({
                 interactive
               />
             </SubjectVoicePreview>
-          ) : imageSubject && canEdit ? (
+          ) : characterTools && imageSubject && canEdit ? (
             <SubjectMediaMenu
               target="voice"
               triggerRef={voiceButton}
@@ -735,32 +753,47 @@ export function CanvasSubjectNode({
               </EmptyHeader>
               {!subjectID || local ? (
                 <>
-                  <SquareUserRound
+                  <Placeholder
                     aria-hidden
                     className="canvas-subject-placeholder"
                   />
                   {canEdit && (
                     <EmptyContent>
-                      <Button
-                        ref={generateButton}
-                        variant="ghost"
-                        disabled={saving}
-                        onClick={() =>
-                          openEditor({ target: "primary", generate: true })
-                        }
-                      >
-                        <Sparkles />
-                        生成新角色
-                      </Button>
-                      <Button
-                        ref={importButton}
-                        variant="ghost"
-                        disabled={saving}
-                        onClick={() => setOpen(true)}
-                      >
-                        <Contact />
-                        导入主体
-                      </Button>
+                      {characterTools ? (
+                        <>
+                          <Button
+                            ref={generateButton}
+                            variant="ghost"
+                            disabled={saving}
+                            onClick={() =>
+                              openEditor({ target: "primary", generate: true })
+                            }
+                          >
+                            <Sparkles />
+                            {libraryKind === "character"
+                              ? "生成角色造型"
+                              : "生成新角色"}
+                          </Button>
+                          <Button
+                            ref={importButton}
+                            variant="ghost"
+                            disabled={saving}
+                            onClick={() => setOpen(true)}
+                          >
+                            <Contact />
+                            导入主体
+                          </Button>
+                        </>
+                      ) : libraryKind ? (
+                        <Typeset
+                          as="span"
+                          variant="caption"
+                          className="inline-flex items-center gap-1"
+                        >
+                          <Placeholder aria-hidden className="size-4" />
+                          {assetLabels[libraryKind]}
+                        </Typeset>
+                      ) : null}
                       <SubjectMediaMenu
                         target="primary"
                         triggerRef={canvasButton}
@@ -902,6 +935,7 @@ export function CanvasSubjectNode({
       {error && <FeedbackToast message={error} />}
       {editing && (
         <SubjectNodeEditor
+          allowVoice={characterTools}
           actorID={actorID}
           scopeID={scopeID}
           client={client}

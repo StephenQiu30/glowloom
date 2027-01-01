@@ -73,7 +73,7 @@ import {
   deleteBibleEntry,
 } from "@/api/bible";
 import { uploadMediaAsset } from "@/api/media";
-import { useProductionEntries } from "./use-production-entries";
+import { useProductionEntries } from "@/components/projects/use-production-entries";
 import { useProductionLibraryMedia } from "./use-production-library-media";
 import { validateUpload } from "@/components/media/library";
 import { ProjectMediaPreview } from "@/components/media/project-media";

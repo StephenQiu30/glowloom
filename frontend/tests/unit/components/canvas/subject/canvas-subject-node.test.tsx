@@ -101,6 +101,7 @@ function setup(
   select: CanvasMediaSelection | null = mockFn(
     async () => null as ReturnType<typeof createCanvasNode> | null,
   ),
+  libraryKind?: "character" | "location" | "prop" | null,
 ) {
   const node = createCanvasNode("subject", { x: 0, y: 0 });
   let view = {
@@ -159,6 +160,7 @@ function setup(
       <CanvasSubjectNode
         client={client as unknown as CanvasYjsLiveSession}
         nodeID={node.id}
+        libraryKind={libraryKind}
         actorID="actor"
         scopeID="scope"
         projectID={pid}
@@ -1359,4 +1361,28 @@ it("从画布选择竖图保留原图比例，修改描述只调整卡片高度"
   await waitFor(() =>
     expect(h.current()).toMatchObject({ width: 487, height: 560 }),
   );
+});
+
+it.each(["location", "prop", null] as const)(
+  "资产类别为 %s 时不向场景或道具展示角色生成与配音",
+  async (kind) => {
+    setup(undefined, kind);
+    expect(screen.queryByRole("button", { name: "生成新角色" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "导入主体" })).toBeNull();
+    expect(screen.getByRole("button", { name: "添加素材" })).toBeTruthy();
+    if (kind)
+      expect(
+        screen.getByText(kind === "location" ? "场景" : "道具"),
+      ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "编辑主体" }));
+    expect(
+      await screen.findByRole("dialog", { name: "编辑画布主体" }),
+    ).toBeTruthy();
+    expect(screen.queryByText("音色")).toBeNull();
+  },
+);
+it("角色设定使用角色造型入口，普通主体仍可生成新角色", () => {
+  setup(undefined, "character");
+  expect(screen.getByRole("button", { name: "生成角色造型" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "导入主体" })).toBeTruthy();
 });

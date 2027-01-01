@@ -83,3 +83,49 @@ it("加载失败允许重读，不用错误的空计数诱导重新拆解", asyn
   expect(await screen.findByRole("button", { name: "全剧拆解" })).toBeTruthy();
   expect(onBook).not.toHaveBeenCalled();
 });
+
+it("同名不同类的节点按项目身份区分，未启用时不拉取，读取中不回退到角色", async () => {
+  const { useProductionNodeKinds } =
+    require("@/components/projects/use-production-entries") as typeof import("@/components/projects/use-production-entries");
+  function View({ active }: { active: boolean }) {
+    const types = useProductionNodeKinds("owner", "p", active);
+    return (
+      <span>
+        {types === null
+          ? "待核对"
+          : !types
+            ? "未启用"
+            : [
+                types.get("room"),
+                types.get("key"),
+                types.get("guest") ?? "普通主体",
+              ].join("/")}
+      </span>
+    );
+  }
+  read.mockImplementation(async ({ kind }: { kind: string }) => ({
+    entries: [
+      {
+        name: "NODE",
+        head: {
+          kind,
+          id: kind === "prop" ? "key" : kind === "location" ? "room" : "role",
+          project_id: "p",
+        },
+      },
+      { name: "NODE", head: { kind, id: "guest", project_id: "q" } },
+    ],
+  }));
+  const provider = () => new Map();
+  const show = (active: boolean) => (
+    <SWRConfig value={{ provider }}>
+      <View active={active} />
+    </SWRConfig>
+  );
+  const v = render(show(false));
+  expect(read).not.toHaveBeenCalled();
+  v.rerender(show(true));
+  expect(screen.getByText("待核对")).toBeTruthy();
+  expect(await screen.findByText("location/prop/普通主体")).toBeTruthy();
+  expect(read).toHaveBeenCalledTimes(3);
+});
