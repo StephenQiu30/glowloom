@@ -17,7 +17,7 @@
   <a href="BACKLOG.md">当前进展</a>
 </p>
 
-> Agent 使用 NestJS、Pi Agent Core 和 Prisma 7。独立 AI 网关负责模型转发，文本使用 Pi AI 适配器。持久任务由 Temporal 调度。各服务的职责和迁移进度见[总体架构](workspace/ARCHITECTURE.md)。
+> Agent 使用 NestJS、Pi AI / Pi Durable 和 Prisma 7，通过 Fastify HTTP+SSE 提供会话与编排接口；独立 AI 网关负责模型转发。各服务的职责和迁移进度见[总体架构](workspace/ARCHITECTURE.md)。
 
 ## 在织光中创作
 
@@ -41,7 +41,7 @@ cd glowloom
 
 启动前，按 [.env.example](.env.example) 与 [PROJECT](workspace/PROJECT.md) 准备本地配置：
 
-1. 可用的 PostgreSQL 18、Redis、Kafka、Temporal 与对象存储。项目资料由 Go 读取，Skill 与个人记忆在授权范围内做本地词法匹配。
+1. 可用的 PostgreSQL 18、Redis、Kafka 与对象存储。项目资料由 Go 读取，Skill 与个人记忆在授权范围内做本地词法匹配。
 2. 按 [.env.example](.env.example) 填写依赖连接、身份与 Access 会话密钥、Agent 服务凭据、网关的三个方向令牌、Canvas 的三个服务令牌及受限 DSN。模型接入还需要凭据加密与请求 MAC 密钥。
 3. 业务空库由管理员加载 [schema.sql](backend/db/schema.sql)，独立 Canvas 空库加载 [canvas.sql](backend/db/canvas.sql)。已有画布按[独立 Canvas 数据搬迁方案](workspace/content/03-Canvas画布服务/design/01-独立Canvas服务架构设计.md)离线搬迁并核对后再连接新库。
 
@@ -100,7 +100,7 @@ docker compose up -d --build --no-deps --wait frontend
 
 Backend、Canvas 和前端复用同一个 `GLOWLOOM_PUBLIC_ORIGIN`，本地默认为 `http://localhost:1122`。Canvas、Agent、Yjs 计算及 worker/relay 的健康检查使用容器内端口。
 
-基础设施入口启动 PostgreSQL、Redis、Kafka 和 Temporal。运行 `--role=all` 时，Backend 的 Worker 需要通过 `GLOWLOOM_OBJECT_STORAGE_CONFIG` 配置可访问的 COS 写入配置及其凭据。部署前核对 `.env`、身份密钥和数据库结构。
+基础设施入口启动 PostgreSQL、Redis 和 Kafka。运行 `--role=all` 时，Backend 的 Worker 需要通过 `GLOWLOOM_OBJECT_STORAGE_CONFIG` 配置可访问的 COS 写入配置及其凭据。部署前核对 `.env`、身份密钥和数据库结构。
 
 部署管理员创建空业务库 `glowloom`、`glowloom_app NOLOGIN NOSUPERUSER`、[四个受限业务角色](backend/db/schema/00-bootstrap.sql)、业务运行账号，以及分别用于 Agent 和网关的 `glowloom_agent`、`glowloom_gateway` 两个独立受限的 `LOGIN NOSUPERUSER` 角色，再配置登录凭据。由结构所有者执行一次空库初始化：
 
@@ -151,8 +151,8 @@ Go 和 Next 服务设置 `GLOWLOOM_LOG_MODE=kafka` 和相同的 `GLOWLOOM_LOG_IN
 
 | 文件 | 用途 | 使用方式与现状 |
 | --- | --- | --- |
-| [`docker-compose.yml`](docker-compose.yml) | 正式应用入口，启动前端、Backend、Canvas、Agent 和 Workspace。 | `docker compose up -d --build --wait` |
-| [`docker-compose-env.yml`](docker-compose-env.yml) | 环境启动入口，启动 PostgreSQL、Redis、Kafka 和 Temporal，管理私有网络及持久卷。 | `docker compose -f docker-compose-env.yml up -d --wait` |
+| [`docker-compose.yml`](docker-compose.yml) | 正式应用入口，启动前端、Backend、Canvas、Agent、独立 AI 网关和 Workspace。 | `docker compose up -d --build --wait` |
+| [`docker-compose-env.yml`](docker-compose-env.yml) | 环境启动入口，启动 PostgreSQL、Redis 和 Kafka，管理私有网络及持久卷。 | `docker compose -f docker-compose-env.yml up -d --wait` |
 | [`.env.example`](.env.example) 与本地 `.env` | 两个入口共用的变量模板和实例配置。 | 配置实际连接和密钥后启动。 |
 | [`backend/buf.yaml`](backend/buf.yaml)、[`backend/buf.gen.yaml`](backend/buf.gen.yaml) | Proto 模块 lint/breaking 规则，以及 Go 和 gRPC 代码生成插件配置。 | Backend CI 检查 lint、协议兼容性与 Go 生成一致性。可在 `backend/` 使用 Buf 1.69.0、`protoc-gen-go` 1.36.12 和 `protoc-gen-go-grpc` 1.6.1 复现。 |
 | [`backend/.golangci.yml`](backend/.golangci.yml) | Go lint/format 规则；由 `golangci-lint` 自动发现。 | CI 在 `backend/` 执行 `golangci-lint run ./...`，会读取此配置。 |
@@ -160,18 +160,18 @@ Go 和 Next 服务设置 `GLOWLOOM_LOG_MODE=kafka` 和相同的 `GLOWLOOM_LOG_IN
 | `agent/`、`canvas/`、`frontend/`、`workspace/` 下的 `pnpm-workspace.yaml` | 各独立 Node 项目的 pnpm 安装策略（如允许哪些依赖运行构建脚本、例外的新版本等待期）；它们没有声明一个跨目录共享 workspace。 | CI 在对应项目目录安装依赖时读取；各项目配置不同，不合并。 |
 | 上述四个项目各自的 `pnpm-lock.yaml` | 精确锁定该项目依赖树，保障本地与 CI 可复现安装；不是手写配置。 | 由 pnpm 在依赖变更时更新，提交时与对应 `package.json` 一起审阅，不手工合并或删除。 |
 | [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | GitHub Actions 的 CI 流程、质量门禁和触发条件。 | 推送、PR 或手动触发时由 GitHub Actions 执行。 |
-| [`.github/fixtures/services.yml`](.github/fixtures/services.yml) | CI 集成测试依赖的临时 PostgreSQL、Kafka、Temporal 服务；其中 PostgreSQL 的 `trust` 认证仅用于隔离 CI fixture。 | 由 CI 工作流启动；不要当作本地/生产 Compose 栈使用。 |
+| [`.github/fixtures/services.yml`](.github/fixtures/services.yml) | CI 集成测试依赖的临时 PostgreSQL、Redis、Kafka 服务；其中 PostgreSQL 的 `trust` 认证仅用于隔离 CI fixture。 | 由 CI 工作流启动；不要当作本地/生产 Compose 栈使用。 |
 | `agent/resources/skills/<技能>/agents/openai.yaml` | 每个技能包单独携带的展示元数据；发布技能时读取 `display_name` 和 `short_description`，不承载服务连接或模型密钥配置。 | 随所属技能维护。不同技能的名称和简介不同，保留在技能目录内，不合并。 |
 
 
-截图中的 `alerts.yaml` 只在外部 Prometheus 加载后才生效。技能元数据和 pnpm 策略分别由技能发布流程和 pnpm 安装流程读取。
+`alerts.yaml` 只在外部 Prometheus 加载后才生效。技能元数据和 pnpm 策略分别由技能发布流程和 pnpm 安装流程读取。
 
 ## 仓库结构
 
 ```text
 frontend/      Next.js 工作台与交互界面（含画布编辑器 UI）
 backend/       单 Go module 模块化单体（API / Worker / Relay）及 Canvas Go 入口与两库结构定义
-agent/         独立 Node 24 TypeScript Agent 服务（Pi、gRPC、MCP、Prisma 7）
+agent/         独立 Node 24 TypeScript Agent 与 AI 网关服务（Pi AI、Pi Durable、Fastify HTTP+SSE、MCP、Prisma 7）
 canvas/        独立服务镜像与 Yjs 同构内核，启动 Go Canvas 与 NestJS 候选计算进程
 workspace/     官方 Fumadocs 知识库（正文在 content/）
 ```
@@ -197,7 +197,7 @@ backend/
 | [总体架构设计](workspace/ARCHITECTURE.md) | 服务拓扑、业务职责和数据边界 |
 | [产品总览](workspace/content/04-Go核心服务/design/04-产品总览与交付边界设计.md) · [设计导航](workspace/content/index.mdx)                                 | 能力范围、技术方案与交付边界   |
 | [工作台与创作入口](workspace/content/04-Go核心服务/design/03-统一顶栏与阶段入口设计.md) · [多参考编辑器](workspace/content/06-创作工作台与资产主体/design/01-多参考提示词编辑器调研与设计.md) | 创作流程与交互合同             |
-| [AI 接入](workspace/archive/legacy-ai-gateway/design/07-AI平台接入市场调研与架构设计.md)                                                                                  | 供应商与模型接入方案           |
+| [AI 接入](workspace/content/01-AI网关/design/02-独立AI网关与号池调度架构设计.md)                                                                                  | 供应商与模型接入方案           |
 | [用户系统](workspace/content/05-用户与团队系统/prd/01-用户系统.md) · [需求与软件规格](workspace/content/05-用户与团队系统/requirement/01-用户系统需求.md)                                       | 账号、权限及验收规则           |
 | [PROJECT](workspace/PROJECT.md) · [AGENTS](AGENTS.md) · [DESIGN](DESIGN.md)                                                                                       | 工程工具链、协作规则与视觉规范 |
 | [BACKLOG](BACKLOG.md)                                                                                                                                   | 当前实施进展、剩余工作和阻塞   |

@@ -1,10 +1,10 @@
 # 织光知识库
 
-从[首页](content/index.mdx)选领域，在[领域索引](content/requirement/00-需求导航.md)同一行查需求、设计、验收与实施记录。维护现有专题前核对[编写规范](content/templates/05-编写规范.md)。
+从[领域索引](content/index.mdx)进入各业务模块，在同一行查需求、设计、验收与实施记录。维护现有专题前核对[编写规范](content/12-文档模板/05-编写规范.md)。
 
 ## 组织方式
 
-首页、侧栏与模型目录共用八个领域。领域索引以独立锚点和二级标题划分领域，模块内依次展示需求分析、技术设计、产品验收（PRD）、实施计划。共用文档按表格首次出现归类。调研、运维和模板从辅助目录进入。
+首页、侧栏与模型目录按十二个中文编号模块组织（`01-AI网关`～`12-文档模板`），模块内依次展示需求分析、技术设计、产品验收（PRD）、实施计划与调研/运维资料。
 
 已合并的旧页及历史执行记录使用 `archived: true`。归档保留原路径，实施状态仍以 BACKLOG 和对应验收证据为准。模型按 `/llms.txt` 定位后读取单篇原文，`/llms-full.txt` 提供未归档全文。
 
@@ -24,4 +24,4 @@ node --test tests/markdown-standalone.test.mjs
 
 [搜索](app/api/search/route.ts)使用站内索引。独立图解和可编辑源文件放在 public/design 下。[知识库地图](public/design/workspace/guide.html)的[源稿](public/design/workspace/candidate.archify.md)随领域划分更新。
 
-内容检查从仓库读取根目录规范、各服务 AGENTS 和 Go 画布协议版本。在完整 checkout 中运行。历史页保留原 URL，归档规则见[编写规范](content/templates/05-编写规范.md#设计状态与归档)。
+内容检查从仓库读取根目录规范、各服务 AGENTS 和 Go 画布协议版本。在完整 checkout 中运行。历史页保留原 URL，归档规则见[编写规范](content/12-文档模板/05-编写规范.md#设计状态与归档)。

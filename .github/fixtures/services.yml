@@ -38,13 +38,3 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
-
-  temporal:
-    image: temporalio/temporal:1.8.2@sha256:cf86707827fac99e4d1c4a47dc11b105382d796199c7bd41fb3213fb0471628e
-    command: ["server", "start-dev", "--ip", "0.0.0.0", "--headless"]
-    ports: ["127.0.0.1:7233:7233"]
-    healthcheck:
-      test: ["CMD", "temporal", "operator", "cluster", "health", "--address", "127.0.0.1:7233"]
-      interval: 5s
-      timeout: 4s
-      retries: 20

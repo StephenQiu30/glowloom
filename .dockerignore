@@ -15,8 +15,6 @@
 !canvas/types/**
 !canvas/src/
 !canvas/src/**
-!canvas/editor/
-!canvas/editor/**
 !backend/
 !backend/internal/
 !backend/internal/creation/

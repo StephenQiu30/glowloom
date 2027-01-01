@@ -21,7 +21,7 @@ Agent 创作与运行架构见[设计48](content/02-Agent运行时/design/01-Pi�
 
 `canvas/` 维护私有包 `@glowloom/canvas` 和 Node.js 协作服务。浏览器从包根入口使用通用编辑器、React 组件、同步和历史能力。共享 Yjs 文档内核独立于 React 和业务页面。Hocuspocus 负责实时连接与同步，Node.js 通过私有 gRPC 提供候选计算，Go 负责鉴权、持久化和接受回执。正式画布的业务投影、媒体上传、生成输入、导演和时间线编辑归 `frontend/src/components/canvas/` 与 `frontend/src/components/canvas-editor/`。
 
-Go 入口为 `backend/cmd/glowloom`。Backend 和独立 Canvas 分别使用 `--role=all` 与 `--role=canvas`。跨服务 gRPC 合同在 `backend/api/proto/glowloom/`，Canvas 分为 authority、lifecycle 和 runtime，Agent 使用 runtime。通过 Buf 和各服务生成命令同步绑定。
+Go 入口为 `backend/cmd/glowloom`。Backend 和独立 Canvas 分别使用 `--role=all` 与 `--role=canvas`。跨服务 gRPC 合同在 `backend/api/proto/glowloom/canvas/`，分为 authority、lifecycle 和 runtime；Agent 与 Go 之间采用 Fastify HTTP+SSE。通过 Buf 和 Canvas 生成命令同步绑定。
 
 Go 业务代码收敛于 `backend/internal/`（按业务域组织 `identity`、`creation`、`media`、`execution` 及专用子包 `datacenter`、`agent`、`skill`、`analytics`、`observability`、`audit`、`infra`、`platform`、`app`、`gen`），保留根 `backend/go.mod`/`go.sum`、`backend/cmd/glowloom`、`backend/api/proto`、`backend/db` 与 `backend/tests`。已有业务分层保持 `adapter → application → domain`：`domain` 只含规则，`application` 编排用例，`adapter/<技术>` 对接协议、数据库或外部系统；领域与应用不依赖 Gin、GORM，跨模块事实由消费方定义小接口，不使用 `util`、`common` 等无职责通用包。
 
@@ -62,7 +62,7 @@ NestJS 的组织基准以服务实际锁定的框架主版本和本地 CLI 为�
 
 本仓库的 Agent 和 Canvas 在 `src/modules/<feature>/` 组织业务能力。模块使用 `<feature>.module.ts`，Controller、Service、仓储和策略就近放置。明确区分 `.controller.ts` 协议入口、`.service.ts` 用例、`.policy.ts` 规则和 `.repository.ts` 持久化。技术客户端与连接工厂归 `infrastructure/`，守卫和通用错误归 `common/`，环境与静态配置归 `config/`。按实际职责建目录，避免空模块和无职责的转导文件。
 
-Canvas 使用本地 `pnpm exec nest generate module modules/<feature>`，核对生成文件位置和模块注册。Agent 用已有模块模板和 TypeScript 编译入口，构建还会生成 Prisma 客户端并打包 Temporal Workflow。两者的 NodeNext 相对导入均带 `.js` 后缀，CI 通过各服务的构建命令验证入口。
+Canvas 使用本地 `pnpm exec nest generate module modules/<feature>`，核对生成文件位置和模块注册。Agent 用已有模块模板和 TypeScript 编译入口，构建还会生成 Prisma 客户端。两者的 NodeNext 相对导入均带 `.js` 后缀，CI 通过各服务的构建命令验证入口。
 
 NestJS 源码采用仓库的 Node.js 24、pnpm、TypeScript strict 和 ESM/NodeNext 约定。TypeScript 编码以 Google TS 指南为准，使用命名导出、明确区分值与类型导入、在外部边界验证 `unknown`，格式采用 Google GTS 的 Prettier 参数。生成文件由源合同和生成命令维护。供浏览器使用的共享包入口只触达可在浏览器运行的代码，具体包导出由所属服务的边界测试校验。 [Google TypeScript 指南](https://google.github.io/styleguide/tsguide.html) · [GTS 格式配置](https://github.com/google/gts/blob/main/.prettierrc.json)
 
@@ -86,8 +86,8 @@ NestJS 源码采用仓库的 Node.js 24、pnpm、TypeScript strict 和 ESM/NodeN
 - **非必要不手写 SQL**：常规查询、分页、行锁、写入和冲突处理一律使用强类型 GORM 模型与查询链（`Model`/`Where`/`Joins`/`Create`/`Updates`/`Delete`/`clause.Locking`/`clause.OnConflict`）。仅当业务合同确实依赖 PostgreSQL 专有能力（如事务级 advisory lock、数据库时钟校验租约、递归 CTE 或复杂窗口聚合）时，方可在所属适配器内封装为独立命名的参数化方法，就近注明保障的业务约束与事务边界，并用回归测试覆盖。 [GORM 查询](https://gorm.io/docs/query.html) · [行锁与子查询](https://gorm.io/docs/advanced_query.html) · [参数化 SQL](https://gorm.io/docs/sql_builder.html)
 - 浏览器请求经同站代理；服务端 `GLOWLOOM_BACKEND_ORIGIN` 不进入浏览器。凭据不进入文档、日志、前端包或提交。
 - 默认本地工程验证不发起真实收费生成；fixture、协议握手或页面成功不能代替真实供应商验收。模型可用性以实际配置和适配能力为准。
-- 跨服务 RPC 以 `backend/api/proto/glowloom/` 下的 .proto 文件为准，经 Buf 生成 Go 合同至 `backend/internal/gen/`，并通过 Compose `additional_contexts` 将运行时协议注入 `canvas/` 与 `agent/` 构建上下文。
-- `docker-compose-env.yml` 启动 PostgreSQL、Redis、Kafka 和 Temporal 并创建共享私有网络。数据库初始化和存量核对完成后，用 `docker compose up -d --build --wait` 启动正式应用拓扑。前端经 `backend:8080` 访问业务 API，经 `canvas:4410` 转发画布实时连接。
+- 跨服务 RPC 以 `backend/api/proto/glowloom/canvas/` 下的 .proto 文件为准，经 Buf 生成 Go 合同至 `backend/internal/gen/`，并通过 Compose `additional_contexts` 将运行时协议注入 `canvas/` 构建上下文。
+- `docker-compose-env.yml` 启动 PostgreSQL、Redis 和 Kafka 并创建共享私有网络。数据库初始化和存量核对完成后，用 `docker compose up -d --build --wait` 启动正式应用拓扑。前端经 `backend:8080` 访问业务 API，经 `canvas:4410` 转发画布实时连接。
 
 诊断事件通过现有 Kafka 传输，由 Go 写入 log_center 并为管理端提供授权查询。参见[日志设计](content/10-管理后台与可观测/design/03-管理后台日志服务中心设计.md#log-pipeline)。项目上下文采用[关系与原文查询](content/07-短剧工作室与导演台/design/04-创作项目知识库设计.md#subject-occurrence)，[历史执行面退役](content/02-Agent运行时/plan/01-Agent服务Pi架构重构执行计划.md#agent-project-rag-migration)另行实施，现有运行环境与 CI 尚未据此变更。
 
@@ -103,9 +103,9 @@ NestJS 源码采用仓库的 Node.js 24、pnpm、TypeScript strict 和 ESM/NodeN
 | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 跨服务 Agent 委派          | Google 发起的 [A2A v1.0.0 官方规范](https://a2a-protocol.org/v1.0.0/specification/)                                                                                                                                                                | 首期目标为 HTTP+JSON、受控内部只读子 Agent。使用官方 Agent Card、Message、Task、Artifact 和错误模型。实施见[设计56](content/02-Agent运行时/design/05-Agent意图识别与工具调用及任务编排架构设计.md#agent-to-agent)。                                             |
 | Agent 调用业务能力         | [MCP 2025-11-25](https://modelcontextprotocol.io/specification/2025-11-25) 和官方 SDK                                                                                                                                                              | 当前客户端与服务端的共同基线为 2025-11-25。TypeScript 锁定 `@modelcontextprotocol/sdk@1.32.2`，Go 锁定 `github.com/modelcontextprotocol/go-sdk@v1.8.0`。[MCP 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28) 另行做双端互操作验收后采用。 |
-| 同进程模型工具与子 Agent   | 仓库锁定的 `@earendil-works/pi-agent-core@1.10.0` 公开接口及模型供应商的工具调用合同。[Pi 上游实现](https://github.com/earendil-works/pi/tree/main/packages/agent) · [AI SDK 工具调用](https://ai-sdk.dev/docs/ai-sdk-core/tools-and-tool-calling) | 每个 Run 一个通用主 Agent。专业角色和工具调用 Agent 按步骤委派。Pi 负责 ReAct 步进，Agent 运行时负责 Run 的控制、预算、暂停和交付。                                                                                                                             |
+| 同进程模型工具与子 Agent   | 仓库锁定的 `@earendil-works/pi-ai@1.10.0` 与 `@earendil-works/pi-durable@1.10.0` 公开接口及模型供应商的工具调用合同。 | 每个 Run 一个通用主 Agent。专业角色和工具调用 Agent 按步骤委派。Pi Durable 负责可持久化 ReAct 步进，Agent 运行时负责 Run 的控制、预算、暂停和交付。                                                                                                                             |
 | Skill                      | [Agent Skills 规范](https://agentskills.io/specification)                                                                                                                                                                                          | 使用标准 `SKILL.md`，包含 YAML frontmatter 的 `name` 和 `description`，按需加载正文及其引用资源。项目字段放进 `metadata` 的 `glowloom.*` 命名空间。固定 Skill 版本和摘要，注册与交付通过已有目录和适配器。                                                      |
-| Go 与 Agent 控制面、长流程 | [Protobuf 兼容规则](https://protobuf.dev/programming-guides/proto3/#updating) · [Buf 兼容检查](https://buf.build/docs/breaking/) · [Temporal TypeScript Workflow](https://docs.temporal.io/develop/typescript/workflows/basics)                    | AgentRuntime 继续沿唯一 `.proto` 合同，保持旧客户端可用并再生成 Go 和 TS 合同。Temporal 中 Workflow 保持可重放，A2A、MCP、模型及数据库 I/O 在 Activity 执行。                                                                                                   |
+| Go 与 Agent 控制面、长流程 | Fastify HTTP+SSE 内部协议与 `pi-durable` 持久检查点（PostgreSQL）                                                                                                                                                                                  | Go 与 Agent 通过经鉴权的内部 HTTP+SSE 交互，持久运行状态与恢复记录由 Agent 写入受限 PostgreSQL，A2A、MCP 与模型 I/O 在受控边界执行。                                                                                                                       |
 
 **A2A 实现规则**
 
@@ -142,9 +142,9 @@ Go 版本由 `backend/go.mod` 指定。四个 Node 工程分别安装依赖，�
 | 测试     | `go test ./tests/<模块>/...`                          | `pnpm test`                                        |
 | 构建     | `go build ./...`                                      | `pnpm build`                                       |
 
-Frontend 的路由类型生成和构建要求设置 `GLOWLOOM_BACKEND_ORIGIN`，独立画布代理使用 `GLOWLOOM_CANVAS_LIVE_ORIGIN`。Workspace 的 `pnpm test` 校验编号、导航、相对链接、设计归属与状态，并与 Go 核对画布协议版本，构建后另跑 `node --test tests/markdown-standalone.test.mjs`。Next.js 使用各自的组件、MDX 和样式格式配置。
+Frontend 的路由类型生成和构建要求设置 `GLOWLOOM_BACKEND_ORIGIN`。Workspace 的 `pnpm test` 校验编号、导航、相对链接、设计归属与状态，并与 Go 核对画布协议版本，构建后另跑 `node --test tests/markdown-standalone.test.mjs`。Next.js 使用各自的组件、MDX 和样式格式配置。
 
-修改 `backend/api/proto/` 时，使用对应服务的 `pnpm proto:generate` 更新 TypeScript 绑定。CI 从空输出目录重建并对比整棵目录。两个服务固定相同的 ts-proto 版本，生成文件省略本机工具版本注释。Go 绑定和兼容性由 Buf 验证，前端业务 API 由 `pnpm api:check` 验证。
+修改 `backend/api/proto/` 时，在 `canvas/` 执行 `pnpm proto:generate` 更新 TypeScript 绑定。CI 从空输出目录重建并对比整棵目录，生成文件省略本机工具版本注释。Go 绑定和兼容性由 Buf 验证，前端业务 API 由 `pnpm api:check` 验证。
 
 ### 开发时如何确定代码归属
 
@@ -164,7 +164,7 @@ Frontend 的路由类型生成和构建要求设置 `GLOWLOOM_BACKEND_ORIGIN`，
 
 [CI 工作流](https://github.com/StephenQiu30/glowloom/blob/main/.github/workflows/ci.yml) 在 PR 和主分支提交上验证生产构建、公开 API 和生成客户端、会话与项目权限、PostgreSQL 角色隔离与账务幂等、Agent/Canvas 协议以及 standalone 入口。关键数据库用例必须实际通过，缺少夹具导致跳过视为门禁失败。
 
-完整回归每日运行，也可以在同一工作流手动触发。它包含完整测试套件、全量 Go lint、格式检查及 Kafka、Temporal 和私有对象存储集成。部署与真实供应商验收独立验证。
+完整回归每日运行，也可以在同一工作流手动触发。它包含完整测试套件、全量 Go lint、格式检查及 Kafka 和私有对象存储集成。部署与真实供应商验收独立验证。
 
 验证范围与修改风险匹配。文档变更不需要重跑无关业务测试；UI/工程检查、隔离存储、真实邮件、实际数据库迁移和产品接受分别记录。缺少外部条件或未执行的检查不得报告通过。
 
@@ -176,7 +176,7 @@ Go 测试统一放在 `backend/tests/<业务模块>/`，通过模块构造函数
 
 项目知识以标准 Markdown／Git 维护。服务根目录包含[总体架构](./ARCHITECTURE.md)及本工程规范，专题正文位于 `workspace/content/`。Workspace 直接采用官方 `create-fumadocs-app`：Next.js、Fumadocs UI（官方 Base UI 实现、Neutral 主题和 Spacious 阅读布局）、Fumadocs MDX、TypeScript strict、Tailwind、Node24／pnpm，以及 Fumadocs 内置搜索（`/api/search`）与 LLM 知识接口（`/llms.txt`、`/llms-full.txt`、`/llms.mdx`）。官方组件提供布局、侧栏、目录、代码块、相邻页与搜索，普通 .md 由官方内容源编译，旧地址通过 Next.js 原生重定向承接。只有标准 Next.js 构建与 1130 免登录入口，预渲染阅读内容；不另建静态／在线双应用，不保留自研构建、认证、PG 协作、执行桥、任务运行器或 TTS。规则见[设计45](content/04-Go核心服务/design/05-Workspace官方Fumadocs设计.md)，运行见[服务说明](https://github.com/StephenQiu30/glowloom/blob/main/workspace/README.md)，当前进度与验证边界见 BACKLOG。
 
-知识文档按分类使用唯一的 `NN-名称` 文件编号，Fumadocs 从文件名同步侧栏、页面与搜索标题；已有编号空缺和稳定 ID 保留。COS 等基础设施配置归 `workspace/content/05-运维与治理/`，工具安装设置与临时过程文档不纳入知识库。维护规则见[编写规范](./content/12-文档模板/05-编写规范.md)。
+知识文档按分类使用唯一的 `NN-名称` 文件编号，Fumadocs 从文件名同步侧栏、页面与搜索标题；已有编号空缺和稳定 ID 保留。COS 等基础设施配置归 `workspace/content/11-运维与治理/`，工具安装设置与临时过程文档不纳入知识库。维护规则见[编写规范](./content/12-文档模板/05-编写规范.md)。
 
 需求、设计、PRD、Plan、长期调研和模板继续各自保留独立文件与导航。原始需求、确认、文件名及稳定 ID 不因整理而删除或覆盖；引用修复不得改变业务含义。技术合同、产品范围和实施步骤各有唯一维护位置，当前调度只在 BACKLOG。仓库根 AGENTS、DESIGN 和各工程 README 继续各自维护，知识站通过链接引用。知识正文不添加脚本、测试、依赖或构建产物；本机编辑器配置和第三方版权不随整理覆盖或删除。
 
