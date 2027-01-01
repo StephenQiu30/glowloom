@@ -86,32 +86,37 @@ func (ep ReviewEpisode) storyContext(key uuid.UUID) domain.StoryContext {
 func (b *ReviewBook) unstructured(ep ReviewEpisode, q OccurrenceQuery, track storyTrack, take func() bool) []OccurrenceFact {
 	var items []OccurrenceFact
 	var context domain.StoryContext
-	var prior StoryLine
+	var recent [3]StoryLine
 	for _, source := range ep.Raw {
 		line := source.Line
 		if line.Type == "heading" {
 			context.Advance(line)
-			prior = StoryLine{}
+			recent = [3]StoryLine{}
 			continue
 		}
-		before := prior
-		prior = source
-		for _, f := range b.Index.SuggestionsAfter([]domain.SceneLine{line}, domain.SceneDecision{}, before.Line, &context) {
+		// Retain both dialogue turns so each quote resolves to its own passage.
+		recent = [3]StoryLine{source, recent[0], recent[1]}
+		for _, f := range b.Index.SuggestionsAfter([]domain.SceneLine{line}, domain.SceneDecision{}, recent[1].Line, &context) {
 			pos := ScenePosition{EpisodeID: ep.Head.ID, EpisodeNo: ep.Head.SeqNo, Title: ep.Head.Title, VersionNo: ep.Head.Revision, Status: "unstructured"}
+			fact := b.fact(pos, f, []domain.SceneLine{line, recent[1].Line, recent[2].Line})
+			if len(fact.Evidence) != len(f.Quotes) {
+				continue
+			}
 			prev := track.advance(pos, f, b.Index, true)
 			if !q.match(f) || !take() {
 				continue
 			}
-			fact := b.fact(pos, f, []domain.SceneLine{line, before.Line})
 			fact.Automatic = true
 			fact.Previous = prev
 			for i := range fact.Evidence {
 				proof := &fact.Evidence[i]
 				proof.Kind = "episode_passage"
 				proof.ID = ep.Head.ID
-				proof.Part = source.Part
-				if proof.Quote.LineKey == before.Line.Key {
-					proof.Part = before.Part
+				for _, origin := range recent {
+					if proof.Quote.LineKey == origin.Line.Key {
+						proof.Part = origin.Part
+						break
+					}
 				}
 			}
 			items = append(items, fact)

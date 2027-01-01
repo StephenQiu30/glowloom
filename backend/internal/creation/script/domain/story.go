@@ -62,6 +62,8 @@ func (idx SubjectIndex) storyNames(line SceneLine) []storyName {
 type StoryContext struct {
 	flashback bool
 	scene     string
+	// At most one intervening reply can separate a speaker from an action.
+	dialogue [2]SceneLine
 }
 
 var (
@@ -71,6 +73,11 @@ var (
 
 // Advance follows transitions even when a scene is filtered or already reviewed.
 func (c *StoryContext) Advance(line SceneLine) string {
+	if line.Type == "dialogue" && line.Speaker != "" && !strings.ContainsAny(line.Speaker, "(（") {
+		c.dialogue = [2]SceneLine{line, c.dialogue[0]}
+	} else {
+		c.dialogue = [2]SceneLine{}
+	}
 	if line.Type == "heading" || line.Type == "action" {
 		label := displayLine(line.Text)
 		switch {
@@ -160,6 +167,7 @@ func (idx SubjectIndex) SuggestionsAfter(lines []SceneLine, decided SceneDecisio
 		seen[k] = true
 	}
 	for _, line := range lines {
+		recent := context.dialogue
 		frame := context.Advance(line)
 		if line.Type == "heading" {
 			prior = SceneLine{}
@@ -168,6 +176,7 @@ func (idx SubjectIndex) SuggestionsAfter(lines []SceneLine, decided SceneDecisio
 		before := prior
 		prior = line
 		if slices.Contains(decided.Reviewed, line.Key) {
+			context.dialogue = [2]SceneLine{}
 			continue
 		}
 		narrative := storyFrame(line.Text, frame)
@@ -192,7 +201,7 @@ func (idx SubjectIndex) SuggestionsAfter(lines []SceneLine, decided SceneDecisio
 			}
 			if len(ids) == 1 && idx.Entries[ids[0]].Kind == "character" {
 				// Even an explicitly bound speaker can be off camera.
-				speaker := SceneQuote{LineKey: line.Key, Field: "speaker", End: utf8.RuneCountInString(line.Speaker), Text: line.Speaker}
+				speaker := line.speakerQuote()
 				actor := idx.Entries[ids[0]]
 				add(actor, "voice", uuid.Nil, "positive", speaker)
 				if aside, label := directedDevice(line.Text); label != "" && (line.Type == "dialogue" || line.Type == "voiceover") {
@@ -259,7 +268,7 @@ func (idx SubjectIndex) SuggestionsAfter(lines []SceneLine, decided SceneDecisio
 			}
 			if n.Kind != "character" {
 				if n.Kind == "prop" && separatorIsDeclarative(text, hi) {
-					if r, ok := idx.shortPropAction(names[:i], n, text, q); ok {
+					if r, ok := idx.shortPropAction(names[:i], n, text, q, recent); ok {
 						count := len(out)
 						add(r.actor, r.kind, n.ID, "positive", q)
 						if len(out) > count {
@@ -278,8 +287,8 @@ func (idx SubjectIndex) SuggestionsAfter(lines []SceneLine, decided SceneDecisio
 			b := names[i+1]
 			mid := strings.TrimSpace(string(text[n.end:b.start]))
 			tail := string(text[b.end:hi])
-			if strings.TrimSpace(before) == "" && separatorIsDeclarative(text, hi) && !strings.ContainsAny(line.Text, `"“”「」『』`) {
-				if relation := englishAction(mid, b.SceneSubject, tail); relation != "" {
+			if withoutPosture(before) == "" && separatorIsDeclarative(text, hi) && !strings.ContainsAny(line.Text, `"“”「」『』`) {
+				if relation := englishAction(mid, b.SceneSubject, tail); relation != "" && (strings.TrimSpace(before) == "" || relation == "holds") {
 					emit(relation, b.ID)
 				}
 			}
@@ -370,20 +379,54 @@ func (idx SubjectIndex) personalPropAction(sentence string) (interpretation, boo
 	return interpretation{actor: a, target: b, kind: relation}, a.Kind == "character" && b.Kind == "prop"
 }
 
-// A shortened subject can operate an exact prop in the next sentence. Use
-// both quotations for review without registering an alias or naming an owner.
-func (idx SubjectIndex) shortPropAction(prior []storyName, prop storyName, text []rune, q SceneQuote) (interpretation, bool) {
-	if q.Start == 0 || text[q.Start-1] != '.' || len(text) > 360 || strings.ContainsAny(string(text), `"“”「」『』`) {
+func (line SceneLine) speakerQuote() SceneQuote {
+	return SceneQuote{LineKey: line.Key, Field: "speaker", End: utf8.RuneCountInString(line.Speaker), Text: line.Speaker}
+}
+
+var (
+	actorPosture  = regexp.MustCompile(`(?i)^(?:sprawled|seated|sitting|lying|kneeling) on (?:the|a) (?:(?:cold|wet|hard|muddy|wooden|stone|concrete) )?(?:ground|floor|pavement|steps|bed|chair),\s+`)
+	holdingManner = regexp.MustCompile(`^(?:weakly|slowly|quickly|carefully|gently) `)
+	plainDevice   = regexp.MustCompile(`(?i)^(?:an? |the )?` + communicationDevice + `$`)
+)
+
+func withoutPosture(text string) string {
+	text = strings.TrimLeft(text, " \t")
+	return strings.TrimSpace(text[len(actorPosture.FindString(text)):])
+}
+
+// A shortened subject needs either the full name in the previous sentence
+// or, for holding a named prop, a nearby on-scene speaker cue. Both proofs
+// stay on the suggestion, without registering an alias or naming an owner.
+func (idx SubjectIndex) shortPropAction(prior []storyName, prop storyName, text []rune, q SceneQuote, recent [2]SceneLine) (interpretation, bool) {
+	if (q.Start > 0 && text[q.Start-1] != '.') || len(text) > 360 || strings.ContainsAny(string(text), `"“”「」『』`) {
 		return interpretation{}, false
 	}
-	cue, verb, ok := strings.Cut(strings.TrimSpace(string(text[q.Start:prop.start])), " ")
+	cue, verb, ok := strings.Cut(withoutPosture(string(text[q.Start:prop.start])), " ")
 	name := subjectKey(cue)
 	ids := idx.shortCues[name]
-	if !ok || len(ids) != 1 || len(idx.ids[name]) != 0 || nonOwner.MatchString(name) || !isLatinName(cue) {
+	if !ok || len(ids) != 1 || len(idx.ids[name]) != 0 || nonOwner.MatchString(name) || nonActor.MatchString(name) || !isLatinName(cue) {
 		return interpretation{}, false
 	}
 	relation := englishAction(verb, prop.SceneSubject, string(text[prop.end:q.End]))
 	if relation == "" {
+		return interpretation{}, false
+	}
+	if q.Start == 0 {
+		if relation != "holds" || len(strings.Fields(prop.Name)) < 2 || nonOwner.MatchString(prop.Name) || plainDevice.MatchString(prop.Name) ||
+			strings.Contains(subjectKey(prop.Name), "'s ") || !strings.EqualFold(prop.Name, string(text[prop.start:prop.end])) ||
+			propActions(q.Text) != q.Text {
+			return interpretation{}, false
+		}
+		for _, speaker := range recent {
+			if !strings.EqualFold(speaker.Speaker, cue) {
+				continue
+			}
+			quote := speaker.speakerQuote()
+			if !speaker.CheckQuote(quote) || (speaker.BoundID != nil && *speaker.BoundID != ids[0]) {
+				break
+			}
+			return interpretation{actor: idx.Entries[ids[0]], kind: relation, antecedent: quote}, true
+		}
 		return interpretation{}, false
 	}
 	for _, n := range prior {
@@ -430,6 +473,8 @@ func englishAction(mid string, target SceneSubject, tail string) string {
 		switch v {
 		case "taps on", "frantically taps on", "taps", "uses", "activates", "operates", "presses", "checks", "answers", "swipes":
 			return "uses"
+		}
+		switch v[len(holdingManner.FindString(v)):] {
 		case "holds", "holds up", "pulls out", "grips", "picks up", "carries", "grasps", "snatches", "grabs", "clutches":
 			return "holds"
 		}

@@ -690,3 +690,131 @@ func TestPersonalActionNeedsOneActorAndOneSpecificProp(t *testing.T) {
 		require.Empty(t, idx.Suggestions([]domain.SceneLine{line}, domain.SceneDecision{}), extra.Name)
 	}
 }
+
+func TestHeldPropUsesAnAdjacentDialogueCueAndItsOwnSourcePart(t *testing.T) {
+	actor, prop := uuid.New(), uuid.New()
+	people := []domain.SceneSubject{
+		{ID: actor, VersionID: uuid.New(), Kind: "character", Name: "MIRA LEE"},
+		{ID: uuid.New(), VersionID: uuid.New(), Kind: "character", Name: "Guard 1"},
+		{ID: prop, VersionID: uuid.New(), Kind: "prop", Name: "glass portrait frame"},
+	}
+	idx, err := domain.IndexSubjects(people)
+	require.NoError(t, err)
+	body := "## EPISODE 8\n### EXT. STATION – DAY\n**MIRA**\n\nPlease!\n**GUARD 1**\n\nGo!\nSprawled on the cold ground, Mira weakly pulls out a GLASS PORTRAIT FRAME. 🎬"
+	head := domain.Episode{ID: uuid.New(), SeqNo: 8, End: len([]rune(body))}
+	lines, err := domain.EpisodeLines(head, body)
+	require.NoError(t, err)
+	choices := make([]domain.LineChoice, len(lines))
+	ep := app.ReviewEpisode{Head: head}
+	for i, line := range lines {
+		choices[i] = domain.LineChoice{Key: line.Key, Type: line.Suggested}
+		ep.Raw = append(ep.Raw, app.StoryLine{Line: domain.CandidateLine(line), Part: i + 1})
+	}
+	doc, err := domain.ClassifyEpisode(head, lines, choices)
+	require.NoError(t, err)
+	require.Len(t, doc.Scenes, 1)
+	book := app.ReviewBook{VersionID: uuid.New(), Revision: "v1", Index: idx, Subjects: people, Episodes: []app.ReviewEpisode{ep}}
+	for _, structured := range []bool{false, true} {
+		if structured {
+			s := &domain.EpisodeStructure{ID: uuid.New(), Document: doc}
+			book.Episodes[0].Structure = s
+			sheet, e := book.Sheet(s.ID, doc.Scenes[0].Key)
+			require.NoError(t, e)
+			require.NotEmpty(t, sheet.Suggestions)
+		}
+		page, e := book.Page(app.OccurrenceQuery{Timeline: true, Relation: "holds"})
+		require.NoError(t, e)
+		require.Len(t, page.Items, 1)
+		got := page.Items[0]
+		require.True(t, got.Automatic)
+		require.Equal(t, actor, got.Subject.ID)
+		require.Equal(t, prop, got.Object.ID)
+		require.Len(t, got.Evidence, 2)
+		require.Contains(t, got.Evidence[0].Quote.Text, "Mira weakly pulls out a GLASS PORTRAIT FRAME")
+		require.Equal(t, "speaker", got.Evidence[1].Quote.Field)
+		require.Equal(t, "MIRA", got.Evidence[1].Quote.Text)
+		for i, q := range got.Evidence {
+			require.Contains(t, string([]rune(body)[q.SourceStart:q.SourceEnd]), q.Quote.Text)
+			if structured {
+				require.Equal(t, "script_line", q.Kind)
+			} else {
+				require.Equal(t, "episode_passage", q.Kind)
+				require.Equal(t, len(lines)-2*i, q.Part)
+			}
+		}
+		confirmed, e := book.Page(app.OccurrenceQuery{Relation: "holds"})
+		require.NoError(t, e)
+		require.Empty(t, confirmed.Items)
+	}
+}
+
+func TestDialogueAnchorNeverExpandsTheAliasIndex(t *testing.T) {
+	a, b := uuid.New(), uuid.New()
+	names := []domain.SceneSubject{
+		{ID: a, VersionID: uuid.New(), Kind: "character", Name: "Mira Lee"},
+		{ID: b, VersionID: uuid.New(), Kind: "character", Name: "Jo"},
+		{ID: uuid.New(), VersionID: uuid.New(), Kind: "prop", Name: "glass mirror"},
+		{ID: uuid.New(), VersionID: uuid.New(), Kind: "prop", Name: "wrist terminal"},
+		{ID: uuid.New(), VersionID: uuid.New(), Kind: "prop", Name: "Jo's phone"},
+		{ID: uuid.New(), VersionID: uuid.New(), Kind: "prop", Name: "her new mirror"},
+	}
+	idx, err := domain.IndexSubjects(names)
+	require.NoError(t, err)
+	cue := domain.SceneLine{Key: uuid.New(), Type: "dialogue", Speaker: "MIRA", Text: "Wait."}
+	turn := domain.SceneLine{Key: uuid.New(), Type: "dialogue", Speaker: "JO", Text: "Go."}
+	action := domain.SceneLine{Key: uuid.New(), Type: "action", Text: "Mira pulls out a glass mirror."}
+	check := func(i domain.SubjectIndex, ls ...domain.SceneLine) int {
+		n := 0
+		for _, x := range i.Suggestions(ls, domain.SceneDecision{}) {
+			if x.ObjectID != nil {
+				require.Equal(t, "holds", x.Relation)
+				require.Equal(t, a, x.SubjectID)
+				n++
+			}
+		}
+		return n
+	}
+	require.Equal(t, 1, check(idx, cue, action))
+	require.Equal(t, 1, check(idx, cue, turn, action))
+	require.Equal(t, 0, check(idx, action))
+	require.Equal(t, 0, check(idx, cue, turn, turn, action))
+	for _, mid := range []domain.SceneLine{
+		{Key: uuid.New(), Type: "heading", Text: "INT. HOTEL – DAY"},
+		{Key: uuid.New(), Type: "action", Text: "BEGIN FLASHBACK"},
+		{Key: uuid.New(), Type: "action", Text: "The door closes."},
+	} {
+		require.Zero(t, check(idx, cue, mid, action))
+	}
+	for _, v := range []domain.SceneLine{
+		{Key: uuid.New(), Type: "voiceover", Speaker: "MIRA", Text: "Hello."},
+		{Key: uuid.New(), Type: "dialogue", Speaker: "MIRA (V.O.)", Text: "Hello."},
+		{Key: uuid.New(), Type: "dialogue", Speaker: "MIRA", Text: "Hello.", BoundID: &b},
+	} {
+		require.Zero(t, check(idx, v, action))
+	}
+	for _, txt := range []string{
+		"If Mira holds a glass mirror, run.", "Mira never holds a glass mirror.", "Mira holds a glass mirror?",
+		"Mira holds a glass mirror stand.", "Mira holds a wrist terminal.", "Mira holds Jo's phone.",
+		"Jo says Mira holds a glass mirror.", "Mira holds a glass mirror, if the phone rings.",
+		"Mira might pull out a glass mirror.", "Crouching beside Jo, Mira pulls out a glass mirror.",
+		"Mira holds her new mirror.", "Mira uses a glass mirror.", "Jo leaves. Mira holds a glass mirror.",
+	} {
+		candidate := action
+		candidate.Text = txt
+		require.Zero(t, check(idx, cue, candidate), txt)
+	}
+	ambiguous, err := domain.IndexSubjects(append(names, domain.SceneSubject{ID: uuid.New(), VersionID: uuid.New(), Kind: "character", Name: "Mira Park"}))
+	require.NoError(t, err)
+	require.Zero(t, check(ambiguous, cue, action))
+	twin, err := domain.IndexSubjects(append(names, domain.SceneSubject{ID: uuid.New(), VersionID: uuid.New(), Kind: "prop", Name: "glass mirror"}))
+	require.NoError(t, err)
+	require.Zero(t, check(twin, cue, action))
+	for _, x := range idx.Suggestions([]domain.SceneLine{cue, action}, domain.SceneDecision{Reviewed: []uuid.UUID{cue.Key}}) {
+		require.Nil(t, x.ObjectID)
+	}
+	known := action
+	known.Text = "Kneeling on the floor, Mira Lee carefully picks up the glass mirror."
+	require.Equal(t, 1, check(idx, known))
+	known.Text = "Subject to a deal, Mira Lee carefully picks up the glass mirror."
+	require.Zero(t, check(idx, known))
+}
