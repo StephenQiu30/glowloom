@@ -10,6 +10,7 @@ import {
   EmptyStateSuggestions,
 } from "@/components/ui/assistant-ui/elements/empty-state";
 
+import { continuitySkill } from "@/components/conversations/studio-episodes";
 import type { PanelSkill } from "@/components/conversations/conversation-workspace";
 
 type Choice = readonly [
@@ -51,9 +52,9 @@ function projectChoices(count: number, stage: "assets" | "script"): Choice[] {
   ];
   const review: Choice = [
     "跨集审稿",
-    "选择相邻集数，核对人物、道具和时间线",
+    "选择分集，对照原文核对人物、道具和时间线",
     "请对照以下各集原文，核对人物、道具和时间线的衔接。请逐项引用原文，区分矛盾和依据不足。集数为",
-    { builtinName: "short-drama-review", includePrompt: true },
+    { builtinName: continuitySkill, includePrompt: true },
   ];
   if (count === 1) return [breakdown, design, scenes];
   return stage === "assets"

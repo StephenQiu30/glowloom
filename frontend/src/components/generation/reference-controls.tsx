@@ -128,7 +128,10 @@ import { subjectText, type Subject } from "@/components/subjects/contracts";
 import { uploadMediaAsset } from "@/api/media";
 import { validateUpload } from "@/components/media/library";
 import { ReferenceSearch } from "./reference-search";
-import { ReferenceMentionMenu } from "./reference-mention-menu";
+import {
+  ReferenceMentionMenu,
+  type TextMentionOptions,
+} from "./reference-mention-menu";
 import { planningKinds } from "./planning-references";
 import {
   useThreadMedia,
@@ -211,6 +214,7 @@ export function ReferenceControls({
   removalRef,
   allowDocuments = assistant,
   canvasMentions,
+  textMentions,
   canvasSources,
   canvasSubjectSources,
   onDisconnect,
@@ -239,6 +243,7 @@ export function ReferenceControls({
   removalRef?: Ref<(id: string) => void>;
   allowDocuments?: boolean;
   canvasMentions?: CanvasMentionContext;
+  textMentions?: (query: string) => TextMentionOptions;
   canvasSources?: CanvasReferenceSource[];
   canvasSubjectSources?: CanvasSubjectReferenceSource[];
   onDisconnect?: (edgeID: string) => boolean;
@@ -2192,6 +2197,46 @@ export function ReferenceControls({
                   scopeID={scopeID}
                   session={session}
                   draft={draft}
+                  textMentions={
+                    authorized && mention && textMentions
+                      ? textMentions(search)
+                      : undefined
+                  }
+                  onTextMention={
+                    mention && authorized && textMentions
+                      ? (text) => {
+                          if (
+                            disabled ||
+                            session.composing ||
+                            session.editor.isDestroyed ||
+                            !session.editor.isEditable
+                          )
+                            return;
+                          const { from, to } = mention.range;
+                          const { doc, selection } = session.editor.state;
+                          if (
+                            selection.to !== to ||
+                            to > doc.content.size ||
+                            (from !== to &&
+                              doc.textBetween(from, to) !== "@" + search)
+                          )
+                            return;
+                          if (
+                            session.editor
+                              .chain()
+                              .focus()
+                              .insertContentAt(
+                                { from, to },
+                                { type: "text", text: text + " " },
+                              )
+                              .run()
+                          ) {
+                            setMenu(false);
+                            setMention(null);
+                          }
+                        }
+                      : undefined
+                  }
                   canvasNodes={canvasMentions?.nodes}
                   selectedNodes={extraCanvasNodes}
                   onCanvasNode={

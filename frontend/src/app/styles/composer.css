@@ -457,7 +457,9 @@
     display: none;
   }
 }
-:is([data-canvas-start], .canvas-conversation-panel) .canvas-inline-skills > * {
+:is([data-canvas-start], .canvas-conversation-panel, [data-studio-prompt])
+  .canvas-inline-skills
+  > * {
   vertical-align: middle;
   max-width: min(100%, 16rem);
   margin-inline-end: 0.375rem;

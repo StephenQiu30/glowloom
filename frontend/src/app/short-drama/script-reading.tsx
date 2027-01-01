@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { FieldDescription } from "@/components/ui/field";
 import { cn } from "cn";
+import styles from "./project-workspace.module.css";
 
 export const ScriptReading = memo(function ScriptReading({
   text,
@@ -24,6 +25,7 @@ export const ScriptReading = memo(function ScriptReading({
     <article
       className={cn(
         "typeset typeset-script mx-auto max-w-200 min-w-0 wrap-anywhere select-text",
+        styles.screenplay,
         !markdown && "whitespace-pre-wrap",
       )}
       aria-label="剧本阅读"

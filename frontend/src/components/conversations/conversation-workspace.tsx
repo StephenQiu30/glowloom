@@ -48,6 +48,12 @@ import type {
 } from "./conversation-direct-composer";
 import { ConversationThread } from "./conversation-thread";
 import { useCanvasOperationReceipt } from "./canvas-approval";
+import {
+  continuitySkill,
+  ReviewScope,
+  DraftEpisode,
+  type StudioEpisodes,
+} from "./studio-episodes";
 import { useConversation, type ConversationOptions } from "./use-conversation";
 import dynamic from "next/dynamic";
 import type { ProjectSource } from "./project-citation";
@@ -165,6 +171,7 @@ export function ConversationWorkspace({
   onLock,
   onUseReply,
   onBookAssets,
+  scriptEpisodes,
   onOpenEpisode,
   onOpenCanvasScene,
   onAdoptResult,
@@ -208,6 +215,7 @@ export function ConversationWorkspace({
   onLock?: (locked: boolean) => void;
   onUseReply?: (text: string) => void;
   onBookAssets?: () => void;
+  scriptEpisodes?: StudioEpisodes;
   onOpenEpisode?: (id: string) => void;
   onOpenCanvasScene?: (scene: ConversationCanvasSceneSync) => void;
   onAdoptResult?: (
@@ -349,6 +357,26 @@ export function ConversationWorkspace({
     !c.creationFlow?.flow
       ? c.skills.filter(isVersionedSkill).filter((skill) => skill.enabled)
       : [];
+  const recommendations =
+    scriptEpisodes && !c.methodFixed && !c.skillCatalogError
+      ? [
+          ...(scriptEpisodes.episodes.length > 1 ? [continuitySkill] : []),
+          "episode-hook-review",
+          "short-drama-assets",
+          "short-drama-storyboard",
+        ].flatMap((builtin) => {
+          const method = choices.find((k) => k.builtin_name === builtin);
+          return method?.name ? [method] : [];
+        })
+      : [];
+  const reviewScope =
+    !!scriptEpisodes &&
+    scriptEpisodes.episodes.length > 1 &&
+    recommendations.some(
+      (method) =>
+        method.builtin_name === continuitySkill &&
+        c.settings.skills.some((pin) => isSameSkillVersion(pin, method)),
+    );
   const homeEntry = homeGeneration || canvasStart;
   // The home draft belongs to the signed-in creator, space and entry.
   // Resolving that space's independent project must not destroy the live
@@ -596,6 +624,31 @@ export function ConversationWorkspace({
       return true;
     },
   }));
+  const reviewPicker = !c.historyLoading &&
+    !c.canvasDraft?.nodes.length &&
+    !panelTask?.open &&
+    canEditDraft &&
+    !waiting &&
+    !hasDraft &&
+    reviewScope &&
+    scriptEpisodes &&
+    !c.unresolved.length &&
+    !c.quote && (
+      <ReviewScope
+        key={scriptEpisodes.episodes[0]?.id}
+        script={scriptEpisodes}
+        apply={(text) => {
+          appendConversationDraft(c, text);
+          composer.current?.focusPrompt();
+        }}
+      />
+    );
+  const studioSkill =
+    options.studioContext && panel && c.settings.skills.length === 1
+      ? choices.find((skill) =>
+          isSameSkillVersion(c.settings.skills[0]!, skill),
+        )
+      : undefined;
   const retrySkills =
     authorized &&
     !hasMessages &&
@@ -769,6 +822,7 @@ export function ConversationWorkspace({
           projectID={options.projectID}
           onUseReply={onUseReply}
           onOpenEpisode={onOpenEpisode}
+          scriptEpisodes={readable ? scriptEpisodes : undefined}
           onOpenCanvasScene={onOpenCanvasScene}
           onAdoptResult={onAdoptResult}
           onAdoptText={onAdoptText}
@@ -894,10 +948,31 @@ export function ConversationWorkspace({
                   ...c.settings,
                   skills: selectSkillVersion(c.settings.skills, skill),
                 });
-              if (!skill || includePrompt) appendConversationDraft(c, prompt);
+              if (
+                !skill ||
+                (includePrompt &&
+                  !(
+                    builtinName === continuitySkill &&
+                    recommendations.includes(skill)
+                  ))
+              )
+                appendConversationDraft(c, prompt);
               composer.current?.focusPrompt();
             }}
           />
+        ) : panel && reviewPicker ? (
+          <div className="flex min-h-0 flex-1 flex-col justify-center-safe overflow-y-auto overscroll-contain py-2">
+            {reviewPicker}
+          </div>
+        ) : studioSkill && canEditDraft && panelEmptyMessage !== null ? (
+          <EmptyState className="mx-auto min-h-0 max-w-sm flex-1 justify-center-safe gap-2 overflow-y-auto px-4 py-3">
+            <EmptyStateGreeting className="animate-none text-lg font-semibold tracking-normal wrap-anywhere">
+              {studioSkill.name}
+            </EmptyStateGreeting>
+            <EmptyDescription className="text-sm leading-6 wrap-anywhere">
+              {studioSkill.description}
+            </EmptyDescription>
+          </EmptyState>
         ) : panel && panelEmptyMessage === null ? (
           <div className="flex-1" />
         ) : panel && authorized ? (
@@ -965,6 +1040,24 @@ export function ConversationWorkspace({
         className="mx-auto w-full max-w-[var(--conversation-column,100%)] shrink-0"
       >
         {!panelTask?.open &&
+          canEditDraft &&
+          hasDraft &&
+          !waiting &&
+          !options.scriptEpisode &&
+          !options.scriptExcerpt &&
+          options.studioContext?.episode_id &&
+          scriptEpisodes && (
+            <DraftEpisode
+              script={scriptEpisodes}
+              id={options.studioContext.episode_id}
+            />
+          )}
+        {hasMessages && reviewPicker && (
+          <div className="max-h-[32dvh] overflow-y-auto overscroll-contain">
+            {reviewPicker}
+          </div>
+        )}
+        {!panelTask?.open &&
           options.studioContext &&
           hasMessages &&
           canEditDraft &&
@@ -978,25 +1071,45 @@ export function ConversationWorkspace({
           !c.unresolved.length && (
             <EmptyStateSuggestions
               role="group"
-              aria-label="制作追问"
-              className="mb-1 grid w-full grid-cols-[repeat(4,minmax(3.625rem,1fr))] flex-nowrap justify-start gap-1.5 overflow-x-auto overscroll-x-contain px-1.5 py-1"
+              aria-label={recommendations.length ? "推荐技能" : "制作追问"}
+              className="mb-1 w-full [scrollbar-width:none] flex-nowrap justify-start gap-1.5 overflow-x-auto overscroll-x-contain px-1.5 py-1"
             >
-              {productionPrompts.map(([label, prompt, action]) => {
-                const open = action === "bookAssets" ? onBookAssets : undefined;
-                return (
-                  <EmptyStateSuggestion
-                    key={label}
-                    className="min-h-8 animate-none px-1 py-1.5 text-xs whitespace-nowrap text-muted-foreground transition-colors duration-150 hover:translate-y-0 hover:bg-accent hover:text-accent-foreground focus-visible:ring-ring"
-                    onClick={() => {
-                      if (open) return open();
-                      appendConversationDraft(c, prompt);
-                      composer.current?.focusPrompt();
-                    }}
-                  >
-                    {label}
-                  </EmptyStateSuggestion>
-                );
-              })}
+              {recommendations.length
+                ? recommendations.map((skill) => (
+                    <EmptyStateSuggestion
+                      key={skill.skill_id}
+                      title={skill.description}
+                      className="h-auto min-h-8 max-w-full shrink-0 animate-none rounded-lg border-0 bg-muted px-2.5 py-1.5 shadow-none transition-colors hover:translate-y-0 hover:bg-accent motion-safe:active:scale-100 pointer-coarse:min-h-11"
+                      onClick={() => {
+                        c.changeSettings({
+                          ...c.settings,
+                          skills: selectSkillVersion(c.settings.skills, skill),
+                        });
+                        composer.current?.focusPrompt();
+                      }}
+                    >
+                      <Typeset as="span" className="truncate">
+                        {skill.name}
+                      </Typeset>
+                    </EmptyStateSuggestion>
+                  ))
+                : productionPrompts.map(([label, prompt, action]) => {
+                    const open =
+                      action === "bookAssets" ? onBookAssets : undefined;
+                    return (
+                      <EmptyStateSuggestion
+                        key={label}
+                        className="min-h-8 animate-none px-1 py-1.5 text-xs whitespace-nowrap text-muted-foreground transition-colors duration-150 hover:translate-y-0 hover:bg-accent hover:text-accent-foreground focus-visible:ring-ring"
+                        onClick={() => {
+                          if (open) return open();
+                          appendConversationDraft(c, prompt);
+                          composer.current?.focusPrompt();
+                        }}
+                      >
+                        {label}
+                      </EmptyStateSuggestion>
+                    );
+                  })}
             </EmptyStateSuggestions>
           )}
         {c.modelCatalogError && !alternateComposer && (
@@ -1061,6 +1174,13 @@ export function ConversationWorkspace({
                 <ConversationComposer
                   preparingScope={preparingScope}
                   drama={!!options.studioContext}
+                  scriptEpisodes={
+                    canPin &&
+                    !options.studioContext?.source_segment &&
+                    !options.characterSheet
+                      ? scriptEpisodes
+                      : undefined
+                  }
                   recoveryInNotice={Boolean(panel && !retryHistory)}
                   key={composerIdentity}
                   ref={composer}

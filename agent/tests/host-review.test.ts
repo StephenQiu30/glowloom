@@ -15,6 +15,8 @@ it('extracts explicit lists, English episode headings and ranges once', () => {
     requestedEpisodes('比较第3、9、37集以及第20、25、27集，核对 EPISODE 9'),
   ).toEqual([3, 9, 37, 20, 25, 27]);
   expect(requestedEpisodes('第 1 集和第 9 集，EPISODE 12')).toEqual([1, 9, 12]);
+  expect(requestedEpisodes('Episodes 1–3')).toEqual([1, 2, 3]);
+  expect(requestedEpisodes('EP9 & EP10')).toEqual([9, 10]);
   expect(requestedEpisodes('第 2–4 集')).toEqual([2, 3, 4]);
   expect(requestedEpisodes('核对第 20 行和第 200 字')).toEqual([]);
 });
@@ -227,13 +229,22 @@ it('anchors short names, possessives and automatic relations to verified actions
     {episode: 1, citations: ['E1', 'E2']},
     {episode: 9, citations: ['E3', 'E4']},
   ]);
+  expect(data.opened.map((page: {episode: number}) => page.episode)).toEqual([
+    1, 1, 9, 9,
+  ]);
   expect(data.focus).toEqual([
     {
       citation: 'E1',
+      episode: 1,
       names: ['MIRA VALE', 'JON VALE'],
       lines: first.split('\n'),
     },
-    {citation: 'E3', names: ['JON VALE', 'MIRA VALE'], lines: [next]},
+    {
+      citation: 'E3',
+      episode: 9,
+      names: ['JON VALE', 'MIRA VALE'],
+      lines: [next],
+    },
   ]);
   expect(data.textGaps).toEqual([]);
   expect(data.records[0]).toMatchObject({
@@ -361,7 +372,21 @@ it('does not infer a unique full name when the same short name could identify tw
 });
 it('feeds only reopened current versions to the specialist and requires distinct episode citations', async () => {
   const {ledger, read, calls} = fixture();
-  const evidence = await prepareReview('核对第1、9集', read, () => 32);
+  const evidence = await prepareReview(
+    '核对第1、9集',
+    read,
+    () => 32,
+    ledger,
+    2,
+  );
+  expect(evidence).toContain('每项跨集判断至少引用 2 集');
+  expect(evidence).toContain('同一项');
+  if (typeof evidence !== 'string') throw new Error('missing evidence');
+  const grouped = JSON.parse(evidence.slice(evidence.indexOf('\n') + 1));
+  expect(grouped.citationGroups).toEqual([
+    {episode: 1, citations: ['E1', 'E2']},
+    {episode: 9, citations: ['E3', 'E4']},
+  ]);
   expect(calls.filter(n => n === 'read_project_evidence')).toHaveLength(4);
   expect(evidence).toContain('已回读原文2');
   expect(evidence).not.toContain('不可信搜索片段');

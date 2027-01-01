@@ -6,7 +6,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { episodeLabel } from "@/lib/script-labels";
+import { episodeSubtitle } from "@/lib/script-labels";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -14,7 +14,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ChevronRight, Ellipsis, LockKeyhole } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import useSWR from "swr";
 import { getScriptVersionSourceText } from "@/api/script";
 import { Button } from "@/components/ui/button";
@@ -35,6 +35,7 @@ const maxScalarRead = 65_536;
 export function ScriptEpisodeReader({
   book,
   startAt = 0,
+  navigation = 0,
   onSelect,
   onSingle,
   onReview,
@@ -47,6 +48,7 @@ export function ScriptEpisodeReader({
 }: {
   book?: { lines: string[] }[];
   startAt?: number;
+  navigation?: number;
   onSelect?: (index: number) => void;
   onSingle?: (index: number) => void;
   onReview?: ReviewEpisode;
@@ -59,30 +61,56 @@ export function ScriptEpisodeReader({
 }) {
   const [collapsed, setCollapsed] = useState<string[]>([]);
   const root = useRef<HTMLDivElement>(null);
-  const start = useRef(startAt);
+  // A directory request can revisit a collapsed episode. Scrolling only changes
+  // the reading position and must never expand rows or move the viewport back.
+  const [lastNavigation, setLastNavigation] = useState(navigation);
+  if (lastNavigation !== navigation) {
+    setLastNavigation(navigation);
+    const target = episodes[startAt]?.id;
+    if (target && collapsed.includes(target))
+      setCollapsed(collapsed.filter((id) => id !== target));
+  }
+  const positioned = useRef<number | null>(null);
+  const active = useRef(startAt);
   const changed = useRef(onSelect);
   useEffect(() => {
     changed.current = onSelect;
   }, [onSelect]);
+  useLayoutEffect(() => {
+    if (!book || positioned.current === navigation) return;
+    const row =
+      root.current?.querySelectorAll<HTMLElement>("[data-reader-row]")[startAt];
+    if (!row) return;
+    const firstRender = positioned.current === null;
+    positioned.current = navigation;
+    active.current = startAt;
+    if (!firstRender || startAt > 0) row.scrollIntoView?.({ block: "start" });
+  }, [book, navigation, startAt]);
   useEffect(() => {
     const viewport = root.current?.closest<HTMLElement>("[data-script-scroll]");
     if (!viewport || !book) return;
     const rows = Array.from(
       root.current!.querySelectorAll<HTMLElement>("[data-reader-row]"),
     );
-    let active = start.current;
-    if (active > 0) rows[active]?.scrollIntoView({ block: "start" });
     let frame = 0;
     function sync() {
       frame = 0;
       const top = viewport!.getBoundingClientRect().top + 48;
-      const next = Math.max(
-        0,
-        rows.findLastIndex((row) => row.getBoundingClientRect().top <= top),
-      );
-      if (next !== active) {
-        active = next;
-        changed.current?.(active);
+      // A short final episode may not reach the top of the viewport.
+      const atEnd =
+        viewport!.scrollTop > 0 &&
+        viewport!.scrollTop + viewport!.clientHeight >=
+          viewport!.scrollHeight - 1;
+      let next = atEnd ? rows.length - 1 : 0;
+      let high = rows.length;
+      while (next + 1 < high) {
+        const middle = Math.floor((next + high) / 2);
+        if (rows[middle]!.getBoundingClientRect().top <= top) next = middle;
+        else high = middle;
+      }
+      if (next !== active.current) {
+        active.current = next;
+        changed.current?.(next);
       }
     }
     const scroll = () => {
@@ -103,6 +131,7 @@ export function ScriptEpisodeReader({
     if (row?.dataset.readerRow !== id || !trigger?.isConnected) return false;
     row.scrollIntoView?.({ block: "start" });
     trigger.focus({ preventScroll: true });
+    active.current = index;
     changed.current?.(index);
     return true;
   }
@@ -155,10 +184,18 @@ export function ScriptEpisodeReader({
                 />
                 <Typeset
                   as="span"
-                  className="min-w-0 text-base font-medium wrap-anywhere whitespace-normal"
+                  className="min-w-0 text-lg font-semibold wrap-anywhere whitespace-normal"
                 >
                   {book
-                    ? episodeLabel(episode, index)
+                    ? [
+                        `第 ${episode.seq_no ?? index + 1} 集`,
+                        episodeSubtitle(
+                          episode.title ?? "",
+                          episode.seq_no ?? index + 1,
+                        ),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")
                     : layoutLine(episode.title ?? "") || `第 ${index + 1} 集`}
                 </Typeset>
               </Button>
@@ -223,7 +260,7 @@ export function ScriptEpisodeReader({
               </Tooltip>
             )}
           </Typeset>
-          <CollapsibleContent className="py-2 pl-2 sm:pl-8">
+          <CollapsibleContent className="px-2 pt-3 pb-4 sm:ps-8">
             {book ? (
               <Body episode={episode} value={book[index]!.lines.join("\n")} />
             ) : (

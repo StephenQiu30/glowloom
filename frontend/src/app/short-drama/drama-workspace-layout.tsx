@@ -69,9 +69,7 @@ export function DramaWorkspaceLayout({
 }) {
   const assistantClose = useRef<HTMLButtonElement>(null);
   const showAssistantLauncher = !open && !canvasAssistant;
-  const [assistantWidth, setAssistantWidth] = useState(
-    CONVERSATION_DEFAULT_WIDTH,
-  );
+  const [assistantWidth, setAssistantWidth] = useState<number>();
   const [editorElement, setEditorElement] = useState<HTMLDivElement | null>(
     null,
   );
@@ -105,7 +103,13 @@ export function DramaWorkspaceLayout({
     editorWidth === undefined
       ? CONVERSATION_DEFAULT_WIDTH
       : conversationPanelLimit(editorWidth, false);
-  const dockWidth = Math.min(assistantWidth, assistantMaxWidth);
+  // Use the same available width across script, list and canvas. The
+  // initial CSS size also applies before ResizeObserver delivers its first read.
+  const preferred = Math.max(
+    CONVERSATION_DEFAULT_WIDTH,
+    Math.min(600, Math.round((editorWidth ?? 0) * 0.32)),
+  );
+  const dockWidth = Math.min(assistantWidth ?? preferred, assistantMaxWidth);
   return (
     <Collapsible
       className={styles.workspace}
@@ -174,7 +178,14 @@ export function DramaWorkspaceLayout({
             hidden={!open}
             aria-label="短剧助手"
             className={styles.assistantDock}
-            style={{ "--assistant-width": `${dockWidth}px` } as CSSProperties}
+            style={
+              {
+                "--assistant-width":
+                  editorWidth === undefined && !assistantWidth
+                    ? `clamp(${CONVERSATION_DEFAULT_WIDTH}px, 32%, 600px)`
+                    : `${dockWidth}px`,
+              } as CSSProperties
+            }
           >
             {!mobile && (
               <ConversationResizeHandle

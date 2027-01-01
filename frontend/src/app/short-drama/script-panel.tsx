@@ -7,7 +7,6 @@ import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { PageSizeSelect } from "@/components/ui/page-size-select";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
-import { FieldError } from "@/components/ui/field";
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -72,7 +71,13 @@ import {
   EmptyContent,
 } from "@/components/ui/empty";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { RequestError } from "@/lib/request";
@@ -152,7 +157,9 @@ export function ScriptPanel({
   initialInput,
   onConsumed,
   episodeReader,
+  readerNavigation = 0,
   episodeDirectory,
+  assetAction,
   actionsTarget,
   onSourceTitle,
   navigationLocked = false,
@@ -173,14 +180,16 @@ export function ScriptPanel({
   head: API.ProjectState;
   writable: boolean;
   generatedText?: string;
-  initialInput?: { text: string; file?: File };
+  initialInput?: { text: string; file?: File; needsFile?: boolean };
   initialExcerpt?: ScriptExcerpt;
   cardSkills?: API.SkillVersion[];
   onLock: (locked: boolean) => void;
   onChange: () => Promise<unknown>;
   onConsumed?: () => void;
   episodeReader?: (onReview: ReviewEpisode) => ReactNode;
+  readerNavigation?: number;
   episodeDirectory?: EpisodeDirectoryProps;
+  assetAction?: ReactNode;
   actionsTarget?: HTMLDivElement | null;
   onSourceTitle?: (title?: string) => void;
   navigationLocked?: boolean;
@@ -204,7 +213,10 @@ export function ScriptPanel({
   const [rights, setRights] = useState(false);
   const [chosenSource, setSelected] = useState(initialExcerpt?.lineage_id);
   const [showImport, setShowImport] = useState(Boolean(initialInput));
-  const [mode, setMode] = useState(initialInput?.file ? "file" : "text");
+  const [mode, setMode] = useState(
+    initialInput?.file || initialInput?.needsFile ? "file" : "text",
+  );
+  const reselectFile = initialInput?.needsFile && !chosenFile;
   const [acceptedIdea, setAcceptedIdea] = useState<string>();
   const newIdea = !!generatedText && generatedText !== acceptedIdea;
   const importing = active && writable && (showImport || newIdea);
@@ -220,6 +232,12 @@ export function ScriptPanel({
   }
   const file = mode === "file" ? chosenFile : undefined;
   const [showOriginal, setShowOriginal] = useState(false);
+  const [previousNavigation, setPreviousNavigation] =
+    useState(readerNavigation);
+  if (previousNavigation !== readerNavigation) {
+    setPreviousNavigation(readerNavigation);
+    setShowOriginal(false);
+  }
   const [analysis, setAnalysis] = useState<string>();
   const [review, setReview] = useState<{
     episodeId?: string;
@@ -505,13 +523,15 @@ export function ScriptPanel({
     headVersion &&
     (canToggleImport || episodeReader || headVersion) && (
       <>
-        <Button
-          variant="secondary"
-          disabled={sourceSelectionLocked || navigationLocked}
-          onClick={() => setAnalysis("open")}
-        >
-          剧本解析
-        </Button>
+        {!assetAction && (
+          <Button
+            variant="secondary"
+            disabled={sourceSelectionLocked || navigationLocked}
+            onClick={() => setAnalysis("open")}
+          >
+            剧本解析
+          </Button>
+        )}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
@@ -525,6 +545,11 @@ export function ScriptPanel({
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuGroup>
+              {assetAction && (
+                <DropdownMenuItem onSelect={() => setAnalysis("open")}>
+                  查看分集解析
+                </DropdownMenuItem>
+              )}
               {headVersion && (
                 <DropdownMenuItem onSelect={() => setReview({})}>
                   出场核对
@@ -547,6 +572,7 @@ export function ScriptPanel({
             </DropdownMenuGroup>
           </DropdownMenuContent>
         </DropdownMenu>
+        {assetAction}
       </>
     );
   const writeFeedback = write.error && (
@@ -720,7 +746,11 @@ export function ScriptPanel({
                     ref={fileInput}
                     aria-invalid={!!fileError}
                     aria-describedby={
-                      fileError ? id + "-file-error" : undefined
+                      fileError
+                        ? id + "-file-error"
+                        : reselectFile
+                          ? id + "-reselect"
+                          : undefined
                     }
                     id={id + "-file"}
                     type="file"
@@ -737,12 +767,20 @@ export function ScriptPanel({
                     type="button"
                     variant="outline"
                     className="h-24 border-dashed"
+                    aria-describedby={
+                      reselectFile ? id + "-reselect" : undefined
+                    }
                     disabled={write.locked}
                     onClick={() => fileInput.current?.click()}
                   >
                     <Upload data-icon="inline-start" />
                     {file ? "更换文件" : "选择剧本文件"}
                   </Button>
+                  {reselectFile && (
+                    <FieldDescription id={id + "-reselect"}>
+                      请重新选择本地剧本文件，确认后再上传。
+                    </FieldDescription>
+                  )}
                   {file && (
                     <div className="flex flex-wrap items-center gap-2">
                       {!fileError && /\.(md|txt)$/i.test(file.name) ? (

@@ -387,3 +387,64 @@ it("切换会话或初始快照已结束时丢弃早到的临时事件", () => {
   expect(next.signal.aborted).toBe(true);
   expect(onEvent).not.toHaveBeenCalled();
 });
+
+it("静默连接在回到窗口后只补读本轮快照，已完成时停止订阅并清理定时器", async () => {
+  jest.useFakeTimers();
+  const final = Promise.withResolvers<unknown>();
+  getRun.mockReturnValue(final.promise);
+  const { onSnapshot, stream, unmount } = watch();
+  const signal = subscribe.mock.calls[0]![1].signal as AbortSignal;
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(5500);
+    window.dispatchEvent(new Event("focus"));
+    document.dispatchEvent(new Event("visibilitychange"));
+    await jest.advanceTimersByTimeAsync(14000);
+  });
+  expect(getRun).toHaveBeenCalledTimes(1);
+  expect(getRun.mock.calls[0]![0]).toEqual({
+    pid: "project",
+    sid: "session",
+    rid: "run",
+  });
+  const complete = { state: { status: "completed" }, snapshot_cursor: "1:8" };
+  await act(async () => final.resolve(complete));
+  expect(signal.aborted).toBe(true);
+  expect(onSnapshot).toHaveBeenCalledWith(complete);
+  expect(refreshWallet).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    stream.resolve();
+    await jest.advanceTimersByTimeAsync(60000);
+  });
+  expect(getRun).toHaveBeenCalledTimes(1);
+  expect(subscribe).toHaveBeenCalledTimes(1);
+  unmount();
+});
+
+it("有新事件时推迟静默补读；补读期间收到终态仍按新游标取回结果", async () => {
+  jest.useFakeTimers();
+  const slow = Promise.withResolvers<unknown>();
+  getRun.mockReturnValueOnce(slow.promise).mockResolvedValue({
+    state: { status: "completed" },
+    snapshot_cursor: "1:5",
+  });
+  const { receive, onSnapshot, unmount } = watch();
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(9000);
+    receive({ id: "1:2", event: "tool.completed", data: {} });
+    await jest.advanceTimersByTimeAsync(9000);
+  });
+  expect(getRun).not.toHaveBeenCalled();
+  await act(async () => jest.advanceTimersByTimeAsync(7000));
+  expect(getRun).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    receive({ id: "1:5", event: "run.completed", data: {} });
+    await Promise.resolve();
+    slow.resolve({ state: { status: "running" }, snapshot_cursor: "1:2" });
+  });
+  expect(onSnapshot).toHaveBeenCalledTimes(1);
+  expect(onSnapshot).toHaveBeenCalledWith(
+    expect.objectContaining({ snapshot_cursor: "1:5" }),
+  );
+  expect(refreshWallet).toHaveBeenCalledTimes(1);
+  unmount();
+});

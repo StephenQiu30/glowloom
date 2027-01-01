@@ -735,9 +735,10 @@ export class RootAgent {
       selectedEpisode &&
       snapshot.rawHistory.some(turn => turn.episodeId === selectedEpisode),
     );
+    const domainOutput = this.options.domain?.contract.output;
     const hostReview =
       this.options.model.supportsPiTools === false &&
-      this.options.domain?.contract.output.type === 'evidence-review' &&
+      domainOutput?.type === 'evidence-review' &&
       !this.options.flow &&
       !delegated;
     if (needsSource || verifyDialogue || hostReview) {
@@ -794,6 +795,7 @@ export class RootAgent {
           read,
           () => budget.remaining().toolCalls,
           tools.evidence,
+          domainOutput.minEpisodes,
         );
         if (typeof review !== 'string') return review.reply;
         prompt += '\n\n' + review;

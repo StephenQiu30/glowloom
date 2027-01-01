@@ -1,12 +1,41 @@
 import {
   emptyPromptDraft,
   type MediaKind,
+  type PromptDraft,
 } from "@/components/generation/prompt-document";
 import {
   studioReferenceItems,
   studioStyleText,
   type StudioInput,
 } from "./studio-input";
+
+export type StudioDraftState = { draft: PromptDraft; reading?: string };
+
+export function hasStudioDraft(draft: PromptDraft) {
+  return (
+    !!draft.references.length ||
+    draft.document.content.some((p) =>
+      p.content?.some((n) =>
+        n.type === "text" ? !!n.text.trim() : n.type !== "hardBreak",
+      ),
+    )
+  );
+}
+
+// Bind only the first edit, never a subsequent scroll or a restored draft.
+// The reference inside the user's message takes precedence at submission.
+export function editStudioDraft(
+  previous: StudioDraftState,
+  draft: PromptDraft,
+  opened?: string,
+): StudioDraftState {
+  const reading = hasStudioDraft(draft)
+    ? hasStudioDraft(previous.draft)
+      ? previous.reading
+      : opened
+    : undefined;
+  return { draft, reading };
+}
 
 export function createStudioDraft(
   input?: StudioInput,

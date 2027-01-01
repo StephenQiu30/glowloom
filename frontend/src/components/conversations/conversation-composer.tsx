@@ -67,6 +67,7 @@ import {
   type CatalogSkill,
 } from "./conversation-skill-picker";
 import { FlowEditor } from "./creation-flow-editor";
+import { episodeTextOptions, type StudioEpisodes } from "./studio-episodes";
 import { matchSkills } from "./skill-search";
 import { prepareCanvasMentions } from "./canvas-mentions";
 import { SkillPublisher } from "./skill-publisher";
@@ -125,6 +126,7 @@ export function ConversationComposer({
   homeGeneration = false,
   standalone = false,
   drama = false,
+  scriptEpisodes,
   textReference,
 }: {
   ref?: Ref<ConversationComposerHandle>;
@@ -146,6 +148,7 @@ export function ConversationComposer({
   homeGeneration?: boolean;
   standalone?: boolean;
   drama?: boolean;
+  scriptEpisodes?: StudioEpisodes;
   textReference?: DraftTextReference;
 }) {
   const [session, setSession] = useState<ComposerSession | null>(null);
@@ -407,7 +410,8 @@ export function ConversationComposer({
   const inlineReferences = Boolean(compactEntry || textReference);
   const actionsAtEnd = !inlineReferences || !!panel || canvasStart;
 
-  const inlineSkills = canvasComposer && c.settings.skills.length > 0;
+  const inlineSkills =
+    (canvasComposer || drama) && c.settings.skills.length > 0;
   function removeSkill(id: string) {
     c.changeSettings({
       ...c.settings,
@@ -427,9 +431,16 @@ export function ConversationComposer({
         const skill = skills.find((item) => isSameSkillVersion(pin, item));
         const title = skill?.name || pin.builtin_name || "已选技能";
         return c.methodFixed ? (
-          <Badge key={pin.skill_id} variant="secondary" className="h-7">
+          <Badge
+            key={pin.skill_id}
+            variant="secondary"
+            title={title}
+            className="h-7 max-w-full"
+          >
             <WandSparkles aria-hidden data-icon="inline-start" />
-            {title}
+            <Typeset as="span" className="truncate">
+              {title}
+            </Typeset>
           </Badge>
         ) : (
           <Button
@@ -439,6 +450,7 @@ export function ConversationComposer({
             size="xs"
             className="max-w-full rounded-full max-md:min-h-11 pointer-coarse:min-h-11"
             disabled={c.phase !== "idle"}
+            title={skill ? `${skill.name} · ${skill.version}` : title}
             aria-label={`移除技能 ${title}`}
             onClick={() => removeSkill(pin.skill_id)}
           >
@@ -559,6 +571,22 @@ export function ConversationComposer({
   const referenceControls = session ? (
     <ReferenceControls
       planningIssue={referenceIssue?.reason}
+      textMentions={
+        scriptEpisodes
+          ? (query) => ({
+              heading: query ? "剧本正文" : "剧本正文 · 输入集号或标题查找",
+              items: episodeTextOptions(scriptEpisodes, query),
+              ...(!query && scriptEpisodes.episodes.length > 1
+                ? {
+                    more: {
+                      label: `全部 ${scriptEpisodes.episodes.length} 集`,
+                      items: () => episodeTextOptions(scriptEpisodes, "", true),
+                    },
+                  }
+                : {}),
+            })
+          : undefined
+      }
       removalRef={removalRef}
       session={session}
       draft={c.draft}
@@ -595,11 +623,13 @@ export function ConversationComposer({
       variant="ghost"
       size="icon"
       aria-label={
-        c.canvasMentions
-          ? "引用画布节点、主体或素材"
-          : drama
-            ? "引用素材"
-            : "添加主体或素材引用"
+        scriptEpisodes
+          ? "引用分集或素材"
+          : c.canvasMentions
+            ? "引用画布节点、主体或素材"
+            : drama
+              ? "引用素材"
+              : "添加主体或素材引用"
       }
       disabled={!session}
       onClick={mention}
@@ -637,6 +667,7 @@ export function ConversationComposer({
         ref={anchor}
         className="conversation-composer @container/composer relative min-w-0 text-left"
         data-storyboard-input={!!textReference || undefined}
+        data-studio-prompt={drama || undefined}
         data-compact-entry={compactEntry || undefined}
         data-has-input={
           (canvasStart &&
@@ -793,9 +824,8 @@ export function ConversationComposer({
                   "输入想法或剧本"
                 ) : c.methodFixed ? (
                   "输入想法，或用 @ 引用素材"
-                ) : drama ? (
-                  "输入想法，@ 引用画布或素材"
-                ) : inlineReferences &&
+                ) : !drama &&
+                  inlineReferences &&
                   compactEntry !== "landing" &&
                   !panel ? undefined : (
                   <>
@@ -812,16 +842,22 @@ export function ConversationComposer({
                     <span className="inline-block whitespace-nowrap">
                       <PromptShortcutButton
                         aria-label={
-                          c.canvasMentions
-                            ? "引用画布节点、主体或素材"
-                            : "添加主体快捷入口"
+                          drama
+                            ? "引用素材快捷入口"
+                            : c.canvasMentions
+                              ? "引用画布节点、主体或素材"
+                              : "添加主体快捷入口"
                         }
                         disabled={!session}
                         onClick={mention}
                       >
                         {"@"}
                       </PromptShortcutButton>{" "}
-                      {c.canvasMentions ? "引用节点或素材" : "引用素材"}
+                      {scriptEpisodes
+                        ? "引用分集或素材"
+                        : c.canvasMentions
+                          ? "引用节点或素材"
+                          : "引用素材"}
                     </span>
                   </>
                 )

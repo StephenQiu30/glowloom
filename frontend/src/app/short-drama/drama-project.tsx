@@ -29,6 +29,7 @@ import type { ConversationCanvasSceneSync } from "@/components/conversations/con
 import { useOptionalSession } from "@/components/auth/session";
 import { useLoginDialog } from "@/components/layout/basic-layout";
 import {
+  ArrowRight,
   BookOpen,
   FolderClosed,
   SquarePlay,
@@ -85,6 +86,10 @@ import type { DramaStageContext } from "@/components/canvas/yjs-workspace";
 import { EpisodeProduction } from "./episode-production";
 import { DramaSettings } from "./drama-settings";
 import { ScriptPanel } from "./script-panel";
+import {
+  linkedEpisodeID,
+  type StudioEpisodes,
+} from "@/components/conversations/studio-episodes";
 import { ScriptWorkflow } from "./script-workflow";
 import { ProductionStart } from "./production-start";
 import type { AssetKind } from "@/components/projects/project-definitions";
@@ -109,7 +114,13 @@ import { emptyPromptDraft } from "@/components/generation/prompt-document";
 import type { SheetIntent } from "./character-turnaround";
 import { findCanvasConversation } from "@/components/canvas/assistant/canvas-conversation";
 import { scriptResult } from "./script-result";
-import { createStudioDraft, productReference } from "./studio-draft";
+import {
+  createStudioDraft,
+  productReference,
+  editStudioDraft,
+  hasStudioDraft,
+  type StudioDraftState,
+} from "./studio-draft";
 import { CommerceVersion } from "./commerce-version";
 import { useBriefs } from "@/components/studios/product";
 import { useStudioReferenceCopy } from "./use-studio-reference-copy";
@@ -349,7 +360,7 @@ function ProjectWorkspace(
     setBookOpen(true);
     setAssistantOpen(true);
   }
-  const [studioInput] = useState(recovered);
+  const [studioInput, setStudioInput] = useState(recovered);
   // An empty ID keeps the commerce draft blocked until a version is chosen.
   const [product, setProduct] = useState(
     initialProduct ??
@@ -369,6 +380,7 @@ function ProjectWorkspace(
   const videoRefs = useRef<RedrawProgress>(initialVideo ?? {});
   function consume() {
     consumeStudioInput(owner, projectID);
+    if (studioInput?.kind === "upload") setStudioInput(undefined);
     briefID.current = undefined;
     const url = new URL(window.location.href);
     url.searchParams.delete("brief");
@@ -651,7 +663,16 @@ function ProjectWorkspace(
     scriptVersion ===
       (script.data?.draft_version_id ?? script.data?.adopted_version_id) &&
     episodes.length > 0;
-  const [draft, setDraft] = useState(() => createStudioDraft(studioInput));
+  const [{ draft, reading }, updateDraft] = useState<StudioDraftState>(() => ({
+    draft: createStudioDraft(studioInput),
+  }));
+  const setDraft = useCallback(
+    (draft: StudioDraftState["draft"]) => updateDraft({ draft }),
+    [],
+  );
+  function changeDraft(next: StudioDraftState["draft"]) {
+    updateDraft((previous) => editStudioDraft(previous, next, openedEpisode));
+  }
   const referenceCopy = useStudioReferenceCopy(
     studioInput,
     projectID,
@@ -676,6 +697,12 @@ function ProjectWorkspace(
       />
     );
   const canWrite = writable && project.data.status !== "archived";
+  const projectTitle =
+    project.data.name === "未命名短剧" && head && !outline.error
+      ? (stage === "script" && canReadEpisodes && sourceTitle) ||
+        (stage === "assets" && !sourceList.error && scriptTitle) ||
+        project.data.name
+      : project.data.name;
   const referenceState = !referenceCopy.assets ? (
     !canWrite ? (
       <ContentState state="error" title="当前项目不可写，无法接收参考素材" />
@@ -709,15 +736,45 @@ function ProjectWorkspace(
       url.pathname + url.search + url.hash,
     );
   }
-  const readingNumber =
-    /^请?解析剧本第\s*([1-9]\d{0,3})\s*集(?:[，。, .\s]|$)/u.exec(
-      draftText(draft).trim(),
-    )?.[1];
+  const referenceEpisodes =
+    bookVersion && !script.error && !project.error
+      ? episodes.flatMap(({ id, seq_no, title }) =>
+          seq_no && Number.isSafeInteger(seq_no) && seq_no > 0
+            ? [{ id, seq_no, title }]
+            : [],
+        )
+      : [];
+  const promptText = draftText(draft);
   const taskEpisode =
     episodeTask?.episode_id ??
-    (readingNumber
-      ? episodes.find((ep) => ep.seq_no === Number(readingNumber))?.id
-      : openedEpisode);
+    linkedEpisodeID(promptText, referenceEpisodes, reading);
+  const scriptEpisodes: StudioEpisodes | undefined = referenceEpisodes.length
+    ? {
+        episodes: referenceEpisodes,
+        current: openedEpisode ?? referenceEpisodes[0]?.id,
+        detach:
+          reading &&
+          taskEpisode === reading &&
+          !episodeTask &&
+          !linkedEpisodeID(promptText, referenceEpisodes)
+            ? () => updateDraft(({ draft }) => ({ draft }))
+            : undefined,
+        read(id) {
+          if (locked) {
+            toast.info("请等当前操作结束，再跳转剧本。");
+            return;
+          }
+          if (!referenceEpisodes.some((ep) => ep.id === id)) return;
+          setBookOpen(false);
+          openScript();
+          setOpenedEpisode(id);
+          navigateReader((n) => n + 1);
+          const url = new URL(tabURL("script"), window.location.origin);
+          url.searchParams.set("episode", id);
+          openStage("script", url.pathname + url.search);
+        },
+      }
+    : undefined;
   function proceedEpisode(ep: API.Episode, mode: "agent" | "board") {
     if (
       !ep.id ||
@@ -726,6 +783,12 @@ function ProjectWorkspace(
       ep.script_version_id !== script.data?.adopted_version_id
     )
       return;
+    if (mode === "agent" && hasStudioDraft(draft)) {
+      setAssistantOpen(true);
+      requestPromptFocus((n) => n + 1);
+      toast.info("输入区还有未发送的内容，请先处理草稿再准备分集分析。");
+      return;
+    }
     setOpenedEpisode(ep.id);
     if (mode === "board") {
       setEpisodeDetail(true);
@@ -1011,10 +1074,7 @@ function ProjectWorkspace(
             }
             setAssistantOpen(true);
             requestPromptFocus((n) => n + 1);
-            if (
-              draft.references.length ||
-              draft.document.content.some((p) => p.content?.length)
-            ) {
+            if (hasStudioDraft(draft)) {
               toast.info("输入区还有未发送的内容，请先处理草稿再准备设定图。");
               return;
             }
@@ -1279,29 +1339,32 @@ function ProjectWorkspace(
               as="h1"
               className={cn(
                 "min-w-0 truncate font-medium",
-                canvasMode === "canvas" && "max-w-28",
+                stage === "assets" ? "max-w-28" : "max-w-64",
                 stage === "assets" && "@max-2xl/stage:sr-only",
                 stage === "edit" && "@max-xs/stage:sr-only",
               )}
-              title={project.data.name}
+              title={projectTitle}
             >
-              {project.data.name}
+              {projectTitle}
             </Typeset>
           )}
-          {canWrite && (stage === "assets" || stage === "script") && (
-            <Button
-              ref={bookTrigger}
-              size="sm"
-              variant="outline"
-              disabled={locked}
-              onClick={openBook}
-              aria-expanded={bookOpen && assistantOpen}
-              aria-controls={assistantID}
-            >
-              全剧拆解
-            </Button>
-          )}
-          {studioInput?.needsFile && (
+          {canWrite &&
+            stage === "assets" &&
+            bookVersion &&
+            episodes.length > 0 && (
+              <Button
+                ref={bookTrigger}
+                size="sm"
+                variant="outline"
+                disabled={locked}
+                onClick={openBook}
+                aria-expanded={bookOpen && assistantOpen}
+                aria-controls={assistantID}
+              >
+                全剧拆解
+              </Button>
+            )}
+          {studioInput?.kind === "redraw" && studioInput.needsFile && (
             <Typeset as="span" role="status">
               本机文件未上传，请重新选择
             </Typeset>
@@ -1434,7 +1497,7 @@ function ProjectWorkspace(
           actorID={actorID}
           scopeID={scopeID}
           sessionID={currentSessionID}
-          title={conversationTitle || project.data.name}
+          title={conversationTitle || projectTitle}
           locked={locked}
           writable={canWrite}
           book={
@@ -1569,6 +1632,7 @@ function ProjectWorkspace(
                 }
                 requiredPackage={commerce ? "product-script" : method}
                 creativeBriefID={selectedProduct?.id}
+                scriptEpisodes={scriptEpisodes}
                 studioContext={
                   segment
                     ? { source_segment: segment }
@@ -1706,7 +1770,7 @@ function ProjectWorkspace(
                   !existingSession.error
                 }
                 initialDraft={draft}
-                onDraftChange={setDraft}
+                onDraftChange={changeDraft}
                 onChooseProject={noProjectChange}
                 onBookAssets={
                   canWrite && (stage === "script" || stage === "assets")
@@ -2004,13 +2068,29 @@ function ProjectWorkspace(
               </Button>
             )}
             <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-              <header className={styles.documentHeading}>
-                <Typeset as="h2" className="text-2xl font-semibold">
+              <header
+                className={cn(
+                  styles.documentHeading,
+                  "min-w-0 flex-[1_1_24rem]",
+                )}
+              >
+                <Typeset
+                  as="h2"
+                  className="text-2xl leading-snug font-semibold wrap-anywhere"
+                >
                   {previewSource ||
                     (canReadEpisodes
                       ? "剧本 · " + (sourceTitle || project.data.name)
                       : "剧本")}
                 </Typeset>
+                {!previewSource && !result["剧本正文"] && canReadEpisodes && (
+                  <Typeset variant="muted" className="mt-2">
+                    {bookVersion ? "已确认" : "草稿"} · {episodes.length} 集正文
+                    {outline.data?.locked_episode_ids?.length
+                      ? ` · ${outline.data.locked_episode_ids.length} 集已锁定`
+                      : null}
+                  </Typeset>
+                )}
                 {!previewSource && result["剧本正文"] && (
                   <Typeset variant="caption" className="mt-2">
                     本次生成 {Array.from(result["剧本正文"]).length} 字
@@ -2102,6 +2182,7 @@ function ProjectWorkspace(
                   initialInput={
                     studioInput?.kind === "upload" ? studioInput : undefined
                   }
+                  readerNavigation={readerNavigation}
                   episodeDirectory={{
                     episodes,
                     current: openedEpisode ?? episodes[0]?.id,
@@ -2129,7 +2210,10 @@ function ProjectWorkspace(
                                 : undefined
                             }
                             lockedIDs={outline.data?.locked_episode_ids}
-                            key={scriptVersion + ":" + readerNavigation}
+                            key={
+                              scriptVersion + ":" + episodes[0]?.split_set_id
+                            }
+                            navigation={readerNavigation}
                             episodes={episodes}
                             owner={owner}
                             projectID={projectID}
@@ -2138,14 +2222,35 @@ function ProjectWorkspace(
                         )
                       : undefined
                   }
+                  assetAction={
+                    canWrite &&
+                    canReadEpisodes &&
+                    bookVersion &&
+                    stage === "script" ? (
+                      <Button
+                        ref={bookTrigger}
+                        disabled={locked}
+                        onClick={openBook}
+                        aria-expanded={bookOpen && assistantOpen}
+                        aria-controls={assistantID}
+                      >
+                        {outline.data?.locked_episode_ids?.length
+                          ? "查看资产拆解"
+                          : "解析剧本资产"}
+                        <ArrowRight data-icon="inline-end" />
+                      </Button>
+                    ) : null
+                  }
                   actionsTarget={scriptActions}
                   onSourceTitle={setSourceTitle}
                   navigationLocked={locked}
                   sourceDirectory={sourceDirectory}
                   previewSource={previewSource}
                   onPreviewSource={(title) => {
-                    setPreviewSource(title);
-                    scriptViewport.current?.scrollTo({ top: 0 });
+                    if (previewSource !== title) {
+                      setPreviewSource(title);
+                      scriptViewport.current?.scrollTo({ top: 0 });
+                    }
                   }}
                   cardSkills={cardSkills}
                   onPrepareCards={

@@ -51,7 +51,10 @@ afterEach(() => {
   resetTestMocks();
 });
 
-function setup() {
+function setup(
+  initialInput?: { text: string; needsFile?: boolean },
+  onConsumed?: () => void,
+) {
   api.list.mockResolvedValue({ items: [] });
   const refresh = mockFn(async () => {});
   render(
@@ -61,6 +64,8 @@ function setup() {
         owner="test-owner"
         head={{ project_id: project, revision: 0 }}
         writable
+        initialInput={initialInput}
+        onConsumed={onConsumed}
         onChange={refresh}
         onLock={() => {}}
       />
@@ -158,10 +163,21 @@ it("粘贴剧本受理结果未知时重放原内容与幂等键", async () => {
   });
 });
 
+it("恢复粘贴的剧本时保留文本，不要求重新选择文件", () => {
+  setup({ text: "第一集：星星", needsFile: false });
+  expect(
+    screen.getByRole<HTMLTextAreaElement>("textbox", { name: "粘贴文本" })
+      .value,
+  ).toBe("第一集：星星");
+  expect(screen.queryByText(/请重新选择本地剧本文件/)).toBeNull();
+});
+
 it.each(["txt", "md"])(
   "已上传%s原件在解析受理未知时只重放解析请求",
   async (extension) => {
-    setup();
+    const consumed = mockFn();
+    const recoverFile = extension === "md";
+    setup(recoverFile ? { text: "", needsFile: true } : undefined, consumed);
     api.upload.mockResolvedValue({
       asset: { id: resource, project_id: project, kind: "document" },
     });
@@ -172,7 +188,20 @@ it.each(["txt", "md"])(
         project_id: project,
         status: "queued",
       });
-    fireEvent.click(screen.getByRole("button", { name: "上传剧本" }));
+    if (recoverFile) {
+      screen.getByRole("button", {
+        name: "选择剧本文件",
+        description: /请重新选择本地剧本文件/,
+      });
+      expect(
+        screen
+          .getByRole("button", { name: "上传并解析" })
+          .hasAttribute("disabled"),
+      ).toBe(true);
+      expect(api.upload).not.toHaveBeenCalled();
+    } else {
+      fireEvent.click(screen.getByRole("button", { name: "上传剧本" }));
+    }
     fireEvent.change(screen.getByLabelText("上传文件"), {
       target: {
         files: [
@@ -183,9 +212,13 @@ it.each(["txt", "md"])(
       },
     });
     fireEvent.click(screen.getByRole("checkbox"));
+    expect(screen.queryByText(/请重新选择本地剧本文件/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "上传并解析" }));
-    fireEvent.click(await screen.findByRole("button", { name: "重试原操作" }));
-    await waitFor(() => expect(api.parse).toHaveBeenCalledTimes(2));
+    const retry = await screen.findByRole("button", { name: "重试原操作" });
+    expect(consumed).not.toHaveBeenCalled();
+    fireEvent.click(retry);
+    await waitFor(() => expect(consumed).toHaveBeenCalledTimes(1));
+    expect(api.parse).toHaveBeenCalledTimes(2);
     expect(api.upload).toHaveBeenCalledTimes(1);
     expect(api.parse.mock.calls[1][1]).toMatchObject({ asset_ids: [resource] });
     expect(api.parse.mock.calls[0][2].headers).toEqual(
@@ -495,9 +528,9 @@ it("分集目录平铺全部分集，点击使用正式分集 ID", async () => {
     </SidebarProvider>
   );
   const { rerender } = render(view("11"));
-  expect(
-    screen.getByRole("button", { name: "第 11 集" }).textContent,
-  ).toContain("EPISODE 11");
+  const current = screen.getByRole("button", { name: "第 11 集" });
+  expect(current.textContent).toBe("第 11 集");
+  expect(current.title).toContain("EPISODE 11");
   expect(
     screen
       .getByRole("button", { name: "第 11 集" })
@@ -512,4 +545,65 @@ it("分集目录平铺全部分集，点击使用正式分集 ID", async () => {
       .getByRole("button", { name: /第 2 集 *归航/ })
       .getAttribute("aria-current"),
   ).toBe("page");
+});
+
+it("目录跳转只展开目标分集，保留已收起的其他集和原始 Markdown 行", async () => {
+  const { ScriptWorkflow } = await import("@/app/short-drama/script-workflow");
+  const a =
+    "## EPISODE 1\n\n### INT. LIBRARY – DAY\n\n**VIOLET**\nStay with me.\n";
+  const b =
+    "## EPISODE 2 · 归航\n\n### EXT. PORT – NIGHT\n\n**JANE**\n\nLet's go.";
+  const episodes = [
+    {
+      id: project,
+      seq_no: 1,
+      title: "## EPISODE 1",
+      span_start: 0,
+      span_end: a.length,
+    },
+    {
+      id: resource,
+      seq_no: 2,
+      title: "## EPISODE 2 · 归航",
+      span_start: a.length,
+      span_end: a.length + b.length,
+    },
+  ];
+  api.episodeText.mockResolvedValue({
+    script_version_id: resource,
+    span_start: 0,
+    span_end: a.length + b.length,
+    text: a + b,
+    content_hash: "same",
+  });
+  const cache = new Map();
+  const view = (id: string, jump: number) => (
+    <SWRConfig value={{ provider: () => cache }}>
+      <ScriptWorkflow
+        owner="owner"
+        projectID={project}
+        version={resource}
+        episodes={episodes}
+        initialID={id}
+        navigation={jump}
+      />
+    </SWRConfig>
+  );
+  const { rerender } = render(view(project, 0));
+  const first = await screen.findByRole("button", { name: "第 1 集" });
+  expect(screen.queryByText(/EPISODE 1/)).toBeNull();
+  expect(
+    screen.getByRole("heading", { name: "INT. LIBRARY – DAY" }),
+  ).toBeTruthy();
+  expect(screen.getByText("VIOLET").tagName).toBe("STRONG");
+  const second = screen.getByRole("button", { name: "第 2 集 · 归航" });
+  fireEvent.click(screen.getByRole("button", { name: /收起全部/ }));
+  rerender(view(resource, 1));
+  expect(first.getAttribute("aria-expanded")).toBe("false");
+  expect(second.getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByText("Let's go.")).toBeTruthy();
+  fireEvent.click(second);
+  rerender(view(resource, 2));
+  expect(second.getAttribute("aria-expanded")).toBe("true");
+  expect(api.episodeText).toHaveBeenCalledTimes(1);
 });

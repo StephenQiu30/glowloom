@@ -262,7 +262,7 @@ export class RunEvidence {
     if (invalidVerdict && !comparisons) throw new Error(invalidVerdict);
     if (incomplete && !comparisons)
       throw new Error(
-        `跨集审稿需要引用至少 ${minEpisodes} 个不同分集的正式正文。`,
+        `跨集审稿需要引用至少 ${minEpisodes} 个不同分集的正式正文。请选定前后两集的同一人物或道具再核对。`,
       );
     if (withheld && !delivered) throw new Error(withheld + '。');
     if (scope) {

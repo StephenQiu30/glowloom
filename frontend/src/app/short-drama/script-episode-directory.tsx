@@ -13,7 +13,7 @@ import {
   SidebarMenuSub,
   SidebarMenuSubItem,
 } from "@/components/ui/sidebar";
-import { episodeSubtitle, englishEpisode } from "@/lib/script-labels";
+import { episodeSubtitle } from "@/lib/script-labels";
 
 export type EpisodeDirectoryProps = {
   episodes: (API.Episode & { id: string })[];
@@ -44,31 +44,26 @@ export function ScriptEpisodeDirectory({
     >
       {episodes.map((ep, i) => {
         const label = "第 " + (ep.seq_no ?? i + 1) + " 集";
-        const title = episodeSubtitle(ep.title ?? "");
+        const title = episodeSubtitle(ep.title ?? "", ep.seq_no ?? i + 1);
         const picked = ep.id === current;
         return (
           <SidebarMenuSubItem key={ep.id} className="min-w-0">
             <SidebarMenuButton
-              className="h-auto min-h-8 gap-1 rounded-sm px-1 py-1 text-sm text-muted-foreground data-[active=true]:bg-transparent data-[active=true]:text-foreground pointer-coarse:min-h-11"
+              className="h-auto min-h-8 gap-1 rounded-sm px-1 py-1 text-sm text-muted-foreground data-[active=true]:bg-muted data-[active=true]:font-medium data-[active=true]:text-foreground pointer-coarse:min-h-11"
               ref={picked ? selected : undefined}
               isActive={picked}
               aria-current={picked ? "page" : undefined}
               disabled={disabled}
-              title={[label, title].filter(Boolean).join(" · ")}
+              title={[label, episodeSubtitle(ep.title ?? "")]
+                .filter(Boolean)
+                .join(" · ")}
               onClick={() => select(ep.id)}
             >
               <Typeset as="span" className="shrink-0 tabular-nums">
                 {label}
               </Typeset>
               {title && (
-                <Typeset
-                  as="span"
-                  aria-hidden={
-                    Number(englishEpisode.exec(title)?.[1]) ===
-                      (ep.seq_no ?? i + 1) || undefined
-                  }
-                  className="min-w-0 wrap-anywhere whitespace-normal! text-muted-foreground"
-                >
+                <Typeset as="span" className="min-w-0 truncate">
                   {title}
                 </Typeset>
               )}

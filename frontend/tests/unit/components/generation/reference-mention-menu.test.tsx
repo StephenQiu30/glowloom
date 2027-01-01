@@ -407,3 +407,48 @@ it("首页加号直接选择文件并插入正文，不重复堆叠，上传仍�
   );
   editor.view.dom.remove();
 });
+
+it("从工具栏展开全部分集，选集只插入光标位置，不改素材绑定", async () => {
+  const editor = new Editor(
+    composerEditorOptions({
+      contextKey: "drama/dialog",
+      replicaId: "test",
+      draft: emptyPromptDraft(),
+    }),
+  );
+  editors.push(editor);
+  document.body.appendChild(editor.view.dom);
+  const session = new ComposerSession(editor);
+  editor.commands.insertContent("核对");
+  const episodes = [
+    { id: "a", text: "第 1 集" },
+    { id: "b", text: "第 2 集" },
+  ];
+  render(
+    <ReferenceControls
+      session={session}
+      draft={session.snapshot().draft}
+      projectID="project"
+      planning
+      compact
+      home
+      inline
+      authorized
+      allowDocuments
+      textMentions={() => ({
+        heading: "剧本正文",
+        items: [episodes[0]!],
+        more: { label: "全部 2 集", items: () => episodes },
+      })}
+    />,
+  );
+  expect(screen.getAllByRole("button", { name: "添加参考" })).toHaveLength(1);
+  act(() => session.openReferenceMenu());
+  expect(await screen.findByRole("option", { name: "第 1 集" })).toBeTruthy();
+  expect(screen.queryByRole("option", { name: "第 2 集" })).toBeNull();
+  fireEvent.click(screen.getByRole("option", { name: "全部 2 集" }));
+  expect(editor.getText()).toBe("核对");
+  fireEvent.click(await screen.findByRole("option", { name: "第 2 集" }));
+  await waitFor(() => expect(editor.getText().trim()).toBe("核对第 2 集"));
+  expect(session.snapshot().draft.references).toEqual([]);
+});

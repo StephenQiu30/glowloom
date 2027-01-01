@@ -67,9 +67,18 @@ const canvasCategories = [
 type Category = (typeof canvasCategories)[number]["kind"];
 
 /** Both columns belong to the caret's popover; the editor keeps typing focus. */
+type TextMention = { id: string; text: string; hint?: string };
+export type TextMentionOptions = {
+  heading: string;
+  items: TextMention[];
+  more?: { label: string; items: () => TextMention[] };
+};
+
 export function ReferenceMentionMenu({
   session,
   canvasNodes,
+  textMentions,
+  onTextMention,
   selectedNodes,
   onCanvasNode,
   draft,
@@ -99,6 +108,8 @@ export function ReferenceMentionMenu({
   onBrowseSubjects,
 }: {
   canvasNodes?: readonly CanvasMentionSource[];
+  textMentions?: TextMentionOptions;
+  onTextMention?: (text: string) => void;
   selectedNodes?: readonly { id: string }[];
   onCanvasNode?: (node: CanvasMentionSource) => void;
   session: ComposerSession;
@@ -155,6 +166,7 @@ export function ReferenceMentionMenu({
     : permittedCategories;
   const [category, setCategory] = useState<Category | null>(null);
   const [column, setColumn] = useState<"categories" | "items">("categories");
+  const [showTexts, setShowTexts] = useState(false);
   const [narrow, setNarrow] = useState(false);
   const rootCommand = useRef<HTMLDivElement>(null);
   const itemsCommand = useRef<HTMLDivElement>(null);
@@ -494,6 +506,45 @@ export function ReferenceMentionMenu({
         );
       });
   }
+  const moreTexts = textMentions?.more;
+  const scriptRows =
+    textMentions?.items.length && onTextMention ? (
+      <CommandGroup heading={textMentions.heading}>
+        {moreTexts && (
+          <CommandItem
+            value="toggle-text-options"
+            onSelect={() => setShowTexts(!showTexts)}
+            disabled={disabled || busy}
+          >
+            <ChevronRight
+              aria-hidden
+              className={showTexts ? "rotate-90" : undefined}
+            />
+            {showTexts ? "收起列表" : moreTexts.label}
+          </CommandItem>
+        )}
+        {(showTexts && moreTexts ? moreTexts.items() : textMentions.items).map(
+          (row) => (
+            <CommandItem
+              key={row.id}
+              value={"text/" + row.id}
+              disabled={disabled || busy}
+              onSelect={() => onTextMention(row.text)}
+            >
+              <Type aria-hidden />
+              <Typeset as="span" className="shrink-0">
+                {row.text}
+              </Typeset>
+              {row.hint && (
+                <Typeset as="span" variant="caption" className="truncate">
+                  {row.hint}
+                </Typeset>
+              )}
+            </CommandItem>
+          ),
+        )}
+      </CommandGroup>
+    ) : null;
   function candidates(kind?: Category) {
     const categoryName = categories.find((entry) => entry.kind === kind)?.label;
     return (
@@ -516,6 +567,7 @@ export function ReferenceMentionMenu({
               </EmptyDescription>
             </Empty>
           </CommandEmpty>
+          {!kind && scriptRows}
           {canvasNodeRows(kind)}
           <CommandGroup
             heading={kind === "subject" && canvas ? "主体库" : undefined}
@@ -570,6 +622,7 @@ export function ReferenceMentionMenu({
           <CommandEmpty>
             {query ? "没有匹配的参考" : "还没有添加参考素材"}
           </CommandEmpty>
+          {scriptRows}
           {draft.references.length > 0 && (
             <CommandGroup heading="本次参考">{resourceRows()}</CommandGroup>
           )}
@@ -643,6 +696,7 @@ export function ReferenceMentionMenu({
         className="max-h-[min(28rem,var(--radix-popover-content-available-height))]"
       >
         <CommandEmpty>暂无可用参考</CommandEmpty>
+        {scriptRows}
         {canvasNodeRows()}
         {canvasPrompt && canvasNodes.length > 0 && <CommandSeparator />}
         {canvas && !canvasPrompt ? (

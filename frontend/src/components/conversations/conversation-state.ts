@@ -306,15 +306,36 @@ export function skillManifest(pins: readonly ConversationSkillPin[]) {
   return { skills, ...(builtin.length ? { builtin_skills: builtin } : {}) };
 }
 
-export function runBuiltinSkillLabels(
+// A historical pin may point to a superseded version. Never replace it with
+// an identically named method from the current catalog.
+export function requestedSkills(
   manifest: unknown,
   catalog: readonly API.SkillVersion[],
 ) {
-  if (!record(manifest) || !Array.isArray(manifest.builtin_skills)) return [];
-  return manifest.builtin_skills.flatMap((pin) => {
-    if (!record(pin) || typeof pin.name !== "string") return [];
-    const name = catalog.find((skill) => skill.builtin_name === pin.name)?.name;
-    return name ? [name] : [];
+  if (!record(manifest)) return [];
+  const builtins: unknown[] = Array.isArray(manifest.builtin_skills)
+    ? manifest.builtin_skills
+    : [];
+  const custom: unknown[] = Array.isArray(manifest.skills)
+    ? manifest.skills
+    : [];
+  return catalog.filter((skill) => {
+    if (!skill.name || !skill.resource_hash) return false;
+    return skill.builtin_name
+      ? builtins.some(
+          (pin) =>
+            record(pin) &&
+            pin.name === skill.builtin_name &&
+            pin.digest === skill.resource_hash,
+        )
+      : isVersionedSkill(skill) &&
+          custom.some(
+            (pin) =>
+              record(pin) &&
+              pin.skill_id === skill.skill_id &&
+              pin.version === skill.version &&
+              pin.resource_hash === skill.resource_hash,
+          );
   });
 }
 

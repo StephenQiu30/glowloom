@@ -113,12 +113,25 @@ export function useConversationEvents({
       pending = undefined;
       if (event && !controller.signal.aborted) receiveEvent(event);
     }
-    async function reload() {
+    let streaming = false;
+    let lastActivity = Date.now();
+    let checking = false;
+    async function reload(terminalOnly = false) {
       const next = await getAgentRun(
         { pid: projectID, sid: sessionID!, rid: rid! },
         { signal: controller.signal },
       );
       if (controller.signal.aborted) return false;
+      // A silent-stream check must not roll back an active preview or race
+      // the newer snapshot requested by a terminal event.
+      if (
+        terminalOnly &&
+        (!streaming ||
+          finishing ||
+          !terminalStatuses.has(next.state.status) ||
+          compareCursor(next.snapshot_cursor, cursor) < 0)
+      )
+        return false;
       flush();
       receiveSnapshot(next);
       if (compareCursor(next.snapshot_cursor, cursor) > 0)
@@ -146,6 +159,7 @@ export function useConversationEvents({
         if (compareCursor(event.id, cursor) <= 0) return;
         cursor = event.id;
       }
+      lastActivity = Date.now();
       // Paint the opening immediately. Collapse only consecutive suffixes
       // within a frame and flush before any tool, receipt or status change.
       if (pending) {
@@ -279,8 +293,57 @@ export function useConversationEvents({
       }
       timer = setTimeout(() => void connect(), 2000);
     }
+    // An occluded window can miss the last event while the HTTP stream
+    // stays open. Only read this admitted run, never replay its submission.
+    async function checkQuietRun(minIdle: number) {
+      if (
+        controller.signal.aborted ||
+        !streaming ||
+        checking ||
+        finishing ||
+        awaitingSnapshot ||
+        document.hidden ||
+        Date.now() - lastActivity < minIdle
+      )
+        return;
+      checking = true;
+      lastActivity = Date.now();
+      try {
+        if (await reload(true)) {
+          connection("connected");
+          controller.abort();
+        }
+      } catch (error) {
+        if (
+          !controller.signal.aborted &&
+          error instanceof RequestError &&
+          !isTransientReadError(error)
+        ) {
+          connection("offline");
+          controller.abort();
+        }
+      } finally {
+        checking = false;
+      }
+    }
+    const resume = () => void checkQuietRun(5000);
     const connect = async () => {
       if (controller.signal.aborted) return;
+      streaming = true;
+      lastActivity = Date.now();
+      const interval = window.setInterval(
+        () => void checkQuietRun(15000),
+        5000,
+      );
+      window.addEventListener("focus", resume);
+      document.addEventListener("visibilitychange", resume);
+      const stop = () => {
+        streaming = false;
+        window.clearInterval(interval);
+        window.removeEventListener("focus", resume);
+        document.removeEventListener("visibilitychange", resume);
+      };
+      controller.signal.addEventListener("abort", stop, { once: true });
       try {
         connection("connected");
         await subscribeAgentEvents(
@@ -293,6 +356,9 @@ export function useConversationEvents({
         );
       } catch {
         if (controller.signal.aborted) return;
+      } finally {
+        controller.signal.removeEventListener("abort", stop);
+        stop();
       }
       await reconcile();
     };

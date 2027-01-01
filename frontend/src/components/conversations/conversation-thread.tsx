@@ -1,5 +1,9 @@
 "use client";
 import { Typeset } from "@/components/ui/typeset";
+import { cn } from "cn";
+import { EpisodePrompt, type StudioEpisodes } from "./studio-episodes";
+import { TurnSkills } from "./turn-skills";
+import { ConversationNavigation } from "./conversation-navigation";
 import { StudioSceneProgress } from "./studio-scene-progress";
 import { studioReceipts } from "./studio-receipts";
 import { conversationTimeline, dayLabel } from "./conversation-timeline";
@@ -50,7 +54,13 @@ import {
 } from "react";
 import { SceneControls, continueSceneDraft } from "./scene-controls";
 import { StoryboardReply } from "./storyboard-reply";
-import { ClipboardCheck, LayoutGrid, RefreshCw } from "lucide-react";
+import {
+  BookOpen,
+  ChevronDown,
+  ClipboardCheck,
+  LayoutGrid,
+  RefreshCw,
+} from "lucide-react";
 import {
   Card,
   CardContent,
@@ -105,7 +115,7 @@ import {
   readTurnaroundTargets,
   readShotDeliveryProposal,
   readTaskPlan,
-  runBuiltinSkillLabels,
+  requestedSkills,
   shotDeliveryCandidateKind,
   type ConversationCanvasSceneSync,
 } from "./conversation-state";
@@ -155,6 +165,7 @@ export function ConversationThread({
   conversation: c,
   actionRef,
   drama = false,
+  scriptEpisodes,
   standalone = false,
   panelAttribution = false,
   canEditDraft = true,
@@ -182,6 +193,7 @@ export function ConversationThread({
   conversation: ConversationController;
   actionRef?: React.Ref<HTMLDivElement>;
   drama?: boolean;
+  scriptEpisodes?: StudioEpisodes;
   standalone?: boolean;
   panelAttribution?: boolean;
   canEditDraft?: boolean;
@@ -231,6 +243,25 @@ export function ConversationThread({
       entry.kind === "agent" ? [[entry.id, roundName(turn)] as const] : [],
     ),
   );
+  const turns = drama
+    ? rows.flatMap(({ entry, visible, turn }) => {
+        if (!visible || entry.kind !== "agent" || !turn) return [];
+        const snapshot = c.runMap[entry.id]?.snapshot;
+        if (!snapshot || evidenceHidden(snapshot)) return [];
+        // Only the same authorized input shown in the bubble can appear in a preview.
+        const input = snapshot.input;
+        const preview =
+          (input && !snapshot.history_incomplete
+            ? (displayInput?.(input.plain_text) ?? input.plain_text)
+                .trim()
+                .replace(/\s+/gu, " ")
+                .slice(0, 120)
+            : "") ||
+          (input?.media_pins?.length ? "已添加参考素材" : "查看本轮对话");
+        return [{ id: entry.id, label: roundName(turn)!, preview }];
+      })
+    : [];
+  const navigate = turns.length > 1;
   const search = filterLabel(filter);
   // Replacing a placeholder can leave the same number of DOM children.
   // The scroller then locates the first unhandled anchor. Older turns must
@@ -350,15 +381,23 @@ export function ConversationThread({
           </Button>
         </div>
       )}
-      <MessageScroller className="flex-1">
-        <MessageScrollerViewport aria-label="对话消息" preserveScrollOnPrepend>
+      <MessageScroller className={cn("flex-1", navigate && "flex-row")}>
+        {navigate && <ConversationNavigation turns={turns} />}
+        <MessageScrollerViewport
+          className={navigate ? "flex-1" : undefined}
+          aria-label="对话消息"
+          preserveScrollOnPrepend
+        >
           <MessageScrollerContent
             // Keep short exchanges together. The latest turn still anchors
             // long replies, but cannot scroll earlier messages off an empty page.
             spacerClassName={standalone ? "max-h-0" : undefined}
             className={
               drama
-                ? "mx-auto w-full gap-4 px-5 pt-4 pb-6"
+                ? cn(
+                    "mx-auto w-full gap-4 pt-4 pb-6",
+                    navigate ? "ps-1 pe-4" : "px-5",
+                  )
                 : standalone
                   ? "mx-auto w-full max-w-[var(--conversation-column,100%)] gap-4 pt-6 pb-14 sm:gap-5"
                   : "mx-auto w-full max-w-[var(--conversation-column,100%)] gap-4 pt-4 pb-10"
@@ -522,10 +561,15 @@ export function ConversationThread({
                     episodeFailure)
                   : undefined;
               const previousFlow = readFlowNodes(s.manifest?.creation_flow);
+              const selected = requestedSkills(s.manifest, c.skills ?? []);
               const skillLabels =
                 typeof domain?.title === "string"
                   ? [domain.title]
-                  : runBuiltinSkillLabels(s.manifest, c.skills);
+                  : selected.map((k) => k.name);
+              const reuseSkill =
+                writable && canEditDraft && !s.history_incomplete
+                  ? onFocusComposer
+                  : undefined;
               const questionID = latest ? pendingInteraction(s) : undefined;
               const unknownApproval = isApprovalOutcomeUnknown(state);
               const needsReconciliation =
@@ -757,8 +801,19 @@ export function ConversationThread({
                       aria-label="用户消息"
                       text={
                         s.input
-                          ? (displayInput?.(s.input.plain_text) ??
-                              s.input.plain_text) ||
+                          ? (scriptEpisodes &&
+                            s.input.plain_text &&
+                            !displayInput &&
+                            !s.history_incomplete &&
+                            !s.input.references_unavailable ? (
+                              <EpisodePrompt
+                                text={s.input.plain_text}
+                                script={scriptEpisodes}
+                              />
+                            ) : (
+                              (displayInput?.(s.input.plain_text) ??
+                              s.input.plain_text)
+                            )) ||
                             (s.input.media_pins?.length
                               ? "已添加参考素材"
                               : "未记录输入文字")
@@ -809,6 +864,13 @@ export function ConversationThread({
                             {changedNode.title}
                           </MarkerContent>
                         </Marker>
+                      ) : drama && selected.length ? (
+                        <TurnSkills
+                          skills={selected}
+                          applied={methods}
+                          conversation={c}
+                          onReuse={reuseSkill}
+                        />
                       ) : skillLabels.length > 0 ? (
                         <Badge
                           variant="outline"
@@ -861,6 +923,20 @@ export function ConversationThread({
                           加载本轮较早消息
                         </Button>
                       ) : null}
+                      {drama && methods.length > 0 && (
+                        <TurnSkills
+                          automatic
+                          skills={methods.filter(
+                            (method) =>
+                              !selected.some(
+                                (k) => k.resource_hash === method.resource_hash,
+                              ),
+                          )}
+                          applied={methods}
+                          conversation={c}
+                          onReuse={reuseSkill}
+                        />
+                      )}
                       <Sources sources={web} />
                       {isProjectID(episode) && (
                         <div className="flex flex-wrap items-center gap-2">
@@ -903,26 +979,6 @@ export function ConversationThread({
                         writable={writable}
                         projectID={projectID}
                       />
-                      {onOpenSource && sources.length > 0 && (
-                        <div
-                          aria-label="本轮查阅的原文"
-                          className="flex flex-wrap gap-1"
-                        >
-                          {sources.map((source) => (
-                            <Button
-                              key={source.key}
-                              size="sm"
-                              variant="outline"
-                              className="max-w-full min-w-0"
-                              onClick={() => onOpenSource(source)}
-                            >
-                              <span className="truncate">
-                                {source.key} · {sourceLabel(source)}
-                              </span>
-                            </Button>
-                          ))}
-                        </div>
-                      )}
                       {turnRows.map((item) => {
                         if (item.kind === "queue")
                           return (
@@ -1165,6 +1221,12 @@ export function ConversationThread({
                           </ConversationReply>
                         );
                       })}
+                      {onOpenSource && sources.length > 0 && (
+                        <ProjectEvidenceLinks
+                          sources={sources}
+                          onOpen={onOpenSource}
+                        />
+                      )}
                       {continuation && (
                         <div className="flex flex-wrap items-center gap-2">
                           <Button
@@ -1506,6 +1568,56 @@ type DeliveredCard = {
   kind?: string;
   shot_id?: string;
 };
+
+function ProjectEvidenceLinks({
+  sources,
+  onOpen,
+}: {
+  sources: ProjectSource[];
+  onOpen: (source: ProjectSource) => void;
+}) {
+  const links = (
+    <div
+      role="group"
+      aria-label="本轮查阅的原文"
+      className="flex min-w-0 flex-wrap gap-1"
+    >
+      {sources.map((source) => (
+        <Button
+          key={source.key}
+          size="sm"
+          variant="outline"
+          className="max-w-full min-w-0"
+          onClick={() => onOpen(source)}
+        >
+          <span className="truncate">
+            {source.key} · {sourceLabel(source)}
+          </span>
+        </Button>
+      ))}
+    </div>
+  );
+  if (sources.length <= 2) return links;
+  return (
+    <Collapsible className="grid min-w-0 gap-1">
+      <CollapsibleTrigger asChild>
+        <Button
+          size="sm"
+          variant="ghost"
+          className="group justify-self-start text-muted-foreground"
+        >
+          <BookOpen data-icon="inline-start" />
+          本轮原文 · {sources.length} 条
+          <ChevronDown
+            data-icon="inline-end"
+            className="group-data-[state=open]:rotate-180"
+          />
+        </Button>
+      </CollapsibleTrigger>
+      <CollapsibleContent>{links}</CollapsibleContent>
+    </Collapsible>
+  );
+}
 
 function DraftDeliveryLinks({
   owner,

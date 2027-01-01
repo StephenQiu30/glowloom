@@ -221,15 +221,45 @@ function isSyntheticBenchmarkAddress(address: string): boolean {
 }
 
 interface PublicHostResolutionOptions {
+  signal?: AbortSignal;
   lookupHost?: (hostname: string) => Promise<PublicDnsAddress[]>;
   resolveDoh?: (hostname: string) => Promise<PublicDnsAddress[]>;
   dohHosts?: readonly string[];
+}
+
+async function resolveSyntheticHost(
+  host: string,
+  {resolveDoh = resolveCloudflarePublicA, signal}: PublicHostResolutionOptions,
+): Promise<PublicDnsAddress[]> {
+  // Only the resolver's own timeout is safe to repeat. No provider payload
+  // has been transmitted at this point. Never replay a cancelled request.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    signal?.throwIfAborted();
+    try {
+      return await resolveDoh(host);
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (
+        !(error instanceof Error) ||
+        error.name !== 'AbortError' ||
+        !error.cause ||
+        typeof error.cause !== 'object' ||
+        !('name' in error.cause) ||
+        error.cause.name !== 'TimeoutError'
+      )
+        throw error;
+    }
+  }
+  throw new OutboundTargetError(
+    'Public DNS resolution timed out before connecting',
+  );
 }
 
 export async function resolvePublicHost(
   hostname: string,
   options: PublicHostResolutionOptions = {},
 ): Promise<PublicDnsAddress[]> {
+  options.signal?.throwIfAborted();
   const cleanHost = hostname.replace(/^\[|\]$/g, '').toLowerCase();
   if (
     cleanHost === 'localhost' ||
@@ -255,6 +285,7 @@ export async function resolvePublicHost(
         address: record.address,
         family: (record.family === 6 ? 6 : 4) as 4 | 6,
       }));
+  options.signal?.throwIfAborted();
   if (records.length === 0) {
     throw new OutboundTargetError(
       `DNS resolution returned no addresses for ${hostname}`,
@@ -271,8 +302,9 @@ export async function resolvePublicHost(
   const resolved =
     dohHosts.includes(cleanHost) &&
     records.every(record => isSyntheticBenchmarkAddress(record.address))
-      ? await (options.resolveDoh ?? resolveCloudflarePublicA)(cleanHost)
+      ? await resolveSyntheticHost(cleanHost, options)
       : records;
+  options.signal?.throwIfAborted();
   if (!resolved.length) {
     throw new OutboundTargetError(
       `DNS resolution returned no addresses for ${hostname}`,
@@ -405,9 +437,17 @@ export class HttpClientService {
             ? input.toString()
             : input.url;
       const target = assertSafeTargetUrl(rawUrl, !allowPrivateNetwork);
+      const timeoutSignal = AbortSignal.timeout(defaultTimeoutMs);
+      const callerSignal =
+        init?.signal ?? (input instanceof Request ? input.signal : undefined);
+      const signal = callerSignal
+        ? AbortSignal.any([callerSignal, timeoutSignal])
+        : timeoutSignal;
+
       if (!allowPrivateNetwork) {
-        await resolvePublicHost(target.hostname);
+        await resolvePublicHost(target.hostname, {signal});
       }
+      signal.throwIfAborted();
 
       const headers = new Headers(
         init?.headers ?? (input instanceof Request ? input.headers : undefined),
@@ -416,13 +456,6 @@ export class HttpClientService {
       if (trace?.traceparent && !headers.has('traceparent')) {
         headers.set('traceparent', trace.traceparent);
       }
-
-      const timeoutSignal = AbortSignal.timeout(defaultTimeoutMs);
-      const callerSignal =
-        init?.signal ?? (input instanceof Request ? input.signal : undefined);
-      const signal = callerSignal
-        ? AbortSignal.any([callerSignal, timeoutSignal])
-        : timeoutSignal;
 
       const method =
         init?.method ?? (input instanceof Request ? input.method : 'GET');

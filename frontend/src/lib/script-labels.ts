@@ -7,11 +7,12 @@ export function layoutLine(raw: string) {
 }
 
 export const englishEpisode = /^EP(?:ISODE)?\.?\s*(\d+)$/iu;
-export function episodeSubtitle(raw: string) {
+export function episodeSubtitle(raw: string, sequence?: number) {
   const title = layoutLine(raw);
-  if (englishEpisode.test(title)) return title;
+  const marker = englishEpisode.exec(title);
+  if (marker) return Number(marker[1]) === sequence ? "" : title;
   return title.replace(
-    /^(?:第\s*[零〇一二三四五六七八九十百两\d]+\s*集|EP(?:ISODE)?\.?\s*\d+)(?=$|[\s:：、.-])[\s:：、.-]*/iu,
+    /^(?:第\s*[零〇一二三四五六七八九十百两\d]+\s*集|EP(?:ISODE)?\.?\s*\d+)(?=$|[\s:：、.·–—-])[\s:：、.·–—-]*/iu,
     "",
   );
 }

@@ -8,7 +8,7 @@ export function episodeSelection(question: string) {
   let mentions = 0;
   let ascending = false;
   for (const match of question.matchAll(
-    /第\s*(\d{1,4}(?:\s*(?:集\s*)?[、，,和与至到–—~～-]\s*第?\s*\d{1,4})*)\s*集|\bep(?:isode)?\.?\s*(\d{1,4}(?:\s*(?:to|[–—~-])\s*(?:ep(?:isode)?\.?\s*)?\d{1,4})?)(?!\d)/giu,
+    /第\s*(\d{1,4}(?:\s*(?:集\s*)?[、，,和与至到–—~～-]\s*第?\s*\d{1,4})*)\s*集|\bep(?:isodes?)?\.?\s*(\d{1,4}(?:\s*(?:to|[–—~-])\s*(?:ep(?:isode)?\.?\s*)?\d{1,4})?)(?!\d)/giu,
   )) {
     let previous = 0;
     for (const part of (match[1] ?? match[2]!).matchAll(/(\D*)(\d+)/gu)) {

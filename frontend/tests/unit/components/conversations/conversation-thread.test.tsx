@@ -329,6 +329,54 @@ it("等待处理的补充按实际优先级排列，同类按提交顺序，已�
   expect(screen.getByText("调整甲")).toBeTruthy();
 });
 
+it("长篇审稿先显示判断，句中引文可直接打开，完整原文列表按需展开", () => {
+  const c = controller();
+  const run = c.runMap.old;
+  run.snapshot.state.status = "completed";
+  const open = mockFn();
+  const pins = Array.from({ length: 18 }, (_, i) => ({
+    key: "E" + (i + 1),
+    kind: "episode_passage",
+    title: "## EPISODE 9",
+    id: "12345678-1234-1234-1234-123456789abc",
+    part: i + 1,
+    version: "a".repeat(64),
+  }));
+  run.snapshot.events = [
+    { event_type: "run.completed", payload: { project_evidence: pins } },
+  ];
+  run.messages[0].content = "两人同时出现 [E1]。";
+  render(
+    <ConversationThread
+      conversation={c}
+      projectID="project"
+      onOpenSource={open}
+    />,
+  );
+  const citation = screen.getByRole("button", {
+    name: "查看原文 E1 · 第 9 集 · 第 1 段",
+  });
+  const trigger = screen.getByRole("button", { name: /本轮原文.*18/ });
+  expect(
+    citation.compareDocumentPosition(trigger) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(trigger.getAttribute("aria-expanded")).toBe("false");
+  const last = "E18 · 第 9 集 · 第 18 段";
+  expect(screen.queryByRole("button", { name: last })).toBeNull();
+  fireEvent.click(citation);
+  expect(open).toHaveBeenCalledWith(
+    expect.objectContaining({ key: "E1", part: 1 }),
+  );
+  fireEvent.click(trigger);
+  fireEvent.click(screen.getByRole("button", { name: last }));
+  expect(open).toHaveBeenCalledWith(
+    expect.objectContaining({ key: "E18", part: 18 }),
+  );
+  fireEvent.click(trigger);
+  expect(trigger.getAttribute("aria-expanded")).toBe("false");
+});
+
 it("回答和表格里的引用只关联本轮有效来源，链接、代码及未知编号保持原样", () => {
   const c = controller();
   const run = c.runMap.old;
@@ -2708,4 +2756,134 @@ it.each([
   expect(draft).toContain("跨集审稿，核对第 4 集至第 60 集的手环归属。");
   expect(draft).not.toContain(s.goal);
   expect(c.retry).not.toHaveBeenCalled();
+});
+
+it("对话导航只跳到可见回合，隐藏过期原文，筛选后保留原轮次", () => {
+  const c = controller();
+  c.runMap.old!.snapshot.input!.plain_text = "请核对第 1 集";
+  for (const id of ["hidden", "later", "last"]) {
+    const copy = structuredClone(c.runMap.old!);
+    copy.snapshot.root_run_id = id;
+    copy.snapshot.input!.plain_text =
+      id === "hidden"
+        ? "不可展示的原文"
+        : id === "later"
+          ? "请核对第 3 集"
+          : "请核对第 4 集";
+    c.runMap[id] = copy;
+    c.summaries.push({
+      ...c.summaries[0]!,
+      root_run_id: id,
+      accepted_revision: c.summaries.length * 3 + 1,
+    });
+  }
+  const hidden = c.runMap.hidden!.snapshot;
+  hidden.history_incomplete = true;
+  hidden.state.failure = { code: "project_evidence_changed" };
+  const view = (query = "") => (
+    <ConversationThread
+      drama
+      conversation={c}
+      projectID="project"
+      filter={{ query, days: 0, type: "" }}
+    />
+  );
+  const { rerender } = render(view());
+  const nav = () =>
+    within(screen.getByRole("navigation", { name: "对话导航" }));
+  const jumps = () => nav().getAllByRole("button");
+  expect(jumps().map((b) => b.getAttribute("aria-label"))).toEqual([
+    "跳到第 1 轮对话",
+    "跳到第 3 轮对话",
+    "跳到第 4 轮对话",
+  ]);
+  expect(jumps()[1]!.getAttribute("aria-description")).toBe("请核对第 3 集");
+  expect(document.body.innerHTML).not.toContain("不可展示的原文");
+  expect(document.body.innerHTML).not.toContain("不得显示的派生指令");
+  fireEvent.keyDown(jumps()[0]!, { key: "ArrowDown" });
+  expect(document.activeElement).toBe(jumps()[1]);
+  fireEvent.keyDown(jumps()[1]!, { key: "End" });
+  expect(document.activeElement).toBe(jumps()[2]);
+  rerender(view("第 3 集"));
+  expect(screen.queryByRole("navigation", { name: "对话导航" })).toBeNull();
+  expect(screen.getByLabelText("第3轮回复")).toBeTruthy();
+  c.hasOlderRuns = true;
+  rerender(view());
+  expect(jumps()[1]!.getAttribute("aria-label")).toBe(
+    "跳到已加载的第 3 轮对话",
+  );
+});
+
+it("技能回执区分本轮选择和实际加载，精确复用原版且不代发", async () => {
+  const c = controller();
+  c.draft = emptyPromptDraft();
+  c.settings = { skills: [] };
+  c.changeSettings = mockFn();
+  c.send = mockFn();
+  const skill = {
+    name: "分集连戏",
+    builtin_name: "short-drama-review",
+    resource_hash: "b".repeat(64),
+    version: "1.0.0",
+    enabled: true,
+    skill_id: "original",
+    description: "核对相邻分集的动作",
+  };
+  c.skills = [
+    {
+      ...skill,
+      skill_id: "new",
+      name: "重名新版",
+      resource_hash: "c".repeat(64),
+    },
+    skill,
+  ];
+  const s = c.runMap.old!.snapshot;
+  s.manifest = {
+    builtin_skills: [{ name: skill.builtin_name, digest: skill.resource_hash }],
+  };
+  const focus = mockFn();
+  const view = () => (
+    <ConversationThread
+      drama
+      writable
+      projectID="project"
+      conversation={c}
+      onFocusComposer={focus}
+    />
+  );
+  const { rerender } = render(view());
+  const trigger = () =>
+    within(screen.getByLabelText("用户消息")).getByRole("button", {
+      name: "查看本轮技能 分集连戏",
+    });
+  fireEvent.click(trigger());
+  expect(await screen.findByText("已选择，未收到加载回执")).toBeTruthy();
+  expect(screen.getByText(skill.description)).toBeTruthy();
+  expect(screen.queryByText("重名新版")).toBeNull();
+  s.events = [
+    {
+      event_type: "skill.applied",
+      payload: { phase: "instructions", skill_digest: skill.resource_hash },
+    },
+  ];
+  rerender(view());
+  expect(screen.getByText("本轮已加载")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "再次使用" }));
+  expect(c.changeSettings).toHaveBeenCalledWith({
+    skills: [
+      {
+        skill_id: "original",
+        builtin_name: skill.builtin_name,
+        resource_hash: skill.resource_hash,
+        version: skill.version,
+      },
+    ],
+  });
+  expect(focus).toHaveBeenCalledTimes(1);
+  expect(c.send).not.toHaveBeenCalled();
+  c.skills = [c.skills[0]!];
+  rerender(view());
+  expect(screen.queryByRole("button", { name: /查看本轮技能/ })).toBeNull();
+  expect(document.body.textContent).not.toContain(skill.resource_hash);
 });

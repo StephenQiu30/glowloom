@@ -25,6 +25,7 @@ type Props = ComponentProps<typeof ScriptEpisodeReader> & {
 export function ScriptWorkflow({
   proceed,
   initialID,
+  navigation = 0,
   onRead,
   ...props
 }: Props) {
@@ -36,6 +37,15 @@ export function ScriptWorkflow({
   const initial = episodes.findIndex((e) => e.id === initialID);
   const [section, setSection] = useState("剧本正文");
   const [index, select] = useState(Math.max(initial, 0));
+  const [lastNavigation, setLastNavigation] = useState(navigation);
+  if (navigation !== lastNavigation) {
+    setLastNavigation(navigation);
+    if (initial >= 0) {
+      select(initial);
+      toggle(true);
+      setSection("剧本正文");
+    }
+  }
   const end = episodes.at(-1)?.span_end;
   const book = useSWR(
     end
@@ -246,7 +256,7 @@ export function ScriptWorkflow({
                             variant="body"
                             className="min-w-0 wrap-anywhere"
                           >
-                            {episodeSubtitle(title)}
+                            {episodeSubtitle(title, e.seq_no ?? i + 1)}
                           </Typeset>
                           <Typeset
                             as="span"
@@ -342,6 +352,7 @@ export function ScriptWorkflow({
                 {...props}
                 book={book.data}
                 startAt={index}
+                navigation={navigation}
                 onSelect={(i) => {
                   select(i);
                   onRead?.(episodes[i]!.id);

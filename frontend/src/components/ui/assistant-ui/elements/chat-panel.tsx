@@ -15,7 +15,7 @@ export function ChatPanelUserMessage({
   after,
   ...props
 }: ComponentProps<"div"> & {
-  text: string;
+  text: React.ReactNode;
   pending?: boolean;
   after?: React.ReactNode;
 }) {

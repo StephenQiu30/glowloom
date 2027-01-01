@@ -1,6 +1,7 @@
 import { scriptResult } from "@/app/short-drama/script-result";
 import {
   createStudioDraft,
+  editStudioDraft,
   productReference,
 } from "@/app/short-drama/studio-draft";
 import {
@@ -148,4 +149,23 @@ it("用复制回执区分复刻片、包装和人物，换项目不能预选旧�
   });
   expect(productReference(input, assets, "other")).toBeUndefined();
   expect(productReference(input, assets.slice(0, 2), "p")).toBeUndefined();
+});
+
+it("输入中滚动阅读不会改变目标集，取消关联后不自动重绑，下一条新草稿重新选取", () => {
+  const prompt = emptyPromptDraft();
+  prompt.document.content[0]!.content = [
+    { type: "text", text: "她为何带走这个东西？" },
+  ];
+  const started = editStudioDraft({ draft: emptyPromptDraft() }, prompt, "e9");
+  expect(started.reading).toBe("e9");
+  const next = editStudioDraft(started, prompt, "e37");
+  expect(next.reading).toBe("e9");
+  const unpin = editStudioDraft({ draft: prompt }, prompt, "e37");
+  expect(unpin.reading).toBeUndefined();
+  const cleared = editStudioDraft(next, emptyPromptDraft(), "e37");
+  expect(cleared.reading).toBeUndefined();
+  expect(editStudioDraft(cleared, prompt, "e37").reading).toBe("e37");
+  expect(prompt.document.content[0]!.content).toEqual([
+    { type: "text", text: "她为何带走这个东西？" },
+  ]);
 });

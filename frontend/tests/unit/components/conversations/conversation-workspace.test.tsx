@@ -966,7 +966,7 @@ it("已有分集优先展示项目任务，入口容纳两行，点击审稿仅�
   expect(choose).toHaveBeenLastCalledWith(
     expect.stringContaining("原文"),
     expect.objectContaining({
-      builtinName: "short-drama-review",
+      builtinName: "episode-continuity-review",
       includePrompt: true,
     }),
   );
@@ -1121,4 +1121,52 @@ it("全剧任务占用助手的消息区，收起后保留任务状态和原会�
   expect(screen.getByText("项目欢迎页")).toBeTruthy();
   view.rerender(body(true));
   expect(screen.getByDisplayValue("E12")).toBe(input);
+});
+
+it("短剧有正式分集时从可用目录推荐技能，不选择同名的个人或停用版本，操作只影响草稿", () => {
+  const method = {
+    ...featured,
+    skill_id: "continuity",
+    builtin_name: "episode-continuity-review",
+    name: "跨集审稿",
+    role: "continuity_reviewer",
+  };
+  const c = setup({
+    summaries: [{ root_run_id: "run" }] as ConversationController["summaries"],
+    settings: { skills: [] },
+    skills: [
+      { ...featured, name: "跨集审稿" },
+      { ...method, enabled: false, skill_id: "disabled" },
+      method,
+    ],
+  });
+  const script = {
+    episodes: [
+      { id: "one", seq_no: 1 },
+      { id: "two", seq_no: 2 },
+    ],
+    current: "one",
+    read: jest.fn(),
+  };
+  render(
+    <ConversationWorkspace
+      {...props}
+      panel
+      studioContext={{}}
+      scriptEpisodes={script}
+    />,
+  );
+  const suggestions = within(screen.getByRole("group", { name: "推荐技能" }));
+  fireEvent.click(suggestions.getByRole("button", { name: "跨集审稿" }));
+  expect(c.changeSettings).toHaveBeenCalledWith({
+    skills: [
+      expect.objectContaining({
+        skill_id: "continuity",
+        version: method.version,
+        resource_hash: method.resource_hash,
+      }),
+    ],
+  });
+  expect(c.changeDraft).not.toHaveBeenCalled();
+  expect(c.send).not.toHaveBeenCalled();
 });

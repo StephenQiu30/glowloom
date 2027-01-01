@@ -763,3 +763,24 @@
     padding-inline: clamp(1rem, 4cqw, 3.5rem);
   }
 }
+
+/* Screenplay cues can be separated from dialogue by either a soft line break
+   or a blank line. Keep both readable without changing the source spans. */
+.screenplay {
+  --typeset-leading: 1.65;
+  --typeset-flow: 0.6em;
+}
+.screenplay > p {
+  white-space: pre-line;
+}
+.screenplay > p:has(> strong:first-child:only-child) + p {
+  margin-block-start: 0.15em;
+}
+.screenplay > :is(h3, h4) {
+  font-size: 1em;
+  line-height: 1.5;
+  margin-block: 1.9em 0.7em;
+}
+.screenplay > :first-child {
+  margin-block-start: 0;
+}
