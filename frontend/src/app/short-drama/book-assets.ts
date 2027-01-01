@@ -42,6 +42,9 @@ export type BookInput = {
   version: string;
   episodes: API.Episode[];
   model: string;
+  // Only use the completed runs from the last inspection. With these pins,
+  // neither missing sessions nor changed receipts can lead to a model call.
+  archiveRuns?: ReadonlyMap<number, string>;
   digest: string;
   signal: AbortSignal;
 };
@@ -465,11 +468,24 @@ function ownerEvidence(
   lines?: string[],
 ) {
   const variants = sameRoleNames(owner, cast).map(sourceWords);
-  const source = " " + sourceWords(body) + " ";
+  const actions = (lines ?? actionLines(body)).map((line) =>
+    line.replace(/[^.!?;。？！；]+[.!?;。？！；]?/gu, (sentence) =>
+      /\b(?:if|unless|without|never|not|might|could|should|would|missing|lost|claims?|mentions?|tells?|pretends?|imagines?)\b|[?？]/iu.test(
+        sentence,
+      )
+        ? ". "
+        : sentence,
+    ),
+  );
   for (const name of variants) {
     if (
-      source.includes(" " + name + "'s " + object + " ") ||
-      source.includes(" " + object + " of " + name + " ")
+      actions.some((line) => {
+        const source = " " + sourceWords(line) + " ";
+        return (
+          source.includes(" " + name + "'s " + object + " ") ||
+          source.includes(" " + object + " of " + name + " ")
+        );
+      })
     )
       return true;
   }
@@ -480,7 +496,7 @@ function ownerEvidence(
   if (!aliases.length) return false;
   const subject = "(?:^|[.!?,;:]\\s+)(?:" + aliases.join("|") + ")";
   const use =
-    "(?:raises|holds|checks|lifts|taps|grabs|opens|clutches|retrieves|uses|pulls out|looks (?:down )?at|stares (?:blankly )?at|(?:struggles to )?speaks? into|dials on|glances at|crawls (?:through [a-z ]{1,20} )?toward)";
+    "(?:raises|holds|checks|lifts|taps|grabs|drops|(?:steps|climbs|gets) out of|opens|clutches|retrieves|uses|pulls out|looks (?:down )?at|stares (?:blankly )?at|(?:struggles to )?speaks? into|dials on|glances at|crawls (?:through [a-z ]{1,20} )?toward)";
   const evidence = new RegExp(
     subject +
       "\\s+" +
@@ -490,7 +506,6 @@ function ownerEvidence(
       "\\b",
     "iu",
   );
-  const actions = lines ?? actionLines(body);
   return (
     actions.some((line) => evidence.test(line)) ||
     singleActorPossession(actions, subject, object)
@@ -583,6 +598,31 @@ function supportedTitle(
       : (" " + source + " ")
           .replaceAll("'s ", " ")
           .includes(" " + term.replace(/'s$/u, "") + " ");
+  if (kind === "prop") {
+    // A common name alone cannot establish that the same personal
+    // communication device follows two characters across episodes.
+    if (
+      /^(?:(?:an?|the) )?(?:(?:mobile|cell|wrist|positioning|smart|holographic) ){0,2}(?:terminal|phone|smartphone|wristband|earpiece)$/u.test(
+        name,
+      ) ||
+      /^(?:手机|腕上终端|腕表终端|定位腕带|通讯器)$/u.test(name)
+    )
+      return false;
+    const titled = /^(.+?)'s (.+)$/u.exec(name);
+    if (titled) {
+      if (
+        body
+          .split("\n")
+          .some(
+            (line) =>
+              placeHeading.test(layoutLine(line)) &&
+              sourceWords(line).includes(name),
+          )
+      )
+        return true;
+      return ownerEvidence(body, titled[1]!, titled[2]!, cast);
+    }
+  }
   if ((" " + source + " ").includes(" " + name + " ")) return true;
   if (kind === "character")
     return sameRoleNames(title, cast).some((n) => contains(sourceWords(n)));
@@ -590,10 +630,9 @@ function supportedTitle(
   if (kind === "location") return false;
   // Each owner needs their own evidence, even when several people use
   // the same kind of device in this episode.
-  const owned = /^(.+?)'s (.+)$/u.exec(name);
   const reversed = /^(.+?) of (.+)$/u.exec(name);
-  const owner = owned?.[1] ?? reversed?.[2];
-  const object = owned?.[2] ?? reversed?.[1] ?? name;
+  const owner = reversed?.[2];
+  const object = reversed?.[1] ?? name;
   if (owner) return ownerEvidence(body, owner, object, cast);
   if (contains(object)) return true;
   const words = object
@@ -770,11 +809,8 @@ function episodeInput(
       part.no +
       "集选文。按出镜、声音、仅提及区分，简述人物关系与变化。只为出场或发声角色、实际场景、关键可见道具各建一张对应类型卡。勿把转场、字幕、公司名、无名旁白或终端播报当人物。核对无台词出镜和有身份的广播声。场头中斜线分开的两个实际空间分别建卡，车内场景和可见载具分开判断。",
     "标题必须用剧本原语言，不翻译。角色优先全名，不加括号或造型。场景保留完整地点，去内外景和时间。道具使用原文名词，私人物品明确所有者时用原文所有格，逐一核对同类道具的所有者，区分使用人和来电者。不确定时不要猜测。仅被提及的对象放在回复，不放入卡片。严格保留剧本语言的名称，每卡均含一小段逐字原文，用中文引号包围。每卡80字内，写明集号和原文中的动作或状态。身份、关系、外观、物主须有本集明文依据。没有依据就省略，不生成媒体。",
-    repair
-      ? "上一次交付未通过校验。" +
-        repair +
-        "重新依据选文输出一个紧凑 JSON 对象，只含 reply 和非空 cards，卡片只含 kind、title、text 三个字符串。reply 必须是一句非空制作提醒，其他说明和逐字原句合写到 text。原句用中文引号，字段内不用换行。"
-      : "",
+    repair ? "上一次交付未通过校验。" + repair + "请重新核对选文和格式。" : "",
+    "只输出一个紧凑 JSON 对象，只含 reply 和非空 cards。reply 是一句非空制作提醒。每张卡只含 kind、title、text 三个非空字符串，kind 只取 character、scene、prop。title 只写一行原文名称，说明和逐字原句合写到 text。引文用中文引号，字段内不用换行。提交前逐卡检查，勿添加其他字段。",
     cast.length ? "全剧姓名拼写参考（以本集为准）" + cast.join("、") : "",
     hints.length ? "本集场头与台词标签供核对 " + hints.join("、") : "",
   ]
@@ -822,6 +858,7 @@ async function runEpisode(
   existing?: API.ProjectSession,
 ) {
   const { pid, signal, model, digest } = input;
+  if (input.archiveRuns) check(existing && input.archiveRuns.has(part.no));
   const session = await resolveBookSession(input, part, canvas, existing);
   const sid = session.id;
   out.sid = sid;
@@ -830,7 +867,14 @@ async function runEpisode(
   const latest = snapshot?.root_run_id;
   let rid = latest,
     initial = snapshot;
-  if (nextRequest && (!snapshot || retry.has(snapshot.root_run_id))) {
+  if (input.archiveRuns) {
+    check(
+      snapshot &&
+        snapshot.state.status === "completed" &&
+        latest === input.archiveRuns.get(part.no) &&
+        !nextRequest,
+    );
+  } else if (nextRequest && (!snapshot || retry.has(snapshot.root_run_id))) {
     const accepted = await createAgentRun(
       { pid, sid },
       {
@@ -1155,6 +1199,7 @@ export type BookTask = {
   sid: string;
   canvas: string;
   cards: number;
+  rid?: string;
   currentReferences?: number;
   // Undefined means we could not verify this batch, not an empty checklist.
   review?: string[];
@@ -1162,6 +1207,24 @@ export type BookTask = {
   retryRun?: string;
   failureCode?: string;
 };
+
+export function bookArchiveRuns(tasks: BookTask[] | undefined, total: number) {
+  if (!total || tasks?.length !== total) return;
+  const pins = new Map<number, string>();
+  for (const row of tasks) {
+    if (
+      !Number.isInteger(row.no) ||
+      row.no < 1 ||
+      row.no > total ||
+      row.cards <= 0 ||
+      row.retryRun ||
+      !isProjectID(row.rid)
+    )
+      return;
+    pins.set(row.no, row.rid);
+  }
+  if (pins.size === total && new Set(pins.values()).size === total) return pins;
+}
 
 // A fresh inspection supersedes stale failures. A receipt timeout or an
 // interrupted archive may carry a run ID without authorizing a new charge.
@@ -1226,6 +1289,7 @@ export async function inspectBookTasks(
           if (state.status === "completed") {
             const nodes = receiptNodes(snapshot, canvas, part);
             row.cards = nodes.length;
+            row.rid = snapshot.root_run_id;
             // Recheck the pinned excerpt independently of the saved plan. A
             // failed preview must not lose its references or enable a retry.
             if (text && snapshot.root_run_id) {

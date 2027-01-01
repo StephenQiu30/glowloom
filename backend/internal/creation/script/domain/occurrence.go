@@ -141,16 +141,48 @@ func IndexSubjects(subjects []SceneSubject) (SubjectIndex, error) {
 			if label == "" {
 				continue
 			}
-			first, _ := utf8.DecodeRuneInString(label)
-			if _, exists := idx.ids[label]; !exists {
-				idx.labels[first] = append(idx.labels[first], label)
-			}
-			if !slices.Contains(idx.ids[label], v.ID) {
-				idx.ids[label] = append(idx.ids[label], v.ID)
-			}
+			idx.addLabel(label, v.ID)
+		}
+	}
+	// Only expand the spelling of a labelled prop, never a bare actor in
+	// prose. Resolve the owner against this edition, after indexing all
+	// names. Two competing prop IDs remain ambiguous under both spellings.
+	for _, v := range subjects {
+		if v.Kind != "prop" {
+			continue
+		}
+		owner, noun, ok := strings.Cut(subjectKey(v.Name), "'s ")
+		if !ok || owner == "" || noun == "" || strings.Contains(noun, "'s ") {
+			continue
+		}
+		short, _, _ := strings.Cut(owner, " ")
+		candidates := idx.shortCues[short]
+		if len(candidates) != 1 || nonOwner.MatchString(short) {
+			continue
+		}
+		id := candidates[0]
+		full := subjectKey(idx.Entries[id].Name)
+		if len(idx.ids[full]) != 1 || len(idx.ids[short]) > 0 && (len(idx.ids[short]) != 1 || idx.ids[short][0] != id) {
+			continue
+		}
+		switch owner {
+		case short:
+			idx.addLabel(full+"'s "+noun, v.ID)
+		case full:
+			idx.addLabel(short+"'s "+noun, v.ID)
 		}
 	}
 	return idx, nil
+}
+
+func (idx SubjectIndex) addLabel(label string, id uuid.UUID) {
+	first, _ := utf8.DecodeRuneInString(label)
+	if _, exists := idx.ids[label]; !exists {
+		idx.labels[first] = append(idx.labels[first], label)
+	}
+	if !slices.Contains(idx.ids[label], id) {
+		idx.ids[label] = append(idx.ids[label], id)
+	}
 }
 
 // Matches includes overlapping names, all aliases, and unbound speaker text.

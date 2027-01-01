@@ -136,3 +136,81 @@ func TestPropEvidenceRequiresAnIdentifiableTitleAndSupportsSettingPrefixes(t *te
 	text := "## EPISODE 1\nAmidst the pouring rain, Mara stares at her dead wrist terminal screen."
 	require.Contains(t, domain.ScreenplayAssetCues(text), domain.AssetCue{Kind: "prop", Basis: "owner", Name: "Mara's wrist terminal", Quote: "Mara stares at her dead wrist terminal"})
 }
+
+func TestActionProofDoesNotConvertQuestionsDenialsOrQuotedClaimsIntoAssets(t *testing.T) {
+	for _, line := range []string{
+		"If Mira checks her wrist terminal, leave.",
+		"Leo never touches Mira's wrist terminal.",
+		"Mira checks her wrist terminal?",
+		"Mira claims Leo holds Mira's wrist terminal.",
+		"Jo reads “Mira checks her wrist terminal.”",
+		"Mira's wrist terminal is missing.",
+		"**JO**\n\nMira checks her wrist terminal.",
+	} {
+		body := "## EPISODE 2\n" + line
+		for _, name := range []string{"Mira's wrist terminal", "wrist terminal"} {
+			require.Empty(t, domain.ScreenplayAssetEvidence(body, body, "prop", name), line)
+		}
+		for _, cue := range domain.ScreenplayAssetCues(body) {
+			require.NotEqual(t, "prop", cue.Kind, line)
+		}
+	}
+	body := "## EPISODE 2\nMira never looks back. Leo checks his wrist terminal. Caller ID: Mira."
+	require.Contains(t, domain.ScreenplayAssetEvidence(body, body, "prop", "Leo's wrist terminal"), "Leo checks")
+	require.Empty(t, domain.ScreenplayAssetEvidence(body, body, "prop", "Mira's wrist terminal"))
+	require.Contains(t, domain.ScreenplayAssetCues(body), domain.AssetCue{Kind: "prop", Basis: "owner", Name: "Leo's wrist terminal", Quote: "Leo checks his wrist terminal"})
+}
+
+func TestPhysicalObjectCuesUseLocalActionAndUnambiguousActor(t *testing.T) {
+	for _, tc := range []struct{ action, name, basis string }{
+		{"Suddenly, a high-speed FLYING CAR hurtles toward the wall.", "high-speed FLYING CAR", "object"},
+		{"The flying car from the previous episode swerves sideways.", "flying car", "object"},
+		{"Jo Lane steps out of her sleek flying vehicle with a smile.", "Jo Lane's sleek flying vehicle", "owner"},
+		{"A cue stick strikes a glowing ball.", "cue stick", "object"},
+		{"Mira drops her cue stick, sliding away.", "Mira's cue stick", "owner"},
+		{"Mira dries her hands with a towel.", "towel", "object"},
+		{"Jo leans back, slowly swirling his glowing drink.", "glowing drink", "object"},
+		{"If a flying car hurtles toward the wall, run.", "", ""},
+		{"A child in the car hurtles toward the wall.", "", ""},
+		{"The flying car from her dream might crash.", "", ""},
+		{"Jo never steps out of his flying vehicle.", "", ""},
+		{"She dreams of a cue stick striking a ball.", "", ""},
+		{"Mira reads “A cue stick strikes a ball.”", "", ""},
+		{"Lee stops the boy with a towel.", "", ""},
+		{"Jo drops her cue stick case.", "", ""},
+	} {
+		body := "## EPISODE 3\n" + tc.action
+		var props []domain.AssetCue
+		for _, c := range domain.ScreenplayAssetCues(body) {
+			if c.Kind == "prop" {
+				props = append(props, c)
+			}
+		}
+		if tc.name == "" {
+			require.Empty(t, props, tc.action)
+			continue
+		}
+		require.Len(t, props, 1, tc.action)
+		require.Equal(t, tc.name, props[0].Name)
+		require.Equal(t, tc.basis, props[0].Basis)
+		require.Contains(t, tc.action, props[0].Quote)
+		require.Equal(t, tc.action, domain.ScreenplayAssetEvidence(body, body, "prop", tc.name), tc.name)
+	}
+}
+
+func TestUnboundGroupAndOwnedDevice(t *testing.T) {
+	body := "## EPISODE 2\nAt the exit, his security detail falls in behind him.\nIn the backseat of Driver JO's flying car, MAYA struggles to speak into her wrist terminal."
+	require.Empty(t, domain.ScreenplayAssetEvidence(body, body, "character", "his security detail"))
+	require.Contains(t, domain.ScreenplayAssetEvidence(body, body, "prop", "Maya's wrist terminal"), "MAYA struggles")
+	require.Empty(t, domain.ScreenplayAssetEvidence(body, body, "prop", "Jo's wrist terminal"))
+}
+
+func TestPhysicalItemBeforeAnUncertainComparison(t *testing.T) {
+	for _, tc := range []struct{ line, name string }{
+		{"The iron gate slams open, as if someone is inside.", "iron gate"},
+		{"Mia stumbles, holding the glass bottle as she tries to stand.", "glass bottle"},
+	} {
+		body := "## EPISODE 1\n" + tc.line
+		require.Equal(t, tc.line, domain.ScreenplayAssetEvidence(body, body, "prop", tc.name))
+	}
+}

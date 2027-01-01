@@ -360,7 +360,16 @@ it("回答和表格里的引用只关联本轮有效来源，链接、代码及�
     {
       event_type: "run.completed",
       payload: {
-        project_evidence: [pin, { ...pin, key: "E2", title: "第二场" }],
+        project_evidence: [
+          pin,
+          {
+            ...pin,
+            key: "E2",
+            title: "## EPISODE 9",
+            kind: "episode_passage",
+            part: 4,
+          },
+        ],
       },
     },
   ];
@@ -392,7 +401,10 @@ it("回答和表格里的引用只关联本轮有效来源，链接、代码及�
   fireEvent.click(first);
   expect(open).toHaveBeenCalledWith(pin);
   expect(
-    article.getByRole("button", { name: "查看原文 E2 · 第二场" }),
+    article.getByRole("button", { name: "查看原文 E2 · 第 9 集 · 第 4 段" }),
+  ).toBeTruthy();
+  expect(
+    screen.getByRole("button", { name: "E2 · 第 9 集 · 第 4 段" }),
   ).toBeTruthy();
   const web = within(article.getByRole("table")).getByRole("link", {
     name: "查看网页来源 · 海上气象",

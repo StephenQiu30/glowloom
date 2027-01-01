@@ -23,8 +23,8 @@ var (
 	// A bare pronoun is not a reusable project identity. Keep that card
 	// available for review, even when the words occur in an action line.
 	unboundProp  = regexp.MustCompile(`(?i)^(?:a |an |the )?(?:his|her|their|our|your|my|its)\s+`)
-	settingIntro = regexp.MustCompile(`^(?:amidst|amid|in|during|under|through|against) the (?:[a-z-]+ ){0,4}[a-z-]+,\s+`)
-	ownerUse     = regexp.MustCompile(`(?i)^(?:raises|holds|checks|lifts|taps|grabs|opens|clutches|retrieves|uses|pulls out|looks (?:down )?at|stares (?:blankly )?at|(?:struggles to )?speaks? into|dials on|glances at|crawls (?:through [a-z ]{1,20} )?toward)\s+(?:(?:the )?(?:dead )?screen of )?(?:his|her|their) (?:own )?(?:(?:dead|buzzing|broken|flashing|personal|holographic) )?$`)
+	settingIntro = regexp.MustCompile(`^(?:amidst|amid|in|during|under|through|against) the (?:[a-z-]+ ){0,4}(?:[a-z-]+|[a-z-]+'s (?:[a-z-]+ ){0,2}(?:car|van|truck|vehicle|boat)),\s+`)
+	ownerUse     = regexp.MustCompile(`(?i)^(?:raises|holds|checks|lifts|taps|grabs|drops|(?:steps|climbs|gets) out of|opens|clutches|retrieves|uses|pulls out|looks (?:down )?at|stares (?:blankly )?at|(?:struggles to )?speaks? into|dials on|glances at|crawls (?:through [a-z ]{1,20} )?toward)\s+(?:(?:the )?(?:dead )?screen of )?(?:his|her|their) (?:own )?(?:(?:dead|buzzing|broken|flashing|personal|holographic) )?$`)
 )
 
 // ScreenplayAssetEvidence returns a verbatim quotation for one candidate,
@@ -43,7 +43,7 @@ func ScreenplayAssetEvidence(book, body, kind, name string) string {
 	var owner, object string
 	switch kind {
 	case "character":
-		if nonActor.MatchString(name) || isDirection(name) {
+		if nonActor.MatchString(name) || isDirection(name) || unboundProp.MatchString(name) {
 			return ""
 		}
 		forms = actorForms(book, name)
@@ -109,7 +109,7 @@ func ScreenplayAssetEvidence(book, body, kind, name string) string {
 			if kind == "character" && actorOnStage(action, forms) {
 				return raw
 			}
-			if kind == "prop" && propOnStage(action, object, owner, forms) {
+			if kind == "prop" && propOnStage(propActions(visible), object, owner, forms) {
 				return raw
 			}
 		}

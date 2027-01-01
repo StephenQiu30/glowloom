@@ -284,7 +284,7 @@ func (idx SubjectIndex) shortPropAction(prior []storyName, prop storyName, text 
 	if !ok || len(ids) != 1 || len(idx.ids[name]) != 0 || nonOwner.MatchString(name) || !isLatinName(cue) {
 		return interpretation{}, false
 	}
-	relation := englishAction(verb, prop.Kind, "")
+	relation := englishAction(verb, prop.Kind, string(text[prop.end:q.End]))
 	if relation == "" {
 		return interpretation{}, false
 	}
@@ -311,14 +311,21 @@ var liftDirection = regexp.MustCompile(`^(?:[A-Z][A-Z’'-]+ )?(?i:upwards?)\b`)
 
 var usesBodyToLift = regexp.MustCompile(`^uses (?:his|her|their) (?:[a-z]+ )?(?:shoulders?|arms?|hands?) to (?:hoist|lift)$`)
 
+// Do not mistake the first words of another item (a phone case, a
+// photograph, etc.) for the object of the verb.
+var propTail = regexp.MustCompile(`(?i)^(?:$|[,;:]|\s*(?:and|from|with|while|as|in|to|at|against|by|beside|before|after|on|under|near|up|down|out|away|for|then|again)\b)`)
+
 func englishAction(mid, kind, tail string) string {
 	v := strings.ToLower(mid)
 	if kind == "prop" {
+		if !propTail.MatchString(strings.TrimSpace(tail)) {
+			return ""
+		}
 		v = strings.TrimSuffix(v, " the")
 		switch v {
-		case "taps on", "frantically taps on", "taps", "uses", "activates", "operates", "presses":
+		case "taps on", "frantically taps on", "taps", "uses", "activates", "operates", "presses", "checks", "answers", "swipes":
 			return "uses"
-		case "holds", "grips", "picks up", "carries", "grasps":
+		case "holds", "grips", "picks up", "carries", "grasps", "snatches", "grabs", "clutches":
 			return "holds"
 		}
 	}

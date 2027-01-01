@@ -192,6 +192,14 @@ it("重开任务明细可按集查未通过原文核对的卡片，未读到回�
   const list = screen.getByRole("list", { name: "第 1 集待核对卡片" });
   expect(within(list).getAllByRole("listitem")).toHaveLength(2);
   expect(within(list).getByText("手杖、腰带")).toBeTruthy();
+  const search = screen.getByRole("searchbox", {
+    name: "筛选分集或待核对卡片",
+  });
+  fireEvent.change(search, { target: { value: "腰带" } });
+  expect(screen.queryByText(/第 2 集 .*条引用/)).toBeNull();
+  expect(screen.getByText("手杖、腰带")).toBeTruthy();
+  fireEvent.change(search, { target: { value: "3" } });
+  expect(screen.queryByText("手杖、腰带")).toBeNull();
   expect(screen.getByText(/第 3 集 .*卡片未核实/)).toBeTruthy();
   expect(screen.queryByRole("list", { name: "第 2 集待核对卡片" })).toBeNull();
 });

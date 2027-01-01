@@ -855,7 +855,8 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
       ),
     );
     expect(modelInputs.length - before).toBe(4);
-    expect(modelInputs.at(-1)).toContain('studio-continuity');
+    expect(modelInputs.at(-1)).toContain('编剧、美术、连戏');
+    expect(modelInputs.at(-1)).toContain('剧中的归属称谓');
     expect(modelInputs.at(-1)).toContain('宿主已收到本轮内部委派的完成回执');
     expect(modelInputs[before]).not.toContain(
       '宿主已收到本轮内部委派的完成回执',

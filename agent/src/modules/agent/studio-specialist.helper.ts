@@ -3,6 +3,9 @@ import type {PiSubAgentAssignment} from '@/modules/pi/pi-runtime.types.js';
 import {z} from 'zod';
 import type {DomainExpert} from '@/modules/skill/skill-domains.loader.js';
 
+export const propAttribution =
+  '原文所有格可确认剧中的归属称谓，不能推断法律所有权、购买或转交。区分道具归属、实际持有和操作，来电显示、设备归属和接听人分别核对。';
+
 type Specialist = DomainExpert & {stages: number[]};
 export const studioSpecialists: readonly Specialist[] = [
   {
@@ -421,13 +424,16 @@ export function requestedSpecialists(goal: string) {
     (/(?:A2A|远程专家)/iu.test(heading) && delegationScope(goal) !== 'local')
   )
     return [];
-  const roles: Record<string, RegExp> = {
-    'studio-script': /编剧|剧本/u,
-    'studio-art': /资产|美术|造型/u,
-    'studio-board': /分镜|镜头设计/u,
-    'studio-continuity': /连戏|连续性|审稿/u,
+  const roles: Record<string, {title: string; keywords: RegExp}> = {
+    'studio-script': {title: '编剧', keywords: /编剧|剧本/u},
+    'studio-art': {title: '美术', keywords: /资产|美术|造型/u},
+    'studio-board': {title: '分镜', keywords: /分镜|镜头设计/u},
+    'studio-continuity': {title: '连戏', keywords: /连戏|连续性|审稿/u},
   };
-  const selected = studioExperts.filter(e => roles[e.id]?.test(heading));
+  const selected = studioExperts.flatMap(expert => {
+    const role = roles[expert.id];
+    return role?.keywords.test(heading) ? [{...expert, title: role.title}] : [];
+  });
   return selected.length >= 2 ? selected : [];
 }
 

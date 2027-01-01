@@ -119,7 +119,7 @@ describe('Zero-hardcoding Dynamic SkillModule & DeliveryModule', () => {
     const continuity = skills.find(
       s => s.name === 'episode-continuity-review',
     )!;
-    expect(continuity.runtime.version).toBe('1.0.1');
+    expect(continuity.runtime.version).toBe('1.0.2');
     expect(continuity.runtime.deliveryKind).toBe('evidence-review');
     expect(continuity.runtime.deliveryMinEpisodes).toBe(2);
     expect(continuity.runtime.role).toBe('continuity_reviewer');

@@ -3,11 +3,26 @@ import { webcrypto } from "node:crypto";
 import { RequestError } from "@/lib/request";
 jest.doMock("@/api/agent", () => ({
   createAgentSession: jest.fn(),
+  createAgentRun: jest.fn(),
+  adoptAgentAssetDraft: jest.fn(),
   getAgentRun: jest.fn(),
   getAgentSubmission: jest.fn(),
   listAgentSessions: jest.fn(),
 }));
+jest.doMock("@/api/script", () => ({
+  listScriptSources: async () => ({
+    version_id: id(2),
+    items: [{ id: id(6), source_lineage_id: id(4), char_count: 5 }],
+  }),
+}));
+jest.doMock("@/app/short-drama/script-analysis", () => ({
+  readBook: async () => Array.from("## 01"),
+}));
+const { analyzeBook } =
+  require("@/app/short-drama/book-assets") as typeof import("@/app/short-drama/book-assets");
 const {
+  createAgentRun,
+  adoptAgentAssetDraft,
   createAgentSession,
   getAgentRun,
   getAgentSubmission,
@@ -181,3 +196,64 @@ it("读取既有受理记录短暂超时只重读一次，沿用原请求键和�
   expect(calls[1]).toEqual(calls[0]);
   expect(createAgentSession).not.toHaveBeenCalled();
 });
+
+it.each(["missing-session", "missing-run", "changed", "failed"])(
+  "补关联遇到 %s 必须停止且不产生新会话、派发或写入",
+  async (mode) => {
+    const row = {
+      id: sid,
+      project_id: input.pid,
+      canvas_id: id(7),
+      request_id: await requestKey(scope),
+      execution_revision: 3,
+    } as API.ProjectSession;
+    jest
+      .mocked(listAgentSessions)
+      .mockResolvedValue({ items: mode === "missing-session" ? [] : [row] });
+    if (mode !== "missing-run") {
+      const n = mode === "changed" ? 12 : 11;
+      jest.mocked(getAgentSubmission).mockResolvedValueOnce(submission(n));
+      jest
+        .mocked(getAgentRun)
+        .mockResolvedValueOnce(
+          snapshot(n, mode === "failed" ? "failed" : "completed"),
+        );
+    }
+    jest
+      .mocked(getAgentSubmission)
+      .mockRejectedValue(new RequestError("not_found", 404));
+    const report = jest.fn();
+    await analyzeBook(
+      {
+        ...input,
+        canvas: id(7),
+        archiveRuns: new Map([[1, id(11)]]),
+        model: "",
+        digest: "a".repeat(64),
+        episodes: [
+          {
+            id: id(3),
+            project_id: input.pid,
+            script_version_id: id(2),
+            split_set_id: id(9),
+            seq_no: 1,
+            span_start: 0,
+            span_end: 5,
+          },
+        ],
+      },
+      [],
+      report,
+      new Set([id(11)]),
+    );
+    expect(report).toHaveBeenCalledWith([
+      expect.objectContaining({ no: 1, linked: 0, error: expect.any(String) }),
+    ]);
+    expect(getAgentSubmission).toHaveBeenCalledTimes(
+      mode === "missing-session" ? 0 : mode === "failed" ? 2 : 1,
+    );
+    expect(createAgentSession).not.toHaveBeenCalled();
+    expect(createAgentRun).not.toHaveBeenCalled();
+    expect(adoptAgentAssetDraft).not.toHaveBeenCalled();
+  },
+);

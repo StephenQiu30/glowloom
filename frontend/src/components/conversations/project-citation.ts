@@ -1,3 +1,5 @@
+import { englishEpisode, layoutLine } from "@/lib/script-labels";
+
 export type ProjectSource = API.ProjectEvidenceCitation & {
   title: string;
   key?: string;
@@ -20,6 +22,19 @@ export const sourceKinds: Record<string, string> = {
   media: "媒体",
   transcript: "转写",
 };
+function displayTitle(kind: string, title: string) {
+  if (kind !== "episode" && kind !== "episode_passage") return title;
+  const text = layoutLine(title);
+  const episode = englishEpisode.exec(text);
+  return episode ? "第 " + episode[1] + " 集" : text || sourceKinds[kind];
+}
+
+export function sourceLabel(source: ProjectSource) {
+  return source.kind === "episode_passage"
+    ? source.title + " · 第 " + source.part + " 段"
+    : source.title;
+}
+
 export function projectSource(value: unknown): ProjectSource | null {
   if (!value || typeof value !== "object") return null;
   const item = value as Record<string, unknown>;
@@ -40,7 +55,10 @@ export function projectSource(value: unknown): ProjectSource | null {
     id: item.id,
     part: item.part,
     version: item.version,
-    title: typeof item.title === "string" ? item.title : sourceKinds[item.kind],
+    title:
+      typeof item.title === "string"
+        ? displayTitle(item.kind, item.title)
+        : sourceKinds[item.kind],
     ...(typeof item.key === "string" && /^E[1-9]\d*$/.test(item.key)
       ? { key: item.key }
       : {}),

@@ -277,3 +277,80 @@ it('keeps verified comparisons while withholding an unsupported side claim and s
   expect(checked).not.toContain('不能展示的单集推断');
   expect(() => ledger.review(combined('E42'), 2)).toThrow(/未打开/);
 });
+
+it('reads the interior of a range even if both endpoints carry episode labels', () => {
+  expect(requestedEpisodes('第1集至第4集和第8集')).toEqual([1, 2, 3, 4, 8]);
+  expect(requestedEpisodes('第 1 集 到 3 集、第 7–9 集')).toEqual([
+    1, 2, 3, 7, 8, 9,
+  ]);
+  expect(requestedEpisodes('第1集和第4集')).toEqual([1, 4]);
+  expect(requestedEpisodes('EPISODE 7 to Episode 9, EP. 12')).toEqual([
+    7, 8, 9, 12,
+  ]);
+  expect(requestedEpisodes('第1集至第60集')).toEqual(
+    Array.from({length: 13}, (_, i) => i + 1),
+  );
+  expect(requestedEpisodes('第10000集、编号 E2、共 30 集')).toEqual([]);
+});
+
+it('uses verified page boundaries for scope and distinguishes labels from an operator', async () => {
+  const {ledger, read} = fixture(false, [
+    'NORA LANE walks up to IVAN LANE.',
+    'Nora protects Ivan.',
+    'Nora taps Ivan’s watch.',
+    'Ivan nods.',
+  ]);
+  await prepareReview('审稿第1集和第9集 Nora 的关系', read, () => 32, ledger);
+  const ok = {
+    judgment: 'supported',
+    statement: 'Nora 照顾 Ivan。',
+    citations: ['E2', 'E3'],
+  };
+  const render = (items: unknown[]) =>
+    ledger.review(JSON.stringify({findings: items}), 2);
+  const view = render([
+    ok,
+    {...ok, statement: 'Kellan 交出了手表。'},
+    {...ok, judgment: 'contradicted', statement: '其实不构成矛盾。'},
+    {...ok, judgment: 'insufficient', statement: '第1集到第8集均未查阅。'},
+  ]);
+  expect(view).toContain('已读第 1、9 集正文');
+  expect(view).toContain('第 2 至 8 集未读');
+  expect(view).toContain('自动建议 2 条');
+  expect(view).toContain('人工确认 0 条');
+  expect(view).toContain('Nora 照顾 Ivan。 [E2] [E3]');
+  expect(view).not.toMatch(/Kellan|不构成矛盾|第1集到第8集均未查阅/);
+  expect(() => render([{...ok, statement: 'Kellan 交出了手表。'}])).toThrow(
+    /专名/,
+  );
+  expect(() => render([ok, {...ok, statement: '第1集未查阅 [E99]'}])).toThrow(
+    /未打开/,
+  );
+});
+
+it('marks partial, missing and unrequested episodes separately when the read budget ends', async () => {
+  const {ledger, read, calls} = fixture();
+  await prepareReview(
+    '第1集与第9集的道具',
+    read,
+    () => 8 - calls.length,
+    ledger,
+  );
+  const view = ledger.review(
+    JSON.stringify({
+      findings: [
+        {
+          judgment: 'insufficient',
+          statement: '缺少转交证据。',
+          citations: ['E1'],
+        },
+      ],
+    }),
+    2,
+  );
+  expect(view).toContain('已读第 1 集正文');
+  expect(view).toContain('第 9 集仅部分读到');
+  expect(view).toContain('第 2 至 8 集未读');
+  expect(view).not.toContain('人工确认 0 条');
+  expect(view).toContain('关系记录未读完');
+});

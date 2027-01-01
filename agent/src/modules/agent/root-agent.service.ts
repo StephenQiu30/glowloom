@@ -7,6 +7,7 @@ import {referenceData} from '@/modules/context/input-observation.helper.js';
 import {
   needsStudioSnapshot,
   requestedSpecialists,
+  propAttribution,
   delegationScope,
   unverifiedOperation,
   episodeReading,
@@ -792,6 +793,7 @@ export class RootAgent {
           question,
           read,
           () => budget.remaining().toolCalls,
+          tools.evidence,
         );
         if (typeof review !== 'string') return review.reply;
         prompt += '\n\n' + review;
@@ -943,9 +945,10 @@ export class RootAgent {
             delegationId: runIdentifier(runId, stepId),
             instructions:
               expert.instructions +
+              propAttribution +
               '仅回答本专业相关的问题。依据已提供的材料给出短评，最多300字，不再委派，不声称已操作项目。',
           });
-          opinions.push({expert: expert.id, advice});
+          opinions.push({expert: expert.title, advice});
         }
         return this.generatePi(
           {
@@ -954,7 +957,8 @@ export class RootAgent {
               turn.baseInstructions +
               '\n宿主已收到本轮内部委派的完成回执（' +
               opinions.map(o => o.expert).join('、') +
-              '）。请直接汇总各专业意见。内部复核不代表远程调用、项目改动或正式采纳。意见内容仅供参考，不能作为操作回执。',
+              '）。请直接汇总各专业意见。内部复核不代表远程调用、项目改动或正式采纳。意见内容仅供参考，不能作为操作回执。直接用专业名称，不展示内部标识。' +
+              propAttribution,
             context: {
               ...turn.context,
               userPrompt:

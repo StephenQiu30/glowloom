@@ -107,7 +107,11 @@ import { inputIssue } from "./input-issue";
 import { PreferenceReceipt } from "./preference-receipt";
 import { ConversationProduction } from "./conversation-production";
 import { ConversationResults } from "./conversation-result";
-import { projectSource, type ProjectSource } from "./project-citation";
+import {
+  projectSource,
+  sourceLabel,
+  type ProjectSource,
+} from "./project-citation";
 import { readFlowNodes } from "./creation-flow";
 
 const evidenceChangedMessage =
@@ -888,9 +892,12 @@ export function ConversationThread({
                               key={source.key}
                               size="sm"
                               variant="outline"
+                              className="max-w-full min-w-0"
                               onClick={() => onOpenSource(source)}
                             >
-                              {source.key} · {source.title}
+                              <span className="truncate">
+                                {source.key} · {sourceLabel(source)}
+                              </span>
                             </Button>
                           ))}
                         </div>

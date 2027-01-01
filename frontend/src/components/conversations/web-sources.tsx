@@ -1,7 +1,7 @@
 import { Typeset } from "@/components/ui/typeset";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import type { ProjectSource } from "./project-citation";
+import { sourceLabel, type ProjectSource } from "./project-citation";
 
 function source(value: unknown) {
   if (
@@ -84,8 +84,8 @@ export function replyCitations(
           variant="secondary"
           className={pill}
           onClick={() => onOpenSource(source)}
-          title={source.title}
-          aria-label={`查看原文 ${source.key} · ${source.title}`}
+          title={sourceLabel(source)}
+          aria-label={`查看原文 ${source.key} · ${sourceLabel(source)}`}
         >
           {source.key}
         </Button>,

@@ -328,3 +328,54 @@ func TestHandledToyAndContentsUseTheVerbatimStageAction(t *testing.T) {
 		require.ElementsMatch(t, tc.want, got, tc.line)
 	}
 }
+
+func TestOwnedPropSpellingResolvesOperatorWithoutInventingAnOwnerAction(t *testing.T) {
+	a, b, p := uuid.New(), uuid.New(), uuid.New()
+	subjects := []domain.SceneSubject{
+		{ID: a, VersionID: uuid.New(), Kind: "character", Name: "LEO PARK"},
+		{ID: b, VersionID: uuid.New(), Kind: "character", Name: "MAE PARK"},
+		{ID: p, VersionID: uuid.New(), Kind: "prop", Name: "Leo Park’s wrist terminal"},
+	}
+	idx, err := domain.IndexSubjects(subjects)
+	require.NoError(t, err)
+	for _, tc := range []struct{ text, relation string }{
+		{"MAE PARK snatches Leo's wrist terminal from his hand.", "holds"},
+		{"Mae Park answers Leo’s wrist terminal.", "uses"},
+		{"Mae Park checks Leo's wrist terminal and nods.", "uses"},
+		{"Leo Park’s wrist terminal vibrates.", ""},
+		{"Mae Park checks Leo's wrist terminal case.", ""},
+		{"Mae Park never answers Leo's wrist terminal.", ""},
+		{"Mae Park snatches Leo's wrist terminal?", ""},
+		{"If Mae Park answers Leo's wrist terminal, step out.", ""},
+	} {
+		line := domain.SceneLine{Key: uuid.New(), Type: "action", Text: tc.text}
+		facts := idx.Suggestions([]domain.SceneLine{line}, domain.SceneDecision{})
+		if tc.relation == "" {
+			require.Empty(t, facts, tc.text)
+			continue
+		}
+		require.Len(t, facts, 1, tc.text)
+		require.Equal(t, tc.relation, facts[0].Relation)
+		require.Equal(t, b, facts[0].SubjectID)
+		require.Equal(t, &p, facts[0].ObjectID)
+		require.True(t, line.CheckQuote(facts[0].Quotes[0]))
+	}
+	require.Empty(t, idx.Entries[p].Aliases)
+	for _, other := range []domain.SceneSubject{
+		{ID: uuid.New(), VersionID: uuid.New(), Kind: "character", Name: "Leo Lay"},
+		{ID: uuid.New(), VersionID: uuid.New(), Kind: "character", Name: "Leo"},
+		{ID: uuid.New(), VersionID: uuid.New(), Kind: "prop", Name: "Leo's wrist terminal"},
+	} {
+		ambiguous, err := domain.IndexSubjects(append(subjects, other))
+		require.NoError(t, err)
+		line := domain.SceneLine{Key: uuid.New(), Type: "action", Text: "Mae Park holds Leo’s wrist terminal."}
+		require.Empty(t, ambiguous.Suggestions([]domain.SceneLine{line}, domain.SceneDecision{}))
+	}
+	subjects[2].Name = "Leo's wrist terminal"
+	short, err := domain.IndexSubjects(subjects)
+	require.NoError(t, err)
+	line := domain.SceneLine{Key: uuid.New(), Type: "action", Text: "Mae Park taps Leo Park's wrist terminal."}
+	got := short.Suggestions([]domain.SceneLine{line}, domain.SceneDecision{})
+	require.Len(t, got, 1)
+	require.Equal(t, &p, got[0].ObjectID)
+}

@@ -90,7 +90,7 @@ function Original({
   return (
     <article className="grid gap-3">
       <Typeset as="h3" className="font-medium">
-        {item.title}
+        {resolved.title}
       </Typeset>
       <Typeset variant="caption">
         {sourceKinds[source.kind]} · 修订 {item.revision} · 第 {source.part} 段

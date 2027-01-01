@@ -7,6 +7,7 @@ import {
   assetFailure,
   bookIssue,
   bookRetries,
+  bookArchiveRuns,
   sameRoleNames,
   processBookGroups,
   sameQuotedProp,
@@ -925,4 +926,79 @@ it("分集回执只展示允许的余额和原稿校验提示", () => {
   ).not.toContain("secret");
   expect(assetFailure("insufficient_funds", "secret")).toContain("积分不足");
   expect(assetFailure("insufficient_funds", "secret")).not.toContain("secret");
+});
+
+it("通用通讯设备只保留为候选，不能按同一名字合并不同人物的设备", () => {
+  const quote = "Nina takes the wrist terminal back from Jo.";
+  const preview = {
+    kind: "prop",
+    name: "wrist terminal",
+    description: "设备",
+    script_evidence: quote,
+    script_evidence_digest: "e".repeat(64),
+    digest: "b".repeat(64),
+  };
+  expect(cardNeedsReview("prop", "wrist terminal", preview, quote, [])).toBe(
+    true,
+  );
+  expect(requiresReview("prop", "the wrist terminal", "", quote)).toBe(true);
+  expect(
+    requiresReview(
+      "prop",
+      "Jo’s wrist terminal",
+      "",
+      "Nina takes Jo's wrist terminal.",
+    ),
+  ).toBe(false);
+  expect(
+    requiresReview("prop", "gold watch", "", "Nina checks her gold watch."),
+  ).toBe(false);
+  expect(
+    requiresReview(
+      "prop",
+      "Mara's phone",
+      "",
+      "**NINA**\nMara's phone is missing.",
+    ),
+  ).toBe(true);
+  expect(
+    requiresReview(
+      "prop",
+      "Mara's phone",
+      "",
+      "If Mara checks her phone, run.",
+    ),
+  ).toBe(true);
+  expect(
+    requiresReview("prop", "Jo's cue stick", "", "Jo drops her cue stick."),
+  ).toBe(false);
+});
+
+it("只对完整的一轮已写卡任务开放免模型补关联，校验集号与运行回执", () => {
+  const first = {
+    no: 1,
+    cards: 4,
+    sid: id(1),
+    canvas: id(3),
+    rid: id(5),
+    status: "已写卡",
+  };
+  const last = { ...first, no: 2, sid: id(2), rid: id(6) };
+  expect(bookArchiveRuns([first, last], 2)).toEqual(
+    new Map([
+      [1, id(5)],
+      [2, id(6)],
+    ]),
+  );
+  for (const task of [
+    first,
+    { ...last, rid: "" },
+    { ...last, cards: 0 },
+    { ...last, retryRun: id(7) },
+    { ...last, no: 3 },
+    { ...last, rid: id(5) },
+  ])
+    expect(bookArchiveRuns([first, task], 2)).toBeUndefined();
+  expect(bookArchiveRuns([first], 2)).toBeUndefined();
+  expect(bookArchiveRuns([], 0)).toBeUndefined();
 });

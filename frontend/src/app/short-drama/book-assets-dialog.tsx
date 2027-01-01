@@ -23,6 +23,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { Typeset } from "@/components/ui/typeset";
 import { readProjectModelCatalog } from "@/lib/project-model-catalog";
@@ -33,6 +34,7 @@ import {
   analyzeBook,
   assetFailure,
   bookRetries,
+  bookArchiveRuns,
   inspectBookTasks,
   type BookTask,
   type EpisodeResult,
@@ -184,6 +186,7 @@ export function TaskHistory({
   pid: string;
   tasks: BookTask[];
 }) {
+  const [filter, setFilter] = useState("");
   if (!tasks.length)
     return (
       <Typeset role="status" variant="muted">
@@ -197,6 +200,16 @@ export function TaskHistory({
   const retryable = tasks.filter((t) => t.retryRun).length;
   const pending = written.reduce((n, t) => n + (t.review?.length ?? 0), 0);
   const unread = written.filter((t) => t.review === undefined).length;
+  const query = filter.trim().toLowerCase();
+  const episode = /^(?:第\s*)?(\d+)\s*集?$/u.exec(query)?.[1];
+  const visible = !query
+    ? tasks
+    : tasks.filter((task) =>
+        episode
+          ? task.no === Number(episode)
+          : task.review?.some((title) => title.toLowerCase().includes(query)),
+      );
+
   return (
     <Collapsible className="grid min-w-0 gap-2">
       <CollapsibleTrigger asChild>
@@ -215,7 +228,7 @@ export function TaskHistory({
         </Button>
       </CollapsibleTrigger>
       {tasks.some(fundsDenied) && <FundsNotice />}
-      <CollapsibleContent className="grid max-h-[32dvh] gap-2 overflow-y-auto overscroll-contain">
+      <CollapsibleContent className="grid min-w-0 gap-2">
         <Typeset variant="caption">
           {written.length} 集已写卡，共{" "}
           {written.reduce((n, t) => n + t.cards, 0)} 张。
@@ -230,8 +243,22 @@ export function TaskHistory({
             已按本版原文重新核对。点击「查看会话」检查对应卡片。
           </Typeset>
         )}
-        <ol className="grid min-w-0 gap-2 tabular-nums">
-          {tasks.map((t) => (
+        {tasks.length > 1 && (
+          <Input
+            type="search"
+            value={filter}
+            onChange={(event) => setFilter(event.target.value)}
+            aria-label="筛选分集或待核对卡片"
+            placeholder="搜索集号或待核对卡片名"
+          />
+        )}
+        {!visible.length && (
+          <Typeset role="status" variant="muted">
+            未找到匹配的分集或卡片。
+          </Typeset>
+        )}
+        <ol className="grid max-h-[32dvh] min-w-0 gap-2 overflow-y-auto overscroll-contain tabular-nums">
+          {visible.map((t) => (
             <li key={t.no} className="grid min-w-0 gap-1">
               <div className="flex flex-wrap items-center justify-between gap-1">
                 <Typeset as="span" className="wrap-anywhere">
@@ -387,7 +414,12 @@ export function BookAssetsDialog({
   const failures = rows.filter((r) => r.error).length;
   const model = models.data?.find((m) => m.key === choice);
   const needsScript = !version || !total;
-  const ready = canvas && digest && version && model?.key && !models.error;
+  const archiveRuns = bookArchiveRuns(history, total);
+  const ready =
+    canvas &&
+    digest &&
+    version &&
+    (archiveRuns || (model?.key && !models.error));
   const allowedRetries = bookRetries(rows, history);
   async function inspect() {
     if (!canvas || !version || task.current) return;
@@ -420,7 +452,14 @@ export function BookAssetsDialog({
     }
   }
   async function start() {
-    if (!ready || !canvas || !version || !digest || !model?.key || task.current)
+    if (
+      !ready ||
+      !canvas ||
+      !version ||
+      !digest ||
+      (!model?.key && !archiveRuns) ||
+      task.current
+    )
       return;
     const controller = new AbortController();
     task.current = controller;
@@ -439,7 +478,8 @@ export function BookAssetsDialog({
           version,
           episodes,
           digest,
-          model: model.key,
+          model: model?.key ?? "",
+          ...(archiveRuns ? { archiveRuns } : {}),
           signal,
         },
         rows,
@@ -492,10 +532,16 @@ export function BookAssetsDialog({
                 ? "正在解析剧本"
                 : complete
                   ? "解析完成"
-                  : "全剧资产拆解"}
+                  : archiveRuns
+                    ? "核对拆解结果"
+                    : "全剧资产拆解"}
           </DialogTitle>
           <DialogDescription
-            className={running || checking || complete ? "sr-only" : undefined}
+            className={
+              running || checking || complete || archiveRuns
+                ? "sr-only"
+                : undefined
+            }
           >
             {needsScript
               ? "请先采用剧本并确认分集。"
@@ -518,9 +564,30 @@ export function BookAssetsDialog({
                     total={total}
                   />
                 )}
+                {archiveRuns && history && (
+                  <Typeset
+                    role="status"
+                    variant="muted"
+                    className="tabular-nums"
+                  >
+                    {history.length} 集已写卡 ·{" "}
+                    {history.reduce((n, t) => n + t.cards, 0)} 张卡 ·{" "}
+                    {
+                      history.filter((t) => (t.currentReferences ?? 0) > 0)
+                        .length
+                    }{" "}
+                    集已有引用
+                  </Typeset>
+                )}
                 {history && <TaskHistory pid={pid} tasks={history} />}
+                {archiveRuns && (
+                  <Typeset variant="caption">
+                    可用已有卡片补充入库和分集引用，不调用模型。已有引用包含手动添加的内容。
+                  </Typeset>
+                )}
                 {!busy &&
                   !complete &&
+                  !archiveRuns &&
                   (!digest || !canvas ? (
                     <Typeset role="alert">
                       请检查项目画布和「提取本场制作资产」技能是否可用。
@@ -591,8 +658,19 @@ export function BookAssetsDialog({
             >
               前往剧本
             </Button>
-          ) : complete ? (
-            <Button onClick={() => onOpenChange(false)}>完成</Button>
+          ) : complete || archiveRuns ? (
+            <>
+              {archiveRuns && !complete && (
+                <Button
+                  variant="outline"
+                  disabled={!ready}
+                  onClick={() => void start()}
+                >
+                  补充入库与关联
+                </Button>
+              )}
+              <Button onClick={() => onOpenChange(false)}>完成</Button>
+            </>
           ) : (
             <>
               {canvas && digest && (
