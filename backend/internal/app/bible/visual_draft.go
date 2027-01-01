@@ -25,7 +25,7 @@ func VisualDraft(kind, name, evidence, body string) (graph.NodeConfig, float64, 
 		values["drama"] = json.RawMessage(`{"version":1,"kind":"scene"}`)
 	}
 	if body = strings.TrimSpace(body); body == "" {
-		body = visualFallback(kind, name)
+		body = VisualFallback(kind, name)
 	}
 	composer := prompt.NewTextDraft(body)
 	return graph.NodeConfig{
@@ -55,9 +55,9 @@ func libraryVisual(v setting.Version) *graph.Node {
 	return &graph.Node{ID: v.EntryID, Title: v.Name(), NodeType: graph.NodeTypeImage, NodeAction: graph.NodeActionResource, Config: cfg, Width: &w, Height: &h}
 }
 
-// Source-only supplements have no authored prompt. Do not turn dialogue,
+// VisualFallback supplies a draft for source-only supplements. Do not turn dialogue,
 // attribution guesses or review instructions into image instructions.
-func visualFallback(kind, name string) string {
+func VisualFallback(kind, name string) string {
 	name = strings.TrimSpace(name)
 	switch kind {
 	case "character":

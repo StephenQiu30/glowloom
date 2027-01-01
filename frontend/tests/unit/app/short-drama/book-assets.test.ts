@@ -22,6 +22,8 @@ import {
   mergeReferences,
   reuseFromScript,
 } from "@/app/short-drama/book-assets";
+import type { openLibraryAsset } from "@/api/bible";
+import { openDefinitionNode } from "@/app/short-drama/definition-node";
 import { checkedNodes } from "@/components/conversations/asset-delivery";
 import { RequestError } from "@/lib/request";
 import {
@@ -667,7 +669,7 @@ it("只提交与本集原文逐字相符的服务端依据", () => {
   expect(evidenceForEpisode(pin, "Mira opens the door.")).toBeUndefined();
 });
 
-it("全剧任务和重试只能暂存候选，选定制作资产前不写入画布或生成媒体", () => {
+it("全剧任务和重试先暂存候选，核实并关联分集前不写画布或生成媒体", () => {
   const part = bookPlan(id(1), id(2), [episode], source)[0]!;
   expect(bookAssetManifest(part, "model", "a".repeat(64))).toEqual({
     turn_mode: "canvas-draft",
@@ -680,6 +682,43 @@ it("全剧任务和重试只能暂存候选，选定制作资产前不写入画�
     studio_context: { episode_id: id(4) },
     script_excerpt: pin,
   });
+});
+it("用入库版本打开三类图片节点，拒绝过时版本和中断后写入", async () => {
+  const signal = new AbortController().signal;
+  const receipt = {
+    entry_id: id(2),
+    version_id: id(3),
+    revision: 2,
+    canvas_ids: [id(5)],
+  };
+  for (const kind of ["character", "location", "prop"] as const) {
+    const write = jest.fn<typeof openLibraryAsset>(async () => ({
+      ...receipt,
+      kind,
+    }));
+    const entry = { ...receipt, kind };
+    await expect(
+      openDefinitionNode(id(1), id(4), entry, signal, write),
+    ).resolves.toBe(id(5));
+    expect(write).toHaveBeenCalledWith(
+      { pid: id(1), kind, id: id(2) },
+      { canvas_id: id(4), expected_revision: 2 },
+      expect.objectContaining({ signal }),
+    );
+    await expect(
+      openDefinitionNode(
+        id(1),
+        id(4),
+        { ...entry, version_id: id(6) },
+        signal,
+        write,
+      ),
+    ).rejects.toBeInstanceOf(RequestError);
+    await expect(
+      openDefinitionNode(id(1), id(4), entry, AbortSignal.abort(), write),
+    ).rejects.toBeDefined();
+    expect(write).toHaveBeenCalledTimes(2);
+  }
 });
 it("区分读选段失败与画布缺少回执，不回显内部错误", () => {
   const msg = assetFailure(

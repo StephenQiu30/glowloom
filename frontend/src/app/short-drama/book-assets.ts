@@ -25,6 +25,7 @@ import {
 import { terminalStatuses } from "@/components/conversations/conversation-state";
 import { RequestError } from "@/lib/request";
 import { isTransientReadError, readErrorMessage } from "@/lib/read-error";
+import { openDefinitionNode, type DefinitionNode } from "./definition-node";
 import { readBook } from "./script-analysis";
 import {
   assetNameKey,
@@ -90,6 +91,7 @@ export type EpisodeResult = {
   sid?: string;
   canvas?: string;
   rid?: string;
+  staged?: boolean;
   retryRun?: string;
   failureCode?: string;
   cards: number;
@@ -932,7 +934,7 @@ function episodeFailure(snap: API.RunSnapshot) {
 }
 
 export function bookAssetManifest(part: Part, model: string, digest: string) {
-  // Stage evidence first. Opening a library asset owns the canvas write.
+  // Only materialize verified entries after their episode links are confirmed.
   return {
     turn_mode: "canvas-draft",
     asset_delivery: "library",
@@ -1008,8 +1010,13 @@ async function runEpisode(
     initial = undefined;
     check(snap.session_id === sid && snap.root_run_id === rid);
     const state = snap.state;
-    if (state.status === "completed")
-      return receiptNodes(snap, session.canvas_id, part);
+    if (state.status === "completed") {
+      const nodes = receiptNodes(snap, session.canvas_id, part);
+      out.staged = !!snap.events.findLast(
+        (e) => e.event_type === "run.completed",
+      )?.payload.script_assets;
+      return nodes;
+    }
     if (retryableBookRun(state)) out.retryRun = rid;
     if (terminalStatuses.has(state.status)) {
       const failure = episodeFailure(snap);
@@ -1326,6 +1333,7 @@ async function archive(
     nodes,
     signal,
   );
+  const images = new Map<string, DefinitionNode>();
   const linkedProps: QuotedProp[] = [];
   for (const { kind, title, node, p } of previews) {
     signal.throwIfAborted();
@@ -1380,6 +1388,15 @@ async function archive(
         );
         continue;
       }
+      // Only resume an interrupted adoption of this candidate. Name matches
+      // alone must not insert other library entries into the canvas.
+      if (p.entry_id && head.revision != null)
+        images.set(head.id, {
+          kind,
+          entry_id: head.id,
+          version_id: head.confirmed_version_id,
+          revision: head.revision,
+        });
       if (quoted) linkedProps.push(quoted);
       refs.push({
         kind,
@@ -1413,6 +1430,15 @@ async function archive(
         isProjectID(entry_id) &&
         isProjectID(version_id),
     );
+    if (out.staged && !input.archiveRuns) {
+      check(saved.revision != null);
+      images.set(entry_id, {
+        kind,
+        entry_id,
+        version_id,
+        revision: saved.revision,
+      });
+    }
     list.push({
       name: p.name,
       head: {
@@ -1435,6 +1461,18 @@ async function archive(
   );
   input.activity?.({ kind: "link", no: part.no });
   await linkEpisode(input, part, linked);
+  if (out.staged && !input.archiveRuns) {
+    for (const entry of images.values()) {
+      try {
+        await openDefinitionNode(pid, out.canvas, entry, signal);
+      } catch {
+        signal.throwIfAborted();
+        throw new Error(
+          "分集已关联，图片节点未全部核实。继续时将复用已入库资产。",
+        );
+      }
+    }
+  }
   out.linked = linked.length;
   out.references = linked;
   out.supplemental = linked.length - extracted.size;

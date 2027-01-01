@@ -689,7 +689,7 @@ export function BookAssetsTask({
       )}
       {showTask && !records.length && !running && !warning && (
         <Typeset variant="muted">
-          按原文逐集核对。依据充分的资产自动入库，有疑问的留给你确认。选择资产后再加入画布，选中图片节点即可编辑生图提示词。
+          按原文逐集核对。确认的资产自动入库并加入画布，存疑项留待核对。选中图片节点即可编辑生图提示词。
         </Typeset>
       )}
       <BookInspection.Provider

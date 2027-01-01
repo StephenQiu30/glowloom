@@ -12,6 +12,7 @@ import (
 
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
+	biblewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/bible"
 	scriptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/script"
 	bible "github.com/StephenQiu30/glowloom-server/backend/internal/creation/bible/application"
 	setting "github.com/StephenQiu30/glowloom-server/backend/internal/creation/bible/domain"
@@ -117,6 +118,9 @@ func stagedCandidate(d draftDelivery, run uuid.UUID, i int) (bible.DraftCandidat
 	}
 	out.Name = c.Title
 	out.Description, out.Prompt = assetText(c.Text)
+	if out.Prompt == "" {
+		out.Prompt = biblewire.VisualFallback(c.Kind, c.Title)
+	}
 	if out.Description == "" {
 		return out, domain.ErrInvalid
 	}

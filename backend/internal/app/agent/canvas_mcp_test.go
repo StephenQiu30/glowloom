@@ -536,6 +536,18 @@ func TestCanvasPatchEditorTextKeepsNodeAndBindings(t *testing.T) {
 	}
 }
 
+func TestSupplementedPropKeepsVisualDraftAfterStaging(t *testing.T) {
+	run, ep := uuid.New(), uuid.New()
+	cmd := uuid.NewSHA1(run, []byte(stageAssetsTool))
+	d := draftDelivery{Status: "staged", CommandID: cmd, EpisodeID: &ep, Source: &scriptExcerptPin{},
+		Candidates: []stagedAsset{{ID: stageKey(cmd, 0), Kind: "prop", Title: "Gold watch", Text: "物主待核对"}}}
+	card, err := stagedCandidate(d, run, 0)
+	require.NoError(t, err)
+	require.Contains(t, card.Prompt, "表冠")
+	require.NotContains(t, card.Prompt, "待核对")
+	require.Equal(t, "物主待核对", card.Description)
+}
+
 func TestVisualCardsAreEditableImageNodes(t *testing.T) {
 	doc := emptyCanvasDocument()
 	command := uuid.New()

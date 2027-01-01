@@ -69,7 +69,6 @@ import {
   createBibleEntry,
   createLibraryRole,
   deleteLibraryRole,
-  openLibraryAsset,
   deleteBibleEntry,
 } from "@/api/bible";
 import { uploadMediaAsset } from "@/api/media";
@@ -106,6 +105,7 @@ import {
   CharacterTurnaround,
   type SheetIntent,
 } from "./character-turnaround";
+import { openDefinitionNode } from "./definition-node";
 import { useScriptWrite } from "./use-script-write";
 import { Button } from "@/components/ui/button";
 import { PageBar } from "@/components/layout/page-toolbar";
@@ -283,24 +283,23 @@ export function ProductionAssets({
       return;
     }
     const revision = entry.head?.revision;
-    if (!writable || !id || revision == null || !canvasID || write.locked)
+    const version_id = entry.head?.current_version_id;
+    if (
+      !writable ||
+      !id ||
+      !version_id ||
+      revision == null ||
+      !canvasID ||
+      write.locked
+    )
       return;
-    const key = crypto.randomUUID();
     void write.submit(async ({ signal }) => {
-      const receipt = await openLibraryAsset(
-        { pid: projectID, kind, id },
-        { canvas_id: canvasID, expected_revision: revision },
-        { signal, headers: { "Idempotency-Key": key } },
+      const target = await openDefinitionNode(
+        projectID,
+        canvasID,
+        { kind, entry_id: id, revision, version_id },
+        signal,
       );
-      const [target] = receipt.canvas_ids ?? [];
-      if (
-        receipt.entry_id !== id ||
-        receipt.kind !== kind ||
-        receipt.revision !== revision ||
-        receipt.version_id !== entry.head?.current_version_id ||
-        !isProjectID(target)
-      )
-        throw new RequestError("invalid_receipt");
       if (!signal.aborted) onCanvas(id, undefined, target);
     });
   }
