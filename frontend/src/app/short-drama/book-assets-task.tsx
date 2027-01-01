@@ -292,7 +292,7 @@ export function BookAssetsTask({
     start: numbers[0] ?? 1,
     end: numbers[0] ?? 1,
   });
-  const [makeSelection, setMakeSelection] = useState<string>();
+  const [startProduction, setStartProduction] = useState(true);
   const scopeEnabled =
     episodes.length > 1 &&
     episodes.every(
@@ -337,17 +337,6 @@ export function BookAssetsTask({
     history?.filter((t) => !t.needsReview && (t.currentReferences ?? 0) > 0)
       .length ?? 0;
   const needsScript = Boolean(sourceRead) || !version || !episodes.length;
-  const productionKey = JSON.stringify([
-    pid,
-    version,
-    canvas,
-    selectedEpisodes ?? episodes.map((e) => e.id),
-  ]);
-  const startProduction = makeSelection === productionKey;
-  function chooseScope(next: ScopeChoice) {
-    setMakeSelection(undefined);
-    setScope(next);
-  }
   const archiveRuns = bookArchiveRuns(history, total);
   const models = useSWR(
     open &&
@@ -388,7 +377,6 @@ export function BookAssetsTask({
     task.current = controller;
     const { signal } = captureRequestContext(controller.signal);
     setPhase("inspect");
-    setMakeSelection(undefined);
     setWarning("");
     setChecking("正在读取这版剧本的拆解记录…");
     try {
@@ -430,7 +418,6 @@ export function BookAssetsTask({
     const { signal } = captureRequestContext(controller.signal);
     setActivity(undefined);
     setPhase(archiveRuns ? "archive" : "parse");
-    setMakeSelection(undefined);
     setWarning("");
     try {
       if (history)
@@ -623,7 +610,7 @@ export function BookAssetsTask({
       root.push({
         component: "Scope",
         key: "scope",
-        props: { numbers, value: scope, update: chooseScope },
+        props: { numbers, value: scope, update: setScope },
       });
     if (restored)
       root.push({
@@ -749,10 +736,7 @@ export function BookAssetsTask({
           variant="ghost"
           size="sm"
           aria-label="收起任务，返回对话"
-          onClick={() => {
-            setMakeSelection(undefined);
-            onOpenChange(false);
-          }}
+          onClick={() => onOpenChange(false)}
         >
           收起
           <ChevronDown aria-hidden />
@@ -777,7 +761,7 @@ export function BookAssetsTask({
       )}
       {showTask && !records.length && !running && !warning && (
         <Typeset variant="muted">
-          已确认的资产自动入库，存疑项留待核对。可在结果中按集加入画布。
+          已确认的资产自动入库，存疑项留待核对。可在「开始制作」按集补充。
         </Typeset>
       )}
       <BookInspection.Provider
@@ -831,9 +815,7 @@ export function BookAssetsTask({
           <Label className="min-h-8 cursor-pointer whitespace-normal">
             <Checkbox
               checked={startProduction}
-              onCheckedChange={(v) =>
-                setMakeSelection(v === true ? productionKey : undefined)
-              }
+              onCheckedChange={(v) => setStartProduction(v === true)}
             />
             解析后开始制作
           </Label>
@@ -868,7 +850,7 @@ export function BookAssetsTask({
                   break;
                 case "inspect":
                   if (partial && rows.length)
-                    chooseScope({ ...scope, mode: "all" });
+                    setScope({ ...scope, mode: "all" });
                   void inspect();
                   break;
                 case "read":

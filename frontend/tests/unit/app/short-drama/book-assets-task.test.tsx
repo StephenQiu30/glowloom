@@ -164,7 +164,7 @@ it("只读恢复，检查通过后仍需明确选模型；收起、展开都不�
       }),
   );
   mount();
-  const start = await screen.findByRole("button", { name: "解析并入库" });
+  const start = await screen.findByRole("button", { name: "解析并开始制作" });
   expect(inspect).toHaveBeenCalledTimes(1);
   expect(analyze).not.toHaveBeenCalled();
   expect((start as HTMLButtonElement).disabled).toBe(true);
@@ -176,7 +176,7 @@ it("只读恢复，检查通过后仍需明确选模型；收起、展开都不�
   expect(analyze).toHaveBeenCalledTimes(1);
   const input = analyze.mock.calls[0]![0] as BookInput;
   expect(input.model).toBe("planner");
-  expect(input.productionEpisodes).toBeUndefined();
+  expect(input.productionEpisodes).toEqual(new Set([data.episodes[0]!.id]));
   fireEvent.click(button("收起任务，返回对话"));
   expect(input.signal.aborted).toBe(false);
   fireEvent.click(button(/全剧拆解 ·/));
@@ -229,10 +229,10 @@ it("读取不完整时阻止新解析，并允许重读", async () => {
   mount();
   const retry = await screen.findByRole("button", { name: "核对已有任务" });
   expect(screen.queryByText(/provider text/)).toBeNull();
-  expect(screen.queryByText("解析并入库")).toBeNull();
+  expect(screen.queryByText("解析并开始制作")).toBeNull();
   fireEvent.click(retry);
   expect(
-    await screen.findByRole("button", { name: "解析并入库" }),
+    await screen.findByRole("button", { name: "解析并开始制作" }),
   ).toBeTruthy();
   expect(inspect).toHaveBeenCalledTimes(2);
   expect(analyze).not.toHaveBeenCalled();
@@ -285,9 +285,9 @@ it("范围切换只改待确认内容，发送使用原稿完整边界及选中�
       .getAttribute("aria-checked"),
   ).toBe("true");
   const choose = () => screen.getByRole("checkbox", { name: "解析后开始制作" });
-  expect(choose().getAttribute("aria-checked")).toBe("false");
-  fireEvent.click(choose());
   expect(choose().getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(choose());
+  expect(choose().getAttribute("aria-checked")).toBe("false");
   fireEvent.click(screen.getByRole("radio", { name: "仅第 1 集" }));
   expect(choose().getAttribute("aria-checked")).toBe("false");
   expect((button("解析第 1 集并入库") as HTMLButtonElement).disabled).toBe(
