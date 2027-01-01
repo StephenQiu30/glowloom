@@ -26,43 +26,38 @@ func (b *Boundary) WithProjectDefinitions(owner *bible.Service) *Boundary {
 	return b
 }
 
-func candidateFromDelivery(delivery draftDelivery, n graph.Node) (bible.DraftCandidate, error) {
+func candidateFromDelivery(delivery draftDelivery, i int, n graph.Node) (bible.DraftCandidate, error) {
 	var out bible.DraftCandidate
-	for i, card := range delivery.Nodes {
-		if n.ID != card.NodeID {
-			continue
-		}
-		if delivery.CommandID == uuid.Nil || card.Position != i || card.NodeID != draftNodeID(delivery.CommandID, i) || card.ShotID != nil || n.NodeType != graph.NodeTypeText {
-			return out, domain.ErrNotFound
-		}
-		switch card.Kind {
-		case "character":
-			out.Kind = setting.KindCharacter
-		case "scene":
-			out.Kind = setting.KindLocation
-		case "prop":
-			out.Kind = setting.KindProp
-		default:
-			return out, domain.ErrNotFound
-		}
-		out.Name = strings.TrimSpace(strings.TrimPrefix(n.Title, draftCardLabels[card.Kind]+" · "))
-		if n.Config.Composer != nil {
-			input, err := n.TextInput()
-			if err != nil {
-				return out, domain.ErrConflict
-			}
-			out.Description = strings.TrimSpace(input.PlainText)
-		} else if n.Config.Text != nil {
-			out.Description = strings.TrimSpace(*n.Config.Text)
-		}
-		content := episodeShotDigest(delivery.CommandID, n)
-		if content == "" || out.Name == "" || out.Description == "" {
+	card := delivery.Nodes[i]
+	if n.ID != card.NodeID || delivery.CommandID == uuid.Nil || card.Position != i || card.NodeID != draftNodeID(delivery.CommandID, i) || card.ShotID != nil || n.NodeType != graph.NodeTypeText {
+		return out, domain.ErrNotFound
+	}
+	switch card.Kind {
+	case "character":
+		out.Kind = setting.KindCharacter
+	case "scene":
+		out.Kind = setting.KindLocation
+	case "prop":
+		out.Kind = setting.KindProp
+	default:
+		return out, domain.ErrNotFound
+	}
+	out.Name = strings.TrimSpace(strings.TrimPrefix(n.Title, draftCardLabels[card.Kind]+" · "))
+	if n.Config.Composer != nil {
+		input, err := n.TextInput()
+		if err != nil {
 			return out, domain.ErrConflict
 		}
-		out.Source = bible.DraftOrigin{CanvasID: delivery.CanvasID, CommandID: delivery.CommandID, NodeID: n.ID, Digest: domain.ContentHash([]any{content, out.Kind, n.Title})}
-		return out, nil
+		out.Description = strings.TrimSpace(input.PlainText)
+	} else if n.Config.Text != nil {
+		out.Description = strings.TrimSpace(*n.Config.Text)
 	}
-	return out, domain.ErrNotFound
+	content := episodeShotDigest(delivery.CommandID, n)
+	if content == "" || out.Name == "" || out.Description == "" {
+		return out, domain.ErrConflict
+	}
+	out.Source = bible.DraftOrigin{CanvasID: delivery.CanvasID, CommandID: delivery.CommandID, NodeID: n.ID, Digest: domain.ContentHash([]any{content, out.Kind, n.Title})}
+	return out, nil
 }
 
 type draftPreview struct {
@@ -74,7 +69,8 @@ type draftPreview struct {
 // so intervening edits invalidate the submitted digest.
 type draftView struct {
 	delivery      draftDelivery
-	nodes         map[uuid.UUID]graph.Node
+	items         map[uuid.UUID]bible.DraftCandidate
+	order         []uuid.UUID
 	book, excerpt string
 }
 
@@ -108,6 +104,23 @@ func (b *Boundary) loadDraftView(ctx context.Context, actor identity.Principal, 
 	if err != nil {
 		return out, err
 	}
+	out.delivery, out.book, out.excerpt = delivery, book, excerpt
+	out.items = make(map[uuid.UUID]bible.DraftCandidate)
+	if delivery.Status == "staged" {
+		for i := range delivery.Candidates {
+			candidate, err := stagedCandidate(delivery, a.RootRunID, i)
+			if err != nil {
+				return draftView{}, err
+			}
+			key := candidate.Source.NodeID
+			out.items[key] = candidate
+			out.order = append(out.order, key)
+		}
+		if _, ok := out.items[node]; !ok {
+			return draftView{}, domain.ErrNotFound
+		}
+		return out, nil
+	}
 	state, err := b.production(b.db).LoadYjs(ctx, app.Principal(target), id)
 	if err != nil {
 		return out, businessError(err)
@@ -118,17 +131,22 @@ func (b *Boundary) loadDraftView(ctx context.Context, actor identity.Principal, 
 	if len(delivery.Nodes) == 0 || len(delivery.Nodes) > maxDraftCards {
 		return out, domain.ErrNotFound
 	}
-	out.delivery, out.book, out.excerpt = delivery, book, excerpt
-	out.nodes = make(map[uuid.UUID]graph.Node, len(delivery.Nodes))
-	for _, card := range delivery.Nodes {
-		out.nodes[card.NodeID] = graph.Node{}
-	}
+	live := make(map[uuid.UUID]graph.Node, len(state.CommandDocument.Nodes))
 	for _, n := range state.CommandDocument.Nodes {
-		if _, ok := out.nodes[n.ID]; ok {
-			out.nodes[n.ID] = n
-		}
+		live[n.ID] = n
 	}
-	if out.nodes[node].ID != node {
+	for i, card := range delivery.Nodes {
+		out.order = append(out.order, card.NodeID)
+		candidate, err := candidateFromDelivery(delivery, i, live[card.NodeID])
+		if err != nil {
+			if card.NodeID == node {
+				return draftView{}, err
+			}
+			continue
+		}
+		out.items[card.NodeID] = candidate
+	}
+	if _, ok := out.items[node]; !ok {
 		return draftView{}, domain.ErrNotFound
 	}
 	return out, nil
@@ -141,12 +159,12 @@ func (b *Boundary) PreviewAssetDraftBatch(ctx context.Context, actor identity.Pr
 	if err != nil {
 		return nil, err
 	}
-	if view.delivery.Source == nil || len(view.nodes) != len(view.delivery.Nodes) {
+	if view.delivery.Source == nil || len(view.items) != len(view.order) {
 		return nil, domain.ErrNotFound
 	}
-	rows := make([]app.AssetDraft, 0, len(view.nodes))
-	for _, card := range view.delivery.Nodes {
-		row, err := b.resolveCandidate(ctx, actor, a, view, card.NodeID, nil)
+	rows := make([]app.AssetDraft, 0, len(view.items))
+	for _, key := range view.order {
+		row, err := b.resolveCandidate(ctx, actor, a, view, key, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -167,14 +185,11 @@ func (b *Boundary) AssetDraft(ctx context.Context, actor identity.Principal, a d
 
 func (b *Boundary) resolveCandidate(ctx context.Context, actor identity.Principal, a domain.Authority, view draftView, node uuid.UUID, decision *app.AssetDraftDecision) (app.AssetDraft, error) {
 	var result app.AssetDraft
-	n := view.nodes[node]
-	if node == uuid.Nil || n.ID != node {
+	candidate, ok := view.items[node]
+	if node == uuid.Nil || !ok || candidate.Source.NodeID != node {
 		return result, domain.ErrNotFound
 	}
-	candidate, err := candidateFromDelivery(view.delivery, n)
-	if err != nil {
-		return result, err
-	}
+	var err error
 	preview := draftPreview{DraftCandidate: candidate}
 	if view.excerpt != "" {
 		preview.quote = script.ScreenplayAssetEvidence(view.book, view.excerpt, string(candidate.Kind), candidate.Name)

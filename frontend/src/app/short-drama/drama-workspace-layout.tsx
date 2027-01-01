@@ -42,6 +42,7 @@ export function DramaWorkspaceLayout({
   assistant,
   children,
   stageRef,
+  inspectorRef,
   open,
   onOpenChange,
   mobile,
@@ -59,6 +60,7 @@ export function DramaWorkspaceLayout({
   assistant: ReactNode;
   children: ReactNode;
   stageRef: Ref<HTMLDivElement>;
+  inspectorRef?: Ref<HTMLDivElement>;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   mobile: boolean;
@@ -101,15 +103,7 @@ export function DramaWorkspaceLayout({
           aria-label="项目工作区"
           hidden={mobile && open}
         >
-          <header
-            className={cn(
-              styles.projectHeader,
-              "flex shrink-0 items-center gap-2 px-2 @2xl/stage:px-4",
-              canvasAssistant
-                ? "max-w-full @max-2xl/stage:grid @max-2xl/stage:grid-cols-[minmax(0,1fr)_auto] @max-2xl/stage:gap-1 @max-2xl/stage:py-1"
-                : "min-h-12 flex-wrap gap-y-1 py-1.5 @2xl/stage:min-h-16",
-            )}
-          >
+          <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 px-2 py-1.5 @2xl/stage:min-h-16 @2xl/stage:px-4">
             {projectToolbar}
             <DramaAccountToolbar
               settings={settings}
@@ -119,12 +113,15 @@ export function DramaWorkspaceLayout({
                 mobile ||
                 (editorWidth !== undefined &&
                   editorWidth - (open ? dockWidth : 0) <
-                    CONVERSATION_DEFAULT_WIDTH * (canvasAssistant ? 2 : 2.5))
+                    CONVERSATION_DEFAULT_WIDTH * 2.5)
               }
             />
           </header>
-          <div ref={stageRef} className={styles.content}>
-            {children}
+          <div className={styles.stageViewport}>
+            <div ref={stageRef} className={styles.content}>
+              {children}
+            </div>
+            <div ref={inspectorRef} className={styles.inspector} />
           </div>
           {(stageActions || showAssistantLauncher) && (
             <footer className={styles.stageFooter}>

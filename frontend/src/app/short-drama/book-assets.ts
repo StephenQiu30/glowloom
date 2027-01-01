@@ -17,7 +17,10 @@ import { listScriptSources } from "@/api/script";
 import { queryScriptOccurrences } from "@/api/scriptOccurrence";
 import { isProjectID } from "@/components/projects/project";
 import { emptyPromptDraft } from "@/components/generation/prompt-document";
-import type { ScriptExcerpt } from "@/components/conversations/use-conversation";
+import {
+  checkedNodes,
+  type AssetCandidate as Node,
+} from "@/components/conversations/asset-delivery";
 import { terminalStatuses } from "@/components/conversations/conversation-state";
 import { RequestError } from "@/lib/request";
 import { isTransientReadError, readErrorMessage } from "@/lib/read-error";
@@ -35,7 +38,13 @@ import {
 export const groupSize = 10;
 export const batchWidth = 3;
 export const assetSkill = "drama-scene-assets";
+export type BookActivity =
+  | { kind: "source" | "sessions" }
+  | { kind: "episodes"; numbers: number[] }
+  | { kind: "verify"; no: number; count: number }
+  | { kind: "link"; no: number };
 export type BookInput = {
+  activity?: (step: BookActivity) => void;
   owner: string;
   pid: string;
   canvas: string;
@@ -49,6 +58,9 @@ export type BookInput = {
   signal: AbortSignal;
 };
 export type ReviewCard = {
+  /** Only an exact, server-digested passage of the pinned episode. */
+  evidence?: string;
+  kind?: AssetKind;
   node: string;
   title: string;
   reason:
@@ -73,6 +85,7 @@ export type EpisodeResult = {
   created: number;
   linked: number;
   supplemental?: number;
+  references?: API.EpisodeReference[];
   review: ReviewCard[];
   error?: string;
 };
@@ -122,39 +135,6 @@ export function bookPlan(
   });
 }
 type Part = ReturnType<typeof bookPlan>[number];
-type Node = { kind: AssetKind; title: string; node: string };
-export function checkedNodes(
-  draft: Record<string, unknown> | undefined,
-  canvas: string,
-  pin: ScriptExcerpt,
-): Node[] {
-  const src = draft?.source as ScriptExcerpt | undefined;
-  check(
-    draft &&
-      src &&
-      Object.entries(pin).every(
-        ([k, v]) => src[k as keyof ScriptExcerpt] === v,
-      ) &&
-      draft.canvas_id === canvas &&
-      (draft.status === "written" || draft.status === "reused") &&
-      Array.isArray(draft.nodes) &&
-      draft.nodes.length > 0,
-  );
-  const seen = new Set<string>();
-  return draft.nodes.map((item) => {
-    const { node_id: node, title, kind } = item;
-    check(
-      isProjectID(node) &&
-        !seen.has(node) &&
-        typeof title === "string" &&
-        title.trim() &&
-        (kind === "character" || kind === "scene" || kind === "prop"),
-    );
-    seen.add(node);
-    return { kind: kind === "scene" ? "location" : kind, title, node };
-  });
-}
-
 export function mergeReferences(
   current: API.EpisodeDefinition[],
   incoming: API.EpisodeReference[],
@@ -782,7 +762,7 @@ export function requiresReview(
   if (!explicit && !supportedTitle(kind, title, body, cast)) return true;
   if (kind === "character" && hasOnlyCallerLabel(body, title, cast))
     return true;
-  // Keep the original candidate visible on the canvas. A model disclaimer
+  // Keep the original candidate available for review. A model disclaimer
   // is not permission to silently turn a mention into a confirmed asset.
   if (hasMentionDisclaimer(kind, title, description, body, cast)) return true;
   if (
@@ -844,7 +824,7 @@ export function bookIssue(
 ) {
   if (isTransientReadError(cause)) {
     if (row?.cards)
-      return "已写卡，暂未核实入库和分集引用。继续时会复用原卡片。";
+      return "已解析，暂未核实入库和分集引用。继续时会复用原结果。";
     if (row?.rid) return "任务已受理，暂未读到结果。请先核对已有任务。";
     return "暂时无法确认任务进度，请先核对已有任务。";
   }
@@ -899,10 +879,11 @@ function episodeFailure(snap: API.RunSnapshot) {
 }
 
 export function bookAssetManifest(part: Part, model: string, digest: string) {
-  // The approved full-book action needs text cards even though it forbids
-  // generating media. Do not derive that distinction from the excerpt.
+  // The host stages candidates only. Keep the text-only permission ceiling
+  // separate from the storage destination, even on a retry.
   return {
     turn_mode: "canvas-draft",
+    asset_delivery: "library",
     model_key: model,
     params: {},
     media_preferences: {},
@@ -916,7 +897,7 @@ export function bookAssetManifest(part: Part, model: string, digest: string) {
 async function runEpisode(
   input: BookInput,
   part: Part,
-  canvas: string | undefined,
+  canvas: string,
   body: string,
   names: string[],
   out: EpisodeResult,
@@ -994,6 +975,13 @@ async function runEpisode(
 
 function receiptNodes(snap: API.RunSnapshot, canvas: string, part: Part) {
   const event = snap.events.findLast((e) => e.event_type === "run.completed");
+  const recorded = event?.payload.script_assets;
+  if (recorded !== undefined) {
+    check(!event?.payload.canvas_draft && recorded?.status === "staged");
+    return checkedNodes(recorded, canvas, part.pin, part.eid);
+  }
+  // An old run may still own editable Canvas cards on its original board.
+  check(snap.manifest?.asset_delivery !== "library");
   return checkedNodes(event?.payload.canvas_draft, canvas, part.pin);
 }
 
@@ -1011,6 +999,28 @@ export function evidenceForEpisode(
     /^[0-9a-f]{64}$/u.test(digest)
     ? digest
     : undefined;
+}
+
+function reviewCard(
+  node: string,
+  title: string,
+  reason: ReviewCard["reason"],
+  preview: API.AssetDraft,
+  body: string,
+): ReviewCard {
+  return {
+    node,
+    title,
+    reason,
+    ...(preview.kind === "character" ||
+    preview.kind === "prop" ||
+    preview.kind === "location"
+      ? { kind: preview.kind }
+      : {}),
+    ...(evidenceForEpisode(preview, body)
+      ? { evidence: preview.script_evidence }
+      : {}),
+  };
 }
 
 // A bare title can repeat an owner's object in the same passage. Require a
@@ -1176,7 +1186,7 @@ async function archive(
     signal.throwIfAborted();
     const reason = cardReviewReason(kind, title, p, body, names);
     if (reason) {
-      out.review.push({ node, title, reason });
+      out.review.push(reviewCard(node, title, reason, p, body));
       continue;
     }
     const evidence = evidenceForEpisode(p, body);
@@ -1214,11 +1224,15 @@ async function archive(
             p.entry_id !== head.id ||
             p.version_id !== head.confirmed_version_id))
       ) {
-        out.review.push({
-          node,
-          title,
-          reason: matches.length > 1 ? "同名资产" : "版本有变",
-        });
+        out.review.push(
+          reviewCard(
+            node,
+            title,
+            matches.length > 1 ? "同名资产" : "版本有变",
+            p,
+            body,
+          ),
+        );
         continue;
       }
       if (quoted) linkedProps.push(quoted);
@@ -1274,8 +1288,10 @@ async function archive(
     refs,
     reuseFromScript(pid, body, names, entries, index.subjects, places),
   );
+  input.activity?.({ kind: "link", no: part.no });
   await linkEpisode(input, part, linked);
   out.linked = linked.length;
+  out.references = linked;
   out.supplemental = linked.length - extracted.size;
 }
 
@@ -1304,6 +1320,8 @@ export type BookTask = {
   cards: number;
   rid?: string;
   currentReferences?: number;
+  references?: API.EpisodeReference[];
+  needsReview?: boolean;
   // Undefined means we could not verify this batch, not an empty checklist.
   review?: ReviewCard[];
   status: string;
@@ -1410,7 +1428,7 @@ export async function inspectBookTasks(
               const body = text.slice(part.pin.start, part.pin.end).join("");
               row.review = previews?.flatMap(({ kind, node, title, p }) => {
                 const reason = cardReviewReason(kind, title, p, body, names);
-                return reason ? [{ node, title, reason }] : [];
+                return reason ? [reviewCard(node, title, reason, p, body)] : [];
               });
             }
             const production = await readBookReceipt(signal, () =>
@@ -1421,10 +1439,12 @@ export async function inspectBookTasks(
                 production.canvas_id === input.canvas,
             );
             row.currentReferences = production.definitions?.length ?? 0;
+            row.references = production.definitions;
+            row.needsReview = Boolean(production.needs_review);
             row.status = production.needs_review
               ? "引用待核对"
               : row.currentReferences
-                ? "已写卡"
+                ? "已有引用"
                 : "待入库";
           } else if (state.status === "failed") {
             if (nextRequest) row.retryRun = snapshot.root_run_id;
@@ -1449,9 +1469,8 @@ export async function inspectBookTasks(
   return rows;
 }
 
-// A group owns one canvas. Refill it only after its preceding episode is
-// archived. Keep project writes ordered, even when the model finishes late on
-// another canvas. No lookahead is allowed until this row has a success.
+// Groups bound model concurrency. Commit in deterministic order so a
+// returning character reuses the same confirmed definition across episodes.
 export async function processBookGroups<T>(
   count: number,
   signal: AbortSignal,
@@ -1482,7 +1501,7 @@ export async function processBookGroups<T>(
         if (await commit(result.value)) succeeded = true;
         signal.throwIfAborted();
         // An explicit payment refusal stops all refills. Drain in-flight
-        // work, including the next offset already started on another canvas.
+        // work, including the next offset already started in another group.
         if (!succeeded || offset + 1 >= groupSize || stopDispatch()) continue;
         while (next.length <= i && groups[next.length]! + offset + 1 < count) {
           next.push(start(groups[next.length]!, offset + 1));
@@ -1501,6 +1520,7 @@ export async function analyzeBook(
   retry: ReadonlySet<string>,
 ) {
   const { pid, version, signal } = input;
+  input.activity?.({ kind: "source" });
   const plan = await loadBookPlan(input);
   const text = await readBook(
     pid,
@@ -1512,23 +1532,32 @@ export async function analyzeBook(
   const book = text.join("");
   const names = scriptCast(book);
   const places = scriptPlaceAliases(book);
+  input.activity?.({ kind: "sessions" });
   const sessions = await bookSessions(
     input,
     plan.map((part) => part.eid),
   );
   const results = new Map(completed.map((r) => [r.no, r]));
-  const canvases = new Map<number, string>([[0, input.canvas]]);
   const publish = () =>
     report([...results.values()].sort((a, b) => a.no - b.no));
+  const active = new Set<number>();
+  const reportActive = () => {
+    if (active.size && !signal.aborted)
+      input.activity?.({
+        kind: "episodes",
+        numbers: [...active].sort((a, b) => a - b),
+      });
+  };
   let fundsExhausted = false;
   await processBookGroups(
     plan.length,
     signal,
-    async (index, group) => {
+    async (index) => {
       const part = plan[index]!;
       const last = results.get(part.no);
-      if (last?.canvas) canvases.set(group, last.canvas);
       if (last?.linked) return { part, out: last };
+      active.add(part.no);
+      reportActive();
       const out: EpisodeResult = {
         no: part.no,
         created: last?.created ?? 0,
@@ -1537,13 +1566,11 @@ export async function analyzeBook(
         review: [],
       };
       try {
-        if (index !== group && !canvases.has(group))
-          throw new Error("待本组画布创建后继续。");
         const body = text.slice(part.pin.start, part.pin.end).join("");
         const nodes = await runEpisode(
           input,
           part,
-          canvases.get(group),
+          sessions.get(part.eid)?.canvas_id ?? input.canvas,
           body,
           names,
           out,
@@ -1557,13 +1584,16 @@ export async function analyzeBook(
         if (out.failureCode === "insufficient_funds") fundsExhausted = true;
         out.error = bookIssue(cause, out);
         return { part, out };
-      } finally {
-        if (out.canvas) canvases.set(group, out.canvas);
       }
     },
     async (task) => {
       const { part, out } = task;
       if (task.nodes) {
+        input.activity?.({
+          kind: "verify",
+          no: part.no,
+          count: task.nodes.length,
+        });
         try {
           await archive(input, part, task.nodes, out, names, task.body, places);
         } catch (cause) {
@@ -1571,8 +1601,10 @@ export async function analyzeBook(
           out.error = bookIssue(cause, out);
         }
       }
+      active.delete(part.no);
       results.set(part.no, out);
       publish();
+      reportActive();
       return !out.error;
     },
     () => fundsExhausted,

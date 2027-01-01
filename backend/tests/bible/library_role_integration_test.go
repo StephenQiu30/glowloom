@@ -76,7 +76,7 @@ func (f roleCanvasFixture) CreateRoleNode(context.Context, app.Actor, uuid.UUID,
 	return f.err
 }
 
-func (f roleCanvasFixture) EnsureRoleNode(_ context.Context, _ app.Actor, _, _ uuid.UUID, input app.LibraryRoleInput, _ domain.Version) (uuid.UUID, error) {
+func (f roleCanvasFixture) EnsureAssetNode(_ context.Context, _ app.Actor, _, _ uuid.UUID, input app.LibraryRoleInput, _ domain.Version) (uuid.UUID, error) {
 	return input.CanvasID, f.err
 }
 
@@ -142,4 +142,65 @@ func TestLibraryRoleCanvasFailureRollsBackAndDeletionPersists(t *testing.T) {
 	if err != nil || len(page.Entries) != 0 {
 		t.Fatalf("role returned after reloading: %+v %v", page.Entries, err)
 	}
+}
+
+func TestLibraryAssetOpenDeduplicatesAcrossDocuments(t *testing.T) {
+	db, owner := deletionDatabase(t)
+	actor, project := bibleActorProject(t, owner)
+	ctx := t.Context()
+	media := func(tx *gorm.DB) canvasapp.MediaReader {
+		return bibleLegacyMedia(mediaapp.NewAssetQuery(bibleFixtureMediaStore(tx)))
+	}
+	canvas := canvasfixture.NewService(bibleFixtureCanvasStore(db, media))
+	first, err := canvas.Create(ctx, actor, project, uuid.NewString(), canvasapp.CreateInput{Name: "制作"})
+	require.NoError(t, err)
+	second, err := canvas.Create(ctx, actor, project, uuid.NewString(), canvasapp.CreateInput{Name: "另一画布"})
+	require.NoError(t, err)
+	store := deletionStore(db)
+	runtime := canvasfixture.RuntimeClient(t)
+	store.WithLibraryRoleCanvas(func(tx *gorm.DB) app.LibraryRoleCanvas { return biblewire.NewLibraryRoleCanvas(tx, media, runtime) })
+	service := app.NewService(store, time.Now)
+	for index, c := range []app.Command{
+		{Kind: domain.KindCharacter, Character: &app.CharacterInput{Name: "Eli", Description: "蓝色外套"}},
+		{Kind: domain.KindLocation, Location: &domain.LocationContent{Name: "旧站台", Description: "雨夜"}},
+		{Kind: domain.KindProp, Prop: &domain.PropContent{Name: "旧站台", Prompt: "车票正面"}},
+	} {
+		c.ProjectID, c.Action, c.Key, c.RequestID = project, "create", uuid.New(), uuid.New()
+		saved, err := service.Change(ctx, bibleActor(actor), c)
+		require.NoError(t, err)
+		cmd := app.Command{ProjectID: project, Key: uuid.New(), RequestID: uuid.New(), Action: app.OpenLibraryAsset, Kind: c.Kind, ExpectedRevision: saved.Revision + 1, EntryID: saved.EntryID, LibraryRole: &app.LibraryRoleInput{Source: "canvas", CanvasID: first.ID}}
+		_, err = service.Change(ctx, bibleActor(actor), cmd)
+		require.ErrorIs(t, err, app.ErrConflict)
+		before, err := canvas.Get(ctx, actor, first.ID)
+		require.NoError(t, err)
+		require.Len(t, before.Nodes, index)
+		cmd.ExpectedRevision = saved.Revision
+		for n := 0; n < 3; n++ {
+			if n == 2 {
+				cmd.Key, cmd.RequestID, cmd.LibraryRole.CanvasID = uuid.New(), uuid.New(), second.ID
+			}
+			result, err := service.Change(ctx, bibleActor(actor), cmd)
+			require.NoError(t, err)
+			require.Equal(t, saved.VersionID, result.VersionID)
+			require.Equal(t, saved.Revision, result.Revision)
+			require.Equal(t, []uuid.UUID{first.ID}, result.CanvasIDs)
+		}
+		after, err := canvas.Get(ctx, actor, first.ID)
+		require.NoError(t, err)
+		require.Len(t, after.Nodes, index+1)
+		require.Equal(t, before.Revision+1, after.Revision)
+		found := false
+		for _, node := range after.Nodes {
+			if node.ID == saved.EntryID {
+				found = true
+				require.NotNil(t, node.Config.Subject)
+				require.NotNil(t, node.Config.Subject.Local)
+				require.Equal(t, []string{"蓝色外套", "雨夜", "车票正面"}[index], node.Config.Subject.Local.Description)
+			}
+		}
+		require.True(t, found, "missing node for %s", c.Kind)
+	}
+	untouched, err := canvas.Get(ctx, actor, second.ID)
+	require.NoError(t, err)
+	require.Empty(t, untouched.Nodes)
 }

@@ -33,6 +33,8 @@ type CandidateProps = {
   canvasID: string;
   kind: AssetKind;
   title: string;
+  fromBook?: boolean;
+  onAdopted?: () => void;
 };
 
 const hash = /^[0-9a-f]{64}$/;
@@ -97,7 +99,10 @@ export function AssetDraftAction(props: CandidateProps) {
               (h.revision ?? 0) > 0,
           );
       if (ticket.current !== current) return;
-      if (p.entry_id && error) refreshDefinitions();
+      if (p.entry_id && error) {
+        refreshDefinitions();
+        props.onAdopted?.();
+      }
       setItem(p);
       setChoices(list);
       if (!list.length) setValue("new");
@@ -134,6 +139,7 @@ export function AssetDraftAction(props: CandidateProps) {
         throw new Error("回执与本次选择不一致，请重新核对。");
       setItem(done);
       refreshDefinitions();
+      props.onAdopted?.();
     } catch (cause) {
       setError(readErrorMessage(cause));
       setItem(undefined);
@@ -163,9 +169,13 @@ export function AssetDraftAction(props: CandidateProps) {
           <DialogDescription>
             {item?.entry_id
               ? item.digest === item.adopted_digest
-                ? "该版本已确认。"
+                ? props.fromBook
+                  ? "该版本已入库。回到全剧拆解可核对分集引用。"
+                  : "该版本已确认。"
                 : "已采用早前版本。此后对卡片的修改未写入设定。"
-              : "确认后写入项目设定，其余候选保持不变。"}
+              : props.fromBook
+                ? "这是候选说明，请先对照本集原文。确认后写入资产库，分集引用可在全剧拆解中补充。"
+                : "确认后写入项目设定，其余候选保持不变。"}
           </DialogDescription>
         </DialogHeader>
         {item && (

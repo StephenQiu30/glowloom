@@ -56,50 +56,26 @@
   border-radius: var(--radius-full, 9999px);
   border-color: var(--border);
 }
-.workspace[data-canvas-chrome] {
-  --drama-canvas-header-height: 3.25rem;
+/* Switching views must not move the navigation or change the camera's
+   origin. Keep the canvas inside the same measured stage as the library. */
+.stageViewport {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
 }
-.workspace[data-canvas-chrome] .projectHeader {
+.inspector {
   position: absolute;
-  inset-block-start: 0;
-  inset-inline: 0;
-  z-index: 20;
-  min-height: var(--drama-canvas-header-height);
-  background: transparent;
-  pointer-events: none;
+  inset: 0;
+  background: var(--background);
+  z-index: 30;
 }
-.workspace[data-canvas-chrome] .projectHeader > * {
-  pointer-events: auto;
+.inspector:empty {
+  display: none;
 }
-@container stage (width < 42rem) {
-  .workspace[data-canvas-chrome] .content {
-    --drama-canvas-header-height: 5.5rem;
-  }
-}
-:global(.dark) .workspace[data-canvas-chrome] .rail {
-  background: var(--canvas-reference-background);
-  border-right: 0;
-}
-@media (width >= 48rem) {
-  .workspace[data-canvas-chrome] .rail > [data-slot="sidebar-header"] {
-    justify-content: flex-start;
-    padding-block-start: 0.5rem;
-  }
-  .workspace[data-canvas-chrome] .rail [data-slot="sidebar-header"] a {
-    inline-size: 2.5rem;
-  }
-  .workspace[data-canvas-chrome] .rail [data-slot="sidebar-menu"] {
-    gap: 0.25rem;
-  }
-  .workspace[data-canvas-chrome] .rail [data-project-stage] {
-    inline-size: 3rem;
-    block-size: 3rem;
-    border-radius: var(--radius-xl);
-  }
-  .workspace[data-canvas-chrome] .rail [data-project-stage] > svg {
-    inline-size: 1.25rem;
-    block-size: 1.25rem;
-  }
+.stageViewport:has(> .inspector:not(:empty)) > .content {
+  visibility: hidden;
 }
 .accountToolbar {
   margin-inline-start: auto;
@@ -161,6 +137,7 @@
 }
 .assistantDock {
   position: relative;
+  min-width: 0;
   flex: 0 0 var(--assistant-width);
   min-height: 0;
   padding: 0.5rem 0.75rem 0.5rem 0;
@@ -179,11 +156,12 @@
   flex: 1;
   flex-direction: column;
   min-height: 0;
+  min-width: 0;
   padding: 0 0.3125rem;
 }
 .assistantContent :global(.conversation-composer) {
   --creation-prompt-min-height: 3rem;
-  min-height: 10.25rem;
+  min-height: clamp(5.5rem, 18dvh, 10.25rem);
   justify-content: space-between;
   container-type: inline-size;
 }
@@ -253,9 +231,6 @@
   }
 }
 @media (width < 48rem) {
-  .workspace[data-canvas-chrome] {
-    --drama-canvas-header-height: 3rem;
-  }
   .scriptViewport {
     scrollbar-gutter: auto;
   }
@@ -333,8 +308,16 @@
   height: 100%;
   min-height: 0;
 }
+.workspace[data-canvas-chrome] .content,
 .content:has(:global(.canvas-workspace)) {
-  overflow: hidden;
+  /* Focus on a canvas control must not scroll this outer viewport. */
+  overflow: clip;
+  overflow-anchor: none;
+}
+@media (height < 32rem) {
+  .assistantContent :global(.conversation-composer) {
+    --creation-prompt-min-height: 2rem;
+  }
 }
 
 .mediaGrid {
@@ -568,6 +551,25 @@
   font-size: 0.625rem;
   padding: 0.125rem 0.25rem;
 }
+.libraryPage .definitionCard {
+  width: 100%;
+  height: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  align-content: start;
+  gap: 0.375rem;
+  padding: 0.875rem;
+  background: var(--short-drama-asset-cover);
+  border-radius: var(--radius-lg);
+  text-align: left;
+  white-space: normal;
+}
+.assetSlot:has(> [aria-haspopup="menu"]) .definitionCard > span:last-child {
+  padding-inline-end: 2rem;
+}
+.libraryPage .definitionCard:is(:hover, :focus-visible),
+.libraryPage .assetSlot:focus-within .definitionCard,
 .libraryPage .assetCard:is(:hover, :focus-visible),
 .libraryPage .assetSlot:focus-within .assetCard {
   background: var(--accent);

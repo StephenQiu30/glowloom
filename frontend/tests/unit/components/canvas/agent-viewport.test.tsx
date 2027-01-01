@@ -95,6 +95,25 @@ it("短剧画布手动接管后忽略后续自动定位，保留显式定位和�
   expect(result.current.nodeID).toBe("deep-link");
 });
 
+it("列表返回画布不重放旧的定位请求，用户仍能主动回到最新回执", () => {
+  const { result, rerender } = renderHook(
+    (canvas: boolean) =>
+      useCanvasSceneFocus("room", undefined, undefined, canvas),
+    { initialProps: true },
+  );
+  act(() => result.current.onScene({ ...scene, focusRequest: "click" }));
+  expect(result.current.nodeID).toBe("shot");
+  act(() => result.current.pause());
+  rerender(false);
+  rerender(true);
+  expect(result.current.nodeID).toBeUndefined();
+  expect(result.current.focusRequest).toBeUndefined();
+  expect(result.current.hasLatest).toBe(true);
+  act(() => result.current.resume());
+  expect(result.current.nodeID).toBe("shot");
+  expect(result.current.focusRequest).not.toBe("click");
+});
+
 it("自动展示正文时只取景，图片到达后同时展示唯一的来源文本", () => {
   const draft = { id: "draft", type: "text" as const };
   const graph = {

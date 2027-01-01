@@ -286,3 +286,32 @@ it("同一场景用于多集时先选集，选择已核验的项目图片后才�
   fireEvent.click(screen.getByRole("button", { name: "采用为第 6 集参考图" }));
   expect(adopt).toHaveBeenCalledWith(target, { id: "selected-picture" });
 });
+
+it.each([
+  ["location", "场景"],
+  ["prop", "道具"],
+] as const)("预览 %s 不建节点，只在选定后请求打开", async (kind, label) => {
+  const source = { name: "Sky", head: { ...entry.head, kind } };
+  read.mockResolvedValue({
+    head: source.head,
+    current: { id: "v1", [kind]: { name: "Sky", description: "来自原稿" } },
+  });
+  const open = mockFn();
+  render(
+    <SWRConfig value={{ provider: () => new Map() }}>
+      <AssetDetail
+        owner="actor"
+        pid="project"
+        kind={kind}
+        entry={source}
+        episodes={[]}
+        close={() => {}}
+        openCanvas={open}
+      />
+    </SWRConfig>,
+  );
+  expect(await screen.findByText("来自原稿")).toBeTruthy();
+  expect(open).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "在画布中打开" + label }));
+  expect(open).toHaveBeenCalledTimes(1);
+});

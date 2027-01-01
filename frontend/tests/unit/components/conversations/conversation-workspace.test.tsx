@@ -881,7 +881,7 @@ it("短剧资产拆解优先打开全剧面板，未提供入口时只填入草�
   );
   const button = () => screen.getByRole("button", { name: "资产拆解" });
   const view = render(panel(open));
-  expect(button().getAttribute("aria-haspopup")).toBe("dialog");
+  expect(button().hasAttribute("aria-haspopup")).toBe(false);
   fireEvent.click(button());
   expect(open).toHaveBeenCalledTimes(1);
   expect(c.changeDraft).not.toHaveBeenCalled();
@@ -941,6 +941,38 @@ it("短剧追问只在空闲的已有对话中填入需求，不指定技能、�
     view.rerender(panel());
     expect(prompts()).toBeNull();
   }
+});
+
+it("已有分集优先展示项目任务，入口容纳两行，点击审稿仅提供可编辑的草稿", () => {
+  const choose = jest.fn();
+  const view = render(
+    <DramaWelcome stage="assets" confirmedEpisodes={60} onChoose={choose} />,
+  );
+  expect(screen.queryByText("从一个点子写剧本")).toBeNull();
+  const assets = screen.getByRole("button", { name: /核对全剧资产.*60 集/ });
+  expect(assets.className.split(" ")).toEqual(
+    expect.arrayContaining(["h-auto", "whitespace-normal"]),
+  );
+  expect(choose).not.toHaveBeenCalled();
+  fireEvent.click(assets);
+  expect(choose).toHaveBeenCalledWith(
+    expect.any(String),
+    expect.objectContaining({ builtinName: "drama-scene-assets" }),
+  );
+  view.rerender(
+    <DramaWelcome stage="script" confirmedEpisodes={60} onChoose={choose} />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: /跨集审稿/ }));
+  expect(choose).toHaveBeenLastCalledWith(
+    expect.stringContaining("原文"),
+    expect.objectContaining({
+      builtinName: "short-drama-review",
+      includePrompt: true,
+    }),
+  );
+  view.rerender(<DramaWelcome stage="assets" onChoose={choose} />);
+  expect(screen.getByText("从一个点子写剧本")).toBeTruthy();
+  expect(screen.queryByText("核对全剧资产")).toBeNull();
 });
 
 it("直接输入创作需求时收起短剧快捷入口，保持技能和画布引用为空", () => {
@@ -1067,4 +1099,26 @@ it("剪辑快捷入口复用剪辑单编排并保留明确的燃剪意图", () =
     "冲突与高潮",
   );
   expect(c.send).not.toHaveBeenCalled();
+});
+
+it("全剧任务占用助手的消息区，收起后保留任务状态和原会话", () => {
+  setup({ settings: { skills: [] } });
+  const task = <input aria-label="任务中的检索" />;
+  const body = (open: boolean) => (
+    <ConversationWorkspace
+      {...props}
+      panel
+      studioContext={{}}
+      panelTask={{ open, content: <div hidden={!open}>{task}</div> }}
+      panelWelcome={() => <div>项目欢迎页</div>}
+    />
+  );
+  const view = render(body(true));
+  expect(screen.queryByText("项目欢迎页")).toBeNull();
+  const input = screen.getByRole("textbox", { name: "任务中的检索" });
+  fireEvent.change(input, { target: { value: "E12" } });
+  view.rerender(body(false));
+  expect(screen.getByText("项目欢迎页")).toBeTruthy();
+  view.rerender(body(true));
+  expect(screen.getByDisplayValue("E12")).toBe(input);
 });

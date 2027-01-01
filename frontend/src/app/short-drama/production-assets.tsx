@@ -21,6 +21,7 @@ import { ContentState } from "@/components/layout/content-state";
 import {
   episodeAssets,
   episodeDefinitions,
+  libraryAppearances,
   readDefinitions,
   saveEpisodeImage,
   type LibraryDefinition,
@@ -32,7 +33,11 @@ import {
   type ProductionBoard,
 } from "@/components/canvas/drama-production";
 import type { DramaStageContext } from "@/components/canvas/yjs-workspace";
-import { CreateDramaAsset, ProductionLibrary } from "./production-library";
+import {
+  CreateDramaAsset,
+  DefinitionCard,
+  ProductionLibrary,
+} from "./production-library";
 import { getAgentEpisodeProduction } from "@/api/agent";
 import { OptionSelect } from "@/components/ui/option-select";
 import {
@@ -55,7 +60,6 @@ import {
   Search,
   UserRound,
   MapPin,
-  Box,
 } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import useSWR from "swr";
@@ -65,7 +69,7 @@ import {
   createBibleEntry,
   createLibraryRole,
   deleteLibraryRole,
-  openLibraryRole,
+  openLibraryAsset,
   deleteBibleEntry,
   listBibleEntries,
 } from "@/api/bible";
@@ -263,7 +267,7 @@ export function ProductionAssets({
       }
     });
   }
-  function openRoleCanvas(entry: API.Summary) {
+  function openAssetCanvas(kind: Kind, entry: API.Summary) {
     const id = entry.head?.id;
     if (
       id &&
@@ -279,13 +283,19 @@ export function ProductionAssets({
       return;
     const key = crypto.randomUUID();
     void write.submit(async ({ signal }) => {
-      const receipt = await openLibraryRole(
-        { pid: projectID, id },
+      const receipt = await openLibraryAsset(
+        { pid: projectID, kind, id },
         { canvas_id: canvasID, expected_revision: revision },
         { signal, headers: { "Idempotency-Key": key } },
       );
       const [target] = receipt.canvas_ids ?? [];
-      if (receipt.entry_id !== id || !isProjectID(target))
+      if (
+        receipt.entry_id !== id ||
+        receipt.kind !== kind ||
+        receipt.revision !== revision ||
+        receipt.version_id !== entry.head?.current_version_id ||
+        !isProjectID(target)
+      )
         throw new RequestError("invalid_receipt");
       if (!signal.aborted) onCanvas(id, undefined, target);
     });
@@ -520,6 +530,10 @@ export function ProductionAssets({
   const definitions = selected
     ? (plan.data?.definitions ?? [])
     : (allPlans.data ?? []);
+  const appearances = libraryAppearances(
+    episodes,
+    allPlans.error ? undefined : allPlans.data,
+  );
   const imageIDs = (kind: string) =>
     new Set(
       (allPlans.data ?? []).flatMap((d) =>
@@ -692,7 +706,7 @@ export function ProductionAssets({
           ?.config?.subject?.local?.primary?.asset_id ??
         looks.flatMap((l) => l.references ?? []).find((r) => r.media?.asset_id)
           ?.media?.asset_id;
-      return [{ entry, image }];
+      return [{ entry, image, appearances: appearances(kind, entry) }];
     });
   }
   const matchingScript =
@@ -1428,16 +1442,35 @@ export function ProductionAssets({
                       lookID,
                     }) => (
                       <div className={styles.assetSlot} key={cardID}>
-                        <Button
-                          className={styles.assetCard}
-                          aria-label={display}
-                          variant="ghost"
-                          onClick={() =>
-                            setInspect({ entry, kind: id, look: lookID })
-                          }
-                        >
-                          <span className={styles.assetCover}>
-                            {image ? (
+                        {!image ? (
+                          <DefinitionCard
+                            kind={id}
+                            label={display || entry.name || label}
+                            role={role}
+                            appearances={
+                              !lookID ? appearances(id, entry) : undefined
+                            }
+                            note={
+                              count > 0 &&
+                              (id === "location" ||
+                                (id === "character" && details.data))
+                                ? `待补 ${count} 个${id === "character" ? "形象" : "子场景图"}`
+                                : undefined
+                            }
+                            onOpen={() =>
+                              setInspect({ entry, kind: id, look: lookID })
+                            }
+                          />
+                        ) : (
+                          <Button
+                            className={styles.assetCard}
+                            aria-label={display}
+                            variant="ghost"
+                            onClick={() =>
+                              setInspect({ entry, kind: id, look: lookID })
+                            }
+                          >
+                            <span className={styles.assetCover}>
                               <ProjectMediaPreview
                                 projectID={projectID}
                                 id={image}
@@ -1446,32 +1479,26 @@ export function ProductionAssets({
                                 interactive={false}
                                 fit="contain"
                               />
-                            ) : id === "character" ? (
-                              <UserRound />
-                            ) : id === "location" ? (
-                              <MapPin />
-                            ) : (
-                              <Box />
-                            )}
-                            {role && <Badge>{role}</Badge>}
-                          </span>
-                          <span title={display}>{display}</span>
-                          {id === "character" &&
-                            count === 0 &&
-                            layout !== "expanded" && (
-                              <Typeset as="span">
-                                {Math.max(1, looks.length)} 个形象
-                              </Typeset>
-                            )}
-                          {(id === "location" ||
-                            (id === "character" && details.data)) &&
-                            count > 0 && (
-                              <Typeset as="span" className={styles.missing}>
-                                请完善 {count} 个
-                                {id === "character" ? "形象" : "子场景图"}
-                              </Typeset>
-                            )}
-                        </Button>
+                              {role && <Badge>{role}</Badge>}
+                            </span>
+                            <span title={display}>{display}</span>
+                            {id === "character" &&
+                              count === 0 &&
+                              layout !== "expanded" && (
+                                <Typeset as="span">
+                                  {Math.max(1, looks.length)} 个形象
+                                </Typeset>
+                              )}
+                            {(id === "location" ||
+                              (id === "character" && details.data)) &&
+                              count > 0 && (
+                                <Typeset as="span" className={styles.missing}>
+                                  请完善 {count} 个
+                                  {id === "character" ? "形象" : "子场景图"}
+                                </Typeset>
+                              )}
+                          </Button>
+                        )}
                         {writable && entry.head?.id && (
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
@@ -1622,11 +1649,8 @@ export function ProductionAssets({
               : undefined
           }
           openCanvas={
-            inspect.kind === "character" &&
-            writable &&
-            canvasID &&
-            !write.locked
-              ? () => openRoleCanvas(inspect.entry)
+            writable && canvasID && !write.locked
+              ? () => openAssetCanvas(inspect.kind, inspect.entry)
               : undefined
           }
           onSheet={

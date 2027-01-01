@@ -2,8 +2,11 @@
 
 import { Typeset } from "@/components/ui/typeset";
 import { useState } from "react";
+import useSWR from "swr";
+import { bookRequestKeys, isBookSession } from "./book-asset-runs";
 import useSWRInfinite from "swr/infinite";
 import {
+  BookOpen,
   Check,
   ChevronDown,
   MessageSquarePlus,
@@ -19,6 +22,9 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
@@ -42,6 +48,7 @@ export function DramaAssistantToolbar({
   title,
   locked,
   writable,
+  book,
   onSelect,
   onRename,
 }: {
@@ -52,6 +59,7 @@ export function DramaAssistantToolbar({
   title: string;
   locked: boolean;
   writable: boolean;
+  book?: { version: string; episodes: API.Episode[]; open: () => void };
   onSelect: (id?: string) => void;
   onRename: (title: string) => void;
 }) {
@@ -74,6 +82,22 @@ export function DramaAssistantToolbar({
         : null,
     ([, , , pid, , cursor]) => listAgentSessions({ pid, cursor, limit: 50 }),
   );
+  const ids = book?.episodes.flatMap((e) => (e.id ? [e.id] : []));
+  const batch = useSWR(
+    open && book && ids?.length
+      ? ([
+          "book-session-keys",
+          actorID,
+          scopeID,
+          projectID,
+          book.version,
+          ids,
+        ] as const)
+      : null,
+    ([, actor, scope, pid, version, episodeIDs]) =>
+      bookRequestKeys({ owner: `${actor}/${scope}`, pid, version }, episodeIDs),
+    { revalidateOnFocus: false, shouldRetryOnError: false },
+  );
   const sessions =
     history.data
       ?.flatMap((page) => page.items)
@@ -83,6 +107,25 @@ export function DramaAssistantToolbar({
           s.scope_id === scopeID &&
           s.actor_id === actorID,
       ) ?? [];
+  const grouped = new Set(
+    sessions.filter(
+      (s) => book && batch.data && isBookSession(s, batch.data, book.episodes),
+    ),
+  );
+  function item(s: API.ProjectSession) {
+    return (
+      <DropdownMenuItem
+        key={s.id}
+        disabled={locked}
+        onSelect={() => onSelect(s.id)}
+      >
+        <Typeset as="span" className="flex-1 truncate">
+          {s.id === sessionID ? title : s.title}
+        </Typeset>
+        {sessionID === s.id && <Check aria-label="当前对话" />}
+      </DropdownMenuItem>
+    );
+  }
   async function save() {
     const name = rename?.trim();
     if (
@@ -149,18 +192,22 @@ export function DramaAssistantToolbar({
               </DropdownMenuItem>
             )
           )}
-          {sessions.map((s) => (
-            <DropdownMenuItem
-              key={s.id}
-              disabled={locked}
-              onSelect={() => onSelect(s.id)}
-            >
-              <Typeset as="span" className="flex-1 truncate">
-                {s.id === sessionID ? title : s.title}
-              </Typeset>
-              {sessionID === s.id && <Check aria-label="当前对话" />}
-            </DropdownMenuItem>
-          ))}
+          {book && grouped.size > 0 && (
+            <>
+              <DropdownMenuItem disabled={locked} onSelect={book.open}>
+                <BookOpen />
+                查看全剧拆解
+              </DropdownMenuItem>
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>分集会话</DropdownMenuSubTrigger>
+                <DropdownMenuSubContent className="max-h-(--radix-dropdown-menu-content-available-height) w-52 overflow-y-auto">
+                  {Array.from(grouped, item)}
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+              <DropdownMenuSeparator />
+            </>
+          )}
+          {sessions.filter((s) => !grouped.has(s)).map(item)}
           {history.data?.at(-1)?.next_cursor && (
             <DropdownMenuItem
               disabled={history.isValidating}

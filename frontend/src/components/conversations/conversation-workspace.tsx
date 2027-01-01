@@ -178,6 +178,7 @@ export function ConversationWorkspace({
   panel = false,
   panelEmptyMessage,
   panelWelcome,
+  panelTask,
   compactEntry = false,
   initialSkillsOpen = false,
   initialPreferencesOpen = false,
@@ -224,6 +225,8 @@ export function ConversationWorkspace({
   panel?: boolean | "canvas";
   panelEmptyMessage?: string | null;
   panelWelcome?: (choose: ChoosePrompt) => ReactNode;
+  /** Keep a project task mounted when the creator switches back to the thread. */
+  panelTask?: { open: boolean; content: ReactNode };
   compactEntry?: boolean;
   initialSkillsOpen?: boolean;
   initialPreferencesOpen?: boolean;
@@ -693,7 +696,8 @@ export function ConversationWorkspace({
           </Button>
         </div>
       )}
-      {readable && options.studioContext && (
+      {panelTask?.content}
+      {!panelTask?.open && readable && options.studioContext && (
         <StudioProgress
           owner={options.ownerKey}
           pid={options.projectID}
@@ -745,10 +749,12 @@ export function ConversationWorkspace({
           </Button>
         </div>
       ) : null}
-      {(options.studioContext || standalone || panel) &&
-      !hasMessages &&
-      !retryHistory &&
-      (c.phase === "submitting" || c.active) ? (
+      {panelTask?.open ? null : (options.studioContext ||
+          standalone ||
+          panel) &&
+        !hasMessages &&
+        !retryHistory &&
+        (c.phase === "submitting" || c.active) ? (
         <div className="mx-auto flex w-full max-w-[var(--conversation-column,100%)] flex-1 items-start py-6">
           <ConversationPending
             label={c.phase === "submitting" ? "正在发送" : "正在读取对话"}
@@ -958,7 +964,8 @@ export function ConversationWorkspace({
         {...canvasEntry}
         className="mx-auto w-full max-w-[var(--conversation-column,100%)] shrink-0"
       >
-        {options.studioContext &&
+        {!panelTask?.open &&
+          options.studioContext &&
           hasMessages &&
           canEditDraft &&
           !hasDraft &&
@@ -979,7 +986,6 @@ export function ConversationWorkspace({
                 return (
                   <EmptyStateSuggestion
                     key={label}
-                    aria-haspopup={open ? "dialog" : undefined}
                     className="min-h-8 animate-none px-1 py-1.5 text-xs whitespace-nowrap text-muted-foreground transition-colors duration-150 hover:translate-y-0 hover:bg-accent hover:text-accent-foreground focus-visible:ring-ring"
                     onClick={() => {
                       if (open) return open();

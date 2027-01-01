@@ -6,7 +6,10 @@ import { ProjectAssetDialog } from "@/components/media/project-asset-dialog";
 import { ProjectMediaPreview } from "@/components/media/project-media";
 import { OptionSelect } from "@/components/ui/option-select";
 import type { LibraryDefinition } from "./library-episode";
-import type { AssetKind as Kind } from "@/components/projects/project-definitions";
+import {
+  assetLabels,
+  type AssetKind as Kind,
+} from "@/components/projects/project-definitions";
 import { Button } from "@/components/ui/button";
 import { Typeset } from "@/components/ui/typeset";
 import {
@@ -403,7 +406,7 @@ export function AssetDetail({
             <DialogFooter>
               {openCanvas && (
                 <Button variant="outline" onClick={() => accept(openCanvas)}>
-                  在画布中打开角色
+                  在画布中打开{assetLabels[kind]}
                 </Button>
               )}
               {onSheet && (lookID || !looks?.length) && (

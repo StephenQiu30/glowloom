@@ -218,6 +218,7 @@ function bindApprovalTools(
     if (
       isConfirmationTool(name) ||
       canonical === 'canvas_append_drafts' ||
+      canonical === 'script_stage_assets' ||
       canonical === 'canvas_shot_field_propose'
     )
       continue;

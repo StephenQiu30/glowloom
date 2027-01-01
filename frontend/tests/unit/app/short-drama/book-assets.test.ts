@@ -14,12 +14,12 @@ import {
   matchingAssets,
   bookPlan,
   bookAssetManifest,
-  checkedNodes,
   checkedAssetPreviews,
   cardReviewReason,
   mergeReferences,
   reuseFromScript,
 } from "@/app/short-drama/book-assets";
+import { checkedNodes } from "@/components/conversations/asset-delivery";
 import { RequestError } from "@/lib/request";
 import {
   readBookReceipt,
@@ -64,7 +64,38 @@ it("跳过卷首，精确绑定分集和来源，拒绝越界、跨版本及不�
     ),
   ).toThrow();
 });
-it("只有对应画布和选文的实际落卡回执才可入库", () => {
+it("核对独立候选的分集、顺序和范围，拒绝混用画布回执", () => {
+  const card = {
+    title: "Mira",
+    kind: "character",
+    candidate_id: id(9),
+    position: 0,
+  };
+  const saved = {
+    source: pin,
+    status: "staged",
+    canvas_id: id(8),
+    episode_id: id(4),
+    candidates: [card],
+  };
+  expect(checkedNodes(saved, id(8), pin, id(4))).toEqual([
+    { kind: "character", title: "Mira", node: id(9) },
+  ]);
+  for (const override of [
+    { episode_id: id(6) },
+    { canvas_id: id(1) },
+    { source: { ...pin, end: 919 } },
+    { nodes: [card] },
+    { candidates: [{ ...card, position: 1 }] },
+    { candidates: [{ ...card, node_id: id(7), candidate_id: undefined }] },
+    { candidates: [card, { ...card, position: 1 }] },
+  ])
+    expect(() =>
+      checkedNodes({ ...saved, ...override }, id(8), pin, id(4)),
+    ).toThrow();
+  expect(() => checkedNodes(saved, id(8), pin)).toThrow();
+});
+it("已有项目只有对应画布和选文的实际落卡回执才可入库", () => {
   const card = { title: "Aurelia", kind: "character", node_id: id(9) };
   const draft = {
     source: pin,
@@ -517,10 +548,11 @@ it("只提交与本集原文逐字相符的服务端依据", () => {
   expect(evidenceForEpisode(pin, "Mira opens the door.")).toBeUndefined();
 });
 
-it("全剧新任务和重试显式申请文字卡模式，保留已确认的选段和技能", () => {
+it("全剧任务和重试只暂存候选，不请求创建画布节点", () => {
   const part = bookPlan(id(1), id(2), [episode], source)[0]!;
   expect(bookAssetManifest(part, "model", "a".repeat(64))).toEqual({
     turn_mode: "canvas-draft",
+    asset_delivery: "library",
     model_key: "model",
     params: {},
     media_preferences: {},
@@ -760,7 +792,7 @@ it("写卡后读取中断只需恢复关联，任务编号和读取错误都不�
     error: "连接中断",
   };
   const error = new RequestError("request_unconfirmed");
-  expect(bookIssue(error, row)).toContain("已写卡");
+  expect(bookIssue(error, row)).toContain("已解析");
   expect(bookIssue(error, { ...row, cards: 0 })).toContain("已受理");
   expect(bookIssue(error)).toContain("核对已有任务");
   expect(bookIssue(new RequestError("forbidden", 403), row)).toContain(

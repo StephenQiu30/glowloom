@@ -130,13 +130,16 @@ func ReadSceneDraftReceipt(ctx context.Context, db *gorm.DB, runID, canvasID, co
 	return raw, err
 }
 
-// ReadAssetDraftReceipt only accepts a node actually issued to this run.
+// ReadAssetDraftReceipt requires a real candidate issued to this run.
+// Keep staging receipts and editable Canvas deliveries disjoint.
 func ReadAssetDraftReceipt(ctx context.Context, db *gorm.DB, run, canvas, node uuid.UUID) ([]byte, error) {
 	var raw []byte
 	err := db.WithContext(ctx).Table("agent_business.call_receipt").Select("result").
-		Where("root_run_id = ? AND name = 'canvas_append_drafts' AND status = 'completed'", run).
-		Where("result->>'canvas_id' = ? AND result->>'status' IN ('written','reused')", canvas.String()).
-		Where("result->'nodes' @> jsonb_build_array(jsonb_build_object('node_id',?::text))", node.String()).
+		Where("root_run_id = ? AND status = 'completed' AND result->>'canvas_id' = ?", run, canvas.String()).
+		Where(`(name = 'canvas_append_drafts' AND result->>'status' IN ('written','reused') AND
+   result->'nodes' @> jsonb_build_array(jsonb_build_object('node_id',?::text))) OR
+   (name = 'script_stage_assets' AND result->>'status' = 'staged' AND
+   result->'candidates' @> jsonb_build_array(jsonb_build_object('candidate_id',?::text)))`, node.String(), node.String()).
 		Order("created_at DESC, receipt_id DESC").Limit(1).Row().Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, domain.ErrNotFound

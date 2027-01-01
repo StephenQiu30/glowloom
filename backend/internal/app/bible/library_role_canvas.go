@@ -46,29 +46,58 @@ func NewLibraryRoleCanvas(tx *gorm.DB, media pgcanvas.MediaReaderFactory, runtim
 }
 
 func (a libraryRoleCanvas) CreateRoleNode(ctx context.Context, actor bibleapp.Actor, project, key uuid.UUID, input bibleapp.LibraryRoleInput, version bibledomain.Version) error {
+	return a.placeAsset(ctx, actor, project, key, input, version)
+}
+
+// The library owns identity. Only seed a new canvas-local copy, never overwrite
+// subsequent edits or turn a selection into a media generation request.
+func librarySubject(input bibleapp.LibraryRoleInput, v bibledomain.Version) *canvasdomain.SubjectConfig {
 	subject := &canvasdomain.SubjectConfig{Version: 1, SubjectID: input.SubjectID, VersionID: input.SubjectVersionID}
-	for _, look := range version.Character.Looks {
-		if !look.Default {
-			continue
-		}
-		for _, ref := range look.References {
-			if ref.Role == bibledomain.RolePrimary {
-				image := ref.Media
-				subject.Local = &canvasdomain.SubjectLocal{
-					Primary:    &canvasdomain.SubjectMedia{AssetID: image.AssetID, AssetRevision: image.Revision, Kind: image.Kind},
-					References: []canvasdomain.SubjectMedia{},
-				}
-				break
+	local := &canvasdomain.SubjectLocal{References: []canvasdomain.SubjectMedia{}}
+	switch {
+	case v.Character != nil:
+		local.Description = v.Character.Description
+		for _, look := range v.Character.Looks {
+			if !look.Default {
+				continue
 			}
+			for _, ref := range look.References {
+				if ref.Role == bibledomain.RolePrimary {
+					image := ref.Media
+					local.Primary = &canvasdomain.SubjectMedia{AssetID: image.AssetID, AssetRevision: image.Revision, Kind: image.Kind}
+					break
+				}
+			}
+			break
 		}
-		break
+	case v.Location != nil:
+		local.Description = v.Location.Description
+		if local.Description == "" {
+			local.Description = v.Location.Prompt
+		}
+	case v.Prop != nil:
+		local.Description = v.Prop.Description
+		if local.Description == "" {
+			local.Description = v.Prop.Prompt
+		}
 	}
+	if local.Primary != nil || (local.Description != "" && input.SubjectID == nil) {
+		subject.Local = local
+	}
+	return subject
+}
+
+func (a libraryRoleCanvas) placeAsset(ctx context.Context, actor bibleapp.Actor, project, key uuid.UUID, input bibleapp.LibraryRoleInput, version bibledomain.Version) error {
+	if version.Name() == "" {
+		return bibleapp.ErrConflict
+	}
+	subject := librarySubject(input, version)
 	return a.change(ctx, actor, project, input.CanvasID, key, func(doc canvasdomain.Document) canvasdomain.Operation {
 		w, h := canvasdomain.DefaultNodeSize(canvasdomain.NodeTypeSubject)
 		x, y := canvasdomain.PositionAfterNodes(doc.Nodes)
 		node := &canvasdomain.Node{
 			X: x, Y: y, Width: &w, Height: &h,
-			ID: version.EntryID, Title: version.Character.Name,
+			ID: version.EntryID, Title: version.Name(),
 			NodeType: canvasdomain.NodeTypeSubject, NodeAction: canvasdomain.NodeActionResource,
 			Config: canvasdomain.NodeConfig{Subject: subject},
 		}
@@ -76,7 +105,7 @@ func (a libraryRoleCanvas) CreateRoleNode(ctx context.Context, actor bibleapp.Ac
 	})
 }
 
-func (a libraryRoleCanvas) EnsureRoleNode(ctx context.Context, actor bibleapp.Actor, project, key uuid.UUID, input bibleapp.LibraryRoleInput, version bibledomain.Version) (uuid.UUID, error) {
+func (a libraryRoleCanvas) EnsureAssetNode(ctx context.Context, actor bibleapp.Actor, project, key uuid.UUID, input bibleapp.LibraryRoleInput, version bibledomain.Version) (uuid.UUID, error) {
 	documents, err := a.roleDocuments(ctx, project, version.EntryID)
 	if err != nil {
 		return uuid.Nil, err
@@ -84,7 +113,7 @@ func (a libraryRoleCanvas) EnsureRoleNode(ctx context.Context, actor bibleapp.Ac
 	if len(documents) > 0 {
 		return documents[0], nil
 	}
-	if err := a.CreateRoleNode(ctx, actor, project, key, input, version); err != nil {
+	if err := a.placeAsset(ctx, actor, project, key, input, version); err != nil {
 		return uuid.Nil, err
 	}
 	return input.CanvasID, nil

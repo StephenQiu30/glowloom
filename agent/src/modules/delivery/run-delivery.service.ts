@@ -21,6 +21,7 @@ import {CitationVerifierService} from '@/modules/context/citation-verifier.servi
 import type {RunTools} from '@/modules/mcp/run-tools.service.js';
 import {
   DomainError,
+  studioContext,
   type DomainSnapshot,
 } from '@/modules/skill/skill-domains.loader.js';
 import type {PinnedSkill} from '@/modules/skill/skill-definition.loader.js';
@@ -30,6 +31,8 @@ import {
   type ReadDraftReceipt,
   type ScriptExcerptPin,
   type ShotChange,
+  stageScriptAssets,
+  scriptExcerptPin,
   draftInstructions,
   hasAssetAnchor,
   parseDraftResult,
@@ -110,6 +113,32 @@ export async function prepareDelivery(
       );
     output = {...output, count};
   }
+  const stage = manifest.asset_delivery !== undefined;
+  const episodeID = stage
+    ? studioContext.safeParse(manifest.studio_context).data?.episode_id
+    : undefined;
+  if (
+    stage &&
+    (manifest.asset_delivery !== 'library' ||
+      manifest.turn_mode !== 'canvas-draft' ||
+      limit !== 'canvas-draft' ||
+      !episodeID ||
+      !scriptExcerptPin.safeParse(manifest.script_excerpt).success ||
+      domain?.contract.scope !== 'current-project' ||
+      packages.length !== 1 ||
+      !packages[0]?.runtime ||
+      packages[0].runtime.requiredInput !== 'script_excerpt' ||
+      !domain.contract.skills.includes(packages[0].name) ||
+      !isAssetCardSet(selectedDraftKinds(manifest, packages)) ||
+      output?.type !== 'canvas-cards' ||
+      !isAssetCardSet(new Set(output.kinds)) ||
+      flowOutput ||
+      manifest.workflow)
+  )
+    throw new DomainError(
+      'domain_contract_mismatch',
+      '请选择已确认的分集和提取资产技能。',
+    );
   if (!permitsCanvasWrite(limit))
     return {
       output: output?.type === 'evidence-review' ? output : undefined,
@@ -180,6 +209,7 @@ export async function prepareDelivery(
     );
   return {
     output,
+    stageEpisode: episodeID,
     draftTarget,
     draftKinds,
     requestedShots,
@@ -323,6 +353,7 @@ export async function deliverReply(
   {
     output,
     draftKinds,
+    stageEpisode,
     draftTarget,
     requestedShots,
     requiredDialogue,
@@ -528,6 +559,31 @@ export async function deliverReply(
           isAssetCardSet(draftKinds)
         )
           result.cards = supplementAssetCards(result.cards, assetCues);
+        if (stageEpisode) {
+          if (!source || !assetExcerpt || confirmed)
+            throw new DomainError(
+              'domain_contract_mismatch',
+              '无法核实分集原文。',
+            );
+          const saved = await stageScriptAssets(
+            discoveredTools,
+            runId,
+            draftTarget.canvas_id,
+            stageEpisode,
+            source,
+            result.cards,
+            signal,
+            readReceipt,
+          );
+          return {
+            assistantText:
+              '本集提取了 ' +
+              String(saved.candidates.length) +
+              ' 项候选，入库结果见全剧拆解。',
+            fabricatedCitationCount: 0,
+            details: {script_assets: saved},
+          };
+        }
         if (requestedShots && result.cards.length !== requestedShots)
           throw new DomainError(
             'domain_contract_mismatch',

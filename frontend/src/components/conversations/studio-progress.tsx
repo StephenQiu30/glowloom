@@ -79,7 +79,7 @@ async function readCoverage(pid: string) {
     text: [
       c.scenes > 0 && `全剧已核对 ${c.verified}/${c.scenes} 场`,
       c.missing_structures?.length &&
-        `${c.scenes ? "" : "全剧结构 · "}${c.missing_structures.length} 集待确认结构`,
+        `${c.missing_structures.length} 集待确认分场`,
       c.failed && `${c.failed} 场核对失败`,
       c.unassigned && `${c.unassigned} 行未归场`,
     ]

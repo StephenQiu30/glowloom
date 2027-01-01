@@ -857,7 +857,11 @@ export function allowedInTurn(
       : effect === 'read' && !key.startsWith('operation_');
   if (
     limit === 'canvas-draft' &&
-    ['canvas_create_scene', 'canvas_append_drafts'].includes(key)
+    [
+      'canvas_create_scene',
+      'canvas_append_drafts',
+      'script_stage_assets',
+    ].includes(key)
   )
     return effect === 'write';
   if (

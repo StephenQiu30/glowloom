@@ -148,7 +148,7 @@ it("将已写卡的关联中断与需要用户确认的任务失败分开标示"
       ]}
     />,
   );
-  expect(screen.getByText("第 11 集 · 已写卡，关联待核对")).toBeTruthy();
+  expect(screen.getByText("第 11 集 · 已解析，关联待核对")).toBeTruthy();
   expect(screen.getByText("第 12 集 · 任务失败")).toBeTruthy();
 });
 
@@ -402,3 +402,47 @@ it.each(["解析完成", "重开"])(
     expect(screen.getByText("雨伞")).toBeTruthy();
   },
 );
+
+it("任务详情按未完成、待核对、已核清筛选，展开后才出现本集核过的原句", () => {
+  const source = "He checks the flight key.";
+  const rows: EpisodeResult[] = [
+    {
+      no: 1,
+      cards: 2,
+      created: 1,
+      linked: 1,
+      review: [
+        {
+          title: "flight key",
+          node: "k",
+          reason: "道具归属",
+          evidence: source,
+        },
+      ],
+    },
+    {
+      no: 2,
+      cards: 0,
+      created: 0,
+      linked: 0,
+      review: [],
+      failureCode: "domain_contract_mismatch",
+      error: "模型没有返回完整的卡片 JSON，未写入画布。",
+    },
+    { no: 3, cards: 1, created: 1, linked: 1, review: [] },
+  ];
+  render(<BookProgress rows={rows} total={3} prior={0} pid="p" />);
+  fireEvent.click(screen.getByRole("button", { name: /1 集未完成/ }));
+  expect(screen.queryByText(/JSON/)).toBeNull();
+  fireEvent.click(screen.getByRole("radio", { name: /待核对/ }));
+  expect(screen.queryByText(/第 2 集/)).toBeNull();
+  expect(screen.queryByText(source)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /flight key/ }));
+  expect(screen.getByText(source)).toBeTruthy();
+  fireEvent.click(screen.getByRole("radio", { name: /已核清/ }));
+  expect(screen.queryByText("flight key")).toBeNull();
+  expect(screen.getByText(/第 3 集/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("radio", { name: /未完成/ }));
+  expect(screen.getByText(/第 2 集/)).toBeTruthy();
+  expect(screen.queryByText(/第 3 集/)).toBeNull();
+});

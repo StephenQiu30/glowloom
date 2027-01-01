@@ -65,7 +65,65 @@ import styles from "./project-workspace.module.css";
 
 type Kind = "character" | "location" | "prop";
 type GroupView = ReturnType<typeof productionAssets>;
-type Entry = { entry: API.Summary; image?: string };
+type Entry = { entry: API.Summary; image?: string; appearances?: string };
+
+// A definition can already be useful before an illustration is commissioned.
+// Keep titles and verified episode links visible without allocating a cover.
+export function DefinitionCard({
+  label,
+  kind,
+  appearances,
+  role,
+  note,
+  onOpen,
+}: {
+  label: string;
+  kind: Kind;
+  appearances?: string;
+  role?: string;
+  note?: string;
+  onOpen: () => void;
+}) {
+  const Icon = { character: UserRound, location: MapPin, prop: Box }[kind];
+  return (
+    <Button
+      variant="ghost"
+      className={styles.definitionCard}
+      aria-label={label}
+      aria-description={
+        [role, appearances, note].filter(Boolean).join(" · ") || undefined
+      }
+      onClick={onOpen}
+    >
+      <span className="flex w-full min-w-0 items-center gap-1.5 text-muted-foreground">
+        <Icon aria-hidden className="size-3.5 shrink-0" />
+        <Typeset as="span" variant="caption" className="truncate">
+          {role || "文字设定"}
+        </Typeset>
+      </span>
+      <Typeset
+        as="span"
+        variant="label"
+        title={label}
+        className="line-clamp-2 min-h-10 leading-5 wrap-anywhere"
+      >
+        {label}
+      </Typeset>
+      <Typeset
+        as="span"
+        variant="caption"
+        className="w-full wrap-anywhere tabular-nums"
+      >
+        {appearances || note || "查看设定"}
+      </Typeset>
+      {appearances && note && (
+        <Typeset as="span" variant="caption" className="wrap-anywhere">
+          {note}
+        </Typeset>
+      )}
+    </Button>
+  );
+}
 type Props = {
   projectID: string;
   scene: DramaStageContext;
@@ -311,24 +369,34 @@ export function ProductionLibrary({
         );
       });
     });
-    for (const { entry, image } of catalog?.[key] ?? []) {
+    for (const { entry, image, appearances } of catalog?.[key] ?? []) {
       const name = entry.name || title;
       cards.push(
-        <Cover
-          key={"definition-" + entry.head?.id}
-          label={name}
-          action={() => onEntry(entry, key)}
-        >
-          {image ? (
+        !image ? (
+          <div
+            className={styles.assetSlot}
+            key={"definition-" + entry.head?.id}
+          >
+            <DefinitionCard
+              label={name}
+              kind={key}
+              appearances={appearances}
+              onOpen={() => onEntry(entry, key)}
+            />
+          </div>
+        ) : (
+          <Cover
+            key={"definition-" + entry.head?.id}
+            label={name}
+            action={() => onEntry(entry, key)}
+          >
             <ProjectMediaThumbnail
               projectID={projectID}
               id={image}
               kind="image"
             />
-          ) : (
-            <Icon />
-          )}
-        </Cover>,
+          </Cover>
+        ),
       );
     }
     section(key, title, cards);

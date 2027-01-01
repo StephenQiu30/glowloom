@@ -41,14 +41,16 @@ type draftNodeReceipt struct {
 }
 
 type draftDelivery struct {
-	BriefID   *uuid.UUID         `json:"brief_id,omitempty"`
-	Source    *scriptExcerptPin  `json:"source,omitempty"`
-	Status    string             `json:"status"`
-	CanvasID  uuid.UUID          `json:"canvas_id"`
-	CommandID uuid.UUID          `json:"command_id"`
-	Revision  canvas.Revision    `json:"content_revision,omitempty"`
-	CommitSeq canvas.Revision    `json:"commit_seq,omitempty"`
-	Nodes     []draftNodeReceipt `json:"nodes,omitempty"`
+	EpisodeID  *uuid.UUID         `json:"episode_id,omitempty"`
+	Candidates []stagedAsset      `json:"candidates,omitempty"`
+	BriefID    *uuid.UUID         `json:"brief_id,omitempty"`
+	Source     *scriptExcerptPin  `json:"source,omitempty"`
+	Status     string             `json:"status"`
+	CanvasID   uuid.UUID          `json:"canvas_id"`
+	CommandID  uuid.UUID          `json:"command_id"`
+	Revision   canvas.Revision    `json:"content_revision,omitempty"`
+	CommitSeq  canvas.Revision    `json:"commit_seq,omitempty"`
+	Nodes      []draftNodeReceipt `json:"nodes,omitempty"`
 }
 
 type appendCanvasDraftsInput struct {

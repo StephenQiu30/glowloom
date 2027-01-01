@@ -30,6 +30,12 @@ import { isProjectID } from "@/components/projects/project";
 import { RunInteractionCard } from "./run-interaction-card";
 import { SceneTimelineAction } from "./scene-timeline-action";
 import { TurnaroundCandidate, TurnaroundResults } from "./turnaround-candidate";
+import { stagedDelivery } from "./asset-delivery";
+import {
+  Collapsible,
+  CollapsibleTrigger,
+  CollapsibleContent,
+} from "@/components/ui/collapsible";
 import { AssetDraftAction } from "./asset-draft-action";
 import { ShotDraftActions } from "./shot-video-action";
 import { readShotProposals, ShotFieldProposal } from "./shot-field-proposal";
@@ -1481,13 +1487,59 @@ function DraftDeliveryLinks({
 }: {
   hasStoryboard: boolean;
   owner: string;
-  snapshot: Pick<API.RunSnapshot, "events" | "root_run_id" | "session_id">;
+  snapshot: API.RunSnapshot;
   writable: boolean;
   projectID: string;
 }) {
-  const delivery = snapshot.events?.findLast(
+  const payload = snapshot.events?.findLast(
     (event) => event.event_type === "run.completed",
-  )?.payload.canvas_draft;
+  )?.payload;
+  if (
+    payload?.script_assets !== undefined ||
+    snapshot.manifest?.asset_delivery === "library"
+  ) {
+    const receipt = stagedDelivery(snapshot);
+    if (!receipt || !isProjectID(projectID)) return null;
+    return (
+      <Collapsible className="grid min-w-0 gap-1">
+        <CollapsibleTrigger asChild>
+          <Button size="sm" variant="outline" className="justify-self-start">
+            查看 {receipt.cards.length} 项候选
+          </Button>
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <ul className="grid gap-1" aria-label="本集资产候选">
+            {receipt.cards.map(({ node, title, kind }) => (
+              <li
+                key={node}
+                className="flex min-w-0 items-center justify-between gap-1"
+              >
+                <Typeset as="span" className="min-w-0 wrap-anywhere">
+                  {title}
+                </Typeset>
+                {writable && (
+                  <AssetDraftAction
+                    owner={owner}
+                    params={{
+                      pid: projectID,
+                      sid: snapshot.session_id,
+                      rid: snapshot.root_run_id,
+                      node,
+                    }}
+                    canvasID={receipt.canvas}
+                    kind={kind}
+                    title={title}
+                    fromBook
+                  />
+                )}
+              </li>
+            ))}
+          </ul>
+        </CollapsibleContent>
+      </Collapsible>
+    );
+  }
+  const delivery = payload?.canvas_draft;
   if (
     !delivery ||
     !["written", "reused"].includes(delivery.status) ||

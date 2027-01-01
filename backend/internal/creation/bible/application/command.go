@@ -92,6 +92,10 @@ func (c Command) Fingerprint() (string, error) {
 		if c.Kind != domain.KindCharacter || fields != 1 || c.LibraryRole == nil || !c.LibraryRole.valid() || (c.Action == OpenLibraryRole && c.LibraryRole.Source != "canvas") {
 			return "", domain.ErrInvalidContent
 		}
+	case OpenLibraryAsset:
+		if fields != 1 || c.LibraryRole == nil || !c.LibraryRole.valid() || c.LibraryRole.Source != "canvas" || c.AcknowledgedImpact != nil {
+			return "", domain.ErrInvalidContent
+		}
 	case DeleteLibraryRole:
 		if c.Kind != domain.KindCharacter || fields != 0 || c.AcknowledgedImpact != nil {
 			return "", domain.ErrInvalidContent

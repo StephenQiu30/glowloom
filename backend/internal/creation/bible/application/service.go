@@ -77,8 +77,8 @@ func (s *Service) change(ctx context.Context, actor Actor, c Command, candidate 
 			if h.Revision != c.ExpectedRevision || h.Revision >= math.MaxInt32 || h.RedirectID != nil || (h.Deleted && c.Action != "restore") {
 				return Receipt{}, ErrConflict
 			}
-			if c.Action == OpenLibraryRole {
-				result, err := openLibraryRole(ctx, tx, actor, c, h, v)
+			if c.Action == OpenLibraryRole || c.Action == OpenLibraryAsset {
+				result, err := openLibraryAsset(ctx, tx, actor, c, h, v)
 				if err != nil {
 					return Receipt{}, err
 				}

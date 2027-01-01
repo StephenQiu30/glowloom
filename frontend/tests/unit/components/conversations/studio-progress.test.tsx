@@ -67,7 +67,7 @@ it("展示当前画布制作和全剧覆盖，切换项目不复用旧状态", a
     <StudioProgress pid="p" canvas="c" active owner="user" />,
   );
   await screen.findByText(
-    /4\/7 场 · 1 集待确认结构.*1 进行中 · 1 取消中 · 1 失败 · 1 已完成/,
+    /4\/7 场 · 1 集待确认分场.*1 进行中 · 1 取消中 · 1 失败 · 1 已完成/,
   );
   expect(tasks).toHaveBeenCalledWith({ pid: "p", canvas_id: "c", limit: 12 });
   view.rerender(<StudioProgress pid="other" active owner="user" />);
@@ -85,6 +85,6 @@ it("未确认全剧结构时不把空统计显示为本集制作进度", async (
   });
   tasks.mockResolvedValue({ items: [] });
   render(<StudioProgress pid="outline" active={false} owner="user" />);
-  await screen.findByText(/全剧结构 · 2 集待确认结构/);
+  await screen.findByText(/2 集待确认分场/);
   expect(screen.queryByText(/0\/0/)).toBeNull();
 });

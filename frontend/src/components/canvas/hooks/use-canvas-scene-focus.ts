@@ -19,8 +19,14 @@ export function useCanvasSceneFocus(
   canvasID: string,
   initialNodeID?: string,
   projectFocus?: { nodeID: string; request: string; automatic: boolean },
+  active = true,
 ) {
   const [follow, setFollow] = useState<Follow>({ paused: false });
+  // The room remains mounted in the asset list. Consume the old navigation
+  // request on exit so mounting the editor again only restores its viewport.
+  // Keep the last delivery for an explicit "resume" action.
+  if (!active && follow.target)
+    setFollow({ paused: follow.paused, latest: follow.latest });
   const pause = useCallback(() => {
     setFollow((current) =>
       current.paused ? current : { ...current, paused: true },

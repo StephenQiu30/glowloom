@@ -144,6 +144,9 @@ func (b *Boundary) AtomicTool(ctx context.Context, name string, in domain.CallIn
 	if name == "canvas_commands" {
 		return b.executeCanvasCommands(ctx, in)
 	}
+	if name == stageAssetsTool {
+		return b.stageScriptAssets(ctx, in)
+	}
 	if name == appendCanvasDraftsTool {
 		return b.appendCanvasDrafts(ctx, in)
 	}

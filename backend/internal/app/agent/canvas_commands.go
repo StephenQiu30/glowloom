@@ -47,6 +47,9 @@ func (b *Boundary) registerCanvasTools() {
 	b.Capabilities.Tools = append(b.Capabilities.Tools, app.Tool{Descriptor: binding.descriptor})
 	drafts := tool(appendCanvasDraftsTool, "宿主把本轮结构化草稿新增为画布卡片。", "write", commandSchema(appendCanvasDraftsInput{}), nil)
 	drafts.descriptor.Roles = []string{"host"}
+	stage := tool(stageAssetsTool, "仅暂存本集的候选设定，待核验后入库，不写入画布。", "write", commandSchema(stageAssetsInput{}), nil)
+	stage.descriptor.Roles = []string{"host"}
+	b.Capabilities.Tools = append(b.Capabilities.Tools, app.Tool{Descriptor: stage.descriptor})
 	b.Capabilities.Tools = append(b.Capabilities.Tools, app.Tool{Descriptor: drafts.descriptor})
 	snapshot := tool("canvas_snapshot", "读取画布文档与同一事务的Yjs协作revision，作为下一写入的并发基线。", "read", `{"type":"object","properties":{"canvas_id":{"type":"string","format":"uuid"}},"required":["canvas_id"],"additionalProperties":false}`, func(ctx context.Context, tx *gorm.DB, s domain.Scope, _ uuid.UUID, raw json.RawMessage) (any, error) {
 		var input struct {

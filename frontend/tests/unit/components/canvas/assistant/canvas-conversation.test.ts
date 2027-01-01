@@ -72,3 +72,19 @@ it("会话列表可继续读取后续页，并只展示一次属于当前画布�
   controller.abort();
   expect((await pages.next()).done).toBe(true);
 });
+
+it("自动恢复在筛过权限的列表中跳过任务会话，翻页找到真正的对话", async () => {
+  const signal = new AbortController().signal;
+  const job = { ...session, id: "task" };
+  mockedFunction(listAgentSessions)
+    .mockResolvedValueOnce({ items: [job], next_cursor: "next" })
+    .mockResolvedValueOnce({ items: [session] });
+  const accept = (row: API.ProjectSession) => row.id !== "task";
+  await expect(findCanvasConversation(owner, signal, accept)).resolves.toBe(
+    "session",
+  );
+  mockedFunction(listAgentSessions).mockResolvedValueOnce({ items: [job] });
+  await expect(
+    findCanvasConversation(owner, signal, accept),
+  ).resolves.toBeNull();
+});

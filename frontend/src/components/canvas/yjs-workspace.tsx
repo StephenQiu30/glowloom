@@ -768,6 +768,7 @@ function CollaborativeEditor({
     canvasID,
     initialNodeID,
     projectAssistant?.focus,
+    !dramaView || dramaView === "canvas",
   );
   const { locate: setSceneFocus, project: agentFocus } = camera;
   const drama = useDramaWorkspace(

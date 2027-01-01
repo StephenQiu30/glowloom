@@ -36,6 +36,30 @@ const scenes: Choice = [
   "请根据当前剧本拆分镜头，列出每个镜头的景别、画面、动作、对白和时长。",
   { builtinName: "short-drama-storyboard" },
 ];
+const design: Choice = [
+  "从角色资产设计开始",
+  "从人物小传或参考图设计造型和服装",
+  "请根据下面的人物小传或参考图，设计角色形象、服装和道具。",
+  { builtinName: "short-drama-assets" },
+];
+function projectChoices(count: number, stage: "assets" | "script"): Choice[] {
+  const breakdown: Choice = [
+    "核对全剧资产",
+    `查看 ${count} 集的角色、场景和道具`,
+    "请按已确认的分集核对资产及原文依据。",
+    { builtinName: "drama-scene-assets", includePrompt: true },
+  ];
+  const review: Choice = [
+    "跨集审稿",
+    "选择相邻集数，核对人物、道具和时间线",
+    "请对照以下各集原文，核对人物、道具和时间线的衔接。请逐项引用原文，区分矛盾和依据不足。集数为",
+    { builtinName: "short-drama-review", includePrompt: true },
+  ];
+  if (count === 1) return [breakdown, design, scenes];
+  return stage === "assets"
+    ? [breakdown, review, design, scenes]
+    : [review, breakdown, scenes];
+}
 const choices: Record<"script" | "assets" | "episodes" | "edit", Choice[]> = {
   script: [
     idea,
@@ -68,12 +92,7 @@ const choices: Record<"script" | "assets" | "episodes" | "edit", Choice[]> = {
       "请阅读项目剧本，按出现集数整理角色、场景和道具，标注原文依据并给出提示词。",
       { builtinName: "drama-scene-assets", includePrompt: true },
     ],
-    [
-      "从角色资产设计开始",
-      "从人物小传或参考图设计造型和服装",
-      "请根据下面的人物小传或参考图，设计角色形象、服装和道具。",
-      { builtinName: "short-drama-assets" },
-    ],
+    design,
   ],
   episodes: [
     [
@@ -115,37 +134,43 @@ const choices: Record<"script" | "assets" | "episodes" | "edit", Choice[]> = {
 
 export function DramaWelcome({
   stage,
+  confirmedEpisodes = 0,
   onChoose,
 }: {
   stage: keyof typeof choices;
+  confirmedEpisodes?: number;
   onChoose: (prompt: string, skill: PanelSkill) => void;
 }) {
+  const options =
+    confirmedEpisodes > 0 && (stage === "assets" || stage === "script")
+      ? projectChoices(confirmedEpisodes, stage)
+      : choices[stage];
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
-      <EmptyState className="mx-auto my-auto min-h-max shrink-0 items-stretch gap-5 px-3 py-6">
+      <EmptyState className="mx-auto my-auto min-h-max shrink-0 items-stretch gap-4 px-2 py-5">
         <div className="flex flex-col items-center gap-3">
           <BrandMark />
-          <EmptyStateGreeting className="text-lg font-semibold tracking-normal">
+          <EmptyStateGreeting className="animate-none text-lg font-semibold tracking-normal">
             和织光短剧助手聊聊
           </EmptyStateGreeting>
         </div>
         <EmptyStateSuggestions
           role="group"
           aria-label="短剧助手快捷提问"
-          className="flex-col flex-nowrap gap-1"
+          className="min-w-0 flex-col flex-nowrap gap-1"
         >
-          {choices[stage].map(([name, description, prompt, skill], index) => (
+          {options.map(([name, description, prompt, skill], index) => (
             <EmptyStateSuggestion
               key={name}
               index={index}
-              className="group flex w-full min-w-0 items-center gap-3 rounded-xl border-0 bg-transparent px-3 py-2.5 text-left transition-colors duration-200 hover:translate-y-0 hover:bg-accent focus-visible:ring-ring dark:bg-transparent dark:hover:bg-accent"
+              className="group flex h-auto min-h-14 w-full min-w-0 animate-none items-center gap-2 rounded-xl border-0 bg-transparent px-3 py-2 text-left whitespace-normal shadow-none transition-colors hover:bg-accent focus-visible:ring-ring motion-safe:hover:translate-y-0 motion-safe:active:scale-100 dark:bg-transparent dark:hover:bg-accent"
               onClick={() => onChoose(prompt, skill)}
             >
-              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <Typeset as="span" variant="label">
+              <span className="flex min-w-0 flex-1 flex-col items-stretch gap-1 wrap-anywhere">
+                <Typeset as="span" variant="label" className="leading-5">
                   {name}
                 </Typeset>
-                <Typeset as="span" variant="caption" className="leading-5">
+                <Typeset as="span" variant="caption" className="leading-4">
                   {description}
                 </Typeset>
               </span>

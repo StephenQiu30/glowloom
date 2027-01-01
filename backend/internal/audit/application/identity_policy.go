@@ -61,7 +61,7 @@ func NewRecordedActionParser() *Parser {
 		fields[action] = []string{"revision", "status", "item_count", "folder_count"}
 	}
 	for _, kind := range []string{"character", "location", "prop"} {
-		for _, action := range []string{"create", "update", "confirm", "delete", "restore", "adopt_result", "create_result"} {
+		for _, action := range []string{"create", "update", "confirm", "delete", "restore", "adopt_result", "create_result", "library_asset_open"} {
 			fields["bible."+kind+"_"+action] = []string{"revision", "project_revision", "version_id", "content_sha256"}
 		}
 	}

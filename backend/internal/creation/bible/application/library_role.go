@@ -15,6 +15,8 @@ const (
 	DeleteLibraryRole = "library_role_delete"
 	// OpenLibraryRole identifies the durable command that opens a library role on Canvas.
 	OpenLibraryRole = "library_role_open"
+	// OpenLibraryAsset places one selected character, location or prop by its stable entry ID.
+	OpenLibraryAsset = "library_asset_open"
 )
 
 // LibraryRoleInput identifies one source from the short-drama asset list.
@@ -48,7 +50,7 @@ func (in LibraryRoleInput) valid() bool {
 // in the same transaction as the Bible change.
 type LibraryRoleCanvas interface {
 	CreateRoleNode(context.Context, Actor, uuid.UUID, uuid.UUID, LibraryRoleInput, domain.Version) error
-	EnsureRoleNode(context.Context, Actor, uuid.UUID, uuid.UUID, LibraryRoleInput, domain.Version) (uuid.UUID, error)
+	EnsureAssetNode(context.Context, Actor, uuid.UUID, uuid.UUID, LibraryRoleInput, domain.Version) (uuid.UUID, error)
 	DeleteRoleNodes(context.Context, Actor, uuid.UUID, uuid.UUID, uuid.UUID) ([]uuid.UUID, error)
 }
 
@@ -83,14 +85,14 @@ func buildLibraryRole(ctx context.Context, tx Transaction, actor Actor, c Comman
 	return nil
 }
 
-// openLibraryRole links existing definitions on demand without changing their
+// openLibraryAsset links existing definitions on demand without changing their
 // approved version or duplicating a node already present in the project.
-func openLibraryRole(ctx context.Context, tx Transaction, actor Actor, c Command, h domain.Head, v domain.Version) (Receipt, error) {
+func openLibraryAsset(ctx context.Context, tx Transaction, actor Actor, c Command, h domain.Head, v domain.Version) (Receipt, error) {
 	role, ok := tx.(libraryRoleTransaction)
 	if !ok || role.RoleCanvas() == nil {
 		return Receipt{}, ErrUnavailable
 	}
-	canvas, err := role.RoleCanvas().EnsureRoleNode(ctx, actor, c.ProjectID, c.Key, *c.LibraryRole, v)
+	canvas, err := role.RoleCanvas().EnsureAssetNode(ctx, actor, c.ProjectID, c.Key, *c.LibraryRole, v)
 	if err != nil {
 		return Receipt{}, err
 	}

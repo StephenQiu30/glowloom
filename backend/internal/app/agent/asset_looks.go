@@ -31,7 +31,7 @@ func (b *Boundary) draftLooks(ctx context.Context, scope domain.Scope, pin *scri
 	if view.Head.ConfirmedSetID == nil || *view.Head.ConfirmedSetID != split || view.VersionID != pin.VersionID {
 		return nil, domain.ErrConflict
 	}
-	if !ownsEpisodeSpan(scope.ProjectID, split, *pin, view.Episodes) {
+	if episodeForSpan(scope.ProjectID, split, *pin, view.Episodes) == uuid.Nil {
 		return nil, domain.ErrConflict
 	}
 	var text string
@@ -55,14 +55,17 @@ func (b *Boundary) draftLooks(ctx context.Context, scope domain.Scope, pin *scri
 	return scopedLooks(cues), nil
 }
 
-func ownsEpisodeSpan(project, split uuid.UUID, pin scriptExcerptPin, episodes []script.Episode) bool {
-	found := false
+func episodeForSpan(project, split uuid.UUID, pin scriptExcerptPin, episodes []script.Episode) uuid.UUID {
+	var found uuid.UUID
 	for _, ep := range episodes {
 		if ep.IsDelete || ep.ProjectID != project || ep.VersionID != pin.VersionID || ep.SplitSetID != split || ep.ID == uuid.Nil {
-			return false
+			return uuid.Nil
 		}
 		if ep.Start == pin.Start && ep.End == pin.End {
-			found = true
+			if found != uuid.Nil {
+				return uuid.Nil
+			}
+			found = ep.ID
 		}
 	}
 	return found

@@ -50,9 +50,11 @@ export async function* canvasConversationPages(
 export async function findCanvasConversation(
   scope: CanvasConversationScope,
   signal: AbortSignal,
+  accept?: (session: API.ProjectSession) => boolean,
 ) {
   for await (const page of canvasConversationPages(scope, signal)) {
-    if (page.length) return page[0]!.id;
+    const first = accept ? page.find(accept) : page[0];
+    if (first) return first.id;
   }
   return null;
 }

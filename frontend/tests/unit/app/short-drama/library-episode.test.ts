@@ -6,7 +6,7 @@ jest.doMock("@/api/agent", () => ({
   getAgentEpisodeProduction: get,
   setAgentEpisodeProduction: put,
 }));
-const { readDefinitions, saveEpisodeImage } =
+const { readDefinitions, saveEpisodeImage, libraryAppearances } =
   require("@/app/short-drama/library-episode") as typeof import("@/app/short-drama/library-episode");
 const id = () => crypto.randomUUID();
 const pid = id(),
@@ -110,4 +110,32 @@ it("回执缺少旧引用、绑定到其他照片或修订错误时不宣布成�
       "invalid_receipt",
     );
   }
+});
+
+it("只展示当前版本真实关联的集数，按集号去重，排除旧版本、已删除和错配记录", () => {
+  const eps = [3, 1, 2, 4, 5, 6, 7].map((seq_no) => ({
+    id: id(),
+    seq_no,
+    is_delete: seq_no === 4,
+  }));
+  const rows = eps.map((e) => ({ ...hall, episodeID: e.id, blocked: true }));
+  const label = libraryAppearances(eps, [
+    ...rows.slice(0, 4),
+    rows[0]!,
+    { ...rows[4]!, version_id: id() },
+    { ...rows[5]!, kind: "prop" },
+    { ...rows[6]!, episodeID: id() },
+  ]);
+  const entry = {
+    head: { id: hall.entry_id, current_version_id: hall.version_id },
+  };
+  expect(label("location", entry)).toBe("第 1、2、3 集");
+  expect(label("prop", entry)).toBe("第 6 集");
+  expect(
+    label("location", { head: { ...entry.head, current_version_id: id() } }),
+  ).toBeUndefined();
+  expect(libraryAppearances(eps, rows)("location", entry)).toBe(
+    "第 1 集起 · 共 6 集",
+  );
+  expect(libraryAppearances(eps, undefined)("location", entry)).toBeUndefined();
 });

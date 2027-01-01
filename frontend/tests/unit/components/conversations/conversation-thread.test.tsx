@@ -2567,3 +2567,67 @@ it("积分不足时提示核对可用和冻结积分", () => {
   render(<ConversationThread conversation={c} projectID="project" writable />);
   expect(screen.getByText(/可用积分不足，请核对余额和冻结积分/)).toBeTruthy();
 });
+
+it("分集候选默认为折叠，确认后才入库，不生成画布定位链接，拒绝混杂回执", () => {
+  const c = controller();
+  const s = c.runMap.old!.snapshot;
+  const pid = crypto.randomUUID(),
+    episode_id = crypto.randomUUID(),
+    canvas_id = crypto.randomUUID();
+  s.state.status = "completed";
+  s.session_id = crypto.randomUUID();
+  s.root_run_id = crypto.randomUUID();
+  const pin = {
+    source_id: crypto.randomUUID(),
+    version_id: crypto.randomUUID(),
+    lineage_id: crypto.randomUUID(),
+    start: 0,
+    end: 47,
+  };
+  s.manifest = {
+    asset_delivery: "library",
+    script_excerpt: pin,
+    studio_context: { episode_id },
+  };
+  const candidate = {
+    position: 0,
+    kind: "prop",
+    candidate_id: crypto.randomUUID(),
+    title: "黑色腕表",
+  };
+  const receipt = {
+    status: "staged",
+    source: pin,
+    episode_id,
+    canvas_id,
+    candidates: [candidate],
+  };
+  s.events = [
+    { event_type: "run.completed", payload: { script_assets: receipt } },
+  ] as NonNullable<API.RunSnapshot["events"]>;
+  const view = render(
+    <ConversationThread conversation={c} projectID={pid} writable />,
+  );
+  expect(screen.queryByText("黑色腕表")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /查看 1 项候选/ }));
+  expect(
+    screen.getByRole("button", { name: "核对「黑色腕表」设定" }),
+  ).toBeTruthy();
+  expect(screen.queryByRole("navigation", { name: "本轮画布草稿" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "黑色腕表" })).toBeNull();
+  s.events[0]!.payload = {
+    script_assets: receipt,
+    canvas_draft: { status: "written", canvas_id, nodes: [] },
+  };
+  view.rerender(
+    <ConversationThread conversation={{ ...c }} projectID={pid} writable />,
+  );
+  expect(screen.queryByRole("button", { name: /查看 1 项候选/ })).toBeNull();
+  s.events[0]!.payload = {
+    script_assets: { ...receipt, episode_id: crypto.randomUUID() },
+  };
+  view.rerender(
+    <ConversationThread conversation={{ ...c }} projectID={pid} writable />,
+  );
+  expect(screen.queryByRole("button", { name: /查看 1 项候选/ })).toBeNull();
+});

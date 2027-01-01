@@ -61,7 +61,7 @@ export function draftInstructions(allowed: ReadonlySet<z.infer<typeof kinds>>) {
     ].join('\n');
   if (isAssetCardSet(allowed))
     return [
-      '只输出一个合法 JSON 对象，以 { 开始，以 } 结束。不要 Markdown、前言或尾注。画布写入由系统处理。',
+      '只输出一个合法 JSON 对象，以 { 开始，以 } 结束。不要 Markdown、前言或尾注。候选由系统核验。不要声称已入库或已写入画布。',
       '结构示意（请换成选文中确有依据的项目，每项一张，缺失的类型可省略）：',
       '{"reply":"一句制作提醒","cards":[{"kind":"character","title":"原文角色名","text":"出场或声音依据"},{"kind":"scene","title":"原文地点","text":"空间和时段依据"},{"kind":"prop","title":"原文物品名","text":"可见状态和用途依据"}]}',
       '根对象只有两个必填字段。reply 写一句非空的制作提醒，cards 是卡片数组。每张卡只用 kind、title、text 三个非空字符串。kind 只能为 character、scene、prop，全部小写。原句、来源、关系和外观全部合写在 text，不另设字段。原句用中文引号，字段中禁止英文双引号和换行。最多 100 张卡，标题最多 100 字，正文最多 4000 字。选文中有明确的场头、出场者、声音或实际物件时，有一项依据就应写入 cards，不能只列在 reply。确实没有制作依据时才返回空 cards 并说明原因。',
@@ -727,6 +727,113 @@ export function hasAssetAnchor(cards: DraftCards, excerpt: string) {
           pairs.has(w + ' ' + quote[i + 1])),
     );
   });
+}
+
+// The Go business receipt owns the descriptions. Only give the UI the
+// candidate coordinates needed to re-read them with current permissions.
+const stageReceipt = z.object({
+  status: z.literal('completed'),
+  result: z.strictObject({
+    status: z.literal('staged'),
+    command_id: z.uuid(),
+    canvas_id: z.uuid(),
+    episode_id: z.uuid(),
+    source: scriptExcerptPin,
+    candidates: z
+      .array(
+        z.strictObject({
+          candidate_id: z.uuid(),
+          position: z.int().nonnegative(),
+          kind: z.enum(['character', 'scene', 'prop']),
+          title: z.string(),
+          text: z.string(),
+        }),
+      )
+      .min(1)
+      .max(100),
+  }),
+});
+
+export async function stageScriptAssets(
+  tools: Record<string, unknown>,
+  runId: string,
+  canvas: string,
+  episode: string,
+  source: ScriptExcerptPin,
+  cards: DraftCards,
+  signal: AbortSignal,
+  readReceipt?: ReadDraftReceipt,
+) {
+  const key = 'script_stage_assets';
+  const tool = draftTool.safeParse(findToolByCanonicalName(tools, key)?.tool);
+  const args = {
+    operation_id: runIdentifier(runId, 'script:stage-assets'),
+    source_run_id: runId,
+    episode_id: episode,
+    source,
+    cards,
+  };
+  const unavailable = () =>
+    new DomainError(
+      'domain_dependency_unavailable',
+      '暂未核实本集的候选，请先核对已有任务。',
+    );
+  if (!tool.success) throw unavailable();
+  let raw: unknown;
+  signal.throwIfAborted();
+  try {
+    const response = envelope.safeParse(
+      await tool.data.execute(args, {
+        toolCallId: args.operation_id,
+        abortSignal: signal,
+      }),
+    );
+    if (response.success) {
+      if (accessDenied(response.data))
+        throw new InputIssue('destination', 'denied');
+      if (!response.data.isError)
+        raw = JSON.parse(response.data.content[0]!.text);
+    }
+  } catch (error) {
+    signal.throwIfAborted();
+    if (error instanceof InputIssue) throw error;
+  }
+  signal.throwIfAborted();
+  if (raw === undefined && readReceipt) {
+    const op = operationCheckpoint(runId, key, args.operation_id, args);
+    raw = await readReceipt(op, signal);
+    signal.throwIfAborted();
+  }
+  const saved = stageReceipt.safeParse(raw);
+  if (!saved.success) throw unavailable();
+  const d = saved.data.result;
+  if (
+    d.episode_id !== episode ||
+    d.canvas_id !== canvas ||
+    d.candidates.length !== cards.length ||
+    Object.entries(d.source).some(
+      ([k, v]) => source[k as keyof ScriptExcerptPin] !== v,
+    ) ||
+    Object.keys(d.source).length !== Object.keys(source).length ||
+    new Set(d.candidates.map(x => x.candidate_id)).size !== cards.length ||
+    d.candidates.some(
+      (c, i) =>
+        c.position !== i ||
+        c.kind !== cards[i]?.kind ||
+        c.title !== cards[i]?.title ||
+        c.text !== cards[i]?.text,
+    )
+  )
+    throw unavailable();
+  return {
+    ...d,
+    candidates: d.candidates.map(({candidate_id, position, kind, title}) => ({
+      candidate_id,
+      position,
+      kind,
+      title,
+    })),
+  };
 }
 
 type DraftReceipt = z.infer<typeof receipt>['result'];

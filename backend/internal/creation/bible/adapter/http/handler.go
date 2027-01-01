@@ -46,6 +46,7 @@ func (h *Handler) Register(g *gin.RouterGroup) {
 	g.GET("/projects/:pid/bible/:kind/:id/versions", h.History)
 	g.GET("/projects/:pid/bible/:kind/:id/versions/:version", h.Version)
 	g.POST("/projects/:pid/bible/:kind/:id/confirm", h.Confirm)
+	g.POST("/projects/:pid/bible/:kind/:id/open", h.OpenAsset)
 	g.DELETE("/projects/:pid/bible/:kind/:id", h.Delete)
 	g.POST("/projects/:pid/bible/:kind/:id/restore", h.Restore)
 	g.POST("/projects/:pid/bible/:kind/:id/merge", h.Merge)
@@ -460,11 +461,31 @@ type OpenRoleRequest struct {
 // @Failure 403,404,409,413,422,503 {object} httpapi.Problem
 // @Router /api/projects/{pid}/short-drama/roles/{id}/open [post]
 func (h *Handler) OpenRole(c *gin.Context) {
+	h.open(c, application.OpenLibraryRole)
+}
+
+// OpenAsset locates or places the selected version on the project canvas.
+// @ID openLibraryAsset
+// @Tags bible
+// @Accept json
+// @Param pid path string true "Project UUID"
+// @Param kind path string true "Identity kind" Enums(character,location,prop)
+// @Param id path string true "Identity UUID"
+// @Param Idempotency-Key header string true "Permanent UUID command key"
+// @Param body body OpenRoleRequest true "Asset target and expected revision"
+// @Success 200 {object} application.Receipt
+// @Failure 403,404,409,413,422,503 {object} httpapi.Problem
+// @Router /api/projects/{pid}/bible/{kind}/{id}/open [post]
+func (h *Handler) OpenAsset(c *gin.Context) {
+	h.open(c, application.OpenLibraryAsset)
+}
+
+func (h *Handler) open(c *gin.Context, action string) {
 	var body OpenRoleRequest
 	if !readJSON(c, &body) {
 		return
 	}
-	input, ok := command(c, application.OpenLibraryRole, body.ExpectedRevision)
+	input, ok := command(c, action, body.ExpectedRevision)
 	if ok {
 		input.LibraryRole = &application.LibraryRoleInput{Source: "canvas", CanvasID: body.CanvasID}
 		h.change(c, input)

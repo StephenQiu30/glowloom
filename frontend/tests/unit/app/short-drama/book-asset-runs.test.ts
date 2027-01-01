@@ -31,6 +31,8 @@ const {
 const {
   resolveBookSession,
   bookScope,
+  bookRequestKeys,
+  isBookSession,
   existingBookRun,
   bookSessions,
   requestKey,
@@ -257,3 +259,27 @@ it.each(["missing-session", "missing-run", "changed", "failed"])(
     expect(adoptAgentAssetDraft).not.toHaveBeenCalled();
   },
 );
+
+it("只归组当前版本的原始任务会话，重命名、置顶和同名手工会话仍在主列表", async () => {
+  const keys = await bookRequestKeys(input, [id(3)]);
+  const row = {
+    request_id: await requestKey(scope),
+    title: "全剧资产 · 第1集",
+  };
+  const episodes = [{ id: id(3), seq_no: 1 }];
+  expect(isBookSession(row, keys, episodes)).toBe(true);
+  expect(isBookSession({ ...row, pinned: true }, keys, episodes)).toBe(false);
+  expect(isBookSession({ ...row, title: "分集审稿" }, keys, episodes)).toBe(
+    false,
+  );
+  expect(isBookSession({ ...row, request_id: id(9) }, keys, episodes)).toBe(
+    false,
+  );
+  expect(
+    isBookSession(
+      row,
+      await bookRequestKeys({ ...input, version: id(6) }, [id(3)]),
+      episodes,
+    ),
+  ).toBe(false);
+});

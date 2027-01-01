@@ -1446,3 +1446,110 @@ it('locates invalid asset fields without returning any model content or acceptin
     });
   }
 });
+
+it('stages only verified episode candidates and never falls back to a Canvas command', async () => {
+  const {runId, domain, tools, signal, ack, source, target, execute, input} =
+    await assetExcerptFixture();
+  const episode_id = randomUUID();
+  const pin = {name: domain.contract.skills[0]!, digest: 'b'.repeat(64)};
+  const pkg = {
+    ...pin,
+    runtime: {
+      deliveryKinds: ['character', 'scene', 'prop'],
+      requiredInput: 'script_excerpt',
+      tools: [],
+      mcpServers: [],
+      studioPhrases: [],
+    },
+  } as unknown as import('@/modules/skill/skill-definition.loader.js').PinnedSkill;
+  const manifest = {
+    builtin_skills: [pin],
+    turn_mode: 'canvas-draft',
+    asset_delivery: 'library',
+    studio_context: {episode_id},
+    script_excerpt: source,
+  };
+  const prepare = (overrides: Record<string, unknown>) =>
+    prepareDelivery(
+      {...manifest, ...overrides},
+      [pkg],
+      domain,
+      async () => target,
+      'canvas-draft',
+    );
+  for (const bad of [
+    {asset_delivery: 'other'},
+    {builtin_skills: []},
+    {builtin_skills: [{...pin, digest: 'c'.repeat(64)}]},
+    {studio_context: {}},
+    {script_excerpt: undefined},
+    {turn_mode: 'draft'},
+  ]) {
+    await expect(prepare(bad)).rejects.toMatchObject({
+      code: 'domain_contract_mismatch',
+    });
+  }
+  const delivery = await prepare({});
+  const one = {kind: 'character', title: 'IRIS', text: 'IRIS opens the door.'};
+  const staged = {
+    status: 'staged',
+    source,
+    episode_id,
+    canvas_id: target.canvas_id,
+    command_id: randomUUID(),
+    candidates: [{...one, candidate_id: randomUUID(), position: 0}],
+  };
+  const stage = mockFn(async () => ack(staged));
+  const send = (readReceipt?: () => Promise<unknown>) =>
+    deliverReply(
+      JSON.stringify({reply: '已经写入画布并入库', cards: [one]}),
+      {...delivery, assetExcerpt: input.assetExcerpt},
+      {
+        runId,
+        signal,
+        tools: {
+          ...tools,
+          discoveredTools: {
+            ...tools.discoveredTools,
+            script_stage_assets: {execute: stage},
+          },
+        },
+        source,
+        logger: createAgentLogger('error'),
+        registry: new DeliveryRegistryService(),
+        shotChange: undefined,
+        loadCanvasId: async () => undefined,
+        ...(readReceipt ? {readReceipt} : {}),
+      },
+    );
+  const result = await send();
+  expect(result.assistantText).not.toMatch(/已.*写入画布|已.*入库/);
+  expect(result.details).not.toHaveProperty('canvas_draft');
+  expect(result.details).toMatchObject({
+    script_assets: {
+      status: 'staged',
+      episode_id,
+      candidates: [
+        {title: 'IRIS', candidate_id: staged.candidates[0]!.candidate_id},
+      ],
+    },
+  });
+  expect(JSON.stringify(result.details)).not.toContain('IRIS opens the door.');
+  for (const change of [
+    {source: {...source, end: 51}},
+    {episode_id: randomUUID()},
+    {canvas_id: randomUUID()},
+    {nodes: []},
+    {candidates: [{...staged.candidates[0], text: 'changed'}]},
+  ]) {
+    stage.mockResolvedValueOnce(ack({...staged, ...change}));
+    await expect(send()).rejects.toMatchObject({
+      code: 'domain_dependency_unavailable',
+    });
+  }
+  stage.mockRejectedValueOnce(new Error('response lost'));
+  expect(
+    (await send(async () => ({status: 'completed', result: staged}))).details,
+  ).toHaveProperty('script_assets');
+  expect(execute).not.toHaveBeenCalled();
+});

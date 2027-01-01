@@ -47,6 +47,44 @@ export async function readDefinitions(pid: string, ids: string[]) {
   return definitions;
 }
 
+// Use the episode sequence, not the array position. Stale versions and
+// deleted episodes must not provide evidence for a current definition.
+export function libraryAppearances(
+  episodes: readonly API.Episode[],
+  definitions?: readonly LibraryDefinition[],
+) {
+  const numbers = new Map(
+    episodes.flatMap((e) =>
+      !e.is_delete &&
+      e.id &&
+      e.seq_no &&
+      Number.isSafeInteger(e.seq_no) &&
+      e.seq_no > 0
+        ? [[e.id, e.seq_no] as const]
+        : [],
+    ),
+  );
+  const index = new Map<string, Set<number>>();
+  for (const row of definitions ?? []) {
+    const no = numbers.get(row.episodeID);
+    if (!no || !row.kind || !row.entry_id || !row.version_id) continue;
+    const key = [row.kind, row.entry_id, row.version_id].join("/");
+    const set = index.get(key) ?? new Set<number>();
+    set.add(no);
+    index.set(key, set);
+  }
+  return (kind: string, { head }: API.Summary) => {
+    if (!head?.id || head.deleted || !head.current_version_id) return;
+    const key = [kind, head.id, head.current_version_id].join("/");
+    const items = index.get(key);
+    if (!items?.size) return;
+    const list = [...items].sort((a, b) => a - b);
+    return list.length > 3
+      ? `第 ${list[0]} 集起 · 共 ${list.length} 集`
+      : `第 ${list.join("、")} 集`;
+  };
+}
+
 // The asset library can fill an empty reference for a single episode. Only
 // the production editor can replace a reference or revise existing shots.
 export async function saveEpisodeImage(

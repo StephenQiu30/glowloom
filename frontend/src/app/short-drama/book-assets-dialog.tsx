@@ -1,58 +1,99 @@
 "use client";
-
-import { useEffect, useRef, useState } from "react";
-import useSWR, { useSWRConfig } from "swr";
+import {
+  createContext,
+  useContext,
+  useState,
+  useRef,
+  useEffect,
+  type ReactNode,
+} from "react";
+import { createPortal } from "react-dom";
 import { billingSections } from "@/components/billing/billing-sections";
-import { useRefreshCreditWallet } from "@/components/billing/use-credit-wallet";
-import { planningModelAvailable } from "@/components/conversations/conversation-state";
-import { useRefreshDefinitions } from "@/components/projects/use-refresh-definitions";
 import {
   Collapsible,
   CollapsibleTrigger,
   CollapsibleContent,
 } from "@/components/ui/collapsible";
 import { Button } from "@/components/ui/button";
-import { ChevronRight } from "lucide-react";
-import { Field, FieldTitle } from "@/components/ui/field";
-import { ModelPicker } from "@/components/generation/model-picker";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { Typeset } from "@/components/ui/typeset";
-import { readProjectModelCatalog } from "@/lib/project-model-catalog";
-import { captureRequestContext, RequestError } from "@/lib/request";
-import { readErrorMessage } from "@/lib/read-error";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { ChevronRight, X } from "lucide-react";
+import { AssetDraftAction } from "@/components/conversations/asset-draft-action";
+import { isProjectID } from "@/components/projects/project";
 import { assetNameKey } from "./script-assets";
-import { useAnalysisDialogFocus } from "./use-analysis-dialog-focus";
 import {
-  analyzeBook,
   assetFailure,
-  bookRetries,
-  bookArchiveRuns,
-  inspectBookTasks,
+  type ReviewCard,
   type BookTask,
   type EpisodeResult,
-  type ReviewCard,
 } from "./book-assets";
 
-type Props = {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  owner: string;
-  pid: string;
-  canvas?: string;
-  version?: string;
-  episodes: API.Episode[];
-  digest?: string;
-  onScript: () => void;
-};
+export const BookInspection = createContext<{
+  host: HTMLElement | null;
+  openEpisode: (no: number) => void;
+  adoption?: { owner: string; pid: string; onAdopted: () => void };
+} | null>(null);
+
+function Inspection({ children }: { children: ReactNode }) {
+  const target = useContext(BookInspection);
+  const trigger = useRef<HTMLButtonElement | null>(null);
+  const close = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!target?.host || !close.current) return;
+    const active = document.activeElement;
+    if (active instanceof HTMLButtonElement && active !== close.current)
+      trigger.current = active;
+    close.current.focus({ preventScroll: true });
+  }, [target?.host]);
+  const inspection = (
+    <section
+      aria-label="拆解详情"
+      className="mx-auto flex size-full max-w-4xl flex-col gap-3 px-4 py-3 sm:px-6"
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && !e.defaultPrevented) {
+          e.stopPropagation();
+          close.current?.click();
+        }
+      }}
+    >
+      <div className="flex shrink-0 items-center justify-between gap-2">
+        <Typeset as="h2" variant="section">
+          分集拆解明细
+        </Typeset>
+        <CollapsibleTrigger asChild>
+          <Button
+            variant="ghost"
+            size="sm"
+            ref={close}
+            onClick={() => trigger.current?.focus({ preventScroll: true })}
+          >
+            <X aria-hidden />
+            收起明细
+          </Button>
+        </CollapsibleTrigger>
+      </div>
+      {children}
+    </section>
+  );
+  return target?.host ? (
+    createPortal(inspection, target.host)
+  ) : (
+    <div className="grid min-w-0 gap-2">{children}</div>
+  );
+}
+
+function statusText(row: { failureCode?: string }, text: string) {
+  if (row.failureCode === "domain_contract_mismatch")
+    return "本集返回的内容不完整或格式不符，未入库。";
+  if (
+    row.failureCode === "domain_dependency_unavailable" &&
+    !text.startsWith("无法核实")
+  )
+    return "暂时无法核实原稿或保存结果，请先查看会话。";
+  return text;
+}
 
 function fundsDenied(row: { failureCode?: string }) {
   return row.failureCode === "insufficient_funds";
@@ -84,27 +125,41 @@ function SessionLink({
   pid: string;
   row: { no: number; sid?: string; canvas?: string };
 }) {
-  if (!row.sid || !row.canvas) return null;
+  const target = useContext(BookInspection);
   return (
-    <Button asChild variant="link" size="sm">
-      <a
-        aria-label={"查看第 " + row.no + " 集会话"}
-        target="_blank"
-        rel="noreferrer"
-        href={
-          "/short-drama/" +
-          pid +
-          "?" +
-          new URLSearchParams({
-            tab: "assets",
-            session: row.sid,
-            canvas: row.canvas,
-          })
-        }
-      >
-        查看会话
-      </a>
-    </Button>
+    <div className="flex shrink-0 flex-wrap items-center gap-1">
+      {target && (
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-label={`查看第 ${row.no} 集原文`}
+          onClick={() => target.openEpisode(row.no)}
+        >
+          看原文
+        </Button>
+      )}
+      {row.sid && row.canvas && (
+        <Button asChild variant="link" size="sm">
+          <a
+            aria-label={"查看第 " + row.no + " 集会话"}
+            target="_blank"
+            rel="noreferrer"
+            href={
+              "/short-drama/" +
+              pid +
+              "?" +
+              new URLSearchParams({
+                tab: "assets",
+                session: row.sid,
+                canvas: row.canvas,
+              })
+            }
+          >
+            查看会话
+          </a>
+        </Button>
+      )}
+    </div>
   );
 }
 
@@ -121,14 +176,16 @@ const reviewHints: Record<ReviewCard["reason"], string> = {
   核对卡片: "已有原文片段，请核对卡片名称、描述与实际出场的物件是否相符。",
 };
 
-function ReviewCards({ no, cards }: { no: number; cards?: ReviewCard[] }) {
+function ReviewCards({ row }: { row: BookTask | EpisodeResult }) {
+  const { no, sid, rid, canvas, review: cards } = row;
+  const adoption = useContext(BookInspection)?.adoption;
   if (!cards?.length) return null;
   return (
     <ul
       aria-label={"第 " + no + " 集待核对卡片"}
       className="grid min-w-0 gap-0.5"
     >
-      {cards.map(({ node, title, reason }) => (
+      {cards.map(({ node, title, reason, evidence, kind }) => (
         <li key={node} className="min-w-0">
           <Collapsible className="grid min-w-0">
             <CollapsibleTrigger asChild>
@@ -147,9 +204,36 @@ function ReviewCards({ no, cards }: { no: number; cards?: ReviewCard[] }) {
               </Button>
             </CollapsibleTrigger>
             <CollapsibleContent>
+              {evidence && (
+                <Typeset
+                  as="blockquote"
+                  className="my-1 ml-6 border-l-2 pl-3 text-sm leading-relaxed wrap-anywhere whitespace-pre-wrap"
+                  aria-label="本集原文"
+                >
+                  {evidence}
+                </Typeset>
+              )}
               <Typeset variant="muted" className="pb-2 pl-6">
                 {reviewHints[reason]}
               </Typeset>
+              {adoption &&
+                kind &&
+                isProjectID(sid) &&
+                isProjectID(rid) &&
+                isProjectID(node) &&
+                isProjectID(canvas) && (
+                  <div className="pb-2 pl-6">
+                    <AssetDraftAction
+                      owner={adoption.owner}
+                      title={title}
+                      kind={kind}
+                      canvasID={canvas}
+                      params={{ pid: adoption.pid, sid, rid, node }}
+                      fromBook
+                      onAdopted={adoption.onAdopted}
+                    />
+                  </div>
+                )}
             </CollapsibleContent>
           </Collapsible>
         </li>
@@ -182,7 +266,10 @@ export function BookReviewList({
       )}
       <div className="grid min-w-0 gap-3">
         {issues.map((row) => (
-          <div key={row.no} className="grid min-w-0 gap-1 wrap-anywhere">
+          <div
+            key={row.no}
+            className="grid min-w-0 gap-1 border-b pb-3 wrap-anywhere last:border-0"
+          >
             <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
               <Typeset as="span" variant="label" className="tabular-nums">
                 第 {row.no} 集
@@ -193,7 +280,7 @@ export function BookReviewList({
                       row.review.length +
                       (byTitle ? " 张匹配" : " 张待核对")
                     : row.cards
-                      ? " · 已写卡，关联待核对"
+                      ? " · 已解析，关联待核对"
                       : row.retryRun
                         ? " · 任务失败"
                         : " · 未完成"}
@@ -207,9 +294,9 @@ export function BookReviewList({
               </Typeset>
             )}
             {row.error && !fundsDenied(row) && (
-              <Typeset className="text-destructive">{row.error}</Typeset>
+              <Typeset variant="muted">{statusText(row, row.error)}</Typeset>
             )}
-            <ReviewCards no={row.no} cards={row.review} />
+            <ReviewCards row={row} />
           </div>
         ))}
       </div>
@@ -221,16 +308,27 @@ function reviewSearchKey(text: string) {
   return assetNameKey(text).replaceAll("’", "'");
 }
 
-function useTaskFilter<T extends { no: number; review?: ReviewCard[] }>(
-  rows: T[],
-) {
+function useTaskFilter<T extends BookTask | EpisodeResult>(rows: T[]) {
+  const [group, selectGroup] = useState("全部");
   const [filter, setFilter] = useState("");
+  const groups = ["全部", "未完成", "待核对", "已核清"];
+  function accepts(row: T, category: string) {
+    if (category === "全部") return true;
+    const linked =
+      "linked" in row
+        ? row.linked > 0 && !row.error
+        : (row.currentReferences ?? 0) > 0 && !row.needsReview;
+    if (category === "未完成") return !linked;
+    if (category === "待核对") return Boolean(row.review?.length);
+    return linked && row.review?.length === 0;
+  }
+  const pool = rows.filter((row) => accepts(row, group));
   const query = reviewSearchKey(filter);
   const episode = /^(?:第\s*)?(\d+)\s*集?$/u.exec(query)?.[1];
   // Keep the original receipts and the totals intact while narrowing card names.
   const visible = !query
-    ? rows
-    : rows.flatMap((row) => {
+    ? pool
+    : pool.flatMap((row) => {
         if (episode) return row.no === Number(episode) ? [row] : [];
         const review = row.review?.filter(
           ({ title, reason }) =>
@@ -239,7 +337,31 @@ function useTaskFilter<T extends { no: number; review?: ReviewCard[] }>(
         return review?.length ? [{ ...row, review }] : [];
       });
   const search = (rows.length > 1 || !!filter) && (
-    <>
+    <div className="grid min-w-0 shrink-0 gap-2">
+      <ToggleGroup
+        type="single"
+        size="sm"
+        spacing={1}
+        aria-label="筛选处理状态"
+        value={group}
+        onValueChange={(v) => {
+          if (v) selectGroup(v);
+        }}
+        className="w-full flex-wrap justify-start"
+      >
+        {groups.map((key) => (
+          <ToggleGroupItem
+            key={key}
+            value={key}
+            className="min-w-0 gap-1 px-1.5 text-xs"
+          >
+            {key}
+            <span className="text-muted-foreground tabular-nums">
+              {rows.filter((row) => accepts(row, key)).length}
+            </span>
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
       <Input
         type="search"
         value={filter}
@@ -247,6 +369,11 @@ function useTaskFilter<T extends { no: number; review?: ReviewCard[] }>(
         aria-label="筛选分集或待核对卡片"
         placeholder="搜索集号、卡名或核对原因"
       />
+      {!query && !visible.length && (
+        <Typeset role="status" variant="caption">
+          这个分类暂无分集。
+        </Typeset>
+      )}
       {query && (!visible.length || !episode) && (
         <Typeset role="status" variant="caption" className="tabular-nums">
           {!visible.length
@@ -254,7 +381,7 @@ function useTaskFilter<T extends { no: number; review?: ReviewCard[] }>(
             : `匹配 ${visible.length} 集 · ${visible.reduce((n, row) => n + (row.review?.length ?? 0), 0)} 张卡`}
         </Typeset>
       )}
-    </>
+    </div>
   );
   return { visible, search, byTitle: !!query && !episode };
 }
@@ -283,8 +410,8 @@ export function TaskHistory({
   return (
     <Collapsible className="grid min-w-0 gap-2">
       <Typeset variant="muted" role="status" className="tabular-nums">
-        {written.length} 集已写卡，共 {written.reduce((n, t) => n + t.cards, 0)}{" "}
-        张。
+        {written.length} 集有解析结果，共{" "}
+        {written.reduce((n, t) => n + t.cards, 0)} 张。
         {written.filter((t) => (t.currentReferences ?? 0) > 0).length}{" "}
         集已有引用，共{" "}
         {written.reduce((n, t) => n + (t.currentReferences ?? 0), 0)}{" "}
@@ -307,39 +434,42 @@ export function TaskHistory({
         </Button>
       </CollapsibleTrigger>
       {tasks.some(fundsDenied) && <FundsNotice />}
-      <CollapsibleContent className="grid min-w-0 gap-2">
-        {search}
-        <ol className="grid max-h-[min(42dvh,24rem)] min-w-0 gap-3 overflow-y-auto tabular-nums">
-          {visible.map((t) => (
-            <li
-              key={t.no}
-              aria-label={`第 ${t.no} 集任务`}
-              className="grid min-w-0 gap-1"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-                <Typeset as="span" variant="label" className="wrap-anywhere">
-                  第 {t.no} 集 · {fundsDenied(t) ? "积分不足" : t.status}
-                  {t.cards && !t.review ? " · 卡片未核实" : ""}
-                  {t.review?.length
-                    ? " · " +
-                      t.review.length +
-                      (byTitle ? " 张匹配" : " 张待核对")
-                    : ""}
-                </Typeset>
-                <SessionLink pid={pid} row={t} />
-              </div>
-              {t.cards > 0 && (
-                <Typeset variant="caption">
-                  {t.cards} 张卡 ·{" "}
-                  {t.currentReferences === undefined
-                    ? "引用未核实"
-                    : t.currentReferences + " 条引用"}
-                </Typeset>
-              )}
-              <ReviewCards no={t.no} cards={t.review} />
-            </li>
-          ))}
-        </ol>
+      <CollapsibleContent className="min-w-0">
+        <Inspection>
+          {search}
+          <ol className="grid min-h-0 min-w-0 flex-1 content-start gap-3 overflow-y-auto overscroll-contain pr-1 tabular-nums">
+            {visible.map((t) => (
+              <li
+                key={t.no}
+                aria-label={`第 ${t.no} 集任务`}
+                className="grid min-w-0 gap-1 border-b pb-3 last:border-0"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                  <Typeset as="span" variant="label" className="wrap-anywhere">
+                    第 {t.no} 集 ·{" "}
+                    {fundsDenied(t) ? "积分不足" : statusText(t, t.status)}
+                    {t.cards && !t.review ? " · 卡片未核实" : ""}
+                    {t.review?.length
+                      ? " · " +
+                        t.review.length +
+                        (byTitle ? " 张匹配" : " 张待核对")
+                      : ""}
+                  </Typeset>
+                  <SessionLink pid={pid} row={t} />
+                </div>
+                {t.cards > 0 && (
+                  <Typeset variant="caption">
+                    {t.cards} 张卡 ·{" "}
+                    {t.currentReferences === undefined
+                      ? "引用未核实"
+                      : t.currentReferences + " 条引用"}
+                  </Typeset>
+                )}
+                <ReviewCards row={t} />
+              </li>
+            ))}
+          </ol>
+        </Inspection>
       </CollapsibleContent>
     </Collapsible>
   );
@@ -385,7 +515,7 @@ export function BookProgress({
             <Button
               variant="ghost"
               size="sm"
-              className="aria-expanded:[&>svg]:rotate-90"
+              className="h-auto min-h-8 max-w-full whitespace-normal aria-expanded:[&>svg]:rotate-90"
             >
               {summary || "解析详情"}
               <ChevronRight aria-hidden data-icon="inline-end" />
@@ -399,342 +529,39 @@ export function BookProgress({
         aria-valuetext={progress}
       />
       {rows.some(fundsDenied) && <FundsNotice />}
-      <CollapsibleContent className="grid min-w-0 gap-2 pt-2">
-        <Typeset variant="caption" className="tabular-nums">
-          {prior > 0 && `继续前已有 ${prior} 集包含引用。`}
-          已核验 {rows.reduce((s, r) => s + r.cards, 0)} 张卡 · 新建{" "}
-          {rows.reduce((s, r) => s + r.created, 0)} 项资产 · 分集引用{" "}
-          {rows.reduce((s, r) => s + r.linked, 0)} 次
-          {supplemental > 0 && `（原文补充 ${supplemental} 次）`}
-        </Typeset>
-        {search}
-        <div className="grid max-h-[min(42dvh,24rem)] min-w-0 gap-3 overflow-y-auto">
-          <BookReviewList pid={pid} rows={visible} byTitle={byTitle} />
-          {resolved.length > 0 && (
-            <ol aria-label="已关联分集" className="grid gap-1 tabular-nums">
-              {resolved.map((row) => (
-                <li
-                  key={row.no}
-                  className="flex flex-wrap items-center justify-between gap-1"
-                >
-                  <Typeset as="span">
-                    第 {row.no} 集 · {row.cards} 张卡 · {row.linked} 条引用
-                    {row.supplemental
-                      ? `（原文补充 ${row.supplemental} 条）`
-                      : ""}
-                  </Typeset>
-                  <SessionLink pid={pid} row={row} />
-                </li>
-              ))}
-            </ol>
-          )}
-        </div>
+      <CollapsibleContent className="min-w-0">
+        <Inspection>
+          <Typeset variant="caption" className="tabular-nums">
+            {prior > 0 && `继续前已有 ${prior} 集包含引用。`}
+            已核验 {rows.reduce((s, r) => s + r.cards, 0)} 张卡 · 新建{" "}
+            {rows.reduce((s, r) => s + r.created, 0)} 项资产 · 分集引用{" "}
+            {rows.reduce((s, r) => s + r.linked, 0)} 次
+            {supplemental > 0 && `（原文补充 ${supplemental} 次）`}
+          </Typeset>
+          {search}
+          <div className="grid min-h-0 min-w-0 flex-1 content-start gap-3 overflow-y-auto overscroll-contain pr-1">
+            <BookReviewList pid={pid} rows={visible} byTitle={byTitle} />
+            {resolved.length > 0 && (
+              <ol aria-label="已关联分集" className="grid gap-1 tabular-nums">
+                {resolved.map((row) => (
+                  <li
+                    key={row.no}
+                    className="flex flex-wrap items-center justify-between gap-1"
+                  >
+                    <Typeset as="span">
+                      第 {row.no} 集 · {row.cards} 张卡 · {row.linked} 条引用
+                      {row.supplemental
+                        ? `（原文补充 ${row.supplemental} 条）`
+                        : ""}
+                    </Typeset>
+                    <SessionLink pid={pid} row={row} />
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
+        </Inspection>
       </CollapsibleContent>
     </Collapsible>
-  );
-}
-
-export function BookAssetsDialog({
-  open,
-  onOpenChange,
-  owner,
-  pid,
-  canvas,
-  version,
-  episodes,
-  digest,
-  onScript,
-}: Props) {
-  const dialogFocus = useAnalysisDialogFocus();
-  const { mutate } = useSWRConfig();
-  const refresh = useRefreshDefinitions(owner, pid);
-  const refreshWallet = useRefreshCreditWallet();
-  const models = useSWR(
-    open && version && episodes.length && digest
-      ? [owner, pid, "book-planners"]
-      : null,
-    async () =>
-      (
-        await readProjectModelCatalog({
-          project_id: pid,
-          capability: "text.generate",
-          mode: "text_to_text",
-          limit: 200,
-        })
-      ).filter(planningModelAvailable),
-  );
-  const task = useRef<AbortController | null>(null);
-  useEffect(() => () => task.current?.abort(), []);
-  const [busy, setBusy] = useState(false);
-  const [checking, setChecking] = useState("");
-  const [history, setHistory] = useState<BookTask[]>();
-  const [prior, setPrior] = useState(0);
-  const [rows, setRows] = useState<EpisodeResult[]>([]);
-  const [warning, setWarning] = useState("");
-  const [choice, setChoice] = useState("");
-  const total = episodes.length;
-  const complete = total > 0 && rows.filter((r) => r.linked).length === total;
-  const running = busy && !checking;
-  const failures = rows.filter((r) => r.error).length;
-  const model = models.data?.find((m) => m.key === choice);
-  const needsScript = !version || !total;
-  const archiveRuns = bookArchiveRuns(history, total);
-  const ready =
-    canvas &&
-    digest &&
-    version &&
-    (archiveRuns || (model?.key && !models.error));
-  const allowedRetries = bookRetries(rows, history);
-  async function inspect() {
-    if (!canvas || !version || task.current) return;
-    const controller = new AbortController();
-    task.current = controller;
-    const { signal } = captureRequestContext(controller.signal);
-    setBusy(true);
-    setWarning("");
-    setChecking("正在读取已有会话…");
-    setHistory(undefined);
-    try {
-      const latest = await inspectBookTasks(
-        { owner, pid, canvas, version, episodes, signal },
-        (done, count) =>
-          setChecking("正在核对 " + done + " / " + count + " 集任务"),
-      );
-      signal.throwIfAborted();
-      setHistory(latest);
-    } catch (cause) {
-      if (!signal.aborted)
-        setWarning(
-          cause instanceof RequestError
-            ? readErrorMessage(cause)
-            : "暂时无法核对已有任务，请稍后重试。",
-        );
-    } finally {
-      task.current = null;
-      setChecking("");
-      setBusy(false);
-    }
-  }
-  async function start() {
-    if (
-      !ready ||
-      !canvas ||
-      !version ||
-      !digest ||
-      (!model?.key && !archiveRuns) ||
-      task.current
-    )
-      return;
-    const controller = new AbortController();
-    task.current = controller;
-    const { signal } = captureRequestContext(controller.signal);
-    setBusy(true);
-    setWarning("");
-    try {
-      if (history)
-        setPrior(history.filter((t) => (t.currentReferences ?? 0) > 0).length);
-      setHistory(undefined);
-      await analyzeBook(
-        {
-          owner,
-          pid,
-          canvas,
-          version,
-          episodes,
-          digest,
-          model: model?.key ?? "",
-          ...(archiveRuns ? { archiveRuns } : {}),
-          signal,
-        },
-        rows,
-        setRows,
-        allowedRetries,
-      );
-    } catch (cause) {
-      setWarning(
-        signal.aborted
-          ? "已暂停。已提交的任务仍会计费，继续前请先核对已有任务。"
-          : cause instanceof RequestError
-            ? readErrorMessage(cause)
-            : cause instanceof Error
-              ? cause.message
-              : "读取失败，请稍后再试。",
-      );
-    } finally {
-      task.current = null;
-      setBusy(false);
-      refresh();
-      refreshWallet();
-      void mutate(
-        (key) =>
-          Array.isArray(key) &&
-          key[0] === owner &&
-          key[1] === pid &&
-          (key[2] === "drama-canvases" ||
-            key[3] === "episode-production" ||
-            key[3] === "batch-episodes"),
-      );
-    }
-  }
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (!busy) onOpenChange(next);
-      }}
-    >
-      <DialogContent
-        {...dialogFocus}
-        className="flex min-w-0 flex-col overflow-hidden sm:max-w-md"
-        showCloseButton={!busy}
-      >
-        <DialogHeader className="shrink-0 pr-6">
-          <DialogTitle>
-            {checking
-              ? "核对已有任务"
-              : running
-                ? "正在解析剧本"
-                : complete
-                  ? "解析完成"
-                  : archiveRuns
-                    ? "核对拆解结果"
-                    : "全剧资产拆解"}
-          </DialogTitle>
-          <DialogDescription
-            className={running || checking || complete ? "sr-only" : undefined}
-          >
-            {needsScript
-              ? "请先采用剧本并确认分集。"
-              : archiveRuns
-                ? "用已有卡片补充入库和分集引用，不调用模型。"
-                : `${total} 集 · 角色、场景和道具自动入库并关联分集`}
-          </DialogDescription>
-        </DialogHeader>
-        {!needsScript && (
-          <div className="grid min-h-0 min-w-0 gap-3 overflow-y-auto overscroll-contain">
-            {checking ? (
-              <Typeset role="status" variant="muted" className="tabular-nums">
-                {checking}
-              </Typeset>
-            ) : (
-              <>
-                {!history && (running || rows.length > 0) && (
-                  <BookProgress
-                    pid={pid}
-                    rows={rows}
-                    prior={prior}
-                    total={total}
-                  />
-                )}
-                {history && <TaskHistory pid={pid} tasks={history} />}
-                {!busy &&
-                  !complete &&
-                  !archiveRuns &&
-                  (!digest || !canvas ? (
-                    <Typeset role="alert">
-                      请检查项目画布和「提取本场制作资产」技能是否可用。
-                    </Typeset>
-                  ) : (
-                    <>
-                      <Field orientation="horizontal" className="min-w-0">
-                        <FieldTitle className="shrink-0">解析模型</FieldTitle>
-                        <ModelPicker
-                          label="解析模型"
-                          compact
-                          compactRows
-                          mode="text_to_text"
-                          models={models.data ?? []}
-                          value={model?.current_version?.id}
-                          describe={(item) => item.provider_name ?? ""}
-                          disabled={!!models.error || !models.data?.length}
-                          unavailableLabel={
-                            models.isLoading ? "正在读取模型…" : "暂无可用模型"
-                          }
-                          triggerClassName="min-w-0 max-w-full shrink"
-                          onSelect={(item) => setChoice(item.key ?? "")}
-                        />
-                      </Field>
-                      {(models.error ||
-                        (!models.isLoading && !models.data?.length)) && (
-                        <Button
-                          variant="outline"
-                          onClick={() => void models.mutate()}
-                        >
-                          重新读取模型
-                        </Button>
-                      )}
-                      <Typeset variant="caption">
-                        {failures > 0 || allowedRetries.size > 0
-                          ? `已写卡的分集沿用原结果。${allowedRetries.size ? `将重试失败的 ${allowedRetries.size} 集。` : ""}重试和新解析按实际用量计费。`
-                          : "按模型实际用量计费，不生成图片或视频。"}
-                      </Typeset>
-                    </>
-                  ))}
-              </>
-            )}
-            {warning && <Typeset role="alert">{warning}</Typeset>}
-          </div>
-        )}
-        <DialogFooter className="shrink-0 max-sm:flex-row max-sm:flex-wrap max-sm:items-center max-sm:justify-end">
-          {busy ? (
-            <>
-              {running && (
-                <Typeset variant="caption" className="mr-auto self-center">
-                  解析期间请保持页面打开
-                </Typeset>
-              )}
-              <Button
-                key="stop"
-                variant="outline"
-                onClick={() => task.current?.abort()}
-              >
-                {checking ? "停止核对" : "暂停派发"}
-              </Button>
-            </>
-          ) : needsScript ? (
-            <Button
-              onClick={() => {
-                onOpenChange(false);
-                onScript();
-              }}
-            >
-              前往剧本
-            </Button>
-          ) : complete || archiveRuns ? (
-            <>
-              {archiveRuns && !complete && (
-                <Button
-                  variant="outline"
-                  disabled={!ready}
-                  onClick={() => void start()}
-                >
-                  补充入库与关联
-                </Button>
-              )}
-              <Button onClick={() => onOpenChange(false)}>完成</Button>
-            </>
-          ) : (
-            <>
-              {canvas && digest && (
-                <Button variant="ghost" onClick={() => void inspect()}>
-                  核对已有任务
-                </Button>
-              )}
-              <Button
-                key="submit"
-                disabled={!ready}
-                onClick={() => void start()}
-              >
-                {allowedRetries.size
-                  ? "重试失败并继续入库"
-                  : rows.length || history?.length
-                    ? "继续解析并入库"
-                    : "解析并入库"}
-              </Button>
-            </>
-          )}
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   );
 }

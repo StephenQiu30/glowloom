@@ -6434,6 +6434,15 @@ declare namespace API {
     id: string;
   };
 
+  type openLibraryAssetParams = {
+    /** Project UUID */
+    pid: string;
+    /** Identity kind */
+    kind: "character" | "location" | "prop";
+    /** Identity UUID */
+    id: string;
+  };
+
   type openLibraryRoleParams = {
     /** Project UUID */
     pid: string;

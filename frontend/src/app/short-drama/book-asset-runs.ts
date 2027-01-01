@@ -35,7 +35,10 @@ export function retryableBookRun(state: API.AgentState) {
 }
 
 type Identity = Pick<BookInput, "pid" | "owner" | "version" | "signal">;
-export function bookScope({ owner, pid, version }: Identity, eid: string) {
+export function bookScope(
+  { owner, pid, version }: Omit<Identity, "signal">,
+  eid: string,
+) {
   return ["book-assets", owner, pid, version, eid].join("/");
 }
 
@@ -59,17 +62,39 @@ export async function requestKey(key: string) {
   ].join("-");
 }
 
-// Session titles are editable. Resolve this actor's exact project, version and
-// episode key from read-only server state, including sessions on other canvases.
-export async function bookSessions(input: Identity, ids: string[]) {
-  const { pid, signal } = input;
-  const keys = new Map(
+export async function bookRequestKeys(
+  input: Omit<Identity, "signal">,
+  ids: string[],
+) {
+  return new Map(
     await Promise.all(
       ids.map(
         async (eid) => [await requestKey(bookScope(input, eid)), eid] as const,
       ),
     ),
   );
+}
+function bookSessionTitle(no: number) {
+  return "全剧资产 · 第" + no + "集";
+}
+
+// Only group generated conversations. Renaming or pinning a conversation
+// keeps it in the main menu, even when it started as a batch task.
+export function isBookSession(
+  row: Pick<API.ProjectSession, "request_id" | "title" | "pinned">,
+  keys: ReadonlyMap<string, string>,
+  episodes: API.Episode[],
+) {
+  const id = row.request_id && keys.get(row.request_id);
+  const no = id && episodes.find((e) => e.id === id)?.seq_no;
+  return !!no && !row.pinned && row.title === bookSessionTitle(no);
+}
+
+// Session titles are editable. Resolve this actor's exact project, version and
+// episode key from read-only server state, including sessions on other canvases.
+export async function bookSessions(input: Identity, ids: string[]) {
+  const { pid, signal } = input;
+  const keys = await bookRequestKeys(input, ids);
   const sessions = new Map<string, API.ProjectSession>();
   const cursors = new Set<string>();
   let cursor: string | undefined;
@@ -107,10 +132,11 @@ export async function bookSessions(input: Identity, ids: string[]) {
 export async function resolveBookSession(
   input: Identity,
   part: { eid: string; no: number },
-  canvas: string | undefined,
+  canvas: string,
   existing?: API.ProjectSession,
 ) {
   const { pid, signal } = input;
+  if (!isProjectID(canvas)) throw new RequestError("invalid_receipt");
   const key = await requestKey(bookScope(input, part.eid));
   signal.throwIfAborted();
   if (existing && existing.request_id !== key)
@@ -121,8 +147,8 @@ export async function resolveBookSession(
       { pid },
       {
         request_id: key,
-        title: "全剧资产 · 第" + part.no + "集",
-        ...(canvas ? { canvas_id: canvas } : { create_private_canvas: true }),
+        title: bookSessionTitle(part.no),
+        canvas_id: canvas,
       },
       { signal },
     ));
@@ -130,7 +156,7 @@ export async function resolveBookSession(
     !isProjectID(session.id) ||
     session.project_id !== pid ||
     !isProjectID(session.canvas_id) ||
-    (canvas && session.canvas_id !== canvas)
+    session.canvas_id !== canvas
   )
     throw new RequestError("invalid_receipt");
   return {
