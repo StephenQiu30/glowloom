@@ -509,3 +509,32 @@ it("rejects an operation receipt arriving after a same-node history restore", as
   await expect(adoption).rejects.toThrow("画布已变化");
   expect(changed).not.toHaveBeenCalled();
 });
+
+it.each(["角色", "场景", "道具"])(
+  "单选解析后的%s图片直接绑定完整提示词，编辑只修改当前草稿",
+  (label) => {
+    const body = label + "设定图。" + "保留全部细节与光影。".repeat(100);
+    const draft: API.PromptDraft = {
+      schemaVersion: 1,
+      document: {
+        type: "doc",
+        content: [
+          { type: "paragraph", content: [{ type: "text", text: body }] },
+        ],
+      },
+    };
+    const { changeInput, prepareInput } = setup("image", (graph) => {
+      graph.nodes[0].serviceData!.config!.draft = { composer: draft };
+    });
+    const owner = captured.props!.canvas!;
+    expect(owner.draft.document).toEqual(draft.document);
+    expect(changeInput).not.toHaveBeenCalled();
+    const edited = emptyPromptDraft();
+    edited.document.content = [
+      { type: "paragraph", content: [{ type: "text", text: "手工修改" }] },
+    ];
+    owner.onChange(edited);
+    expect(changeInput).toHaveBeenCalledWith(nodeID, edited);
+    expect(prepareInput).not.toHaveBeenCalled();
+  },
+);

@@ -535,3 +535,44 @@ func TestCanvasPatchEditorTextKeepsNodeAndBindings(t *testing.T) {
 		require.Equal(t, "第一镜\n旧结尾", promptText(draft.Document))
 	}
 }
+
+func TestVisualCardsAreEditableImageNodes(t *testing.T) {
+	doc := emptyCanvasDocument()
+	command := uuid.New()
+	cards := []draftCard{
+		{Kind: "character", Title: "Maris", Text: "第8集 “Maris”【生图建议】灰褐工装，头肩特写与三视图"},
+		{Kind: "scene", Title: "Cabin", Text: "第8集 “Cabin”【生图建议】舱内空镜，窗外冷光"},
+		{Kind: "prop", Title: "Watch", Text: "原文补充 · 物主待核对 “Watch”。待补参考。"},
+	}
+	ops := draftCardOperations(cards, nil, command)
+	require.NoError(t, canvasdomain.ValidateWireOperations(ops))
+	result, err := canvasdomain.ApplyOperations(doc, ops)
+	require.NoError(t, err)
+	delivery := draftDelivery{CommandID: command, CanvasID: doc.ID}
+	for i, card := range cards {
+		n := result.Document.Nodes[i]
+		require.Equal(t, canvasdomain.NodeTypeImage, n.NodeType)
+		require.Nil(t, n.Config.Text)
+		require.NotNil(t, n.Config.Draft)
+		require.Equal(t, "GENERATE", n.Config.Editor.Parameters.Mode)
+		compiled, err := n.Config.Draft.Composer.Compile()
+		require.NoError(t, err)
+		evidence, body, ok := strings.Cut(card.Text, "【生图建议】")
+		if ok {
+			require.Equal(t, body, compiled.Prompt)
+		} else {
+			require.Contains(t, compiled.Prompt, card.Title)
+			require.NotContains(t, compiled.Prompt, "待核对")
+		}
+		delivery.Nodes = append(delivery.Nodes, draftNodeReceipt{NodeID: n.ID, Kind: card.Kind, Position: i, Title: card.Title})
+		item, err := candidateFromDelivery(delivery, i, n)
+		require.NoError(t, err)
+		require.Equal(t, evidence, item.Description)
+		changed := prompt.NewTextDraft("手工修改")
+		n.Config.Draft = &canvasdomain.Draft{Composer: &changed}
+		edited, err := candidateFromDelivery(delivery, i, n)
+		require.NoError(t, err)
+		require.NotEqual(t, item.Source.Digest, edited.Source.Digest)
+		require.Equal(t, item.Description, edited.Description)
+	}
+}

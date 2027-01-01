@@ -1358,6 +1358,11 @@ it('keeps a verified voice marker as context without creating a second character
   );
   expect(cards.map(c => c.title)).toEqual(['Maya', 'Maya (age 9)']);
   expect(cards[0]?.text).toContain('V.O.');
+  const visual = supplementAssetCards(
+    [{...speaker, text: speaker.text + '【生图建议】白底三视图'}],
+    cues,
+  );
+  expect(visual[0]?.text.split('【生图建议】')[1]).toBe('白底三视图');
   expect(supplementAssetCards([speaker], [])).toEqual([speaker]);
   const unrelated = readAssetCues(
     [{kind: 'character', basis: 'voice', name: 'LUKE', quote: 'LUKE (V.O.)'}],

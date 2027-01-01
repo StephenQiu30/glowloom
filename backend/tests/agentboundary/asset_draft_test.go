@@ -13,6 +13,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	bible "github.com/StephenQiu30/glowloom-server/backend/internal/creation/bible/application"
 	graph "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
+	prompt "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 	script "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/application"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/canvasfixture"
 )
@@ -20,6 +21,10 @@ import (
 const platformChapter = "阿禾穿着一件风衣。小米拿走皮箱，站台下起了雨。"
 
 func platformCards(_ context.Context, _ domain.Scope, _ uuid.UUID, raw json.RawMessage, _ int64) (domain.CallResult, error) {
+	return platformResult(raw, nil)
+}
+
+func platformResult(raw json.RawMessage, bodies []string) (domain.CallResult, error) {
 	if !strings.Contains(string(raw), platformChapter) {
 		return domain.CallResult{}, domain.ErrConflict
 	}
@@ -28,6 +33,9 @@ func platformCards(_ context.Context, _ domain.Scope, _ uuid.UUID, raw json.RawM
 		{"kind": "character", "title": "小米", "text": "拿走皮箱。原文：小米拿走皮箱。"},
 		{"kind": "scene", "title": "站台", "text": "雨中。原文：站台下起了雨。"},
 		{"kind": "prop", "title": "皮箱", "text": "由小米带走。原文：小米拿走皮箱。"},
+	}
+	for i, body := range bodies {
+		cards[i]["text"] += "【生图建议】" + body
 	}
 	body, _ := json.Marshal(map[string]any{"cards": cards, "reply": "请核对本章设定"})
 	out, err := json.Marshal(map[string]any{"output": string(body), "usage": map[string]int{"input_tokens": 3, "output_tokens": 4}, "stop_reason": "stop", "model_key": "boundary-fixture"})
@@ -108,13 +116,22 @@ func TestAuthorAdoptsOnlyChosenSettings(t *testing.T) {
 	card := episodeNode(t, s.state(t), nodes["阿禾"])
 	edit := func(n graph.Node, line string) {
 		t.Helper()
-		_, err := canvasfixture.NewEditService(s.cutStore()).Edit(t.Context(), s.collaborator, s.canvas, uuid.NewString(), canvasfixture.EditInput{Operations: []graph.Operation{editorField(t, n, "text_content", map[string]string{"text": line})}})
+		require.Equal(t, graph.NodeTypeImage, n.NodeType)
+		draft := prompt.NewTextDraft(line)
+		op := canvasfixture.Field(n.ID, []string{"config", "draft"}, map[string]any{"draft": graph.Draft{Composer: &draft}})
+		present := true
+		op.ExpectedExists = &present
+		expected, err := json.Marshal(map[string]any{"draft": n.Config.Draft})
+		require.NoError(t, err)
+		op.Expected = expected
+		_, err = canvasfixture.NewEditService(s.cutStore()).Edit(t.Context(), s.collaborator, s.canvas, uuid.NewString(), canvasfixture.EditInput{Operations: []graph.Operation{op}})
 		require.NoError(t, err)
 	}
 	edit(card, "作者补充的靛蓝风衣")
 	adopt("阿禾", app.AssetDraftDecision{Digest: original.Digest}, 409)
 	corrected := get("阿禾")
-	require.Equal(t, "作者补充的靛蓝风衣", corrected.Description)
+	require.Equal(t, original.Description, corrected.Description)
+	require.NotEqual(t, original.Digest, corrected.Digest)
 	require.Equal(t, corrected, batch("站台")[0])
 	d := app.AssetDraftDecision{Digest: corrected.Digest}
 	var results [2]app.AssetDraft
@@ -236,4 +253,46 @@ func TestAdoptEvidenceOnlyFromTheSelectedCard(t *testing.T) {
 		return
 	}
 	t.Fatal("missing scoped wardrobe quote")
+}
+
+func TestEpisodeAssetsOpenAsImageDrafts(t *testing.T) {
+	bodies := []string{"阿禾，浅色风衣，白底头肩特写和正侧背三视图。", "小米，白底自然站立，正侧背等高。", "雨中站台无人空镜，檐口雨滴，远处铁轨汇聚。", "皮箱单件，斜俯拍完整箱体、提手和接缝。"}
+	model := func(_ context.Context, _ domain.Scope, _ uuid.UUID, raw json.RawMessage, _ int64) (domain.CallResult, error) {
+		return platformResult(raw, bodies)
+	}
+	s := chapterStudio{episodeStudio: openCreativeStudio(t, true, model)}
+	split, manifest := s.stageFirstEpisode(t, "第一集\n"+platformChapter+"\n第二集\n列车开走了。")
+	input := manifest(split.Episodes[0].ID)
+	delete(input, "asset_delivery")
+	url, result := s.runSkill(t, "drama-scene-assets", "提取本集角色、场景和道具，不生成媒体。", input)
+	var cards []any
+	for _, e := range result.Events {
+		require.NotContains(t, e.Payload, "script_assets")
+		if d, ok := e.Payload["canvas_draft"].(map[string]any); ok {
+			cards = d["nodes"].([]any)
+		}
+	}
+	require.Len(t, cards, len(bodies))
+	state := s.state(t)
+	for i, c := range cards {
+		id := uuid.MustParse(c.(map[string]any)["node_id"].(string))
+		n := episodeNode(t, state, id)
+		require.Equal(t, graph.NodeTypeImage, n.NodeType)
+		require.Nil(t, n.RefID)
+		require.NotNil(t, n.Config.Draft)
+		require.NotNil(t, n.Config.Draft.Composer)
+		compiled, err := n.Config.Draft.Composer.Compile()
+		require.NoError(t, err)
+		require.Equal(t, bodies[i], compiled.Prompt)
+		var preview app.AssetDraft
+		decode(t, requestJSON(t, s.public.Client(), "GET", url+"/asset-drafts/"+id.String(), nil, nil, 200), &preview)
+		require.NotContains(t, preview.Description, "【生图建议】")
+		require.NotEmpty(t, preview.Description)
+		if n.Title == "站台" {
+			// This fixture mentions a platform in prose but has no location heading.
+			require.Empty(t, preview.ScriptEvidenceDigest)
+		} else {
+			require.NotEmpty(t, preview.ScriptEvidenceDigest)
+		}
+	}
 }

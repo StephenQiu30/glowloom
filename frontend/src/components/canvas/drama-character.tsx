@@ -348,18 +348,19 @@ function ViewOptions({
   );
 }
 export function DramaAssetCard({
+  title,
   data,
   disabled,
   onAction,
   hasAudio,
-}: AssetProps) {
+}: AssetProps & { title?: string }) {
   const role = data.kind === "character";
   const description = (
     <div className="flex shrink-0 items-center gap-2 text-xs">
       <div className="min-w-0">
         <div className="flex items-center gap-1.5">
           <Typeset as="span" variant="label" className="truncate">
-            {assetVariant(data)}
+            {data.variant || title || assetVariant(data)}
           </Typeset>
           <Badge variant="secondary">待补充</Badge>
         </div>

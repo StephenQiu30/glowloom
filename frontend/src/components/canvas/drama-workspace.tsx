@@ -280,7 +280,14 @@ export function useDramaWorkspace(
         onView={(view) => attempt(() => editCharacter(node.id, { view }))}
       />
     ) : (
-      <DramaAssetCard {...props} />
+      <DramaAssetCard
+        {...props}
+        title={
+          node.documentData?.parameters?.values?.assetEvidence
+            ? node.title
+            : undefined
+        }
+      />
     );
   }
   return {

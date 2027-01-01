@@ -95,7 +95,7 @@ export function supplementAssetCards(cards: Cards, cues: AssetCue[]): Cards {
       if (match && speakers.has(key(match[1]!))) {
         const text = original.text.includes(match[2]!)
           ? original.text
-          : original.text + '\n声音标记：' + match[2];
+          : '声音标记：' + match[2] + '\n' + original.text;
         if (text.length <= 4000)
           card = {...original, title: match[1]!.trim(), text};
       }

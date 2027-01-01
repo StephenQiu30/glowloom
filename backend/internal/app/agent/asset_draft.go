@@ -29,7 +29,7 @@ func (b *Boundary) WithProjectDefinitions(owner *bible.Service) *Boundary {
 func candidateFromDelivery(delivery draftDelivery, i int, n graph.Node) (bible.DraftCandidate, error) {
 	var out bible.DraftCandidate
 	card := delivery.Nodes[i]
-	if n.ID != card.NodeID || delivery.CommandID == uuid.Nil || card.Position != i || card.NodeID != draftNodeID(delivery.CommandID, i) || card.ShotID != nil || n.NodeType != graph.NodeTypeText {
+	if n.ID != card.NodeID || delivery.CommandID == uuid.Nil || card.Position != i || card.NodeID != draftNodeID(delivery.CommandID, i) || card.ShotID != nil || (n.NodeType != graph.NodeTypeText && n.NodeType != graph.NodeTypeImage) {
 		return out, domain.ErrNotFound
 	}
 	switch card.Kind {
@@ -43,7 +43,11 @@ func candidateFromDelivery(delivery draftDelivery, i int, n graph.Node) (bible.D
 		return out, domain.ErrNotFound
 	}
 	out.Name = strings.TrimSpace(strings.TrimPrefix(n.Title, draftCardLabels[card.Kind]+" · "))
-	if n.Config.Composer != nil {
+	evidence, content := draftContent(delivery.CommandID, n)
+	if n.NodeType == graph.NodeTypeImage {
+		out.Name = strings.TrimSpace(n.Title)
+		out.Description = evidence
+	} else if n.Config.Composer != nil {
 		input, err := n.TextInput()
 		if err != nil {
 			return out, domain.ErrConflict
@@ -52,7 +56,7 @@ func candidateFromDelivery(delivery draftDelivery, i int, n graph.Node) (bible.D
 	} else if n.Config.Text != nil {
 		out.Description = strings.TrimSpace(*n.Config.Text)
 	}
-	content := episodeShotDigest(delivery.CommandID, n)
+
 	if content == "" || out.Name == "" || out.Description == "" {
 		return out, domain.ErrConflict
 	}

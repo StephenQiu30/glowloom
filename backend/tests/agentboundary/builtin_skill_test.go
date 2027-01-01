@@ -176,11 +176,20 @@ func TestPublicBuiltinSkillUsesPrivateCanvasAndPinnedRuntime(t *testing.T) {
 	var titles []string
 	for _, card := range original {
 		titles = append(titles, card.Title)
+		if card.Title == "阿渡" || card.Title == "书房" || card.Title == "铜铃" {
+			var config canvasdomain.NodeConfig
+			require.NoError(t, json.Unmarshal(card.Config, &config))
+			require.NotNil(t, config.Draft)
+			require.NotNil(t, config.Draft.Composer)
+			compiled, err := config.Draft.Composer.Compile()
+			require.NoError(t, err)
+			require.NotEmpty(t, compiled.Prompt)
+		}
 		if strings.HasPrefix(card.Title, "剧本解析") {
 			script = card
 		}
 	}
-	require.ElementsMatch(t, []string{"剧本解析 · 第一集第一场", "角色 · 阿渡", "场景 · 书房", "道具 · 铜铃", "分镜 · 第一镜"}, titles)
+	require.ElementsMatch(t, []string{"剧本解析 · 第一集第一场", "阿渡", "书房", "铜铃", "分镜 · 第一镜"}, titles)
 	require.NotEqual(t, uuid.Nil, script.ID)
 	edit := canvasfixture.NewEditService(pgcanvas.NewScopedStore(env.db, nil, mediawire.NewWorkerCanvasProjectAccess))
 	change := canvasfixture.Field(script.ID, []string{"config", "text_content"}, map[string]string{"text": "创作者手改：铜铃改放桌下。"})

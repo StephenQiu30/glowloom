@@ -891,7 +891,7 @@ function episodeInput(
     "提取本场制作资产。只依据第" +
       part.no +
       "集选文。按出镜、声音、仅提及区分，简述人物关系与变化。只为出场或发声角色、实际场景、关键可见道具各建一张对应类型卡。勿把转场、字幕、公司名、无名旁白或终端播报当人物。核对无台词出镜和有身份的广播声。场头中斜线分开的两个实际空间分别建卡，车内场景和可见载具分开判断。",
-    "标题必须用剧本原语言，不翻译。角色优先全名，不加括号或造型。场景保留完整地点，去内外景和时间。道具使用原文名词，私人物品明确所有者时用原文所有格，逐一核对同类道具的所有者，区分使用人和来电者。不确定时不要猜测。仅被提及的对象放在回复，不放入卡片。严格保留剧本语言的名称，每卡均含一小段逐字原文，用中文引号包围。每卡80字内，写明集号和原文中的动作或状态。身份、关系、外观、物主须有本集明文依据。没有依据就省略，不生成媒体。",
+    "标题必须用剧本原语言，不翻译。角色优先全名，不加括号或造型。场景保留完整地点，去内外景和时间。道具使用原文名词，私人物品明确所有者时用原文所有格，逐一核对同类道具的所有者，区分使用人和来电者。不确定时不要猜测。仅被提及的对象放在回复，不放入卡片。严格保留剧本语言的名称，每卡均含一小段逐字原文，用中文引号包围。证据部分限80字，写明集号和原文中的动作或状态。其后用【生图建议】分隔，写出完整、可独立使用的生图提示词，不受证据字数限制。身份、关系、外观、物主须有本集明文依据。没有依据就省略，不生成媒体。",
     repair ? "上一次交付未通过校验。" + repair + "请重新核对选文和格式。" : "",
     "只输出一个紧凑 JSON 对象，只含 reply 和非空 cards。reply 是一句非空制作提醒。每张卡只含 kind、title、text 三个非空字符串，kind 只取 character、scene、prop。title 只写一行原文名称，说明和逐字原句合写到 text。引文用中文引号，字段内不用换行。提交前逐卡检查，勿添加其他字段。",
     cast.length ? "全剧姓名拼写参考（以本集为准）" + cast.join("、") : "",
@@ -916,11 +916,9 @@ function episodeFailure(snap: API.RunSnapshot) {
 }
 
 export function bookAssetManifest(part: Part, model: string, digest: string) {
-  // The host stages candidates only. Keep the text-only permission ceiling
-  // separate from the storage destination, even on a retry.
+  // The canvas draft command writes editable nodes without generating media.
   return {
     turn_mode: "canvas-draft",
-    asset_delivery: "library",
     model_key: model,
     params: {},
     media_preferences: {},
@@ -1017,7 +1015,7 @@ function receiptNodes(snap: API.RunSnapshot, canvas: string, part: Part) {
     check(!event?.payload.canvas_draft && recorded?.status === "staged");
     return checkedNodes(recorded, canvas, part.pin, part.eid);
   }
-  // An old run may still own editable Canvas cards on its original board.
+  // Older library-only runs still use the staged receipt above.
   check(snap.manifest?.asset_delivery !== "library");
   return checkedNodes(event?.payload.canvas_draft, canvas, part.pin);
 }

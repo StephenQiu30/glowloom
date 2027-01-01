@@ -611,11 +611,10 @@ it("只提交与本集原文逐字相符的服务端依据", () => {
   expect(evidenceForEpisode(pin, "Mira opens the door.")).toBeUndefined();
 });
 
-it("全剧任务和重试只暂存候选，不请求创建画布节点", () => {
+it("全剧任务和重试交付可编辑画布节点，不请求生成媒体", () => {
   const part = bookPlan(id(1), id(2), [episode], source)[0]!;
   expect(bookAssetManifest(part, "model", "a".repeat(64))).toEqual({
     turn_mode: "canvas-draft",
-    asset_delivery: "library",
     model_key: "model",
     params: {},
     media_preferences: {},

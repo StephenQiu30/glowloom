@@ -268,7 +268,9 @@ func replayDraftCommand(doc canvasdomain.Document, seq canvas.Revision, cards []
 	ops := draftCardOperations(cards, before, command)
 	for _, op := range ops {
 		n := current[op.Node.ID]
-		if n.Title != op.Node.Title || episodeShotDigest(command, n) != episodeShotDigest(command, *op.Node) {
+		_, actual := draftContent(command, n)
+		_, expected := draftContent(command, *op.Node)
+		if n.NodeType != op.Node.NodeType || n.Title != op.Node.Title || actual == "" || actual != expected {
 			return canvas.YjsCommandInput{}, domain.ErrConflict
 		}
 	}
@@ -307,7 +309,16 @@ func draftCardOperations(cards []draftCard, existing []canvasdomain.Node, comman
 				},
 			}
 		}
-		frames[index].w, frames[index].h = newCardSize(canvasdomain.NodeTypeText, text)
+		kind := canvasdomain.NodeTypeText
+		title := draftCardLabels[card.Kind] + " · " + strings.TrimSpace(card.Title)
+		switch card.Kind {
+		case "character", "scene", "prop":
+			kind = canvasdomain.NodeTypeImage
+			title = strings.TrimSpace(card.Title)
+			config = visualDraft(card, &frames[index])
+		default:
+			frames[index].w, frames[index].h = newCardSize(kind, text)
+		}
 		if card.Kind == "shot" {
 			frames[index].w = max(360, frames[index].w)
 			frames[index].h = storyboardHeight(text)
@@ -316,8 +327,8 @@ func draftCardOperations(cards []draftCard, existing []canvasdomain.Node, comman
 			Type: canvasdomain.OperationCreateNode,
 			Node: &canvasdomain.Node{
 				ID:       draftNodeID(command, index),
-				Title:    draftCardLabels[card.Kind] + " · " + strings.TrimSpace(card.Title),
-				NodeType: canvasdomain.NodeTypeText, NodeAction: canvasdomain.NodeActionResource,
+				Title:    title,
+				NodeType: kind, NodeAction: canvasdomain.NodeActionResource,
 				Config: config,
 			},
 		})
