@@ -22,6 +22,19 @@ const catalog = mockFn();
 const library = mockFn();
 const script = mockFn();
 const refresh = mockFn();
+const focusCanvas = mockFn();
+const plan = mockFn();
+const summaries = mockFn();
+const insert = mockFn();
+jest.doMock("@/api/agent", () => ({
+  ...jest.requireActual<typeof import("@/api/agent")>("@/api/agent"),
+  getAgentEpisodeProduction: plan,
+}));
+jest.doMock("@/api/bible", () => ({
+  ...jest.requireActual<typeof import("@/api/bible")>("@/api/bible"),
+  listBibleEntries: summaries,
+  openLibraryAsset: insert,
+}));
 jest.doMock("@/components/billing/use-credit-wallet", () => ({
   useRefreshCreditWallet: () => refresh,
 }));
@@ -63,6 +76,7 @@ const data = {
   episodes: [{ id: id(), seq_no: 1 }],
   onScript: script,
   onLibrary: library,
+  onProduced: focusCanvas,
 };
 const result: BookTask = {
   no: 1,
@@ -294,4 +308,79 @@ it("范围切换只改待确认内容，发送使用原稿完整边界及选中�
     episodes.slice(8, 19).map((e) => e.id),
   );
   expect(scope.model).toBe("planner");
+});
+
+function prepareProduction() {
+  const ref = result.references![0]!;
+  const prop = { kind: "prop", entry_id: id(), version_id: id() };
+  const refs = [ref, prop];
+  const linked = {
+    episode_id: data.episodes[0]!.id,
+    canvas_id: data.canvas,
+    scenes: [{}],
+    definitions: refs,
+  };
+  const entries = refs.map((r) => ({
+    head: {
+      kind: r.kind,
+      id: r.entry_id,
+      current_version_id: r.version_id,
+      confirmed_version_id: r.version_id,
+      revision: 3,
+      project_id: data.pid,
+    },
+  }));
+  inspect.mockResolvedValue([
+    { ...result, currentReferences: 2, references: [...refs, ref] },
+  ]);
+  plan.mockResolvedValue(linked);
+  summaries.mockImplementation(({ kind }: { kind: string }) => ({
+    entries: entries.filter((e) => e.head.kind === kind),
+  }));
+  return { ref, prop, linked, entries };
+}
+it("解析和核对只入库，明确选择分集后只将已关联的版本去重加入画布", async () => {
+  const { ref, prop } = prepareProduction();
+  const target = id();
+  insert
+    .mockResolvedValueOnce({ ...ref, revision: 3, canvas_ids: [target] })
+    .mockResolvedValueOnce({ ...prop, revision: 3, canvas_ids: [target] });
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "开始制作" }));
+  expect(screen.getByRole("combobox", { name: "制作分集" })).toBeTruthy();
+  expect(insert).not.toHaveBeenCalled();
+  expect(plan).not.toHaveBeenCalled();
+  const join = button("将 2 项加入画布");
+  fireEvent.click(join);
+  fireEvent.click(join);
+  fireEvent.click(await screen.findByRole("button", { name: "查看画布" }));
+  expect(focusCanvas).toHaveBeenCalledWith(target);
+  expect(insert).toHaveBeenCalledTimes(2);
+  expect(plan).toHaveBeenCalledTimes(1);
+  expect(insert).toHaveBeenNthCalledWith(
+    1,
+    { pid: data.pid, kind: "character", id: ref.entry_id },
+    { canvas_id: data.canvas, expected_revision: 3 },
+    expect.anything(),
+  );
+  expect(analyze).not.toHaveBeenCalled();
+});
+it("分集需要复核、关联被替换或最后一项改版时，整组都不应开始写入", async () => {
+  const { linked, entries } = prepareProduction();
+  plan
+    .mockResolvedValueOnce({ ...linked, needs_review: true })
+    .mockResolvedValueOnce({
+      ...linked,
+      definitions: linked.definitions.slice(0, 1),
+    });
+  entries[1]!.head.current_version_id = id();
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "开始制作" }));
+  for (let i = 1; i <= 3; i++) {
+    fireEvent.click(button("将 2 项加入画布"));
+    await waitFor(() => expect(plan).toHaveBeenCalledTimes(i));
+    await screen.findByText(/分集或资产已变化/);
+    expect(insert).not.toHaveBeenCalled();
+  }
+  expect(analyze).not.toHaveBeenCalled();
 });

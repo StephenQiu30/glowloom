@@ -24,6 +24,7 @@ import { Field, FieldTitle } from "@/components/ui/field";
 import { ModelPicker } from "@/components/generation/model-picker";
 import { GenerativeUIRender } from "@assistant-ui/react";
 import { Spinner } from "@/components/ui/spinner";
+import { EpisodeProductionAction } from "./book-production";
 import { ProductionLinks } from "./production-start";
 import { type AssetKind } from "@/components/projects/project-definitions";
 import {
@@ -58,6 +59,7 @@ type Props = {
   inspector: HTMLElement | null;
   onLibrary: (kind: AssetKind) => void;
   onScript: (episode?: string) => void;
+  onProduced: (target: string) => void;
 };
 
 function activityLabel(step: BookActivity, archive: boolean) {
@@ -78,7 +80,12 @@ function activityLabel(step: BookActivity, archive: boolean) {
 function AssetLinks({
   records,
   onLibrary,
+  production,
 }: {
+  production?: Omit<
+    React.ComponentProps<typeof EpisodeProductionAction>,
+    "records"
+  >;
   records: (BookTask | EpisodeResult)[];
   onLibrary: Props["onLibrary"];
 }) {
@@ -98,15 +105,20 @@ function AssetLinks({
         groups[ref.kind].add(ref.entry_id);
     }
   return (
-    <ProductionLinks
-      label="已关联资产"
-      counts={{
-        character: groups.character.size,
-        location: groups.location.size,
-        prop: groups.prop.size,
-      }}
-      onLibrary={onLibrary}
-    />
+    <>
+      <ProductionLinks
+        label="已关联资产"
+        counts={{
+          character: groups.character.size,
+          location: groups.location.size,
+          prop: groups.prop.size,
+        }}
+        onLibrary={onLibrary}
+      />
+      {production && (
+        <EpisodeProductionAction {...production} records={records} />
+      )}
+    </>
   );
 }
 type ScopeMode = "all" | "first" | "range";
@@ -251,6 +263,7 @@ export function BookAssetsTask({
   digest,
   onScript,
   onLibrary,
+  onProduced,
   inspector,
 }: Props) {
   const { mutate } = useSWRConfig();
@@ -261,6 +274,7 @@ export function BookAssetsTask({
   useEffect(() => () => task.current?.abort(), []);
   const [phase, setPhase] = useState<"inspect" | "archive" | "parse">();
   const busy = phase !== undefined;
+  const [placing, setPlacing] = useState(false);
   const [activity, setActivity] = useState<BookActivity>();
   const [checking, setChecking] = useState("");
   const [inspected, setHistory] = useState<BookTask[]>();
@@ -540,6 +554,7 @@ export function BookAssetsTask({
   if (showTask) {
     if (
       scopeEnabled &&
+      !placing &&
       !busy &&
       !warning &&
       !changed &&
@@ -567,7 +582,14 @@ export function BookAssetsTask({
       root.push({
         component: "AssetLinks",
         key: "assets",
-        props: { records, onLibrary },
+        props: {
+          records,
+          onLibrary,
+          production:
+            !busy && !warning && !changed && canvas
+              ? { pid, canvas, episodes, onProduced, onPending: setPlacing }
+              : undefined,
+        },
       });
     if (askModel)
       root.push({
@@ -592,7 +614,7 @@ export function BookAssetsTask({
     return {
       component: "Command",
       key: label,
-      props: { label, intent, primary, disabled },
+      props: { label, intent, primary, disabled: disabled || placing },
     };
   }
   if (busy)
@@ -689,14 +711,14 @@ export function BookAssetsTask({
       )}
       {showTask && !records.length && !running && !warning && (
         <Typeset variant="muted">
-          按原文逐集核对。确认的资产自动入库并加入画布，存疑项留待核对。选中图片节点即可编辑生图提示词。
+          已确认的资产自动入库，存疑项留待核对。选用资产或开始制作时再加入画布。
         </Typeset>
       )}
       <BookInspection.Provider
         value={{
           host: inspector,
           adoption:
-            !busy && !warning
+            !busy && !warning && !placing
               ? { owner, pid, onAdopted: () => setChanged(true) }
               : undefined,
           openEpisode: (no) => {

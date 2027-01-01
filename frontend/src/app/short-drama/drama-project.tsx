@@ -964,13 +964,23 @@ function ProjectWorkspace(
     url.searchParams.delete("node");
     openStage("assets", url.pathname + url.search);
   }
-  function openCanvas(id?: string) {
+  function openCanvas(id?: string, target?: string) {
     setNodeID(id);
     setAutoFocusCanvasNodeID(id);
     setAssetView("canvas");
     const url = new URL(tabURL("assets"), window.location.origin);
     url.searchParams.set("view", "canvas");
+    if (target && target !== mainCanvasID) {
+      pickCanvas(target);
+      setTimelineID(undefined);
+      setBoardID(undefined);
+      setClipID(undefined);
+      url.searchParams.set("canvas", target);
+      for (const key of ["timeline", "board", "clip"])
+        url.searchParams.delete(key);
+    }
     if (id) url.searchParams.set("node", id);
+    else url.searchParams.delete("node");
     openStage("assets", url.pathname + url.search);
   }
   const currentSessionID = sessionID ?? existingSession.data ?? undefined;
@@ -1696,6 +1706,10 @@ function ProjectWorkspace(
                             digest={assetMethod?.resource_hash}
                             episodes={episodes}
                             onLibrary={openAssetList}
+                            onProduced={(target) => {
+                              setBookOpen(false);
+                              openCanvas(undefined, target);
+                            }}
                             onScript={(id) => {
                               setBookOpen(false);
                               openScript();

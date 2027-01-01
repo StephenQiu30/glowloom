@@ -1,3 +1,4 @@
+import {readDuringAssetDelivery} from '@/modules/delivery/asset-read.helper.js';
 import {
   isAssetCardSet,
   type ScriptResponseProfile,
@@ -382,7 +383,9 @@ export async function deliverReply(
   let checkedDraft: ReturnType<typeof parseDraftResult>;
   let checkedChanges: ReturnType<typeof orderedShotChanges> | undefined;
   if (output) {
-    await tools.authorize();
+    if (stageEpisode)
+      await readDuringAssetDelivery(signal, () => tools.authorize());
+    else await tools.authorize();
     if (output.type === 'canvas-scene' && !tools.scene)
       throw new DomainError(
         'domain_dependency_unavailable',

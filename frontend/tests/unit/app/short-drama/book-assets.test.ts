@@ -669,7 +669,7 @@ it("只提交与本集原文逐字相符的服务端依据", () => {
   expect(evidenceForEpisode(pin, "Mira opens the door.")).toBeUndefined();
 });
 
-it("全剧任务和重试先暂存候选，核实并关联分集前不写画布或生成媒体", () => {
+it("全剧任务与补关联只入库，打开资产或开始制作前不写画布或生成媒体", () => {
   const part = bookPlan(id(1), id(2), [episode], source)[0]!;
   expect(bookAssetManifest(part, "model", "a".repeat(64))).toEqual({
     turn_mode: "canvas-draft",

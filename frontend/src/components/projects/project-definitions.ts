@@ -7,16 +7,23 @@ export const assetLabels = {
 } as const;
 export type AssetKind = keyof typeof assetLabels;
 
-export async function projectDefinitions(projectID: string, kind: AssetKind) {
+export async function projectDefinitions(
+  projectID: string,
+  kind: AssetKind,
+  signal?: AbortSignal,
+) {
   const entries: API.Summary[] = [];
   let cursor: string | undefined;
   do {
-    const page = await listBibleEntries({
-      pid: projectID,
-      kind,
-      limit: 200,
-      cursor,
-    });
+    const page = await listBibleEntries(
+      {
+        pid: projectID,
+        kind,
+        limit: 200,
+        cursor,
+      },
+      signal ? { signal } : undefined,
+    );
     entries.push(
       ...(page.entries ?? []).filter((e) => e.head?.project_id === projectID),
     );

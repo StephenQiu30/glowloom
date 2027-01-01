@@ -34,6 +34,7 @@ const {
   bookRequestKeys,
   isBookSession,
   existingBookRun,
+  readAcceptedRun,
   bookSessions,
   requestKey,
 } =
@@ -282,4 +283,36 @@ it("只归组当前版本的原始任务会话，重命名、置顶和同名手�
       episodes,
     ),
   ).toBe(false);
+});
+
+it("已受理任务的状态跨过短暂服务重启，停止后清理补读且不重派", async () => {
+  jest.useFakeTimers();
+  try {
+    const controller = new AbortController();
+    const read = jest.mocked(getAgentRun);
+    read
+      .mockRejectedValueOnce(new RequestError("bad_gateway", 502))
+      .mockRejectedValueOnce(new RequestError("network_error", 0))
+      .mockResolvedValueOnce(snapshot(13, "completed"));
+    const params = { pid: input.pid, sid, rid: id(13) };
+    const done = readAcceptedRun(params, controller.signal);
+    await jest.runAllTimersAsync();
+    expect((await done).state.status).toBe("completed");
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(read.mock.calls[2]).toEqual(read.mock.calls[0]);
+    read.mockRejectedValue(new RequestError("bad_gateway", 502));
+    const abort = expect(
+      readAcceptedRun(params, controller.signal),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    await jest.advanceTimersByTimeAsync(1);
+    controller.abort();
+    await abort;
+    expect(jest.getTimerCount()).toBe(0);
+    expect(read).toHaveBeenCalledTimes(4);
+    expect(createAgentRun).not.toHaveBeenCalled();
+    expect(createAgentSession).not.toHaveBeenCalled();
+    expect(adoptAgentAssetDraft).not.toHaveBeenCalled();
+  } finally {
+    jest.useRealTimers();
+  }
 });

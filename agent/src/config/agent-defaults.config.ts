@@ -18,6 +18,7 @@ export const AGENT_RUNTIME_DEFAULTS = {
   a2aPollIntervalMs: 350,
   canvasAgentTimeoutMs: 15_000,
   mcpDiscoveryTimeoutMs: 15_000,
+  assetReadReconnectDelaysMs: [250, 500, 1_000, 2_000, 4_000, 8_000],
   canvasWriteMaxAttempts: 3,
   canvasWriteRetryBaseMs: 150,
   hitlPolicyCacheTtlMs: 30_000,

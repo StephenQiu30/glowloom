@@ -1,3 +1,6 @@
+import {BusinessHttpError} from '@/infrastructure/go-business/business-http.client.js';
+import {UpstreamHttpError} from '@/infrastructure/http/http.errors.js';
+import {readDuringAssetDelivery} from '@/modules/delivery/asset-read.helper.js';
 import {randomUUID} from 'node:crypto';
 import {createAgentLogger} from '@/infrastructure/observability/agent-logger.factory.js';
 import {RunEvidence} from '@/modules/context/run-evidence.store.js';
@@ -1565,6 +1568,7 @@ it('stages only verified episode candidates and never falls back to a Canvas com
     candidates: [{...one, candidate_id: randomUUID(), position: 0}],
   };
   const stage = mockFn(async () => ack(staged));
+  const authorize = mockFn(tools.authorize);
   const send = (
     readReceipt?: () => Promise<unknown>,
     text = JSON.stringify({reply: '已经写入画布并入库', cards: [one]}),
@@ -1577,6 +1581,7 @@ it('stages only verified episode candidates and never falls back to a Canvas com
         signal,
         tools: {
           ...tools,
+          authorize,
           discoveredTools: {
             ...tools.discoveredTools,
             script_stage_assets: {execute: stage},
@@ -1626,9 +1631,66 @@ it('stages only verified episode candidates and never falls back to a Canvas com
       code: 'domain_dependency_unavailable',
     });
   }
+  // A business restart between a paid model response and staging may
+  // interrupt the grant GET or the receipt GET. The write stays single-shot.
+  const disconnect = new TypeError('fetch failed', {
+    cause: Object.assign(new Error('socket'), {code: 'ECONNREFUSED'}),
+  });
+  stage.mockClear();
+  authorize.mockClear();
+  authorize.mockRejectedValueOnce(disconnect);
   stage.mockRejectedValueOnce(new Error('response lost'));
-  expect(
-    (await send(async () => ({status: 'completed', result: staged}))).details,
-  ).toHaveProperty('script_assets');
+  const receipt = mockFn(async () => ({
+    status: 'completed',
+    result: staged,
+  })).mockRejectedValueOnce(disconnect);
+  expect((await send(receipt)).details).toHaveProperty('script_assets');
+  expect(authorize).toHaveBeenCalledTimes(2);
+  expect(receipt).toHaveBeenCalledTimes(2);
+  expect(receipt.mock.calls[1]).toEqual(receipt.mock.calls[0]);
+  expect(stage).toHaveBeenCalledTimes(1);
   expect(execute).not.toHaveBeenCalled();
+
+  stage.mockClear();
+  authorize.mockClear();
+  const denied = new Error('forbidden');
+  authorize.mockRejectedValueOnce(disconnect).mockRejectedValueOnce(denied);
+  await expect(send()).rejects.toBe(denied);
+  expect(authorize).toHaveBeenCalledTimes(2);
+  authorize.mockRejectedValueOnce(new Error('ECONNREFUSED'));
+  await expect(send()).rejects.toThrow('ECONNREFUSED');
+  expect(authorize).toHaveBeenCalledTimes(3);
+  expect(stage).not.toHaveBeenCalled();
+});
+
+it('rechecks transient transport failures only while the original delivery is active', async () => {
+  const flow = new AbortController();
+  const read = mockFn(async () => 'ok')
+    .mockRejectedValueOnce(new UpstreamHttpError(503, '/test', '', true))
+    .mockRejectedValueOnce(new BusinessHttpError(502, 'http_502', 'offline'));
+  await expect(readDuringAssetDelivery(flow.signal, read)).resolves.toBe('ok');
+  expect(read).toHaveBeenCalledTimes(3);
+  for (const error of [
+    new BusinessHttpError(503, 'no_access', 'revoked'),
+    new BusinessHttpError(404, 'http_404', 'missing'),
+    new UpstreamHttpError(504, '/test', '', false),
+    new Error('invalid receipt'),
+  ]) {
+    read.mockClear();
+    read.mockRejectedValueOnce(error);
+    await expect(readDuringAssetDelivery(flow.signal, read)).rejects.toBe(
+      error,
+    );
+    expect(read).toHaveBeenCalledTimes(1);
+  }
+  read.mockClear();
+  read.mockRejectedValueOnce(new BusinessHttpError(502, 'http_502', 'offline'));
+  const waiting = readDuringAssetDelivery(flow.signal, read);
+  await Promise.resolve();
+  flow.abort();
+  await expect(waiting).rejects.toMatchObject({name: 'AbortError'});
+  await expect(
+    readDuringAssetDelivery(flow.signal, read),
+  ).rejects.toMatchObject({name: 'AbortError'});
+  expect(read).toHaveBeenCalledTimes(1);
 });

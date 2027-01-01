@@ -10,23 +10,42 @@ import { isTransientReadError, liveReadRetry } from "@/lib/read-error";
 import { RequestError } from "@/lib/request";
 import type { BookInput } from "./book-assets";
 
-// One extra read of an existing receipt is safe. Submission, adoption,
-// indexing and linking must never be replayed by this helper.
+// A status GET on an accepted run can outlive a service restart. Never
+// replay the submission, adoption, indexing or link command.
+export function readAcceptedRun(
+  params: { pid: string; sid: string; rid: string },
+  signal: AbortSignal,
+) {
+  return readBookReceipt(
+    signal,
+    () => getAgentRun(params, { signal }),
+    liveReadRetry.errorRetryCount,
+  );
+}
 export async function readBookReceipt<T>(
   signal: AbortSignal,
   read: () => Promise<T>,
+  retries = 1,
 ) {
-  signal.throwIfAborted();
-  try {
-    return await read();
-  } catch (error) {
+  for (let attempt = 0; ; attempt++) {
     signal.throwIfAborted();
-    if (!isTransientReadError(error)) throw error;
-    await new Promise((resolve) =>
-      setTimeout(resolve, liveReadRetry.errorRetryInterval),
-    );
-    signal.throwIfAborted();
-    return read();
+    try {
+      const result = await read();
+      signal.throwIfAborted();
+      return result;
+    } catch (error) {
+      signal.throwIfAborted();
+      if (attempt >= retries || !isTransientReadError(error)) throw error;
+      await new Promise<void>((resolve) => {
+        function finish() {
+          clearTimeout(timer);
+          signal.removeEventListener("abort", finish);
+          resolve();
+        }
+        const timer = setTimeout(finish, liveReadRetry.errorRetryInterval);
+        signal.addEventListener("abort", finish, { once: true });
+      });
+    }
   }
 }
 
@@ -196,9 +215,7 @@ export async function existingBookRun(
     if (accepted.session_id !== sid || !isProjectID(rid) || seen.has(rid))
       throw new RequestError("invalid_receipt");
     seen.add(rid);
-    const snapshot = await readBookReceipt(signal, () =>
-      getAgentRun({ pid, sid, rid }, { signal }),
-    );
+    const snapshot = await readAcceptedRun({ pid, sid, rid }, signal);
     if (
       snapshot.session_id !== sid ||
       snapshot.root_run_id !== rid ||

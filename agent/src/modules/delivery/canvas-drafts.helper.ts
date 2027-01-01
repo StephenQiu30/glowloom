@@ -1,3 +1,4 @@
+import {readDuringAssetDelivery} from '@/modules/delivery/asset-read.helper.js';
 import {isAssetCardSet} from '@/common/script-output.contracts.js';
 import {setTimeout as delay} from 'node:timers/promises';
 import {mcpStrictTextEnvelopeSchema} from '@/common/mcp-envelope.helper.js';
@@ -811,7 +812,7 @@ export async function stageScriptAssets(
   signal.throwIfAborted();
   if (raw === undefined && readReceipt) {
     const op = operationCheckpoint(runId, key, args.operation_id, args);
-    raw = await readReceipt(op, signal);
+    raw = await readDuringAssetDelivery(signal, () => readReceipt(op, signal));
     signal.throwIfAborted();
   }
   const saved = stageReceipt.safeParse(raw);
