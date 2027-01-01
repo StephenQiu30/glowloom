@@ -542,7 +542,7 @@ func TestVisualCardsAreEditableImageNodes(t *testing.T) {
 	cards := []draftCard{
 		{Kind: "character", Title: "Maris", Text: "第8集 “Maris”【生图建议】灰褐工装，头肩特写与三视图"},
 		{Kind: "scene", Title: "Cabin", Text: "第8集 “Cabin”【生图建议】舱内空镜，窗外冷光"},
-		{Kind: "prop", Title: "Watch", Text: "原文补充 · 物主待核对 “Watch”。待补参考。"},
+		{Kind: "prop", Title: "Dark matter gold watch", Text: "原文补充 · 物主待核对 “Dark matter gold watch”。待补参考。"},
 	}
 	ops := draftCardOperations(cards, nil, command)
 	require.NoError(t, canvasdomain.ValidateWireOperations(ops))
@@ -563,6 +563,9 @@ func TestVisualCardsAreEditableImageNodes(t *testing.T) {
 		} else {
 			require.Contains(t, compiled.Prompt, card.Title)
 			require.NotContains(t, compiled.Prompt, "待核对")
+			require.Contains(t, compiled.Prompt, "表冠")
+			require.Contains(t, compiled.Prompt, "金色")
+			require.Contains(t, compiled.Prompt, "表盘")
 		}
 		delivery.Nodes = append(delivery.Nodes, draftNodeReceipt{NodeID: n.ID, Kind: card.Kind, Position: i, Title: card.Title})
 		item, err := candidateFromDelivery(delivery, i, n)

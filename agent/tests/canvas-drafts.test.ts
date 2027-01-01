@@ -1276,6 +1276,9 @@ it('uses only pinned cues in an episode asset batch after checking the original 
     {kind: 'character', title: 'Iris', text: 'IRIS opens the door.'},
   ];
   const {send, execute, input} = await assetExcerptFixture(cues, true);
+  expect(input.userGoal).toContain('<asset_names>');
+  expect(input.userGoal).not.toContain('HARBOR');
+  expect(input.assetExcerpt).not.toContain('<asset_names>');
   await expect(
     send(
       [{kind: 'character', title: 'ELENA', text: 'A train.'}],
@@ -1293,6 +1296,7 @@ it('uses only pinned cues in an episode asset batch after checking the original 
     },
   ]);
   const partial = await assetExcerptFixture(cues);
+  expect(partial.input.userGoal).not.toContain('<asset_names>');
   await partial.send(body, partial.input.assetExcerpt);
   expect(partial.execute.mock.calls[0]?.[0].cards).toEqual(body);
 });

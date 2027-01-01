@@ -46,6 +46,13 @@
   padding-block: 12px;
 }
 
+.generator:not([data-expanded])
+  [data-slot="composer-bar"]
+  > div
+  > [data-slot="composer-editor"] {
+  max-height: var(--canvas-asset-prompt-height, 20rem);
+}
+
 .generator [data-creation-editor="prompt"],
 .generator :global(.prompt-inline-hint) {
   color: var(--canvas-generator-foreground);

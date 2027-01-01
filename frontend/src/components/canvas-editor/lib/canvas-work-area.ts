@@ -101,6 +101,14 @@ export function assetPanelLimit(editorWidth: number) {
 type Point = { x: number; y: number };
 type Size = { width: number; height: number };
 
+// Reserve the design strip, reference row and controls outside the scrolling
+// editor. Even at the lower edge leave three lines plus editor padding.
+export function assetPromptHeight(size: Size, bottom: number) {
+  const remaining =
+    size.height - canvasFooterInset(size.width) - bottom - GENERATOR_GAP;
+  return Math.min(216, Math.max(96, Math.floor(remaining) - 152));
+}
+
 export function generatorHeight(kind: string) {
   if (kind === "image" || kind === "video") return 266;
   if (kind === "text") return 206;

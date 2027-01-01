@@ -224,6 +224,7 @@ import {
   adjacentNodeCenter,
   adjacentNodePosition,
   assetPanelLimit,
+  assetPromptHeight,
   CANVAS_NODE_GAP,
   SHEET_ACTION_SPACE,
   compactCreationMenu,
@@ -6060,6 +6061,10 @@ function CanvasWorkspace({
             style={
               {
                 visibility: movingNodes ? "hidden" : undefined,
+                "--canvas-asset-prompt-height":
+                  assetPanelWidth && panelAnchor && panelShift !== undefined
+                    ? assetPromptHeight(size, panelAnchor.bottom) + "px"
+                    : undefined,
                 "--spacing-canvas-composer": assetPanelWidth
                   ? assetPanelWidth + "px"
                   : undefined,

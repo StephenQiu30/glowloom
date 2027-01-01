@@ -8,6 +8,7 @@ import {
 } from "@/components/canvas-editor/lib/canvas-view-state";
 import {
   assetPanelLimit,
+  assetPromptHeight,
   adjacentNodeCenter,
   compactCreationMenu,
   nodeHeadingStyle,
@@ -22,6 +23,15 @@ import {
   placeCanvasNode,
   placeCanvasAssets,
 } from "@/components/canvas-editor/lib/canvas-work-area";
+
+it("keeps long asset prompts scrollable above the canvas tools", () => {
+  const size = { width: 1200, height: 873 };
+  const available = assetPromptHeight(size, 502);
+  expect(available).toBeGreaterThanOrEqual(96);
+  expect(502 + 20 + 152 + available).toBeLessThanOrEqual(873 - 56);
+  expect(assetPromptHeight(size, 830)).toBe(96);
+  expect(assetPromptHeight(size, 240)).toBe(216);
+});
 
 it("leaves room for a real editing area when resizing the dock", () => {
   expect(conversationPanelLimit(1869, false)).toBe(1433);

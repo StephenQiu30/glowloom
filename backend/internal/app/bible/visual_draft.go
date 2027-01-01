@@ -70,6 +70,13 @@ func visualFallback(kind, name string) string {
 		switch {
 		case strings.Contains(lower, "玩具") || strings.Contains(lower, "toy "):
 			view = "桌面近摄表现玩具尺度，完整展示缩小的轮廓、拼装接缝与边角细节。"
+		case strings.Contains(lower, "腕表") || strings.Contains(lower, "手表") || strings.HasSuffix(lower, "watch"):
+			finish := "金属"
+			if strings.Contains(lower, "gold") || strings.Contains(lower, "金色") || strings.Contains(lower, "黄金") {
+				finish = "金色金属"
+			}
+			view = "以腕间佩戴尺度展现一枚完整手表，略俯视的四分之三角度，表盘朝向镜头，右侧表冠与壳体厚度同时可见。" +
+				finish + "表壳沿外缘收出窄倒角，正面细拉丝与抛光边缘形成明暗变化。透明表镜下，深色表盘衬出纤细指针和立体刻度，表冠侧缘有细密防滑纹。表耳下方露出连接轴，表带沿手腕弧度向后弯折，末端表扣闭合。沿表镜边缘保留一道柔和反光，避免遮住盘面。"
 		case strings.Contains(lower, "腕") || strings.Contains(lower, "watch") || strings.Contains(lower, "wrist"):
 			view = "腕带向后自然弯曲，正面略向镜头侧倾，露出外壳厚度、侧边控制件和连接处。窄幅高光勾勒轮廓，避免反光遮挡正面。"
 		case strings.Contains(lower, "飞车") || strings.Contains(lower, "飞船") || strings.Contains(lower, " car") || strings.Contains(lower, "ship"):
