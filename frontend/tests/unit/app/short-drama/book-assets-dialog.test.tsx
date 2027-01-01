@@ -14,13 +14,20 @@ import {
 import type { EpisodeResult } from "@/app/short-drama/book-assets";
 
 afterEach(cleanup);
+function pending(...titles: string[]) {
+  return titles.map((title, i) => ({
+    title,
+    node: String(i),
+    reason: "缺少依据" as const,
+  }));
+}
 it("解析时仅显示本次进度和待处理数量，展开后查看统计、卡名与会话", () => {
   const first = {
     no: 1,
     cards: 20,
     linked: 17,
     created: 0,
-    review: ["门卡", "钱包"],
+    review: pending("门卡", "钱包"),
     sid: "session",
     canvas: "board",
   };
@@ -83,7 +90,7 @@ it("用真实卡数汇总待核对清单，标题中的顿号不拆卡，失败�
     cards: 5,
     linked: 2,
     created: 1,
-    review: ["星图、航线及账单", "终端"],
+    review: pending("星图、航线及账单", "终端"),
     canvas: "board",
     sid: "run",
   };
@@ -110,7 +117,7 @@ it("用真实卡数汇总待核对清单，标题中的顿号不拆卡，失败�
     within(names)
       .getAllByRole("listitem")
       .map((n) => n.textContent),
-  ).toEqual(row.review);
+  ).toEqual(row.review.map(({ title, reason }) => title + reason));
   expect(
     within(issues)
       .getAllByRole("link")
@@ -180,7 +187,7 @@ it("重开任务明细可按集查未通过原文核对的卡片，未读到回�
     <TaskHistory
       pid="p"
       tasks={[
-        { ...row, no: 1, review: ["手杖、腰带", "长衫"] },
+        { ...row, no: 1, review: pending("手杖、腰带", "长衫") },
         { ...row, no: 2, review: [] },
         { ...row, no: 3 },
         { ...row, no: 4, cards: 0, status: "处理中" },
@@ -294,7 +301,14 @@ it.each(["解析完成", "重开"])(
     const records = [
       {
         no: 9,
-        review: ["Jay’s wrist terminal", "长浴袍"],
+        review: [
+          {
+            node: "wrist",
+            title: "Jay’s wrist terminal",
+            reason: "设备归属" as const,
+          },
+          ...pending("长浴袍"),
+        ],
         linked: 2,
         cards: 4,
         created: 2,
@@ -305,7 +319,7 @@ it.each(["解析完成", "重开"])(
       },
       {
         no: 19,
-        review: ["WRISTBAND", "雨伞"],
+        review: pending("WRISTBAND", "雨伞"),
         linked: 1,
         cards: 3,
         created: 1,
@@ -340,6 +354,23 @@ it.each(["解析完成", "重开"])(
     });
     const find = (value: string) =>
       fireEvent.change(input, { target: { value } });
+    find("归属");
+    expect(screen.getByText("匹配 1 集 · 1 张卡")).toBeTruthy();
+    const disclosure = screen.getByRole("button", {
+      name: /Jay’s wrist terminal.*设备归属/,
+    });
+    expect(disclosure.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(disclosure);
+    expect(disclosure.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText(/使用或接听/)).toBeTruthy();
+    expect(screen.queryByText("长浴袍")).toBeNull();
+    find("长浴袍");
+    expect(screen.queryByText(/使用或接听/)).toBeNull();
+    expect(
+      screen
+        .getByRole("button", { name: /长浴袍.*缺少依据/ })
+        .getAttribute("aria-expanded"),
+    ).toBe("false");
     find(" wrist ");
     expect(screen.getByText("Jay’s wrist terminal")).toBeTruthy();
     expect(screen.getByText("WRISTBAND")).toBeTruthy();

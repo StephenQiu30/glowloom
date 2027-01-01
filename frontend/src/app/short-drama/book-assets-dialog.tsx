@@ -39,6 +39,7 @@ import {
   inspectBookTasks,
   type BookTask,
   type EpisodeResult,
+  type ReviewCard,
 } from "./book-assets";
 
 type Props = {
@@ -107,18 +108,50 @@ function SessionLink({
   );
 }
 
-function ReviewTitles({ no, titles }: { no: number; titles?: string[] }) {
-  if (!titles?.length) return null;
+const reviewHints: Record<ReviewCard["reason"], string> = {
+  设备归属: "请区分物主、操作人和接听人。使用或接听不一定代表拥有设备。",
+  道具归属: "请对照原文核对物主。拿取、穿戴或使用道具不一定代表拥有。",
+  核对出场:
+    "对照场次和台词，区分出镜、发声与仅被提及。来电显示不能单独证明出场。",
+  核对场景: "对照本集场头，确认地点和场景名称是否一致。",
+  缺少依据: "卡片缺少可在本集定位的原文依据。请在会话中核对道具名称和出处。",
+  名称不符: "卡片名称与原任务不一致。请在会话中核对最新名称。",
+  版本有变: "无法确认卡片与正式资产的版本一致。请查看当前资产版本。",
+  同名资产: "有多个匹配的资产。请核对具体对象，避免引用错人或错物。",
+  核对卡片: "已有原文片段，请核对卡片名称、描述与实际出场的物件是否相符。",
+};
+
+function ReviewCards({ no, cards }: { no: number; cards?: ReviewCard[] }) {
+  if (!cards?.length) return null;
   return (
     <ul
       aria-label={"第 " + no + " 集待核对卡片"}
-      className="grid min-w-0 list-disc gap-0.5 pl-5 wrap-anywhere"
+      className="grid min-w-0 gap-0.5"
     >
-      {titles.map((name, i) => (
-        <li key={i}>
-          <Typeset as="span" variant="muted">
-            {name}
-          </Typeset>
+      {cards.map(({ node, title, reason }) => (
+        <li key={node} className="min-w-0">
+          <Collapsible className="grid min-w-0">
+            <CollapsibleTrigger asChild>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-auto min-h-8 min-w-0 justify-start gap-1.5 px-1 text-left whitespace-normal aria-expanded:[&>svg]:rotate-90"
+              >
+                <ChevronRight aria-hidden data-icon="inline-start" />
+                <span className="min-w-0 flex-1 font-normal wrap-anywhere">
+                  {title}
+                </span>
+                <Typeset as="span" variant="caption" className="shrink-0">
+                  {reason}
+                </Typeset>
+              </Button>
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <Typeset variant="muted" className="pb-2 pl-6">
+                {reviewHints[reason]}
+              </Typeset>
+            </CollapsibleContent>
+          </Collapsible>
         </li>
       ))}
     </ul>
@@ -176,7 +209,7 @@ export function BookReviewList({
             {row.error && !fundsDenied(row) && (
               <Typeset className="text-destructive">{row.error}</Typeset>
             )}
-            <ReviewTitles no={row.no} titles={row.review} />
+            <ReviewCards no={row.no} cards={row.review} />
           </div>
         ))}
       </div>
@@ -188,7 +221,9 @@ function reviewSearchKey(text: string) {
   return assetNameKey(text).replaceAll("’", "'");
 }
 
-function useTaskFilter<T extends { no: number; review?: string[] }>(rows: T[]) {
+function useTaskFilter<T extends { no: number; review?: ReviewCard[] }>(
+  rows: T[],
+) {
   const [filter, setFilter] = useState("");
   const query = reviewSearchKey(filter);
   const episode = /^(?:第\s*)?(\d+)\s*集?$/u.exec(query)?.[1];
@@ -197,8 +232,9 @@ function useTaskFilter<T extends { no: number; review?: string[] }>(rows: T[]) {
     ? rows
     : rows.flatMap((row) => {
         if (episode) return row.no === Number(episode) ? [row] : [];
-        const review = row.review?.filter((name) =>
-          reviewSearchKey(name).includes(query),
+        const review = row.review?.filter(
+          ({ title, reason }) =>
+            reviewSearchKey(title).includes(query) || reason.includes(query),
         );
         return review?.length ? [{ ...row, review }] : [];
       });
@@ -209,7 +245,7 @@ function useTaskFilter<T extends { no: number; review?: string[] }>(rows: T[]) {
         value={filter}
         onChange={(event) => setFilter(event.target.value)}
         aria-label="筛选分集或待核对卡片"
-        placeholder="搜索集号或待核对卡片名"
+        placeholder="搜索集号、卡名或核对原因"
       />
       {query && (!visible.length || !episode) && (
         <Typeset role="status" variant="caption" className="tabular-nums">
@@ -300,7 +336,7 @@ export function TaskHistory({
                     : t.currentReferences + " 条引用"}
                 </Typeset>
               )}
-              <ReviewTitles no={t.no} titles={t.review} />
+              <ReviewCards no={t.no} cards={t.review} />
             </li>
           ))}
         </ol>

@@ -16,7 +16,7 @@ import {
   bookAssetManifest,
   checkedNodes,
   checkedAssetPreviews,
-  cardNeedsReview,
+  cardReviewReason,
   mergeReferences,
   reuseFromScript,
 } from "@/app/short-drama/book-assets";
@@ -921,7 +921,7 @@ it("重开时原文证据与自动入库共用判定，保留未核实的卡片�
     digest: "b".repeat(64),
   };
   const pending = (data: API.AssetDraft, text = quote) =>
-    cardNeedsReview("prop", "watch", data, text, []);
+    Boolean(cardReviewReason("prop", "watch", data, text, []));
   expect(pending(p)).toBe(false);
   expect(pending(p, "Jo reads a book.")).toBe(true);
   expect(pending({ ...p, script_evidence_digest: undefined })).toBe(true);
@@ -976,8 +976,8 @@ it("通用通讯设备只保留为候选，不能按同一名字合并不同人�
     script_evidence_digest: "e".repeat(64),
     digest: "b".repeat(64),
   };
-  expect(cardNeedsReview("prop", "wrist terminal", preview, quote, [])).toBe(
-    true,
+  expect(cardReviewReason("prop", "wrist terminal", preview, quote, [])).toBe(
+    "设备归属",
   );
   expect(requiresReview("prop", "the wrist terminal", "", quote)).toBe(true);
   expect(
@@ -1062,7 +1062,7 @@ it("优先采用同版服务端已验证的物主和特写或括号动作，拒�
       script_evidence_digest: "f".repeat(64),
     };
     const needs = (d: API.AssetDraft) =>
-      cardNeedsReview("prop", name, d, body, ["JO LANE"]);
+      Boolean(cardReviewReason("prop", name, d, body, ["JO LANE"]));
     expect(needs(data)).toBe(false);
     expect(needs({ ...data, script_evidence_digest: undefined })).toBe(true);
     expect(needs({ ...data, script_evidence: "MAYA" })).toBe(true);
@@ -1147,4 +1147,72 @@ it("按具名人物取用本人设备的动作核对，保留竞争人物、否�
       ),
     }).toEqual({ line, review: !allowed });
   }
+});
+
+it("按当前卡片回执解释待核对原因，不把拿取终端或配件视为物主证明", () => {
+  const quote = "Mira snatches the wrist terminal and answers.";
+  const title = "Mira's wrist terminal";
+  const preview = {
+    kind: "prop",
+    name: title,
+    description: "终端",
+    digest: "d".repeat(64),
+  };
+  const reason = (card: API.AssetDraft) =>
+    cardReviewReason("prop", title, card, quote, []);
+  expect(reason(preview)).toBe("设备归属");
+  expect(reason({ ...preview, name: "Other" })).toBe("名称不符");
+  expect(
+    reason({ ...preview, entry_id: id(2), adopted_digest: "b".repeat(64) }),
+  ).toBe("版本有变");
+  expect(
+    reason({ ...preview, entry_id: id(2), adopted_digest: preview.digest }),
+  ).toBeUndefined();
+  const body = "Mira's wrist terminal case is red.";
+  expect(
+    cardReviewReason(
+      "prop",
+      title,
+      {
+        ...preview,
+        script_evidence: body,
+        script_evidence_digest: "d".repeat(64),
+      },
+      body,
+      [],
+    ),
+  ).toBe("设备归属");
+  expect(
+    cardReviewReason(
+      "character",
+      "Mira",
+      { ...preview, kind: "character", name: "Mira" },
+      quote,
+      [],
+    ),
+  ).toBe("核对出场");
+  expect(
+    cardReviewReason(
+      "location",
+      "Kitchen",
+      { ...preview, kind: "location", name: "Kitchen" },
+      quote,
+      [],
+    ),
+  ).toBe("核对场景");
+  expect(
+    cardReviewReason("prop", "bag", { ...preview, name: "bag" }, quote, []),
+  ).toBe("缺少依据");
+});
+
+it("名称中的地标所有格不自动归为个人物品，普通物件和通讯设备分开提示", () => {
+  const reason = (name: string) =>
+    cardReviewReason("prop", name, { name, kind: "prop" }, "", ["Mira Lee"]);
+  expect(reason("Mira’s wallet")).toBe("道具归属");
+  expect(reason("mobile phone of Mira Lee")).toBe("设备归属");
+  expect(reason("A holographic map of Ocean City’s water network")).toBe(
+    "缺少依据",
+  );
+  expect(reason("glass of water")).toBe("缺少依据");
+  expect(reason("a pair of gloves")).toBe("缺少依据");
 });

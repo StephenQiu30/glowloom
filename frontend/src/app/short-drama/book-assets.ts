@@ -48,6 +48,20 @@ export type BookInput = {
   digest: string;
   signal: AbortSignal;
 };
+export type ReviewCard = {
+  node: string;
+  title: string;
+  reason:
+    | "设备归属"
+    | "道具归属"
+    | "核对出场"
+    | "核对场景"
+    | "缺少依据"
+    | "名称不符"
+    | "版本有变"
+    | "同名资产"
+    | "核对卡片";
+};
 export type EpisodeResult = {
   no: number;
   sid?: string;
@@ -59,7 +73,7 @@ export type EpisodeResult = {
   created: number;
   linked: number;
   supplemental?: number;
-  review: string[];
+  review: ReviewCard[];
   error?: string;
 };
 function check(valid: unknown): asserts valid {
@@ -464,6 +478,11 @@ function singleActorPossession(
   return false;
 }
 
+function namedObject(owner: string, object: string) {
+  // Both parts come from sourceWords, which removes regex syntax.
+  return new RegExp(" " + owner + "'s " + object + deviceBoundary, "iu");
+}
+
 function ownerEvidence(
   body: string,
   owner: string,
@@ -482,15 +501,12 @@ function ownerEvidence(
     ),
   );
   for (const name of variants) {
-    const namedObject = new RegExp(
-      " " + name + "'s " + object + deviceBoundary,
-      "iu",
-    );
+    const possessive = namedObject(name, object);
     if (
       actions.some((line) => {
         const source = " " + sourceWords(line) + " ";
         return (
-          namedObject.test(source) ||
+          possessive.test(source) ||
           source.includes(" " + object + " of " + name + " ")
         );
       })
@@ -617,6 +633,14 @@ export function reuseFromScript(
   return refs;
 }
 
+function genericDevice(name: string) {
+  return (
+    /^(?:(?:an?|the) )?(?:(?:mobile|cell|wrist|positioning|smart|holographic) ){0,2}(?:terminal|phone|smartphone|wristband|earpiece)$/u.test(
+      name,
+    ) || /^(?:手机|腕上终端|腕表终端|定位腕带|通讯器)$/u.test(name)
+  );
+}
+
 function supportedTitle(
   kind: AssetKind,
   title: string,
@@ -635,13 +659,7 @@ function supportedTitle(
   if (kind === "prop") {
     // A common name alone cannot establish that the same personal
     // communication device follows two characters across episodes.
-    if (
-      /^(?:(?:an?|the) )?(?:(?:mobile|cell|wrist|positioning|smart|holographic) ){0,2}(?:terminal|phone|smartphone|wristband|earpiece)$/u.test(
-        name,
-      ) ||
-      /^(?:手机|腕上终端|腕表终端|定位腕带|通讯器)$/u.test(name)
-    )
-      return false;
+    if (genericDevice(name)) return false;
     const titled = /^(.+?)'s (.+)$/u.exec(name);
     if (titled) {
       if (
@@ -757,8 +775,8 @@ export function requiresReview(
   const explicit =
     owned &&
     sameRoleNames(owned[1]!, cast).some((owner) =>
-      (" " + sourceWords(verifiedQuote!) + " ").includes(
-        " " + sourceWords(owner) + "'s " + owned[2] + " ",
+      namedObject(sourceWords(owner), owned[2]!).test(
+        " " + sourceWords(verifiedQuote!) + " ",
       ),
     );
   if (!explicit && !supportedTitle(kind, title, body, cast)) return true;
@@ -1072,20 +1090,25 @@ async function readCardBatch(
   return checkedAssetPreviews(nodes, canvas, rows);
 }
 
-export function cardNeedsReview(
+// Archive and history must explain the same decision for the same pinned
+// preview. A reason never authorizes adoption or replaces the server check.
+export function cardReviewReason(
   kind: AssetKind,
   title: string,
   preview: API.AssetDraft,
   body: string,
   names: string[],
-) {
+): ReviewCard["reason"] | undefined {
   if (preview.entry_id)
-    return !preview.digest || preview.adopted_digest !== preview.digest;
-  return (
-    !preview.name ||
-    assetNameKey(preview.name) !== assetNameKey(title) ||
-    !evidenceForEpisode(preview, body) ||
-    requiresReview(
+    return !preview.digest || preview.adopted_digest !== preview.digest
+      ? "版本有变"
+      : undefined;
+  if (!preview.name || assetNameKey(preview.name) !== assetNameKey(title))
+    return "名称不符";
+  const verified = evidenceForEpisode(preview, body);
+  if (
+    verified &&
+    !requiresReview(
       kind,
       title,
       preview.description ?? "",
@@ -1093,7 +1116,24 @@ export function cardNeedsReview(
       names,
       preview.script_evidence,
     )
-  );
+  )
+    return;
+  if (kind === "character") return "核对出场";
+  if (kind === "location") return "核对场景";
+  const key = sourceWords(title);
+  // Prefer the complete label. “A model of the city's network” and
+  // “a glass of water” do not name the person who owns an object.
+  const owned = /^(.+?)'s (.+)$/u.exec(key);
+  const reversed = /^(.+?) of (.+)$/u.exec(key);
+  const object = owned?.[2] ?? reversed?.[1] ?? key;
+  if (genericDevice(object)) return "设备归属";
+  const owner = owned?.[1] ?? reversed?.[2];
+  if (owner) {
+    const aliases = sameRoleNames(owner, names).map(sourceWords);
+    if (names.some((full) => aliases.includes(sourceWords(full))))
+      return "道具归属";
+  }
+  return verified ? "核对卡片" : "缺少依据";
 }
 
 async function archive(
@@ -1134,8 +1174,9 @@ async function archive(
   const linkedProps: QuotedProp[] = [];
   for (const { kind, title, node, p } of previews) {
     signal.throwIfAborted();
-    if (cardNeedsReview(kind, title, p, body, names)) {
-      out.review.push(title);
+    const reason = cardReviewReason(kind, title, p, body, names);
+    if (reason) {
+      out.review.push({ node, title, reason });
       continue;
     }
     const evidence = evidenceForEpisode(p, body);
@@ -1173,7 +1214,11 @@ async function archive(
             p.entry_id !== head.id ||
             p.version_id !== head.confirmed_version_id))
       ) {
-        out.review.push(title);
+        out.review.push({
+          node,
+          title,
+          reason: matches.length > 1 ? "同名资产" : "版本有变",
+        });
         continue;
       }
       if (quoted) linkedProps.push(quoted);
@@ -1260,7 +1305,7 @@ export type BookTask = {
   rid?: string;
   currentReferences?: number;
   // Undefined means we could not verify this batch, not an empty checklist.
-  review?: string[];
+  review?: ReviewCard[];
   status: string;
   retryRun?: string;
   failureCode?: string;
@@ -1363,11 +1408,10 @@ export async function inspectBookTasks(
                 return undefined;
               });
               const body = text.slice(part.pin.start, part.pin.end).join("");
-              row.review = previews
-                ?.filter(({ kind, title, p }) =>
-                  cardNeedsReview(kind, title, p, body, names),
-                )
-                .map(({ title }) => title);
+              row.review = previews?.flatMap(({ kind, node, title, p }) => {
+                const reason = cardReviewReason(kind, title, p, body, names);
+                return reason ? [{ node, title, reason }] : [];
+              });
             }
             const production = await readBookReceipt(signal, () =>
               getAgentEpisodeProduction({ pid, eid: part.eid }, { signal }),
