@@ -452,6 +452,8 @@ it("单击时生成区只在水平方向避开侧栏，提示词完全不可见�
     padding = generatorInsets(stage.width, true);
   const node = { kind: "video", bottom: 546, centerX: 1176 };
   expect(generatorFollowOffset(stage, padding, node)).toBe(-71);
+  expect(generatorFollowOffset(stage, padding, node, 752)).toBe(-107);
+  expect(generatorFollowOffset(stage, padding, node, 960)).toBe(-211);
   expect(generatorFollowOffset(stage, padding, { ...node, centerX: 180 })).toBe(
     232,
   );

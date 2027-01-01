@@ -405,6 +405,7 @@ export function useDramaWorkspace(
       if (data?.kind !== "character") return null;
       return (
         <CharacterControls
+          parsed={Boolean(node.documentData?.parameters?.values?.assetEvidence)}
           data={data}
           disabled={disabled}
           onOpen={(kind) => open(node.id, kind)}

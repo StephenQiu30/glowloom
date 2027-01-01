@@ -122,7 +122,9 @@ export function CanvasGenerationPanel({
   const empty = useMemo(() => emptyPromptDraft(), []);
   const [recoveryError, setRecoveryError] = useState("");
   const [expanded, setExpanded] = useState(false);
-  const [cinemaOpen, setCinemaOpen] = useState(true);
+  const node = view.document?.nodes.find((item) => item.id === nodeID);
+  const asset = Boolean(node?.documentData?.parameters?.values?.assetEvidence);
+  const [cinemaOpen, setCinemaOpen] = useState(!asset);
   const [skillTarget, setSkillTarget] = useState<{
     nodeID: string;
     epoch: string;
@@ -189,7 +191,6 @@ export function CanvasGenerationPanel({
     },
     [nodeID, onOperationReady, onSubmitted],
   );
-  const node = view.document?.nodes.find((item) => item.id === nodeID);
   if (!node || !["text", "image", "video", "audio"].includes(node.type))
     return null;
   const capability = node.type as "text" | "image" | "video" | "audio";

@@ -511,6 +511,7 @@ export function DramaAssetCard({
 }
 
 export function CharacterControls({
+  parsed = false,
   data,
   disabled,
   onOpen,
@@ -518,6 +519,7 @@ export function CharacterControls({
 }: {
   data: CharacterData;
   disabled: boolean;
+  parsed?: boolean;
   onOpen: (kind: CharacterPanel) => void;
   onChange: (
     patch: Partial<Pick<CharacterData, "casting" | "wardrobe" | "view">>,
@@ -560,26 +562,28 @@ export function CharacterControls({
           </ButtonGroup>
         );
       })}
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={disabled}
-            aria-label={"角色板视图 " + (data.view || "无")}
-          >
-            <LayoutPanelTop data-icon="inline-start" />
-            {data.view || "角色板视图"}
-            <ChevronDown data-icon="inline-end" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent data-canvas-shortcuts-ignore>
-          <ViewOptions
-            view={data.view}
-            onChange={(view) => onChange({ view })}
-          />
-        </DropdownMenuContent>
-      </DropdownMenu>
+      {!parsed && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={disabled}
+              aria-label={"角色板视图 " + (data.view || "无")}
+            >
+              <LayoutPanelTop data-icon="inline-start" />
+              {data.view || "角色板视图"}
+              <ChevronDown data-icon="inline-end" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent data-canvas-shortcuts-ignore>
+            <ViewOptions
+              view={data.view}
+              onChange={(view) => onChange({ view })}
+            />
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
     </div>
   );
 }

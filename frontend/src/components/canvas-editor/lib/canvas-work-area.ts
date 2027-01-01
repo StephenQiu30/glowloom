@@ -116,8 +116,9 @@ export function generatorFollowOffset(
   size: Size,
   padding: ReturnType<typeof generatorInsets>,
   node: GeneratorAnchor,
+  width = COMPOSER_WIDTH,
 ) {
-  const half = COMPOSER_WIDTH / 2;
+  const half = width / 2;
   // Include the cinema strip, attachments and one line of the prompt.
   const promptBottom =
     node.kind === "image" || node.kind === "video"
@@ -129,7 +130,7 @@ export function generatorFollowOffset(
     node.bottom + GENERATOR_GAP + promptBottom > size.height ||
     node.centerX < 0 ||
     node.centerX > size.width ||
-    size.width - padding.left - padding.right < COMPOSER_WIDTH
+    size.width - padding.left - padding.right < width
   )
     return;
   const center = Math.min(

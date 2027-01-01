@@ -1797,8 +1797,16 @@ function CanvasWorkspace({
           kind: panelNode.type,
         }
       : undefined;
+  const assetValues = panelNode?.documentData?.parameters?.values;
+  const assetPanelWidth = assetValues?.assetEvidence
+    ? Math.min(
+        assetValues.drama ? 752 : 960,
+        Math.max(0, size.width - panelPadding.left - panelPadding.right),
+      )
+    : undefined;
   const panelShift =
-    panelAnchor && generatorFollowOffset(size, panelPadding, panelAnchor);
+    panelAnchor &&
+    generatorFollowOffset(size, panelPadding, panelAnchor, assetPanelWidth);
   const editInside =
     panelY + panelHeight + SHEET_ACTION_SPACE >
     size.height - panelPadding.bottom;
@@ -5998,6 +6006,9 @@ function CanvasWorkspace({
             style={
               {
                 visibility: movingNodes ? "hidden" : undefined,
+                "--spacing-canvas-composer": assetPanelWidth
+                  ? assetPanelWidth + "px"
+                  : undefined,
                 "--canvas-panel-shift": panelShift
                   ? panelShift + "px"
                   : undefined,
