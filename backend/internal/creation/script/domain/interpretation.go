@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"regexp"
 	"strings"
 	"unicode/utf8"
 )
@@ -183,4 +184,80 @@ func (idx SubjectIndex) interpretActions(line, prior SceneLine, names []storyNam
 		prior, previous, start = part, current, i+1
 	}
 	return out
+}
+
+func (idx SubjectIndex) actionCharacter(name string) (SceneSubject, bool) {
+	if nonOwner.MatchString(name) || nonActor.MatchString(name) || cueQualifier.MatchString(name) {
+		return SceneSubject{}, false
+	}
+	key, ids, _ := idx.speakerCandidates(name)
+	if len(ids) != 1 {
+		return SceneSubject{}, false
+	}
+	if short := idx.shortCues[key]; len(short) > 0 && (len(short) != 1 || short[0] != ids[0]) {
+		return SceneSubject{}, false
+	}
+	person := idx.Entries[ids[0]]
+	return person, person.Kind == "character"
+}
+
+var (
+	// A gaze may address a third person before the same actor hands over an item.
+	gazeBeforeHandover    = regexp.MustCompile(`^(.+?) (?:looks|glares|smiles|glances|stares) at (.+?)(?: with [a-z]+(?: [a-z]+)?)? and$`)
+	recipientFirst        = regexp.MustCompile(`^(.+?) ((?:the|a|an) .+)$`)
+	walkingDuringHandover = regexp.MustCompile(` as (?:she|he|they) (?:(?:walks?|runs?|strides?|moves?|steps?) (?:on|away|forward|past)|continues? (?:her|his|their) (?:[a-z]+ )?(?:walk|run|pace|stride))$`)
+)
+
+// handoverActions only suggests custody. Both people and every article-led
+// noun phrase must resolve in this edition. A partial item name, an offer or
+// a personal device without an owner is insufficient.
+func (idx SubjectIndex) handoverActions(sentence string) []interpretation {
+	source, rest, ok := strings.Cut(subjectKey(strings.TrimRight(sentence, ".!")), " hands ")
+	if !ok || propActions(sentence) != sentence {
+		return nil
+	}
+	if gaze := gazeBeforeHandover.FindStringSubmatch(source); gaze != nil {
+		if _, ok := idx.actionCharacter(gaze[2]); !ok {
+			return nil
+		}
+		source = gaze[1]
+	}
+	giver, ok := idx.actionCharacter(source)
+	if !ok {
+		return nil
+	}
+	if loc := walkingDuringHandover.FindStringIndex(rest); loc != nil {
+		rest = rest[:loc[0]]
+	}
+	items, recipient, ok := strings.Cut(rest, " to ")
+	if ok {
+		items = strings.TrimPrefix(items, "over ")
+	} else {
+		parts := recipientFirst.FindStringSubmatch(rest)
+		if parts == nil {
+			return nil
+		}
+		recipient, items = parts[1], parts[2]
+	}
+	receiver, ok := idx.actionCharacter(recipient)
+	if !ok || giver.ID == receiver.ID {
+		return nil
+	}
+	var facts []interpretation
+	for phrase := range strings.SplitSeq(items, " and ") {
+		article, label, ok := strings.Cut(phrase, " ")
+		if !ok || (article != "a" && article != "an" && article != "the") || plainDevice.MatchString(label) {
+			return nil
+		}
+		ids := idx.ids[label]
+		if len(ids) != 1 || idx.Entries[ids[0]].Kind != "prop" {
+			return nil
+		}
+		item := idx.Entries[ids[0]]
+		facts = append(facts,
+			interpretation{actor: giver, target: item, kind: "hands_over"},
+			interpretation{actor: receiver, target: item, kind: "holds"},
+		)
+	}
+	return facts
 }

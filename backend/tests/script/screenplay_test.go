@@ -881,3 +881,92 @@ func TestSharedFirstNameDoesNotIdentifyVehicleOwner(t *testing.T) {
 	require.NotEmpty(t, domain.ScreenplayAssetEvidence(intro+body, body, "location", "MIRA'S ELECTRIC CAR"))
 	require.NotEmpty(t, domain.ScreenplayAssetEvidence(intro+body, body, "prop", "MIRA LEE'S VAN"))
 }
+
+func TestEnglishHandoverSuggestions(t *testing.T) {
+	from, to, observer := uuid.New(), uuid.New(), uuid.New()
+	pass, pen := uuid.New(), uuid.New()
+	subjects := []domain.SceneSubject{
+		{ID: from, VersionID: uuid.New(), Kind: "character", Name: "Morgan"},
+		{ID: to, VersionID: uuid.New(), Kind: "character", Name: "Dana Fox"},
+		{ID: observer, VersionID: uuid.New(), Kind: "character", Name: "Logan"},
+		{ID: pass, VersionID: uuid.New(), Kind: "prop", Name: "red ticket"},
+		{ID: pen, VersionID: uuid.New(), Kind: "prop", Name: "blue ink pen"},
+		{ID: uuid.New(), VersionID: uuid.New(), Kind: "prop", Name: "ink pen"},
+		{ID: uuid.New(), VersionID: uuid.New(), Kind: "prop", Name: "wrist terminal"},
+	}
+	idx, err := domain.IndexSubjects(subjects)
+	require.NoError(t, err)
+	before := domain.SceneLine{Key: uuid.New(), Type: "action", Text: "BEGIN FLASHBACK"}
+	for _, tc := range []struct {
+		text  string
+		items []uuid.UUID
+	}{
+		{"Morgan hands the red ticket to Dana Fox.", []uuid.UUID{pass}},
+		{"Morgan hands over the red ticket and a blue ink pen to Dana Fox.", []uuid.UUID{pass, pen}},
+		{"Morgan looks at Logan and hands a red ticket to Dana.", []uuid.UUID{pass}},
+		{"Morgan glares at Logan with icy contempt and hands a red ticket to Dana.", []uuid.UUID{pass}},
+		{"MORGAN hands DANA FOX the red ticket and a blue ink pen as she walks on.", []uuid.UUID{pass, pen}},
+		{"Morgan hands Dana the blue ink pen.", []uuid.UUID{pen}},
+	} {
+		line := domain.SceneLine{Key: uuid.New(), Type: "action", Text: "灯灭了。 " + tc.text + " Rain falls."}
+		facts := idx.Suggestions([]domain.SceneLine{before, line}, domain.SceneDecision{})
+		expected := map[uuid.UUID][]string{}
+		for _, id := range tc.items {
+			expected[id] = []string{"hands_over", "holds"}
+		}
+		actual := map[uuid.UUID][]string{}
+		for _, fact := range facts {
+			if fact.ObjectID == nil {
+				continue
+			}
+			require.Equal(t, "flashback", fact.Narrative)
+			require.Equal(t, "positive", fact.Polarity)
+			require.Equal(t, map[string]uuid.UUID{"hands_over": from, "holds": to}[fact.Relation], fact.SubjectID)
+			require.Len(t, fact.Quotes, 1)
+			require.True(t, line.CheckQuote(fact.Quotes[0]))
+			require.Equal(t, tc.text, strings.TrimSpace(fact.Quotes[0].Text))
+			actual[*fact.ObjectID] = append(actual[*fact.ObjectID], fact.Relation)
+		}
+		require.Equal(t, expected, actual, tc.text)
+		require.Empty(t, idx.Suggestions([]domain.SceneLine{before, line}, domain.SceneDecision{Reviewed: []uuid.UUID{line.Key}}))
+		require.Empty(t, idx.Suggestions([]domain.SceneLine{before, line}, domain.SceneDecision{Facts: facts}))
+	}
+	for _, text := range []string{
+		"Morgan shows Dana the red ticket.", "Morgan presents the red ticket to Dana.",
+		"Morgan hands Dana the red ticket?", "Morgan hands Dana the red ticket if he agrees.",
+		"Morgan never hands Dana the red ticket.", "Morgan plans to hand Dana the red ticket.",
+		"Logan claims Morgan hands Dana the red ticket.", "She hands Dana the red ticket.",
+		"Morgan hands her the red ticket.", "Morgan hands Morgan the red ticket.",
+		"Morgan and Logan hands Dana the red ticket.", "Morgan looks at Logan and Dana hands her the red ticket.",
+		"Morgan hands the red ticket to Dana or Logan.", "Morgan hands Dana the red ticket holder.",
+		"Morgan hands Dana the red ticket and a missing badge.", "Morgan hands Dana the wrist terminal.",
+		"Morgan hands Dana the red ticket and a scarf.", "Morgan hands the red ticket to Dana's assistant.",
+		"Morgan hands the red ticket to Dana but she refuses.", "Morgan hands it to Dana.",
+		"Morgan hands Dana the red ticket as she pushes it away.",
+		"Morgan hands Dana (V.O.) the red ticket.", "Morgan hands over Dana the red ticket.",
+		"“Morgan hands Dana the red ticket.”",
+	} {
+		line := domain.SceneLine{Key: uuid.New(), Type: "action", Text: text}
+		for _, fact := range idx.Suggestions([]domain.SceneLine{line}, domain.SceneDecision{}) {
+			require.Nil(t, fact.ObjectID, text)
+		}
+	}
+	for _, kind := range []string{"dialogue", "voiceover", "heading"} {
+		line := domain.SceneLine{Key: uuid.New(), Type: kind, Text: "Morgan hands Dana the red ticket."}
+		for _, fact := range idx.Suggestions([]domain.SceneLine{line}, domain.SceneDecision{}) {
+			require.Nil(t, fact.ObjectID, kind)
+		}
+	}
+	for _, other := range []domain.SceneSubject{
+		{ID: uuid.New(), VersionID: uuid.New(), Kind: "character", Name: "Dana Lee"},
+		{ID: uuid.New(), VersionID: uuid.New(), Kind: "character", Name: "Morgan Green"},
+		{ID: uuid.New(), VersionID: uuid.New(), Kind: "prop", Name: "red ticket"},
+	} {
+		colliding, err := domain.IndexSubjects(append(subjects, other))
+		require.NoError(t, err)
+		line := domain.SceneLine{Key: uuid.New(), Type: "action", Text: "Morgan hands Dana the red ticket."}
+		for _, fact := range colliding.Suggestions([]domain.SceneLine{line}, domain.SceneDecision{}) {
+			require.Nil(t, fact.ObjectID, other.Name)
+		}
+	}
+}

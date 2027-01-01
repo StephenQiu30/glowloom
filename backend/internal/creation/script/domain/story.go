@@ -219,11 +219,18 @@ func (idx SubjectIndex) SuggestionsAfter(lines []SceneLine, decided SceneDecisio
 		if line.Type == "action" && !strings.ContainsAny(line.Text, `"“”「」『』`) {
 			for _, bounds := range actionSentence.FindAllStringIndex(line.Text, -1) {
 				sentence := line.Text[bounds[0]:bounds[1]]
-				if action, ok := idx.personalPropAction(strings.TrimSpace(sentence)); ok {
-					start := utf8.RuneCountInString(line.Text[:bounds[0]])
-					add(action.actor, action.kind, action.target.ID, "positive", SceneQuote{
-						LineKey: line.Key, Field: "text", Start: start, End: start + utf8.RuneCountInString(sentence), Text: sentence,
-					})
+				plain := strings.TrimSpace(sentence)
+				actions := idx.handoverActions(plain)
+				if action, ok := idx.personalPropAction(plain); ok {
+					actions = append(actions, action)
+				}
+				if len(actions) == 0 {
+					continue
+				}
+				start := utf8.RuneCountInString(line.Text[:bounds[0]])
+				quote := SceneQuote{LineKey: line.Key, Field: "text", Start: start, End: start + utf8.RuneCountInString(sentence), Text: sentence}
+				for _, action := range actions {
+					add(action.actor, action.kind, action.target.ID, "positive", quote)
 				}
 			}
 		}
@@ -364,19 +371,16 @@ func (idx SubjectIndex) personalPropAction(sentence string) (interpretation, boo
 			relation = "uses"
 		}
 	}
-	if relation == "" || nonOwner.MatchString(actor) || propActions(sentence) != sentence {
+	if relation == "" || propActions(sentence) != sentence {
 		return interpretation{}, false
 	}
-	key, people, _ := idx.speakerCandidates(actor)
-	props := idx.ids[key+"'s "+subjectKey(noun)]
-	if len(people) != 1 || len(props) != 1 {
+	person, ok := idx.actionCharacter(actor)
+	props := idx.ids[subjectKey(actor)+"'s "+subjectKey(noun)]
+	if !ok || len(props) != 1 {
 		return interpretation{}, false
 	}
-	if alternatives := idx.shortCues[key]; len(alternatives) > 0 && (len(alternatives) != 1 || alternatives[0] != people[0]) {
-		return interpretation{}, false
-	}
-	a, b := idx.Entries[people[0]], idx.Entries[props[0]]
-	return interpretation{actor: a, target: b, kind: relation}, a.Kind == "character" && b.Kind == "prop"
+	item := idx.Entries[props[0]]
+	return interpretation{actor: person, target: item, kind: relation}, item.Kind == "prop"
 }
 
 func (line SceneLine) speakerQuote() SceneQuote {
