@@ -1,3 +1,7 @@
+import {
+  isAssetCardSet,
+  type ScriptResponseProfile,
+} from '@/common/script-output.contracts.js';
 import type {Logger} from 'pino';
 import {
   type AssetCue,
@@ -41,6 +45,28 @@ import {
 
 type CanvasTarget = {canvas_id: string; source_run_id: string};
 const citationVerifier = new CitationVerifierService();
+
+// Select from the verified delivery contract, never from free text or
+// request parameters. The gateway checks the actual upstream capability.
+export function scriptResponseFor(
+  {
+    output,
+    draftTarget,
+    draftKinds,
+  }: Awaited<ReturnType<typeof prepareDelivery>>,
+  manifest: Record<string, unknown>,
+): ScriptResponseProfile | undefined {
+  if (output?.type === 'evidence-review' && !draftTarget)
+    return 'review_findings_v1';
+  if (
+    output?.type === 'canvas-cards' &&
+    draftTarget &&
+    manifest.script_excerpt &&
+    isAssetCardSet(draftKinds)
+  )
+    return 'asset_cards_v1';
+  return undefined;
+}
 
 export async function prepareDelivery(
   manifest: Record<string, unknown>,
@@ -499,10 +525,7 @@ export async function deliverReply(
           !confirmed &&
           output?.type === 'canvas-cards' &&
           output.count === undefined &&
-          draftKinds.size === 3 &&
-          draftKinds.has('character') &&
-          draftKinds.has('scene') &&
-          draftKinds.has('prop')
+          isAssetCardSet(draftKinds)
         )
           result.cards = supplementAssetCards(result.cards, assetCues);
         if (requestedShots && result.cards.length !== requestedShots)

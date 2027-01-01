@@ -185,6 +185,9 @@ function serializeTextRequestBody(
     ...(input.temperature !== undefined
       ? {temperature: input.temperature}
       : {}),
+    ...(sampling?.responseProfile
+      ? {response_profile: sampling.responseProfile}
+      : {}),
     ...(sampling?.topP !== undefined ? {top_p: sampling.topP} : {}),
     ...(sampling?.seed !== undefined ? {seed: sampling.seed} : {}),
     ...(sampling?.presencePenalty !== undefined

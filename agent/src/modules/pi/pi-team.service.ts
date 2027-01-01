@@ -154,6 +154,9 @@ export function createAgentTeam(options: AgentTeamOptions): AgentTeam {
           return {
             descriptor: piModelFromKey(modelKey),
             streamFn: createOrchestratorStreamFn(orchestrator, {
+              ...(modelOptions?.responseProfile
+                ? {responseProfile: modelOptions.responseProfile}
+                : {}),
               identity: {
                 actorId: identity.actorId,
                 orgId: identity.orgId,

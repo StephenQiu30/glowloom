@@ -1,3 +1,4 @@
+import type {Logger} from 'pino';
 import type {ExecutionLimits} from '@/modules/gateway/gateway-admission.service.js';
 import type {CircuitOptions} from '@/config/gateway-protection.config.js';
 import {Module, type DynamicModule, type Provider} from '@nestjs/common';
@@ -23,7 +24,10 @@ import {
   GATEWAY_REDIS_TOKEN,
   type GatewayBusinessBridge,
 } from '@/modules/gateway/gateway.types.js';
-import {ProviderFactoryService} from '@/modules/gateway/provider-factory.service.js';
+import {
+  GATEWAY_LOGGER,
+  ProviderFactoryService,
+} from '@/modules/gateway/provider-factory.service.js';
 import {GatewayIngressRepository} from '@/modules/gateway/gateway-ingress.repository.js';
 import {GATEWAY_CALLER_LIMIT} from '@/modules/gateway/gateway-inspection.controller.js';
 import {GatewayOperationService} from '@/modules/gateway/gateway-operation.service.js';
@@ -33,6 +37,7 @@ import {RouteSelectorService} from '@/modules/gateway/route-selector.service.js'
 import {UsageNormalizerService} from '@/modules/gateway/usage-normalizer.service.js';
 
 export interface GatewayModuleOptions {
+  logger?: Pick<Logger, 'info'>;
   circuitOptions?: CircuitOptions;
   admission?: GatewayAdmission;
   callerLimit?: ExecutionLimits;
@@ -47,6 +52,9 @@ export class GatewayModule {
   static register(options: GatewayModuleOptions = {}): DynamicModule {
     const providers: Provider[] = [
       GatewayCircuitService,
+      ...(options.logger
+        ? [{provide: GATEWAY_LOGGER, useValue: options.logger}]
+        : []),
       ...(options.callerLimit
         ? [{provide: GATEWAY_CALLER_LIMIT, useValue: options.callerLimit}]
         : []),

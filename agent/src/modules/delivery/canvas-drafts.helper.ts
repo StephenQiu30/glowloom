@@ -1,3 +1,4 @@
+import {isAssetCardSet} from '@/common/script-output.contracts.js';
 import {setTimeout as delay} from 'node:timers/promises';
 import {mcpStrictTextEnvelopeSchema} from '@/common/mcp-envelope.helper.js';
 import {findToolByCanonicalName} from '@/modules/tool-calling/tool-capability.policy.js';
@@ -58,12 +59,7 @@ export function draftInstructions(allowed: ReadonlySet<z.infer<typeof kinds>>) {
       '{"reply":"先发生什么，再发生什么","cards":[{"kind":"shot","title":"本镜动作","description":"该动作对应的一个原文短句","dialogue":"原句或无","framing":"景别","movement":"运镜","duration_seconds":3}]}',
       '秒数为正数，最多100镜，标题至多100字，其他文字单行至多500字。需要时加 source、image_prompt、video_prompt，分别填写原文、首帧和视频提示词。不要提供 text。缺少创作材料时用空 cards 并在 reply 询问。',
     ].join('\n');
-  if (
-    allowed.size === 3 &&
-    allowed.has('prop') &&
-    allowed.has('character') &&
-    allowed.has('scene')
-  )
+  if (isAssetCardSet(allowed))
     return [
       '只输出一个合法 JSON 对象，以 { 开始，以 } 结束。不要 Markdown、前言或尾注。画布写入由系统处理。',
       '结构示意（请换成选文中确有依据的项目，每项一张，缺失的类型可省略）：',

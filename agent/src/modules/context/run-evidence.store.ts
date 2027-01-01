@@ -1,3 +1,4 @@
+import {reviewFindings} from '@/common/script-output.contracts.js';
 import {
   type ReviewScope,
   reviewSummary,
@@ -34,8 +35,9 @@ const confirmed = z.object({
 const statementLength = 2000;
 const maxCitations = 12;
 const maxFindings = 16;
-const finding = z.strictObject({
-  judgment: z.enum(['supported', 'contradicted', 'insufficient']).or(
+const expectedFinding = reviewFindings.shape.findings.element;
+const finding = expectedFinding.extend({
+  judgment: expectedFinding.shape.judgment.or(
     z
       .string()
       .trim()
@@ -46,7 +48,7 @@ const finding = z.strictObject({
   statement: z.string().trim().min(1).max(statementLength),
   citations: z.array(z.string().regex(/^E[1-9]\d*$/)).max(maxCitations),
 });
-const review = z.strictObject({
+const review = reviewFindings.extend({
   findings: z.array(finding).min(1).max(maxFindings),
 });
 const labels = {

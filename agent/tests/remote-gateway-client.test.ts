@@ -1,4 +1,9 @@
 import http from 'node:http';
+import {EventEmitter} from 'node:events';
+import type {FastifyReply} from 'fastify';
+import type {GatewayOrchestratorService} from '@/modules/gateway/gateway-orchestrator.service.js';
+import type {GatewayTextInput} from '@/modules/gateway/gateway.types.js';
+import {AiGatewayHttpController} from '@/modules/transport/http/ai-gateway.controller.js';
 import type {AddressInfo} from 'node:net';
 import type {
   AssistantMessage,
@@ -12,6 +17,7 @@ import {RemoteGatewayClient} from '@/modules/gateway/remote-gateway.client.js';
 import type {AgentApplication} from '@/modules/session/session.types.js';
 
 function startMockGatewayServer(token: string) {
+  const seenBodies: Record<string, unknown>[] = [];
   const seenHeaders: Array<http.IncomingHttpHeaders> = [];
   const server = http.createServer(async (req, res) => {
     seenHeaders.push(req.headers);
@@ -26,6 +32,9 @@ function startMockGatewayServer(token: string) {
     const chunks: Buffer[] = [];
     for await (const chunk of req)
       chunks.push(Buffer.from(chunk as Uint8Array));
+    seenBodies.push(
+      JSON.parse(Buffer.concat(chunks).toString()) as Record<string, unknown>,
+    );
 
     if (
       req.url === '/internal/gateway/text' &&
@@ -133,6 +142,7 @@ function startMockGatewayServer(token: string) {
   return new Promise<{
     origin: string;
     seenHeaders: Array<http.IncomingHttpHeaders>;
+    seenBodies: Record<string, unknown>[];
     close: () => Promise<void>;
   }>(resolve => {
     server.listen(0, '127.0.0.1', () => {
@@ -140,6 +150,7 @@ function startMockGatewayServer(token: string) {
       resolve({
         origin: `http://127.0.0.1:${addr.port}`,
         seenHeaders,
+        seenBodies,
         close: () => new Promise(done => server.close(() => done())),
       });
     });
@@ -147,6 +158,88 @@ function startMockGatewayServer(token: string) {
 }
 
 describe('RemoteGatewayClient & decoupled Agent role', () => {
+  it('carries only a fixed profile and rejects incompatible contexts before dispatch', async () => {
+    const token = 'g'.repeat(32);
+    const peer = await startMockGatewayServer(token);
+    try {
+      const client = new RemoteGatewayClient({
+        origin: peer.origin,
+        serviceToken: token,
+        httpClient: new HttpClientService(),
+      });
+      const identity = {
+        actorId: 'a',
+        orgId: 'o',
+        scopeId: 's',
+        projectId: 'p',
+        sessionId: 'session',
+        runId: 'run',
+      };
+      await client.generateText({
+        identity,
+        requestId: 'req',
+        idempotencyKey: 'idem',
+        modelKey: 'test',
+        messages: [{role: 'user', content: 'hi'}],
+        sampling: {responseProfile: 'asset_cards_v1'},
+      });
+      const wire = peer.seenBodies[0]!;
+      expect(wire.response_profile).toEqual('asset_cards_v1');
+      expect(wire).not.toHaveProperty('response_format');
+      const received: GatewayTextInput[] = [];
+      const stop = new Error('intercepted before dispatch');
+      const controller = new AiGatewayHttpController({
+        generateText: (args: GatewayTextInput) => {
+          received.push(args);
+          throw stop;
+        },
+      } as unknown as GatewayOrchestratorService);
+      const receive = (body: unknown) =>
+        controller.generateText(body, {
+          raw: new EventEmitter(),
+        } as unknown as FastifyReply);
+      await expect(receive(wire)).rejects.toBe(stop);
+      expect(received[0]?.sampling).toEqual({
+        responseProfile: 'asset_cards_v1',
+      });
+      for (const extra of [
+        {response_profile: 'other'},
+        {response_profile: {type: 'json_schema'}},
+        {run_id: ''},
+        {session_id: ''},
+        {identity: {actor_id: 'a', scope_id: 's', org_id: 'o'}},
+        {tools: [{name: 'read'}]},
+        {tool_choice: 'auto'},
+        {candidates: [{}]},
+        {freeze_id: 'f'},
+        {
+          approval: {
+            integration_id: '0bad6679-6472-4a04-971c-e2ce056e4f52',
+            snapshot_hash: '0'.repeat(64),
+            strategy: 'priority',
+            max_attempts: 1,
+          },
+        },
+      ]) {
+        await expect(receive({...wire, ...extra})).rejects.not.toBe(stop);
+      }
+      expect(received).toHaveLength(1);
+      await expect(
+        receive({
+          ...wire,
+          response_profile: undefined,
+          response_format: {
+            type: 'json_schema',
+            json_schema: {name: 'outside'},
+          },
+        }),
+      ).rejects.toBe(stop);
+      expect(received[1]?.sampling).toEqual({});
+      expect(received[1]).not.toHaveProperty('response_format');
+    } finally {
+      await peer.close();
+    }
+  });
   it('preserves insufficient funds across the separate gateway', async () => {
     const token = 'g'.repeat(32);
     const mockGateway = await startMockGatewayServer(token);

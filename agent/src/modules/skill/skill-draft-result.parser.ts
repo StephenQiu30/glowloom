@@ -1,12 +1,12 @@
 import {z} from 'zod';
 
-export const draftCardKind = z.enum([
-  'script',
-  'character',
-  'scene',
-  'prop',
-  'shot',
-]);
+import {
+  assetCards,
+  draftCardKind,
+  isAssetCardSet,
+  reviewFindings,
+} from '@/common/script-output.contracts.js';
+export {draftCardKind};
 const kinds = draftCardKind;
 const field = z
   .string()
@@ -14,7 +14,7 @@ const field = z
   .regex(/^[^\n\r\0]+$/u)
   .trim()
   .min(1);
-const card = z.strictObject({
+const card = assetCards.shape.cards.element.extend({
   kind: kinds,
   title: z.string().trim().min(1).max(100),
   text: z.string().trim().min(1).max(4000),
@@ -86,8 +86,8 @@ const shot = z
   })
   .pipe(card.extend({kind: z.literal('shot')}));
 
-export const draftResult = z
-  .object({
+export const draftResult = assetCards
+  .extend({
     reply: z.string().trim().min(1).max(8000),
     cards: z.array(z.union([card, shot])).max(100),
   })
@@ -186,11 +186,7 @@ function inspectDraft(
   allowed: ReadonlySet<z.infer<typeof kinds>>,
   shape?: 'storyboard',
 ) {
-  const assets =
-    allowed.size === 3 &&
-    allowed.has('character') &&
-    allowed.has('scene') &&
-    allowed.has('prop');
+  const assets = isAssetCardSet(allowed);
   const source =
     shape === 'storyboard' || assets ? sourceWithoutPreface(raw) : raw;
   const json =
@@ -261,7 +257,7 @@ const evidenceReviewSchema = z.object({
   findings: z
     .array(
       z.object({
-        judgment: z.enum(['supported', 'contradicted', 'insufficient']),
+        judgment: reviewFindings.shape.findings.element.shape.judgment,
         statement: z.string().trim().min(1),
         citations: z.array(z.string().regex(/^E[1-9]\d*$/)),
       }),

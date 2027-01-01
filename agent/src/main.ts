@@ -189,6 +189,7 @@ export async function bootstrapGatewayProcess(
       },
       prisma: {bundle, ownsBundle: false},
       gateway: {
+        logger,
         redis,
         prisma: bundle.db,
         businessBridge,

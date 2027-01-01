@@ -1,4 +1,5 @@
-import {Injectable, Optional} from '@nestjs/common';
+import type {Logger} from 'pino';
+import {Inject, Injectable, Optional} from '@nestjs/common';
 import {GatewayCircuitService} from '@/modules/gateway/gateway-circuit.service.js';
 import type {
   AssistantMessageEventStream,
@@ -7,7 +8,10 @@ import type {
 import {z} from 'zod';
 import {HttpClientService} from '@/infrastructure/http/http-client.service.js';
 import type {ReasoningEffort} from '@/modules/reasoning/reasoning.types.js';
-import {getTextDriverProfile} from '@/modules/gateway/text-driver-profile.helper.js';
+import {
+  getTextDriverProfile,
+  scriptResponseFormat,
+} from '@/modules/gateway/text-driver-profile.helper.js';
 import {
   extractRetryAfterFromHeaders,
   type UpstreamHttpFailure,
@@ -114,6 +118,7 @@ function validateArkTextUsage(details: unknown, promptTokens: number): void {
   }
 }
 
+export const GATEWAY_LOGGER = Symbol('GATEWAY_LOGGER');
 export interface StreamPiTextOptions {
   candidate: GatewayCandidateChannel;
   identity: GatewayDispatchIdentity;
@@ -154,6 +159,9 @@ export class ProviderFactoryService {
   constructor(
     private readonly httpClient: HttpClientService,
     @Optional() private readonly circuits?: GatewayCircuitService,
+    @Optional()
+    @Inject(GATEWAY_LOGGER)
+    private readonly logger?: Pick<Logger, 'info'>,
   ) {}
 
   async streamText(
@@ -242,6 +250,33 @@ export class ProviderFactoryService {
         }
         if (options.sampling) {
           const s = options.sampling;
+          if (
+            s.responseProfile &&
+            !options.tools?.length &&
+            !s.toolChoice &&
+            (candidate.protocol === 'openai-compatible' ||
+              candidate.protocol === 'openai-chat')
+          ) {
+            const format = scriptResponseFormat(
+              driverProfile,
+              candidate.upstreamModelId,
+              s.responseProfile,
+            );
+            if (format) {
+              payload.response_format = format;
+              // Correlate the prepared format with the attempt ledger. Only
+              // log protocol metadata, never the prompt, schema or answer.
+              this.logger?.info(
+                {
+                  attemptId: candidate.authorizedAttemptId,
+                  profile: format.json_schema.name,
+                  format: format.type,
+                  strict: format.json_schema.strict,
+                },
+                'script_response_format_prepared',
+              );
+            }
+          }
           if (candidate.protocol === 'google') {
             const genCfg = {
               ...((payload.generationConfig as Record<string, unknown>) ?? {}),

@@ -19,7 +19,10 @@ import type {
   GatewayTextGenerator,
   TaskPlanSnapshot,
 } from '@/modules/orchestration/orchestration.types.js';
-import {prepareDelivery} from '@/modules/delivery/run-delivery.service.js';
+import {
+  prepareDelivery,
+  scriptResponseFor,
+} from '@/modules/delivery/run-delivery.service.js';
 import type {AgentTeam} from '@/modules/pi/pi-team.service.js';
 import {
   DomainError,
@@ -408,7 +411,15 @@ export class RunRuntimeFactory {
           delivery.draftKinds.size === 1 &&
           delivery.draftKinds.has('shot')) ||
           delivery.output?.type === 'shot-field');
+      const responseProfile =
+        !flow &&
+        !graph &&
+        !resumedPlan &&
+        input.manifest.supports_pi_tools === false
+          ? scriptResponseFor(delivery, input.manifest)
+          : undefined;
       const modelOptions = {
+        ...(responseProfile ? {responseProfile} : {}),
         ...(modelKey ? {modelKey} : {}),
         ...(textOnly || textShot || input.manifest.supports_pi_tools === false
           ? {supportsPiTools: false}

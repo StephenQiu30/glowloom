@@ -1,3 +1,4 @@
+import type {ScriptResponseProfile} from '@/common/script-output.contracts.js';
 import type {
   AssistantMessage,
   AssistantMessageEvent,
@@ -27,6 +28,7 @@ export type GatewayProviderProtocol =
   | 'ark-embedding';
 
 export interface CreateGatewayModelOptions {
+  responseProfile?: ScriptResponseProfile;
   modelKey?: string;
   supportsPiTools?: boolean;
   reserveModelRequest?: () => Promise<{
@@ -127,6 +129,7 @@ export interface GatewayTextInput {
   maxOutputTokens?: number;
   temperature?: number;
   sampling?: {
+    responseProfile?: ScriptResponseProfile;
     topP?: number;
     seed?: number;
     frequencyPenalty?: number;

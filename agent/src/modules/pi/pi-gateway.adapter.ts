@@ -1,3 +1,4 @@
+import type {ScriptResponseProfile} from '@/common/script-output.contracts.js';
 import {randomUUID} from 'node:crypto';
 import type {StreamFn} from '@/modules/pi/pi-runtime.types.js';
 import {
@@ -42,6 +43,7 @@ export function assistantMessage(model: Model<string>): AssistantMessage {
 }
 
 export interface PiGatewayBinding {
+  responseProfile?: ScriptResponseProfile;
   identity: GatewayDispatchIdentity;
   modelKey: string;
   runId: string;
@@ -162,6 +164,9 @@ export function createOrchestratorStreamFn(
         ...(systemPrompt ? {systemPrompt} : {}),
         messages,
         ...(tools.length > 0 ? {tools} : {}),
+        ...(!tools.length && binding.responseProfile
+          ? {sampling: {responseProfile: binding.responseProfile}}
+          : {}),
         ...(binding.maxOutputTokens !== undefined
           ? {maxOutputTokens: binding.maxOutputTokens}
           : {}),

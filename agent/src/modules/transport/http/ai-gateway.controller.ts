@@ -1,3 +1,4 @@
+import {scriptResponseProfile} from '@/common/script-output.contracts.js';
 import {
   Body,
   Controller,
@@ -86,6 +87,7 @@ const gatewayTextBodySchema = z.object({
     .optional(),
   max_output_tokens: z.number().int().optional(),
   temperature: z.number().optional(),
+  response_profile: scriptResponseProfile.optional(),
   top_p: z.number().optional(),
   seed: z.number().int().optional(),
   presence_penalty: z.number().optional(),
@@ -142,6 +144,21 @@ function buildTextInput(
   signal?: AbortSignal,
 ): GatewayTextInput {
   const sampling: NonNullable<GatewayTextInput['sampling']> = {};
+  if (parsed.response_profile) {
+    if (
+      parsed.approval ||
+      parsed.candidates.length ||
+      parsed.freeze_id ||
+      parsed.tools?.length ||
+      parsed.tool_choice ||
+      !parsed.run_id ||
+      !parsed.session_id ||
+      !parsed.identity?.project_id
+    ) {
+      throw new AgentError('invalid_request', 'INVALID_RESPONSE_PROFILE', 400);
+    }
+    sampling.responseProfile = parsed.response_profile;
+  }
   if (parsed.top_p !== undefined) sampling.topP = parsed.top_p;
   if (parsed.seed !== undefined) sampling.seed = parsed.seed;
   if (parsed.presence_penalty !== undefined) {
