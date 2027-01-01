@@ -1336,7 +1336,13 @@ it('limits the three-asset prompt to supported kinds and a valid shape', async (
   expect(prompt).toContain('有一项依据就应写入 cards');
   expect(prompt).toContain('不混用中文所有格');
   expect(prompt).toContain('确实没有制作依据');
-  expect(prompt).toContain('严格九十度侧面');
+  for (const angle of [
+    '第一栏头肩正面特写',
+    '第二栏正面全身',
+    '第三栏严格九十度侧面',
+    '第四栏正背面全身',
+  ])
+    expect(prompt).toContain(angle);
   expect(prompt).toContain('透视消失点');
   expect(prompt).toContain('逐部位描写');
   expect(draftInstructions(new Set(['script'] as const))).toContain('script');

@@ -397,6 +397,10 @@ export function DramaPropCard({
         <ImagePlus />
         图生图
       </Button>
+      <Button variant="ghost" size="sm" disabled title="请先上传或生成图片">
+        <Pencil />
+        局部重绘
+      </Button>
     </div>
   );
 }

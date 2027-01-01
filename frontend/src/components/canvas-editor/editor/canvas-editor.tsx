@@ -99,6 +99,9 @@ import type { RichTextDocument } from "../runtime/components/editor/types/rich-t
 
 import { PreviewImage } from "@/components/canvas/runtime/components/media/preview-image";
 
+import { emptyPromptDraft } from "@/components/generation/prompt-document";
+import { dramaData } from "../lib/drama-document";
+import { Link2, Forward } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -185,6 +188,7 @@ import {
   ConnectionPath,
 } from "../connections/canvas-connections.tsx";
 import {
+  linkAssetNode,
   instantiateCanvasClipboard,
   type CanvasClipboard,
 } from "../lib/canvas-clipboard.ts";
@@ -2673,6 +2677,73 @@ function CanvasWorkspace({
     setClearConfirmOpen(false);
   }, [deselectCanvas, setConnections, setNodes]);
 
+  const toolboxKey = "canvas-toolbox/" + documentIntegration?.toolboxKey;
+  const [toolbox, setToolbox] = useState<string[]>(() => {
+    try {
+      const ids: unknown = JSON.parse(localStorage.getItem(toolboxKey) ?? "[]");
+      return Array.isArray(ids)
+        ? ids.filter((id): id is string => typeof id === "string")
+        : [];
+    } catch {
+      return [];
+    }
+  });
+  function toggleTool(id: string) {
+    const next = toolbox.includes(id)
+      ? toolbox.filter((key) => key !== id)
+      : [...toolbox, id];
+    try {
+      localStorage.setItem(toolboxKey, JSON.stringify(next));
+      setToolbox(next);
+    } catch {
+      warn("无法保存到工具箱");
+    }
+  }
+  function assetSnapshot(n: CanvasNodeData) {
+    return captureCanvasSelection([n], [], new Set([n.id]));
+  }
+  function toggleSync(id: string) {
+    if (integrationRef.current?.frozen) return;
+    const graph = currentGraph();
+    const source = graph.nodes.find((n) => n.id === id);
+    if (!source) return;
+    const group = source.documentData?.parameters?.values?.assetSync;
+    if (group) {
+      applyNodeGraph({
+        ...graph,
+        nodes: graph.nodes.map((n) =>
+          n.documentData?.parameters?.values?.assetSync === group
+            ? linkAssetNode(n)
+            : n,
+        ),
+      });
+      return;
+    }
+    const composer = source.serviceData?.config?.draft?.composer;
+    if (!composer || composer.references?.length) {
+      warn("请先移除引用素材再同步提示词");
+      return;
+    }
+    const key = crypto.randomUUID();
+    const [copy] = instantiateCanvasClipboard(assetSnapshot(source), {
+      x: source.width + 96,
+      y: 0,
+    }).nodes;
+    const next = linkAssetNode(copy, key);
+    if (
+      !applyNodeGraph({
+        ...graph,
+        nodes: [
+          ...graph.nodes.map((n) => (n.id === id ? linkAssetNode(n, key) : n)),
+          next,
+        ],
+      })
+    )
+      return;
+    setSelectedNodeIds(new Set([next.id]));
+    setDialogNodeId(next.id);
+    revealCreatedNodes([next]);
+  }
   function captureSelection(nodeId?: string) {
     const { nodes, connections } = currentGraph();
     const selected = readSelection();
@@ -6077,6 +6148,49 @@ function CanvasWorkspace({
             extraTools={
               toolbarNode ? buildNodeToolbarItems(toolbarNode) : undefined
             }
+            assetActions={
+              toolbarNode &&
+              documentIntegration?.toolboxKey && (
+                <>
+                  {dramaData(toolbarNode)?.kind !== "character" && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={documentIntegration.frozen}
+                      onClick={() => toggleSync(toolbarNode.id)}
+                    >
+                      <Link2 />
+                      {toolbarNode.documentData?.parameters?.values?.assetSync
+                        ? "解除同步"
+                        : "创建同步块"}
+                    </Button>
+                  )}
+                  {documentIntegration.onTransferSelection && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() =>
+                        documentIntegration.onTransferSelection?.(
+                          assetSnapshot(toolbarNode),
+                        )
+                      }
+                    >
+                      <Forward />
+                      发送到其他画布
+                    </Button>
+                  )}
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => toggleTool(toolbarNode.id)}
+                  >
+                    {toolbox.includes(toolbarNode.id)
+                      ? "从工具箱移除"
+                      : "添加到工具箱"}
+                  </Button>
+                </>
+              )
+            }
             mediaTools={
               toolbarNode &&
               documentIntegration?.renderMediaTools?.(toolbarNode)
@@ -6106,6 +6220,9 @@ function CanvasWorkspace({
             onUpload={handleUploadRequest}
             onRemoveAsset={handleRemoveAsset}
             onDownload={downloadNodeImage}
+            onMask={(node) =>
+              setImageDerivation({ kind: "mask", nodeId: node.id })
+            }
             onCrop={(node) =>
               setImageDerivation({ kind: "crop", nodeId: node.id })
             }
@@ -6242,6 +6359,17 @@ function CanvasWorkspace({
           </Activity>
         )}
         <CanvasToolbar
+          toolbox={
+            toolbox.length
+              ? nodes
+                  .filter((n) => toolbox.includes(n.id))
+                  .map((n) => ({
+                    id: n.id,
+                    title: n.title,
+                    insert: () => insertFragment(assetSnapshot(n), undefined),
+                  }))
+              : undefined
+          }
           drama={!!documentIntegration?.createDramaNode}
           showPluginCommands
           compactCreation={compactCreation}
@@ -6501,7 +6629,43 @@ function CanvasWorkspace({
             }}
             onApplied={(images) => {
               setSelectedNodeIds(new Set(images.map((node) => node.id)));
-              if (imageDerivation.kind === "split") {
+              if (imageDerivation.kind === "mask") {
+                const ref = images[0];
+                const target = createCanvasNode(
+                  "image",
+                  {
+                    x: ref.position.x + ref.width + 300,
+                    y: ref.position.y + ref.height / 2,
+                  },
+                  {},
+                  nodesRef.current,
+                );
+                const draft = emptyPromptDraft();
+                draft.document.content[0].content = [
+                  {
+                    type: "text",
+                    text: "仅修改参考图中红色标记区域，去掉标记，保持其他区域、构图和光线不变。",
+                  },
+                ];
+                target.serviceData = {
+                  id: target.id,
+                  node_type: "image",
+                  node_action: "generate",
+                  config: {
+                    draft: { composer: draft as unknown as API.PromptDraft },
+                  },
+                };
+                if (
+                  connectDocumentNodes(ref.id, target.id, [
+                    ...currentGraph().nodes,
+                    target,
+                  ])
+                ) {
+                  setSelectedNodeIds(new Set([target.id]));
+                  setDialogNodeId(target.id);
+                  revealCreatedNodes([target]);
+                }
+              } else if (imageDerivation.kind === "split") {
                 setSelectedConnectionId(null);
                 setDialogNodeId(null);
                 message.success(`已切分为 ${images.length} 个子节点`);

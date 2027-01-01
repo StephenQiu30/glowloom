@@ -96,6 +96,7 @@ type CanvasNodeHoverToolbarProps = {
   onUpload: (node: CanvasNodeData) => void;
   onRemoveAsset?: (node: CanvasNodeData) => void;
   onDownload: (node: CanvasNodeData) => void;
+  onMask?: (node: CanvasNodeData) => void;
   onCrop: (node: CanvasNodeData) => void;
   onSplit: (node: CanvasNodeData) => void;
   onUpscale: (node: CanvasNodeData) => void;
@@ -106,6 +107,7 @@ type CanvasNodeHoverToolbarProps = {
   onToggleFreeResize: (node: CanvasNodeData) => void;
   onDelete: (node: CanvasNodeData) => void;
   onUngroup?: (node: CanvasNodeData) => void;
+  assetActions?: ReactNode;
   mediaTools?: ReactNode;
   extraTools?: CanvasNodeToolbarItem[];
 };
@@ -132,6 +134,7 @@ export function CanvasNodeHoverToolbar({
   onUpload,
   onRemoveAsset,
   onDownload,
+  onMask,
   onCrop,
   onSplit,
   onUpscale,
@@ -142,6 +145,7 @@ export function CanvasNodeHoverToolbar({
   onToggleFreeResize,
   onDelete,
   onUngroup,
+  assetActions,
   mediaTools,
   extraTools = [],
 }: CanvasNodeHoverToolbarProps) {
@@ -523,6 +527,14 @@ export function CanvasNodeHoverToolbar({
                 onPointerDown={(e) => e.stopPropagation()}
               >
                 <DropdownMenuGroup>
+                  {title === "画面编辑" && onMask && (
+                    <DropdownMenuItem
+                      disabled={!hasImage}
+                      onSelect={() => onMask(node)}
+                    >
+                      局部重绘
+                    </DropdownMenuItem>
+                  )}
                   {ids
                     .map((id) => imageTools.find((tool) => tool.id === id))
                     .map(
@@ -549,6 +561,7 @@ export function CanvasNodeHoverToolbar({
             </DropdownMenu>
           ))}
 
+        {asset && assetActions}
         {primaryTools.map((tool) => (
           <ToolbarAction
             key={tool.id}

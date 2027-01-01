@@ -281,6 +281,12 @@ export function useDramaWorkspace(
       );
     }
     if (!data || data.kind === "board") return null;
+    if (
+      menu &&
+      data.kind === "scene" &&
+      node.documentData?.parameters?.values?.assetEvidence
+    )
+      return null;
     const hasAudio =
       data.kind === "character" &&
       !!document?.connections.some(

@@ -1,6 +1,17 @@
 "use client";
 import { dramaData } from "../lib/drama-document";
-import { Clapperboard, Copy, Maximize2, Minimize2 } from "lucide-react";
+import {
+  StyleLibraryPopover,
+  type StyleDetail,
+} from "@/components/styles/style-library-popover";
+import {
+  Paintbrush,
+  X,
+  Clapperboard,
+  Copy,
+  Maximize2,
+  Minimize2,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "cn";
 import { ButtonGroup } from "@/components/ui/button-group";
@@ -217,7 +228,99 @@ export function CanvasGenerationPanel({
   });
   const drama = dramaData(node);
   const ratio = node.documentData?.parameters?.values?.assetRatio;
+  const [actorId, scopeId] = (ownerKey ?? "").split("/");
+  const preset = node.documentData?.parameters?.values?.assetStyle;
+  const style =
+    preset &&
+    typeof preset === "object" &&
+    "name" in preset &&
+    typeof preset.name === "string" &&
+    "id" in preset &&
+    typeof preset.id === "string"
+      ? { name: preset.name, id: preset.id }
+      : null;
+  const locked = !view.writable || view.migration;
+  function changeValue(key: string, value: unknown) {
+    const current = client.getSnapshot(),
+      graph = current.document;
+    const target = graph?.nodes.find((n) => n.id === nodeID),
+      data = target?.documentData;
+    if (
+      !graph ||
+      !data?.parameters ||
+      !current.writable ||
+      current.migration ||
+      locked
+    )
+      return;
+    const values = { ...data.parameters.values };
+    if (value === null) delete values[key];
+    else values[key] = value;
+    const next = {
+      ...graph,
+      nodes: graph.nodes.map((n) =>
+        n.id !== nodeID
+          ? n
+          : {
+              ...n,
+              documentData: {
+                ...data,
+                parameters: { ...data.parameters, values },
+              },
+            },
+      ),
+    };
+    if (!client.canAccept(next)) {
+      toast.error("画布暂时无法保存");
+      return;
+    }
+    client.change(next, true);
+  }
+  function changeStyle(value: Readonly<StyleDetail> | null) {
+    changeValue(
+      "assetStyle",
+      value && {
+        id: value.id,
+        name: value.name,
+        prompt_fragment: value.prompt_fragment,
+        negative_prompt: value.negative_prompt,
+      },
+    );
+  }
   const owner: CanvasComposerOwner = {
+    compositionRatio: asset ? (v) => changeValue("assetRatio", v) : undefined,
+    styleControl: asset && actorId && scopeId && (
+      <div className="flex shrink-0 items-center" data-canvas-shortcuts-ignore>
+        <StyleLibraryPopover
+          value={style}
+          onChange={changeStyle}
+          owner={{ actorId, scopeId }}
+          disabled={locked}
+        >
+          <Button
+            variant="ghost"
+            size="sm"
+            data-size="toolbar"
+            disabled={locked}
+            aria-label="选择节点风格"
+          >
+            <Paintbrush />
+            <span className="max-w-28 truncate">{style?.name ?? "风格"}</span>
+          </Button>
+        </StyleLibraryPopover>
+        {style && (
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label="移除节点风格"
+            disabled={locked}
+            onClick={() => changeStyle(null)}
+          >
+            <X />
+          </Button>
+        )}
+      </div>
+    ),
     preferredRatio: typeof ratio === "string" ? ratio : undefined,
     taskIdentity: ownerKey,
     contextKey: `${canvasID}/${nodeID}`,

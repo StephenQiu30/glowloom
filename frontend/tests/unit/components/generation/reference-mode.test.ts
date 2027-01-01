@@ -501,3 +501,26 @@ it("分集图片用模型实际支持的画幅，不改写已选模型和手动�
   };
   expect(defaultGenerationDraft(chosen, catalog, false, "16:9")).toBe(chosen);
 });
+
+it("分集节点可同时选择分辨率档位和构图比例", () => {
+  const tiered = {
+    ...model,
+    current_version: {
+      ...model.current_version,
+      param_schema: [
+        {
+          field: "size",
+          label: "图像尺寸",
+          type: "string",
+          component: "select",
+          enum: ["1K", "2K", "3840x2160"],
+          default: "2K",
+        },
+      ],
+    },
+  } as API.ModelResponse;
+  expect(
+    defaultGenerationDraft(emptyPromptDraft(), [tiered], false, "16:9").params
+      .size,
+  ).toBe("1K");
+});

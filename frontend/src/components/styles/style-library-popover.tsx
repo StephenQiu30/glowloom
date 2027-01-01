@@ -62,7 +62,7 @@ const tabs = [
 ] as const;
 export type StyleOwner = { actorId: string; scopeId: string };
 export type StyleLibraryPopoverProps = {
-  value: Readonly<StyleDetail> | null;
+  value: Readonly<Pick<StyleDetail, "name" | "id">> | null;
   onChange: (value: Readonly<StyleDetail> | null) => void;
   disabled?: boolean;
   owner: StyleOwner;

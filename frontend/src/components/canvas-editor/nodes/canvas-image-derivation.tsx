@@ -257,11 +257,18 @@ export function CanvasImageDerivation({
     dataUrl: ready.dataUrl,
     image: ready.decoded,
     open: true,
-    pending: pending || readOnly,
+    pending: pending || !!readOnly,
     awaitingSave,
     onClose: close,
   };
   switch (kind) {
+    case "mask":
+      return (
+        <MaskDialog
+          {...props}
+          onConfirm={(params) => void confirm({ kind, params })}
+        />
+      );
     case "crop":
       return (
         <CanvasNodeCropDialog
@@ -284,4 +291,119 @@ export function CanvasImageDerivation({
         />
       );
   }
+}
+
+function MaskDialog({
+  image,
+  onClose,
+  onConfirm,
+  pending,
+  awaitingSave,
+}: {
+  image: HTMLImageElement;
+  onClose: () => void;
+  onConfirm: (p: import("../lib/canvas-image-data").CanvasImagePixels) => void;
+  pending: boolean;
+  awaitingSave: boolean;
+}) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const [marked, setMarked] = useState(false);
+  const scale = Math.min(
+    1,
+    2048 / Math.max(image.naturalWidth, image.naturalHeight),
+  );
+  const width = Math.max(1, Math.round(image.naturalWidth * scale)),
+    height = Math.max(1, Math.round(image.naturalHeight * scale));
+  function mark(event: React.PointerEvent<HTMLCanvasElement>) {
+    const canvas = event.currentTarget;
+    const ctx = canvas.getContext("2d");
+    if (
+      pending ||
+      awaitingSave ||
+      !ctx ||
+      !canvas.hasPointerCapture(event.pointerId)
+    )
+      return;
+    const rect = canvas.getBoundingClientRect();
+    const x = ((event.clientX - rect.left) * width) / rect.width,
+      y = ((event.clientY - rect.top) * height) / rect.height;
+    ctx.lineCap = "round";
+    ctx.strokeStyle = "red";
+    ctx.lineWidth = (width / rect.width) * 24;
+    if (event.type === "pointerdown") {
+      ctx.beginPath();
+      ctx.moveTo(x - 0.1, y);
+    }
+    ctx.lineTo(x, y);
+    ctx.stroke();
+    setMarked(true);
+  }
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <DialogContent className="sm:max-w-3xl" data-canvas-shortcuts-ignore>
+        <DialogHeader>
+          <DialogTitle>局部重绘</DialogTitle>
+          <DialogDescription>
+            涂抹要修改的区域，下一步在生成面板填写修改要求。红色标记用作参考，原图保留。
+          </DialogDescription>
+        </DialogHeader>
+        <div
+          className="relative mx-auto max-h-[60vh] max-w-full"
+          style={{
+            width: "100%",
+            aspectRatio: width / height,
+            maxWidth: "min(100%, " + (60 * width) / height + "vh)",
+            backgroundImage: "url(" + image.src + ")",
+            backgroundSize: "100% 100%",
+          }}
+        >
+          <canvas
+            aria-label="涂抹重绘区域"
+            ref={ref}
+            width={width}
+            height={height}
+            className="absolute inset-0 size-full cursor-crosshair touch-none opacity-50"
+            onPointerDown={(e) => {
+              e.currentTarget.setPointerCapture(e.pointerId);
+              mark(e);
+            }}
+            onPointerMove={mark}
+          />
+        </div>
+        <div className="flex justify-end gap-2">
+          <Button
+            variant="outline"
+            disabled={pending || awaitingSave || !marked}
+            onClick={() => {
+              ref.current?.getContext("2d")?.clearRect(0, 0, width, height);
+              setMarked(false);
+            }}
+          >
+            清除
+          </Button>
+          <Button
+            disabled={pending || !marked}
+            onClick={() => {
+              const canvas = document.createElement("canvas");
+              canvas.width = width;
+              canvas.height = height;
+              const ctx = canvas.getContext("2d");
+              if (!ctx || !ref.current) return;
+              ctx.drawImage(image, 0, 0, width, height);
+              ctx.globalAlpha = 0.5;
+              ctx.drawImage(ref.current, 0, 0);
+              onConfirm({ width, height, dataUrl: canvas.toDataURL() });
+            }}
+          >
+            {awaitingSave ? "重试保存" : "下一步"}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
 }

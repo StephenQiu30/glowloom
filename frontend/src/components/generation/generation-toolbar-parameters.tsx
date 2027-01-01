@@ -28,6 +28,7 @@ import styles from "./composer.module.css";
 
 /** Group the declared options by surface without changing their storage units. */
 export function GenerationToolbarParameters({
+  compositionRatio,
   enabled,
   disabled,
   params,
@@ -43,6 +44,7 @@ export function GenerationToolbarParameters({
   children,
   onChange,
 }: {
+  compositionRatio?: string;
   enabled: boolean;
   disabled: boolean;
   params: PromptDraft["params"];
@@ -66,7 +68,9 @@ export function GenerationToolbarParameters({
       : "";
   const size = typeof params.size === "string" ? params.size : "";
   const ratioLabel =
-    generationAspectRatioLabel(aspectRatio) || generationImageSizeRatio(size);
+    generationAspectRatioLabel(aspectRatio) ||
+    generationImageSizeRatio(size) ||
+    (size.endsWith("K") && compositionRatio);
   const formatLabel = resolution || (size && generationImageSizeLabel(size));
   const durationValue = duration
     ? (params[duration.field] ?? duration.default)
@@ -141,7 +145,11 @@ export function GenerationToolbarParameters({
           icon={
             !combined && (
               <RatioShape
-                value={aspectRatio || size}
+                value={
+                  aspectRatio ||
+                  (size.endsWith("K") && compositionRatio) ||
+                  size
+                }
                 fallback={
                   <SlidersHorizontal
                     aria-hidden="true"

@@ -38,7 +38,12 @@ export function generationBackgroundLabel(value: string) {
   return backgroundLabels.get(value);
 }
 
-import { imageDimensions, generationImageSizeRatio } from "./image-dimensions";
+import {
+  compositionRatios,
+  tieredImageSize,
+  imageDimensions,
+  generationImageSizeRatio,
+} from "./image-dimensions";
 export { generationImageSizeRatio };
 export function generationAspectRatioLabel(value: string | number) {
   return value === "adaptive" || value === "auto" ? "智能比例" : value;
@@ -104,6 +109,7 @@ export function GenerationParameters({
   maxOutputs,
   disabled,
   compact,
+  composition,
   includeOutputCount = true,
   onChange,
 }: {
@@ -112,6 +118,7 @@ export function GenerationParameters({
   maxOutputs: number;
   disabled: boolean;
   compact: boolean;
+  composition?: { ratio: string; change: (value: string) => void };
   includeOutputCount?: boolean;
   onChange: (params: PromptDraft["params"]) => void;
 }) {
@@ -133,6 +140,69 @@ export function GenerationParameters({
           const size = field.field === "size";
           const quality = field.field === "quality";
           const options = field.enum;
+          if (
+            size &&
+            composition &&
+            options &&
+            !hasRatio &&
+            tieredImageSize(options)
+          ) {
+            const selected = String(params.size ?? field.default);
+            const exact = generationImageSizeRatio(selected);
+            const tiers = options.filter((v) => !imageDimensions(v));
+            const pixels = options.filter((v) => imageDimensions(v));
+            const group = (
+              title: string,
+              values: (string | number)[],
+              value: string,
+              choose: (v: string) => void,
+              isRatio = false,
+            ) => (
+              <Field>
+                <FieldLabel className={styles.parameterLabel}>
+                  {title}
+                </FieldLabel>
+                <ToggleGroup
+                  type="single"
+                  aria-label={title}
+                  value={value}
+                  disabled={disabled}
+                  className={styles.parameterOptions}
+                  onValueChange={(v) => {
+                    if (v) choose(v);
+                  }}
+                >
+                  {values.map((v) => (
+                    <ToggleGroupItem key={v} value={String(v)}>
+                      {isRatio && <RatioShape value={v} />}
+                      {generationImageSizeLabel(v)}
+                    </ToggleGroupItem>
+                  ))}
+                </ToggleGroup>
+              </Field>
+            );
+            const setSize = (value: string) =>
+              onChange({ ...params, size: value });
+            return (
+              <div key={fieldID} className="grid gap-3">
+                {group(
+                  "画面比例",
+                  [...compositionRatios],
+                  exact || composition.ratio,
+                  (v) => {
+                    composition.change(v);
+                    if (exact) setSize("1K");
+                  },
+                  true,
+                )}
+                {group("分辨率", tiers, selected, (v) => {
+                  if (exact) composition.change(exact);
+                  setSize(v);
+                })}
+                {group("指定尺寸", pixels, selected, setSize)}
+              </div>
+            );
+          }
           const sizeRatios =
             compact && size && !hasRatio
               ? (options?.map(generationImageSizeRatio) ?? [])

@@ -149,3 +149,24 @@ func TestCinemaKitOmniReferenceCompilesVisualPresetsWithoutPreviewMedia(t *testi
 		t.Fatal("compiled input did not freeze the selected palette")
 	}
 }
+
+func TestParsedImageSettingsOnlyAffectGeneration(t *testing.T) {
+	d := prompt.NewTextDraft("腕表")
+	d.Params = map[string]any{"size": "1K"}
+	values := map[string]json.RawMessage{"assetEvidence": raw(`"原句"`), "assetStyle": raw(`{"name":"电影","prompt_fragment":"自然光"}`), "assetRatio": raw(`"9:16"`)}
+	n := domain.Node{NodeType: domain.NodeTypeImage, Config: domain.NodeConfig{Editor: &domain.EditorConfig{Parameters: &domain.EditorParameters{Values: values}}, Draft: &domain.Draft{Composer: &d}}}
+	input, err := domain.GenerationInput(domain.Document{}, n)
+	if err != nil || len(input.Composer.Document.Content) != 2 || len(d.Document.Content) != 1 {
+		t.Fatalf("style/ratio snapshot %v %v", input, err)
+	}
+	text := input.Composer.Document.Content[1].Content[0].Text
+	if !strings.Contains(text, "9:16") || !strings.Contains(text, "自然光") || strings.Contains(text, "原句") {
+		t.Fatal(text)
+	}
+	delete(values, "assetStyle")
+	d.Params["size"] = "3840x2160"
+	input, err = domain.GenerationInput(domain.Document{}, n)
+	if err != nil || len(input.Composer.Document.Content) != 1 {
+		t.Fatal("removed style or old ratio was retained")
+	}
+}

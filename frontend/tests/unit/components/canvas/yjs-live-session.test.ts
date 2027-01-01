@@ -2018,6 +2018,50 @@ it("prepareInput never initializes a missing draft or commits unfinished body in
   );
   reader();
 });
+it("syncs only matching prompts and respects local edit guards", async () => {
+  const f = setup(true, undefined, (doc) => {
+    for (const n of doc.nodes!) {
+      Object.assign(n, {
+        node_type: "image",
+        node_action: "generate",
+        config: {
+          draft: { composer: emptyPromptDraft() },
+          editor: {
+            parameters: {
+              mode: "GENERATE",
+              values: { assetSync: "paired", assetEvidence: "props" },
+            },
+          },
+        },
+      });
+    }
+  });
+  await retryAssertion(() =>
+    expect(f.client.getSnapshot().writable).toBe(true),
+  );
+  const peer = () =>
+    f.client.getSnapshot().document!.nodes.find((n) => n.id !== f.nodeID)!;
+  const draft = emptyPromptDraft();
+  draft.document.content[0].content = [{ type: "text", text: "保留表盘细节" }];
+  expect(f.client.inputs.change(f.nodeID, draft)).toBe(true);
+  expect(peer().serviceData?.config?.draft?.composer?.document).toEqual(
+    draft.document,
+  );
+  await acceptInputUpdate(f);
+  const release = f.client.inputs.registerGuard(peer().id, () => false);
+  const next = emptyPromptDraft();
+  next.document.content[0].content = [{ type: "text", text: "调整表带" }];
+  expect(f.client.inputs.change(f.nodeID, next)).toBe(false);
+  expect(f.client.inputs.read(f.nodeID)?.draft).toEqual(next);
+  expect(peer().serviceData?.config?.draft?.composer?.document).toEqual(
+    draft.document,
+  );
+  release();
+  expect(f.client.inputs.change(f.nodeID, next)).toBe(true);
+  expect(peer().serviceData?.config?.draft?.composer?.document).toEqual(
+    next.document,
+  );
+});
 it("prepareInput waits for the sole save queue and accepts Go zero fields and JSON key reordering", async () => {
   const f = setup();
   await retryAssertion(() =>

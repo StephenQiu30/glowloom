@@ -74,6 +74,7 @@ export type CanvasDocumentIntegration = {
   assistantOpen?: boolean;
   assistantPanelID?: string;
   assistantTrigger?: Ref<HTMLButtonElement>;
+  toolboxKey?: string;
   onTransferSelection?: (
     selection: import("../lib/canvas-clipboard.ts").CanvasClipboard,
   ) => void;

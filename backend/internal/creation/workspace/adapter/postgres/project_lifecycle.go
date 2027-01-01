@@ -306,3 +306,23 @@ func projectChangeFingerprint(actor identityapp.Principal, input application.Pro
 }
 
 var _ application.ProjectLifecycleStore = (*Store)(nil)
+
+// ProjectImageStyle reads only the text authorized for this project's current creator.
+func ProjectImageStyle(ctx context.Context, db *gorm.DB, actor identityapp.Principal, project uuid.UUID) (json.RawMessage, error) {
+	var projectStyle struct{ StylePresetID *uuid.UUID }
+	tx := db.WithContext(ctx)
+	if err := tx.Table("workspace.project").Select("style_preset_id").Where("id = ? AND org_id = ? AND NOT is_delete", project, actor.OrgID).Take(&projectStyle).Error; err != nil {
+		return nil, err
+	}
+	if projectStyle.StylePresetID == nil {
+		return nil, nil
+	}
+	row, err := readLibraryStyle(tx, actor, *projectStyle.StylePresetID, false, false)
+	if errors.Is(err, workspacesource.ErrStylePresetNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(map[string]string{"id": row.ID.String(), "name": row.Name, "prompt_fragment": row.PromptFragment, "negative_prompt": row.NegativePrompt})
+}

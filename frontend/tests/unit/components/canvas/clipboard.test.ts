@@ -1,10 +1,37 @@
 import { createCanvasNode } from "@/components/canvas-editor/lib/canvas-node-factory.ts";
 import { captureCanvasSelection } from "@glowloom/canvas";
-import { instantiateCanvasClipboard } from "@/components/canvas-editor/lib/canvas-clipboard.ts";
+import {
+  linkAssetNode,
+  instantiateCanvasClipboard,
+} from "@/components/canvas-editor/lib/canvas-clipboard.ts";
 
 import { describe, it, expect } from "@jest/globals";
 
 describe("canvas clipboard snapshots", () => {
+  it("keeps a linked pair separate from ordinary pasted nodes", () => {
+    const node = createCanvasNode("image", { x: 0, y: 0 });
+    node.documentData = {
+      id: node.id,
+      type: "image",
+      title: "A",
+      nodeTypeVersion: 1,
+      width: 300,
+      height: 180,
+      zIndex: 1,
+      position: node.position,
+      parameters: { mode: "GENERATE", values: { assetRatio: "16:9" } },
+    };
+    const linked = linkAssetNode(node, "alpha");
+    const copy = instantiateCanvasClipboard(
+      { nodes: [linked], connections: [] },
+      { x: 50, y: 0 },
+    ).nodes[0];
+    expect(copy.documentData?.parameters?.values).toEqual({
+      assetRatio: "16:9",
+    });
+    expect(linkAssetNode(linked).documentData).toEqual(node.documentData);
+    expect(linked.documentData?.parameters?.values?.assetSync).toBe("alpha");
+  });
   it("captures nested descendants and internal edges, then remaps every identity without changing the original", () => {
     const group = createCanvasNode("group", { x: 0, y: 0 });
     const inner = createCanvasNode(

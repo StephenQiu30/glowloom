@@ -12,6 +12,7 @@ import type { CanvasGraphResult } from "./canvas-graph-commit.ts";
 import type { CanvasNodeData } from "../types/canvas.ts";
 
 export type CanvasImageOperation =
+  | { kind: "mask"; params: CanvasImagePixels }
   | { kind: "crop"; params: ImageCropRect }
   | { kind: "split"; params: ImageSplitParams }
   | { kind: "upscale"; params: ImageUpscaleParams };
@@ -49,6 +50,17 @@ export function deriveCanvasImages(
   });
 
   switch (derivation.kind) {
+    case "mask": {
+      const pixels = derivation.params;
+      return [
+        imageNode(
+          pixels,
+          "局部重绘参考",
+          start,
+          fitNodeSize(pixels.width, pixels.height),
+        ),
+      ];
+    }
     case "crop": {
       const pixels = cropCanvasImage(image, derivation.params);
       const width = Math.min(source.width, Math.max(220, pixels.width));

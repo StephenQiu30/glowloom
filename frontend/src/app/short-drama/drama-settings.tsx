@@ -23,7 +23,7 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
 } from "@/components/ui/dropdown-menu";
-const ratios = ["9:16", "16:9", "21:9", "3:4", "4:3", "1:1"] as const;
+import { compositionRatios as ratios } from "@/components/generation/image-dimensions";
 function FrameIcon({ ratio }: { ratio: string }) {
   const [width, height] = ratio.split(":").map(Number);
   return <MediaRatioIcon width={width} height={height} size={18} />;

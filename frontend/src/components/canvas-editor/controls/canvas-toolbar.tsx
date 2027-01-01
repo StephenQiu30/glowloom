@@ -102,6 +102,7 @@ export type CanvasMoreControl = (options?: {
 }) => ReactNode;
 
 type CanvasToolbarProps = {
+  toolbox?: { id: string; title: string; insert: () => void }[];
   drama?: boolean;
   showPluginCommands?: boolean;
   header?: ReactNode | ((more: CanvasMoreControl) => ReactNode);
@@ -206,6 +207,7 @@ const CanvasCreationDock = memo(function CanvasCreationDock({
   canEdit,
   onCreateNode,
   drama,
+  toolbox,
   onOpenCharacterStudio,
   studioTrigger,
   layoutScope,
@@ -217,6 +219,7 @@ const CanvasCreationDock = memo(function CanvasCreationDock({
   CanvasToolbarProps,
   | "canEdit"
   | "onCreateNode"
+  | "toolbox"
   | "drama"
   | "onOpenCharacterStudio"
   | "studioTrigger"
@@ -268,6 +271,16 @@ const CanvasCreationDock = memo(function CanvasCreationDock({
               </DropdownMenuItem>
             ))}
           </DropdownMenuGroup>
+          {!!toolbox?.length && (
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>工具箱</DropdownMenuLabel>
+              {toolbox.map(({ id, title, insert }) => (
+                <DropdownMenuItem key={id} onSelect={insert}>
+                  {title}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuGroup>
+          )}
         </CreationMenu>
       )}
       {definitions.map((definition) => {
@@ -411,6 +424,7 @@ export function CanvasToolbar({
   showImageInfo,
   onCreateNode,
   drama,
+  toolbox,
   onOpenCharacterStudio,
   studioTrigger,
   onLayout,
@@ -441,6 +455,7 @@ export function CanvasToolbar({
       bottomDock={bottomDock}
       compactDock={compactDock}
       canEdit={canEdit}
+      toolbox={toolbox}
       drama={drama}
       onCreateNode={onCreateNode}
       onOpenCharacterStudio={onOpenCharacterStudio}

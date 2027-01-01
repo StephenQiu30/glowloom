@@ -98,6 +98,7 @@ import {
   outputCountLimit,
 } from "./generation-parameters";
 import { GenerationModeSelect } from "./generation-mode-select";
+import { tieredImageSize } from "./image-dimensions";
 import { GenerationToolbarParameters } from "./generation-toolbar-parameters";
 import { ComposerToolbarButton } from "./composer-toolbar";
 import { AvatarTextDrive } from "./avatar-text-drive";
@@ -1937,10 +1938,18 @@ function EditorWorkspace({
       (!collaborativeNegativeField || field.field !== "negative_prompt"),
   );
   const maxOutputs = Number(model?.current_version?.limits?.max_outputs ?? 1);
+  const composition =
+    canvasImage &&
+    canvas?.preferredRatio &&
+    canvas.compositionRatio &&
+    generalFields.some((f) => f.field === "size" && tieredImageSize(f.enum))
+      ? { ratio: canvas.preferredRatio, change: canvas.compositionRatio }
+      : undefined;
   const parameterControls = model ? (
     <>
       <GenerationParameters
         fields={generalFields}
+        composition={composition}
         includeOutputCount={
           !compact ||
           (canvasText &&
@@ -2295,6 +2304,7 @@ function EditorWorkspace({
     ) : null;
   const toolbarParameters = (
     <GenerationToolbarParameters
+      compositionRatio={composition?.ratio}
       enabled={!!model}
       disabled={!session || frozen}
       params={draft.params}
@@ -2614,6 +2624,7 @@ function EditorWorkspace({
                 className={entryLayout ? "creation-primary-tools" : "contents"}
               >
                 {entryLayout && headerActions}
+                {canvasImage && canvas?.styleControl}
                 {modelControl}
               </div>
               {imageModeControl}

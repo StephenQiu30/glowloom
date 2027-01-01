@@ -1,5 +1,5 @@
 import { modelAvailableForMode } from "./model-availability";
-import { generationImageSizeRatio } from "./image-dimensions";
+import { tieredImageSize, generationImageSizeRatio } from "./image-dimensions";
 import { fieldsForMode } from "./contracts";
 import type { PromptDraft } from "./prompt-document";
 import { modelInputs, type ModelInput } from "./reference-source";
@@ -175,6 +175,8 @@ export function defaultGenerationDraft(
     const field =
       fields.find((f) => f.field === "aspect_ratio" || f.field === "ratio") ??
       fields.find((f) => f.field === "size");
+    if (field?.field === "size" && tieredImageSize(field.enum))
+      return { ...next, params: { ...next.params, size: "1K" } };
     const value = field?.enum?.find(
       (v) => v === ratio || generationImageSizeRatio(v) === ratio,
     );

@@ -256,12 +256,56 @@ export class CanvasInputs {
       this.clearInputDraft(nodeID);
       return true;
     }
+    const group = node.documentData?.parameters?.values?.assetSync;
+    const previous = node.serviceData.config?.draft?.composer;
+    const syncText = (item: CanvasNodeData) => {
+      if (
+        typeof group !== "string" ||
+        !group ||
+        item.type !== "image" ||
+        item.documentData?.parameters?.values?.assetSync !== group ||
+        !previous ||
+        previous.references?.length ||
+        input.references.length
+      )
+        return item;
+      const service = item.serviceData;
+      const draft = service?.config?.draft;
+      const peer = draft?.composer;
+      if (
+        !service ||
+        !peer ||
+        peer.references?.length ||
+        !this.canUpdateComposer(item.id) ||
+        canvasGraphFingerprint(peer.document) !==
+          canvasGraphFingerprint(previous.document)
+      )
+        return item;
+      return {
+        ...item,
+        serviceData: {
+          ...service,
+          config: {
+            ...service.config,
+            draft: {
+              ...draft,
+              composer: {
+                ...peer,
+                document: structuredClone(
+                  input.document,
+                ) as unknown as API.PromptDraft["document"],
+              },
+            },
+          },
+        },
+      };
+    };
     this.host.changeOneNode(
       {
         ...graph,
         nodes: graph.nodes.map((item) =>
           item.id !== nodeID
-            ? item
+            ? syncText(item)
             : {
                 ...item,
                 serviceData: {

@@ -34,6 +34,21 @@ export function remapCopiedReference(
   }
 }
 
+export function linkAssetNode(
+  node: CanvasNodeData,
+  group?: string,
+): CanvasNodeData {
+  const data = node.documentData;
+  if (!data?.parameters) return node;
+  const values = { ...data.parameters.values };
+  if (group) values.assetSync = group;
+  else delete values.assetSync;
+  return {
+    ...node,
+    documentData: { ...data, parameters: { ...data.parameters, values } },
+  };
+}
+
 /** IDs and parents are target-local; fixed media references retain their identity. */
 export function instantiateCanvasClipboard(
   clipboard: CanvasClipboard,
@@ -49,6 +64,7 @@ export function instantiateCanvasClipboard(
   for (const node of nodes) {
     node.title = `${node.title} 副本`;
     if (node.documentData) {
+      delete node.documentData.parameters?.values?.assetSync;
       node.documentData.id = node.id;
       node.documentData.parentId = node.metadata?.groupId;
       node.documentData.title = node.title;

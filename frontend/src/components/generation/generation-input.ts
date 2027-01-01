@@ -35,6 +35,8 @@ export type GenerationSeed = {
 
 export type CanvasComposerOwner = {
   preferredRatio?: string;
+  compositionRatio?: (ratio: string) => void;
+  styleControl?: import("react").ReactNode;
   readOnly?: boolean;
   taskIdentity?: string;
   contextKey: string;

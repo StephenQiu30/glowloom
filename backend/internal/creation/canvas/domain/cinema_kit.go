@@ -3,6 +3,7 @@ package domain
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 
 	prompt "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 )
@@ -13,6 +14,10 @@ func GenerationInput(doc Document, node Node) (Draft, error) {
 		return Draft{}, ErrInvalidCommand
 	}
 	input, err := withSubjectConnections(doc, node, *node.Config.Draft)
+	if err != nil {
+		return Draft{}, err
+	}
+	input, err = withImageComposition(node, input)
 	if err != nil {
 		return Draft{}, err
 	}
@@ -88,4 +93,49 @@ func EffectiveCinemaKit(doc Document, node Node) (*prompt.CinemaKit, error) {
 		return 0
 	})
 	return &kit, nil
+}
+
+// Freeze the visual brief at quote time. Editing or clearing a chip never
+// rewrites the Tiptap document. A fixed pixel size already encodes its ratio.
+func withImageComposition(n Node, d Draft) (Draft, error) {
+	if n.NodeType != NodeTypeImage || n.Config.Editor == nil || n.Config.Editor.Parameters == nil || d.Composer == nil {
+		return d, nil
+	}
+	v := n.Config.Editor.Parameters.Values
+	if len(v["assetEvidence"]) == 0 {
+		return d, nil
+	}
+	var parts []string
+	if raw := v["assetStyle"]; len(raw) > 0 {
+		var style struct {
+			Name     string
+			Fragment string `json:"prompt_fragment"`
+			Negative string `json:"negative_prompt"`
+		}
+		if json.Unmarshal(raw, &style) != nil || strings.TrimSpace(style.Name) == "" {
+			return Draft{}, ErrInvalidCommand
+		}
+		desc := style.Name
+		if style.Fragment != "" {
+			desc += "，" + style.Fragment
+		}
+		if style.Negative != "" {
+			desc += " 避免" + style.Negative
+		}
+		parts = append(parts, desc)
+	}
+	c := *d.Composer
+	size, _ := c.Params["size"].(string)
+	if strings.HasSuffix(size, "K") && c.Params["aspect_ratio"] == nil && c.Params["ratio"] == nil {
+		var ratio string
+		if json.Unmarshal(v["assetRatio"], &ratio) == nil && slices.Contains([]string{"16:9", "9:16", "4:3", "3:4", "1:1", "3:2", "2:3", "21:9"}, ratio) {
+			parts = append(parts, "画面宽高比 "+ratio+"，按此画幅构图。")
+		}
+	}
+	if len(parts) > 0 {
+		extra := prompt.NewTextDraft(strings.Join(parts, " "))
+		c.Document.Content = append(slices.Clone(c.Document.Content), extra.Document.Content...)
+		d.Composer = &c
+	}
+	return d, nil
 }

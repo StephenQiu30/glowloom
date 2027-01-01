@@ -100,6 +100,10 @@ func (b *Boundary) bindVisualContext(ctx context.Context, scope domain.Scope, pi
 	if err != nil {
 		return businessError(err)
 	}
+	style, err := workspacepg.ProjectImageStyle(ctx, b.db, app.Principal(scope), scope.ProjectID)
+	if err != nil {
+		return businessError(err)
+	}
 	view, err := sourceStore(b.db).Episodes(ctx, scriptwire.Actor(app.Principal(scope)), scope.ProjectID, pin.VersionID)
 	if err != nil {
 		return businessError(err)
@@ -116,6 +120,9 @@ func (b *Boundary) bindVisualContext(ctx context.Context, scope domain.Scope, pi
 	}
 	for _, node := range images {
 		applyVisualContext(node.Config, ratio, episode)
+		if len(style) > 0 {
+			node.Config.Editor.Parameters.Values["assetStyle"] = style
+		}
 	}
 	return nil
 }
