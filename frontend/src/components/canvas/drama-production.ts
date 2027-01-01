@@ -7,6 +7,7 @@ import {
 } from "@/components/canvas-editor/lib/canvas-timeline-connections";
 import {
   assetVariant,
+  isDramaProp,
   dramaData,
   withDramaData,
   type BoardEpisode,
@@ -36,16 +37,28 @@ export function episodeOption(episode: DramaEpisode) {
 // Keep the group key independent of filtering, names and the order of nodes in Yjs.
 export function productionAssets(
   graph: CanvasEditorState,
-  filter: { query?: string; episode?: string } = {},
+  filter: {
+    query?: string;
+    episode?: string;
+    represented?: ReadonlySet<string>;
+  } = {},
 ) {
   const groups = new Map<string, ProductionGroup>();
   const assets = new Map<string, { node: CanvasNodeData; data: DramaAsset }>();
   const notes = new Set<number>();
+  const prop: CanvasNodeData[] = [];
+  const query = filter.query?.trim().toLocaleLowerCase();
   for (const node of graph.nodes) {
+    if (filter.represented?.has(node.id)) continue;
+    if (
+      isDramaProp(node) &&
+      (!filter.episode || filter.episode === "all") &&
+      (!query || node.title.toLocaleLowerCase().includes(query))
+    )
+      prop.push(node);
     const data = dramaData(node);
     if (data && data.kind !== "board") assets.set(node.id, { node, data });
   }
-  const query = filter.query?.trim().toLocaleLowerCase();
   for (const { node, data } of assets.values()) {
     const owner = data.ownerID && assets.get(data.ownerID);
     const parent = owner && owner.data.kind === data.kind ? owner.node : node;
@@ -78,6 +91,7 @@ export function productionAssets(
   }
   const list = Array.from(groups.values());
   return {
+    prop,
     character: list.filter((group) => group.kind === "character"),
     location: list.filter((group) => group.kind === "scene"),
     manual: [...notes].sort((a, b) => a - b),

@@ -11,6 +11,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { listAgentSkills } from "@/api/agent";
 import { ScriptAsset } from "./script-asset";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
+import { DramaRailTools, DramaRailHelp } from "./drama-rail-tools";
 import { AssetTree } from "./asset-tree";
 import { mountedProjectView } from "./project-view";
 import { listCanvases } from "@/api/canvases";
@@ -1347,8 +1348,18 @@ function ProjectWorkspace(
                   </SidebarMenuItem>
                 ))}
               </SidebarMenu>
+              <DramaRailTools
+                projectID={projectID}
+                canvasID={mainCanvasID ?? undefined}
+                writable={canWrite}
+                locked={locked}
+                onLocate={(id) => openCanvas(id)}
+              />
             </TooltipProvider>
           </SidebarContent>
+          <TooltipProvider>
+            <DramaRailHelp />
+          </TooltipProvider>
         </Sidebar>
       }
       settings={
@@ -1370,22 +1381,6 @@ function ProjectWorkspace(
               {projectTitle}
             </Typeset>
           )}
-          {canWrite &&
-            stage === "assets" &&
-            bookVersion &&
-            episodes.length > 0 && (
-              <Button
-                ref={bookTrigger}
-                size="sm"
-                variant="outline"
-                disabled={locked}
-                onClick={openBook}
-                aria-expanded={bookOpen && assistantOpen}
-                aria-controls={assistantID}
-              >
-                全剧拆解
-              </Button>
-            )}
           {studioInput?.kind === "redraw" && studioInput.needsFile && (
             <Typeset as="span" role="status">
               本机文件未上传，请重新选择
@@ -1467,6 +1462,25 @@ function ProjectWorkspace(
               )}
             </div>
           )}
+          {canWrite &&
+            stage === "assets" &&
+            bookVersion &&
+            episodes.length > 0 && (
+              <Button
+                ref={bookTrigger}
+                size="sm"
+                variant="ghost"
+                aria-label="全剧拆解"
+                title="全剧拆解"
+                disabled={locked}
+                onClick={openBook}
+                aria-expanded={bookOpen && assistantOpen}
+                aria-controls={assistantID}
+              >
+                <BookOpen />
+                <span className="@max-5xl/stage:sr-only">全剧拆解</span>
+              </Button>
+            )}
           {stage === "edit" && (
             <OptionSelect
               label="剪辑工具"

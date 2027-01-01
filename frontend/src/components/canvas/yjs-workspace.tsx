@@ -1018,12 +1018,19 @@ function CollaborativeEditor({
               aria-label="画布统计与搜索"
             >
               {graph && (
-                <div className="hidden @6xl/stage:block">
+                <div className="hidden items-center text-muted-foreground @5xl/stage:flex">
                   <CanvasNodeSummary
                     nodes={graph.nodes}
                     canvasID={canvasID}
                     projectID={projectID}
                   />
+                  <Typeset
+                    as="span"
+                    variant="caption"
+                    className="hidden border-s ps-2 whitespace-nowrap @7xl/stage:inline"
+                  >
+                    包含 AI 生成内容
+                  </Typeset>
                 </div>
               )}
               <div className="flex-1" />

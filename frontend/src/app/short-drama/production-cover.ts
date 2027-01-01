@@ -59,3 +59,21 @@ export function productionCover(node: API.NodeDTO): Cover | undefined {
     return;
   }
 }
+
+// A copied image can retain the original parameters. Only the node with the
+// entry's own id represents that entry in the production library.
+export function projectedAssets(nodes: readonly API.NodeDTO[]) {
+  const result = new Map<string, { image?: string }>();
+  for (const node of nodes) {
+    const id = node.id;
+    if (!id) continue;
+    if (node.node_type === "subject")
+      result.set(id, { image: node.config?.subject?.local?.primary?.asset_id });
+    else if (
+      node.node_type === "image" &&
+      node.config?.editor?.parameters?.values?.libraryEntryId === id
+    )
+      result.set(id, { image: node.media_ref?.asset_id });
+  }
+  return result;
+}

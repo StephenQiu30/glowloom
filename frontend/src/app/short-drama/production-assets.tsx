@@ -1,5 +1,6 @@
 "use client";
 
+import { projectedAssets } from "./production-cover";
 import { AssetDetail } from "./production-asset-detail";
 import { Typeset } from "@/components/ui/typeset";
 import { saveLibrarySceneCover } from "./library-scene-cover";
@@ -55,6 +56,7 @@ import {
   Ellipsis,
   Trash2,
   GalleryVerticalEnd,
+  Clapperboard,
   AudioLines,
   FileText,
   Search,
@@ -99,7 +101,6 @@ import {
   HoverCardContent,
   HoverCardTrigger,
 } from "@/components/ui/hover-card";
-import { Badge } from "@/components/ui/badge";
 import {
   BatchTurnaround,
   CharacterTurnaround,
@@ -269,16 +270,7 @@ export function ProductionAssets({
   }
   function openAssetCanvas(kind: Kind, entry: API.Summary) {
     const id = entry.head?.id;
-    if (
-      id &&
-      canvas.nodes?.some(
-        (node) =>
-          node.id === id &&
-          (node.node_type === "subject" ||
-            (node.node_type === "image" &&
-              node.config?.editor?.parameters?.values?.libraryEntryId === id)),
-      )
-    ) {
+    if (id && projections.has(id)) {
       onCanvas(id);
       return;
     }
@@ -411,7 +403,15 @@ export function ProductionAssets({
     "script",
     "all",
   ].includes(filter);
-  const inventory = productionAssets(scene.graph);
+  const projections = projectedAssets(canvas.nodes ?? []);
+  const represented = new Set<string>();
+  for (const group of [groups.character, groups.location, groups.prop]) {
+    for (const entry of group.data?.entries ?? []) {
+      const id = entry.head?.id;
+      if (id && projections.has(id)) represented.add(id);
+    }
+  }
+  const inventory = productionAssets(scene.graph, { represented });
   const manual = episode.startsWith("manual-");
   const all = tab === "media" && filter === "all";
   const boards = productionBoards(scene.graph);
@@ -420,7 +420,11 @@ export function ProductionAssets({
   const queryText = query.trim().toLocaleLowerCase();
   const matches = (text?: string) =>
     !queryText || !!text?.toLocaleLowerCase().includes(queryText);
-  const filteredGroups = productionAssets(scene.graph, { query, episode });
+  const filteredGroups = productionAssets(scene.graph, {
+    query,
+    episode,
+    represented,
+  });
   const filteredBoards = boards.filter(
     (board) =>
       matches(board.title) &&
@@ -579,8 +583,7 @@ export function ProductionAssets({
       const definition = related.find((d) => d.image_id) ?? related[0];
       const image =
         definition?.image_id ??
-        canvas.nodes?.find((n) => n.id === key && n.node_type === "subject")
-          ?.config?.subject?.local?.primary?.asset_id ??
+        projections.get(key ?? "")?.image ??
         looks.flatMap((l) => l.references ?? []).find((r) => r.media?.asset_id)
           ?.media?.asset_id;
       const count = looks.length
@@ -681,11 +684,18 @@ export function ProductionAssets({
         return [];
       const image =
         d.find((x) => x.image_id)?.image_id ??
-        canvas.nodes?.find((n) => n.id === id && n.node_type === "subject")
-          ?.config?.subject?.local?.primary?.asset_id ??
+        projections.get(id)?.image ??
         looks.flatMap((l) => l.references ?? []).find((r) => r.media?.asset_id)
           ?.media?.asset_id;
-      return [{ entry, image, appearances: appearances(kind, entry) }];
+      return [
+        {
+          entry,
+          image,
+          appearances: appearances(kind, entry),
+          role: details.data?.get(id)?.definition?.role,
+          nodeID: projections.has(id) ? id : undefined,
+        },
+      ];
     });
   }
   const matchingScript =
@@ -858,25 +868,14 @@ export function ProductionAssets({
     <section
       className={styles.surface}
       data-shape={
-        tab === "location" ||
-        (tab === "media" && ["director", "video", "timeline"].includes(filter))
+        tab === "media" && ["director", "video", "timeline"].includes(filter)
           ? "wide"
           : "square"
       }
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <header className={styles.documentHeading}>
-          <Typeset as="h2" className="text-2xl font-semibold">
-            资产
-          </Typeset>
-          <Typeset variant="caption" className="mt-2">
-            查看剧本和画布中的角色、场景与素材
-          </Typeset>
-        </header>
-        <Button disabled={write.locked} onClick={() => onBoard()}>
-          查看分镜列表
-        </Button>
-      </div>
+      <Typeset as="h2" className="sr-only">
+        制作资产库
+      </Typeset>
       {creating && (
         <CreateDramaAsset
           kind={creating}
@@ -916,7 +915,7 @@ export function ProductionAssets({
                     <TabsTrigger key={id} value={id} disabled={write.locked}>
                       {label}{" "}
                       {(groups[id].data?.entries?.length ?? 0) +
-                        (id === "prop" ? 0 : inventory[id].length)}
+                        inventory[id].length}
                     </TabsTrigger>
                   ))}
                   {formats.map(([key, title]) => (
@@ -940,6 +939,16 @@ export function ProductionAssets({
             </div>
           }
         >
+          <Button
+            variant="ghost"
+            size="icon"
+            title="查看分镜列表"
+            aria-label="查看分镜列表"
+            disabled={write.locked}
+            onClick={() => onBoard()}
+          >
+            <Clapperboard />
+          </Button>
           <LibraryExport
             pid={projectID}
             files={media.data ?? []}
@@ -1326,7 +1335,7 @@ export function ProductionAssets({
         </TabsContent>
         {kinds.map(({ id, label }) => (
           <TabsContent key={id} value={id}>
-            {id !== "prop" && gallery}
+            {gallery}
             {entities.isLoading && (
               <ContentState
                 state="loading"
@@ -1402,7 +1411,7 @@ export function ProductionAssets({
                   )}
                 <div className={grid} aria-label={label}>
                   {!cards.length &&
-                    (id === "prop" || !filteredGroups[id].length) &&
+                    !filteredGroups[id].length &&
                     (id === "prop" || !allowCreate) &&
                     !plan.isLoading && (
                       <Typeset as="span" className={styles.libraryEmpty}>
@@ -1421,63 +1430,28 @@ export function ProductionAssets({
                       lookID,
                     }) => (
                       <div className={styles.assetSlot} key={cardID}>
-                        {!image ? (
-                          <DefinitionCard
-                            kind={id}
-                            label={display || entry.name || label}
-                            role={role}
-                            appearances={
-                              !lookID ? appearances(id, entry) : undefined
-                            }
-                            note={
-                              count > 0 &&
-                              (id === "location" ||
-                                (id === "character" && details.data))
-                                ? `待补 ${count} 个${id === "character" ? "形象" : "子场景图"}`
-                                : undefined
-                            }
-                            onOpen={() =>
-                              setInspect({ entry, kind: id, look: lookID })
-                            }
-                          />
-                        ) : (
-                          <Button
-                            className={styles.assetCard}
-                            aria-label={display}
-                            variant="ghost"
-                            onClick={() =>
-                              setInspect({ entry, kind: id, look: lookID })
-                            }
-                          >
-                            <span className={styles.assetCover}>
-                              <ProjectMediaPreview
-                                projectID={projectID}
-                                id={image}
-                                kind="image"
-                                compact
-                                interactive={false}
-                                fit="contain"
-                              />
-                              {role && <Badge>{role}</Badge>}
-                            </span>
-                            <span title={display}>{display}</span>
-                            {id === "character" &&
-                              count === 0 &&
-                              layout !== "expanded" && (
-                                <Typeset as="span">
-                                  {Math.max(1, looks.length)} 个形象
-                                </Typeset>
-                              )}
-                            {(id === "location" ||
-                              (id === "character" && details.data)) &&
-                              count > 0 && (
-                                <Typeset as="span" className={styles.missing}>
-                                  请完善 {count} 个
-                                  {id === "character" ? "形象" : "子场景图"}
-                                </Typeset>
-                              )}
-                          </Button>
-                        )}
+                        <DefinitionCard
+                          projectID={projectID}
+                          image={image}
+                          kind={id}
+                          label={display || entry.name || label}
+                          role={role}
+                          appearances={
+                            !lookID ? appearances(id, entry) : undefined
+                          }
+                          note={
+                            id === "character" &&
+                            looks.length &&
+                            layout !== "expanded"
+                              ? count
+                                ? `待补 ${count} 个形象`
+                                : `${looks.length} 个形象`
+                              : undefined
+                          }
+                          onOpen={() =>
+                            setInspect({ entry, kind: id, look: lookID })
+                          }
+                        />
                         {writable && entry.head?.id && (
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
@@ -1494,6 +1468,12 @@ export function ProductionAssets({
                               sideOffset={6}
                               className="w-44 p-1.5"
                             >
+                              <DropdownMenuItem
+                                disabled={write.locked}
+                                onSelect={() => openAssetCanvas(id, entry)}
+                              >
+                                去画布中编辑
+                              </DropdownMenuItem>
                               {id === "character" &&
                                 entry.head.current_version_id &&
                                 entry.head.confirmed_version_id ===

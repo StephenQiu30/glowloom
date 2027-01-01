@@ -1,4 +1,4 @@
-import { dramaData, assetVariant } from "../lib/drama-document.ts";
+import { dramaData, assetVariant, isDramaProp } from "../lib/drama-document.ts";
 import { semanticNodeTitles } from "../lib/canvas-node-defaults.ts";
 import { containerKind } from "../lib/canvas-containers.ts";
 import type { CanvasNodeData } from "../types/canvas.ts";
@@ -23,6 +23,7 @@ export const dramaSearchTypes = [
   canvasSearchTypes[0],
   { type: "character", label: "角色" },
   { type: "scene", label: "场景" },
+  { type: "prop", label: "道具" },
   { type: "board", label: "故事板" },
   ...canvasSearchTypes.slice(1),
 ] as const;
@@ -42,6 +43,7 @@ export function canvasSearchType(
     : "other";
 }
 export function canvasNodeTypeLabel(type: string, node?: CanvasNodeData) {
+  if (isDramaProp(node)) return "道具";
   const drama = dramaData(node);
   if (drama)
     return { character: "角色", scene: "场景", board: "分镜故事板" }[
@@ -129,7 +131,8 @@ export function searchCanvasNodes(
   drama = false,
 ) {
   const filterType = (node: CanvasNodeData) =>
-    (drama && dramaData(node)?.kind) || canvasSearchType(node.type, node);
+    (drama && (isDramaProp(node) ? "prop" : dramaData(node)?.kind)) ||
+    canvasSearchType(node.type, node);
   const names = canvasDisplayNames(nodes);
   const term = query.trim().toLocaleLowerCase();
   const matched = nodes.filter(
@@ -137,7 +140,7 @@ export function searchCanvasNodes(
       !term ||
       names.get(node.id)!.toLocaleLowerCase().includes(term) ||
       node.title.toLocaleLowerCase().includes(term) ||
-      (!!dramaData(node) &&
+      ((!!dramaData(node) || (drama && isDramaProp(node))) &&
         canvasSearchDescription(node).toLocaleLowerCase().includes(term)),
   );
   const counts = Object.fromEntries(

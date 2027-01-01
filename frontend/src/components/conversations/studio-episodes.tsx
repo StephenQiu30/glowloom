@@ -2,10 +2,10 @@
 
 import { BookOpen, X } from "lucide-react";
 import { Fragment, useState } from "react";
-import { Label } from "@/components/ui/label";
+import { EpisodeChoice } from "./episode-choice";
 import { Button } from "@/components/ui/button";
 import { EpisodeRange } from "./episode-range";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { RadioGroup } from "@/components/ui/radio-group";
 import { Typeset } from "@/components/ui/typeset";
 import { episodeSubtitle } from "@/lib/script-labels";
 
@@ -205,20 +205,19 @@ export function ReviewScope({
       />
       <RadioGroup
         aria-label="核对重点"
-        className="flex min-w-0 flex-wrap gap-1.5"
+        className="grid min-w-0 gap-2"
         value={topic}
         onValueChange={(value) => {
           if (Object.hasOwn(reviewTopics, value)) selectTopic(value as Topic);
         }}
       >
-        {Object.keys(reviewTopics).map((label) => (
-          <Label
+        {Object.entries(reviewTopics).map(([label, description]) => (
+          <EpisodeChoice
             key={label}
-            className="flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-transparent bg-muted px-2 py-1 text-sm hover:bg-accent has-data-[state=checked]:border-foreground/40 pointer-coarse:min-h-11"
-          >
-            <RadioGroupItem value={label} className="size-3.5" />
-            {label}
-          </Label>
+            value={label}
+            title={label}
+            description={description}
+          />
         ))}
       </RadioGroup>
       <Typeset
@@ -226,7 +225,7 @@ export function ReviewScope({
         className="text-sm leading-6 wrap-anywhere"
         aria-live="polite"
       >
-        {reviewTopics[topic]}。逐项附原文，缺少依据时标明。
+        逐项附原文，缺少依据时标明。
       </Typeset>
       <Button
         type="button"

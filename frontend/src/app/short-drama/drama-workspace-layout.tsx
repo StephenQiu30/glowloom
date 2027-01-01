@@ -195,7 +195,7 @@ export function DramaWorkspaceLayout({
                 max={assistantMaxWidth}
                 step={8}
                 onWidthChange={setAssistantWidth}
-                className="-left-2 data-vertical:w-4"
+                className="left-0 data-vertical:w-2"
               />
             )}
             <Dialog>

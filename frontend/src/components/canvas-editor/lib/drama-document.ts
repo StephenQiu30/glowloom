@@ -137,6 +137,15 @@ export function dramaData(
     };
 }
 
+// Parsed props share the image editor and have evidence but no character or scene data.
+export function isDramaProp(node: CanvasNodeData | undefined) {
+  return (
+    node?.type === "image" &&
+    !!node.documentData?.parameters?.values?.assetEvidence &&
+    !dramaData(node)
+  );
+}
+
 export function withDramaData(
   node: CanvasNodeData,
   drama: DramaData,

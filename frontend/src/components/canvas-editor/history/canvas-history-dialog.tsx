@@ -68,7 +68,7 @@ export function CanvasHistoryDialog({
       >
         {open &&
           (context?.projectId && context.canvasId ? (
-            <History
+            <CanvasGenerationHistory
               key={context.projectId + context.canvasId}
               projectID={context.projectId}
               canvasID={String(context.canvasId)}
@@ -99,7 +99,7 @@ export function CanvasHistoryDialog({
     </Popover>
   );
 }
-function History({
+export function CanvasGenerationHistory({
   projectID,
   canvasID,
   onUsage,

@@ -278,7 +278,16 @@ it("范围切换只改待确认内容，发送使用原稿完整边界及选中�
     </SWRConfig>,
   );
   const g = await screen.findByRole("radiogroup", { name: "解析范围" });
-  expect(g).toBeTruthy();
+  expect(g.querySelectorAll('[data-slot="field-description"]')).toHaveLength(3);
+  fireEvent.click(
+    screen.getByText("选择起始集和结束集，只解析这个范围内的分集。"),
+  );
+  expect(
+    screen
+      .getByRole("radio", { name: "指定范围" })
+      .getAttribute("aria-checked"),
+  ).toBe("true");
+  fireEvent.click(screen.getByRole("radio", { name: "全部 60 集" }));
   expect(
     screen
       .getByRole("radio", { name: "全部 60 集" })

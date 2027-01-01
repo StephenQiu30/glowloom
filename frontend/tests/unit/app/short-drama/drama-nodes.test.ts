@@ -226,6 +226,13 @@ it("道具图按已核对版本创建角色或九宫格草稿，保留源图且�
     mode: "GENERATE",
     values: { assetEvidence: "watch" },
   };
+  expect(searchCanvasNodes(source.nodes, "道具", "prop", true).results).toEqual(
+    [original],
+  );
+  expect(productionAssets(source).prop).toEqual([original]);
+  expect(
+    productionAssets(source, { represented: new Set([original.id]) }).prop,
+  ).toEqual([]);
   for (const mode of ["grid", "character"] as const) {
     const next = derivePropImage(source, original.id, mode);
     const restored = save(
@@ -644,6 +651,13 @@ it("制作资产只合并同一归属的形象，按稳定分集或手动集号�
     }),
   );
   expect(productionAssets(current).character).toHaveLength(2);
+  const represented = new Set([a.id]);
+  expect(
+    productionAssets(current, { represented }).character.map((g) => g.id),
+  ).toEqual([b.id, c.id]);
+  expect(
+    productionAssets(current, { represented, episode: id }).character[0].id,
+  ).toBe(b.id);
   expect(
     productionAssets(current, { episode: id }).character[0].items.map(
       (n) => n.id,

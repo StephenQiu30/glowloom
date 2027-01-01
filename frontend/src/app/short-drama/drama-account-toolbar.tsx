@@ -195,24 +195,30 @@ export function DramaAccountToolbar({
               ))}
             </div>
           ) : (
-            <dl className="grid gap-3 text-sm">
-              {[
-                ["在助手中选择技能", "/"],
-                ["在助手中引用素材", "@"],
-                ["调整分隔条宽度", "← / →"],
-                ["关闭当前菜单或弹窗", "Esc"],
-              ].map(([label, key]) => (
-                <div key={key} className="flex items-center justify-between">
-                  <dt>{label}</dt>
-                  <dd>
-                    <Kbd>{key}</Kbd>
-                  </dd>
-                </div>
-              ))}
-            </dl>
+            <DramaShortcuts />
           )}
         </DialogContent>
       </Dialog>
     </>
+  );
+}
+
+export function DramaShortcuts() {
+  return (
+    <dl className="grid gap-3 text-sm">
+      {[
+        ["在助手中选择技能", "/"],
+        ["在助手中引用素材", "@"],
+        ["调整分隔条宽度", "← / →"],
+        ["关闭当前菜单或弹窗", "Esc"],
+      ].map(([label, key]) => (
+        <div key={key} className="flex items-center justify-between">
+          <dt>{label}</dt>
+          <dd>
+            <Kbd>{key}</Kbd>
+          </dd>
+        </div>
+      ))}
+    </dl>
   );
 }

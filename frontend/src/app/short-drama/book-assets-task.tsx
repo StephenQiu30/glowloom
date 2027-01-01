@@ -18,10 +18,16 @@ import { useRefreshDefinitions } from "@/components/projects/use-refresh-definit
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { EpisodeChoice } from "@/components/conversations/episode-choice";
+import { RadioGroup } from "@/components/ui/radio-group";
 import { EpisodeRange } from "@/components/conversations/episode-range";
 import { ChevronDown, BookOpen } from "lucide-react";
-import { Field, FieldTitle } from "@/components/ui/field";
+import {
+  Field,
+  FieldTitle,
+  FieldSet,
+  FieldLegend,
+} from "@/components/ui/field";
 import { ModelPicker } from "@/components/generation/model-picker";
 import { GenerativeUIRender } from "@assistant-ui/react";
 import { Spinner } from "@/components/ui/spinner";
@@ -136,30 +142,32 @@ function Scope({
 }) {
   const first = numbers[0]!;
   const choices = {
-    all: `全部 ${numbers.length} 集`,
-    first: `仅第 ${first} 集`,
-    range: "指定范围",
+    all: [
+      `全部 ${numbers.length} 集`,
+      "一次解析全剧，提取各集的角色、场景和道具。",
+    ],
+    first: [`仅第 ${first} 集`, "先看这一集的设定，再决定是否继续解析。"],
+    range: ["指定范围", "选择起始集和结束集，只解析这个范围内的分集。"],
   };
   return (
-    <div className="grid min-w-0 gap-2">
-      <FieldTitle>解析范围</FieldTitle>
+    <FieldSet className="min-w-0 rounded-xl bg-background/30 p-4">
+      <FieldLegend variant="label">解析范围</FieldLegend>
       <RadioGroup
         aria-label="解析范围"
         value={value.mode}
-        className="flex min-w-0 flex-wrap gap-1.5"
+        className="grid min-w-0 gap-2"
         onValueChange={(mode) => {
           if (mode === "all" || mode === "first" || mode === "range")
             update({ ...value, mode });
         }}
       >
-        {Object.entries(choices).map(([mode, label]) => (
-          <Label
+        {Object.entries(choices).map(([mode, [title, description]]) => (
+          <EpisodeChoice
             key={mode}
-            className="flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-transparent bg-muted px-2 py-1 text-sm hover:bg-accent has-data-[state=checked]:border-foreground/40 pointer-coarse:min-h-11"
-          >
-            <RadioGroupItem value={mode} className="size-3.5" />
-            {label}
-          </Label>
+            value={mode}
+            title={title}
+            description={description}
+          />
         ))}
       </RadioGroup>
       {value.mode === "range" && (
@@ -172,7 +180,7 @@ function Scope({
           update={(start, end) => update({ ...value, start, end })}
         />
       )}
-    </div>
+    </FieldSet>
   );
 }
 function Planner({
@@ -711,6 +719,7 @@ export function BookAssetsTask({
   return (
     <section
       aria-label="全剧资产拆解"
+      data-slot="book-task"
       className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-3 py-3 wrap-anywhere"
     >
       <div className="flex min-w-0 shrink-0 items-start justify-between gap-2">

@@ -65,10 +65,14 @@ import styles from "./project-workspace.module.css";
 
 type Kind = "character" | "location" | "prop";
 type GroupView = ReturnType<typeof productionAssets>;
-type Entry = { entry: API.Summary; image?: string; appearances?: string };
+type Entry = {
+  entry: API.Summary;
+  image?: string;
+  appearances?: string;
+  role?: string;
+  nodeID?: string;
+};
 
-// A definition can already be useful before an illustration is commissioned.
-// Keep titles and verified episode links visible without allocating a cover.
 export function DefinitionCard({
   label,
   kind,
@@ -76,49 +80,56 @@ export function DefinitionCard({
   role,
   note,
   onOpen,
-}: {
+  image,
+  projectID,
+}: Omit<Entry, "entry" | "nodeID"> & {
   label: string;
   kind: Kind;
-  appearances?: string;
-  role?: string;
   note?: string;
+  projectID: string;
   onOpen: () => void;
 }) {
   const Icon = { character: UserRound, location: MapPin, prop: Box }[kind];
+  const caption = [appearances, note].filter(Boolean).join(" · ");
   return (
     <Button
       variant="ghost"
-      className={styles.definitionCard}
+      className={styles.assetCard}
       aria-label={label}
       aria-description={
-        [role, appearances, note].filter(Boolean).join(" · ") || undefined
+        [role, caption].filter(Boolean).join(" · ") || undefined
       }
       onClick={onOpen}
     >
-      <span className="flex w-full min-w-0 items-center gap-1.5 text-muted-foreground">
-        <Icon aria-hidden className="size-3.5 shrink-0" />
-        <Typeset as="span" variant="caption" className="truncate">
-          {role || "文字设定"}
-        </Typeset>
+      <span className={styles.assetCover}>
+        {image ? (
+          <ProjectMediaThumbnail
+            projectID={projectID}
+            id={image}
+            kind="image"
+            fit="contain"
+          />
+        ) : (
+          <span className="flex flex-col items-center gap-2 text-muted-foreground">
+            <Icon aria-hidden className="size-5" />
+            <Typeset as="span" variant="caption">
+              待补充
+            </Typeset>
+          </span>
+        )}
+        {role && <Badge variant="secondary">{role}</Badge>}
       </span>
-      <Typeset
-        as="span"
-        variant="label"
-        title={label}
-        className="line-clamp-2 min-h-10 leading-5 wrap-anywhere"
-      >
+      <Typeset as="span" title={label}>
         {label}
       </Typeset>
-      <Typeset
-        as="span"
-        variant="caption"
-        className="w-full wrap-anywhere tabular-nums"
-      >
-        {appearances || note || "查看设定"}
-      </Typeset>
-      {appearances && note && (
-        <Typeset as="span" variant="caption" className="wrap-anywhere">
-          {note}
+      {caption && (
+        <Typeset
+          as="span"
+          variant="caption"
+          className="truncate"
+          title={caption}
+        >
+          {caption}
         </Typeset>
       )}
     </Button>
@@ -369,34 +380,61 @@ export function ProductionLibrary({
         );
       });
     });
-    for (const { entry, image, appearances } of catalog?.[key] ?? []) {
+    if (key === "prop") {
+      for (const node of groups.prop) {
+        cards.push(
+          <Cover
+            key={node.id}
+            label={node.title}
+            action={() => onCanvas(node.id)}
+          >
+            <DramaThumbnail
+              node={node}
+              projectID={projectID}
+              fallback={<Box />}
+            />
+          </Cover>,
+        );
+      }
+    }
+    for (const { entry, image, appearances, role, nodeID } of catalog?.[key] ??
+      []) {
       const name = entry.name || title;
       cards.push(
-        !image ? (
-          <div
-            className={styles.assetSlot}
-            key={"definition-" + entry.head?.id}
-          >
-            <DefinitionCard
-              label={name}
-              kind={key}
-              appearances={appearances}
-              onOpen={() => onEntry(entry, key)}
-            />
-          </div>
-        ) : (
-          <Cover
-            key={"definition-" + entry.head?.id}
+        <div className={styles.assetSlot} key={"definition-" + entry.head?.id}>
+          <DefinitionCard
+            projectID={projectID}
             label={name}
-            action={() => onEntry(entry, key)}
-          >
-            <ProjectMediaThumbnail
-              projectID={projectID}
-              id={image}
-              kind="image"
-            />
-          </Cover>
-        ),
+            kind={key}
+            image={image}
+            role={role}
+            appearances={appearances}
+            onOpen={() => onEntry(entry, key)}
+          />
+          {nodeID && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label={name + "更多操作"}
+                >
+                  <Ellipsis />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onSelect={() => onEntry(entry, key)}>
+                  <Pencil />
+                  查看设定
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => onCanvas(nodeID)}>
+                  <Frame />
+                  去画布中编辑
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+        </div>,
       );
     }
     section(key, title, cards);
