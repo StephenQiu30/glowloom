@@ -152,6 +152,11 @@ func (m *chapterResponses) answer(_ context.Context, _ domain.Scope, _ uuid.UUID
 
 func (s *chapterStudio) runSkill(t *testing.T, name, goal string, input map[string]any) (string, runtimeclient.RunSnapshot) {
 	t.Helper()
+	return s.runSkillUntil(t, name, goal, input, "completed")
+}
+
+func (s *chapterStudio) runSkillUntil(t *testing.T, name, goal string, input map[string]any, want string) (string, runtimeclient.RunSnapshot) {
+	t.Helper()
 	var methods []domain.SkillVersion
 	s.request(t, "/agent/skills", nil, &methods, 200)
 	var digest string
@@ -169,7 +174,7 @@ func (s *chapterStudio) runSkill(t *testing.T, name, goal string, input map[stri
 	input["builtin_skills"] = []map[string]string{{"name": name, "digest": digest}}
 	s.request(t, path, map[string]any{"request_id": uuid.NewString(), "canvas_id": s.canvas, "input": boundaryDraft(goal), "expected_execution_revision": 0, "budget_micros": 1000000, "manifest": input}, &run, 202)
 	url := s.public.URL + "/api/projects/" + s.project.String() + path + "/" + run.RootRunId
-	return url, waitState(t, s.public.Client(), url, "completed")
+	return url, waitState(t, s.public.Client(), url, want)
 }
 
 func (s *chapterStudio) episode(t *testing.T, chapter int, refs []app.EpisodeReference) (app.EpisodeProduction, app.EpisodeAssembly, app.SceneTimeline) {
