@@ -16,12 +16,19 @@ import {
 } from "@/components/ui/dialog";
 import { listMediaAssets } from "@/api/media";
 import type { Project } from "@/components/projects/project";
-import { RequestError } from "@/lib/request";
+import {
+  getCreationScope,
+  RequestError,
+  subscribeContextChange,
+  subscribeSessionInvalidation,
+} from "@/lib/request";
 
 type ShotMediaKind = "image" | "video";
 type ShotGenerationJob = { draftID?: string; operationID?: string };
 
 const shotGenerationMemory = new Map<string, ShotGenerationJob>();
+subscribeSessionInvalidation(() => shotGenerationMemory.clear());
+subscribeContextChange(() => shotGenerationMemory.clear());
 
 export function ShotGeneration({
   project,
@@ -50,7 +57,8 @@ export function ShotGeneration({
   const [busy, setBusy] = useState(false);
   const guard = useRef<(() => Promise<boolean>) | null>(null);
   function storageKey(media: ShotMediaKind) {
-    return `glowloom:shot-generation:${project.id}:${taskScope}:${media}`;
+    const scope = getCreationScope() ?? "personal";
+    return `glowloom:shot-generation:${scope}:${project.id}:${taskScope}:${media}`;
   }
   function open(media: ShotMediaKind) {
     const record = shotGenerationMemory.get(storageKey(media));

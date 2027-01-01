@@ -22,11 +22,14 @@ export async function readServerEvents(
       else if (line.startsWith("data:")) data.push(line.slice(5).trimStart());
     }
     if (!data.length) return;
+    let parsed: unknown;
     try {
-      onEvent({ id, event, data: JSON.parse(data.join("\n")) });
+      parsed = JSON.parse(data.join("\n"));
     } catch {
       // Ignore malformed SSE JSON payload frames.
+      return;
     }
+    onEvent({ id, event, data: parsed });
   };
 
   const drainFrames = (flush = false) => {

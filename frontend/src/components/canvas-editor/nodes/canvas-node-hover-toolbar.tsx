@@ -33,7 +33,6 @@ import { cn } from "cn";
 import {
   Download,
   Ellipsis,
-  FolderPlus,
   Image as ImageIcon,
   Info,
   MessageSquare,
@@ -93,7 +92,6 @@ type CanvasNodeHoverToolbarProps = {
   onUpload: (node: CanvasNodeData) => void;
   onRemoveAsset?: (node: CanvasNodeData) => void;
   onDownload: (node: CanvasNodeData) => void;
-  onSaveAsset: (node: CanvasNodeData) => void;
   onCrop: (node: CanvasNodeData) => void;
   onSplit: (node: CanvasNodeData) => void;
   onUpscale: (node: CanvasNodeData) => void;
@@ -130,7 +128,6 @@ export function CanvasNodeHoverToolbar({
   onUpload,
   onRemoveAsset,
   onDownload,
-  onSaveAsset,
   onCrop,
   onSplit,
   onUpscale,
@@ -286,17 +283,6 @@ export function CanvasNodeHoverToolbar({
             label: "重试",
             icon: <RefreshCw className="size-4" />,
             onClick: () => onRetry(node),
-          },
-        ]
-      : []),
-    ...(hasImage || hasVideo || isText
-      ? [
-          {
-            id: "saveAsset",
-            title: "加入我的资产",
-            label: "存资产",
-            icon: <FolderPlus className="size-4" />,
-            onClick: () => onSaveAsset(node),
           },
         ]
       : []),

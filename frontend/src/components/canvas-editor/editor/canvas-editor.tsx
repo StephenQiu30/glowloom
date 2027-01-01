@@ -314,9 +314,6 @@ import { useWorkspacePlugin } from "../hooks/use-workspace-plugin";
 import { usePluginHost } from "../hooks/use-plugin-host.tsx";
 import { uploadImage } from "@/components/canvas/runtime/lib/media/image-storage";
 
-import { useAccount } from "@/components/canvas/runtime/components/account/account-provider";
-import { CanvasSaveAssetDialog } from "./canvas-save-asset-dialog.tsx";
-import { canvasAssetRequest } from "../lib/canvas-asset-request.ts";
 import {
   defaultConfig,
   useEffectiveConfig,
@@ -555,12 +552,6 @@ function CanvasWorkspace({
     useRef<CanvasNodeDragSession<CanvasNodeData> | null>(null);
 
   const effectiveConfig = useEffectiveConfig();
-  const { account } = useAccount();
-  const [assetSave, setAssetSave] = useState<{
-    node: CanvasNodeData;
-    accountId: string;
-  } | null>(null);
-  const [assetsRevision, setAssetsRevision] = useState(0);
   const [assetNavigationSlot, setAssetNavigationSlot] =
     useState<HTMLDivElement | null>(null);
   const theme = canvasThemes[useThemeStore((state) => state.theme)];
@@ -4557,31 +4548,42 @@ function CanvasWorkspace({
               `${node.title.replace(/[\\/:*?"<>|]/g, "_")}.txt`,
             );
           } else
-            await downloadCanvasOriginal(node, undefined, downloadAbort.signal);
+            await downloadCanvasOriginal(
+              node,
+              documentIntegration?.projectId,
+              undefined,
+              downloadAbort.signal,
+            );
         }
       })().catch((cause) => notifyError(cause, "选区下载未全部发起"));
     },
-    [downloadAbort, selectedDownloadMembers],
+    [documentIntegration?.projectId, downloadAbort, selectedDownloadMembers],
   );
 
   const downloadNodeImage = useCallback(
     (node: CanvasNodeData) => {
-      void downloadCanvasOriginal(node, undefined, downloadAbort.signal).catch(
-        (cause) => notifyError(cause, "素材下载尚未发起"),
-      );
+      void downloadCanvasOriginal(
+        node,
+        documentIntegration?.projectId,
+        undefined,
+        downloadAbort.signal,
+      ).catch((cause) => notifyError(cause, "素材下载尚未发起"));
     },
-    [downloadAbort],
+    [documentIntegration?.projectId, downloadAbort],
   );
 
   const downloadBatchImage = useCallback(
     (node: CanvasNodeData, imageId: string) => {
       const image = node.metadata?.images?.find((item) => item.id === imageId);
       if (!image?.content) return;
-      void downloadCanvasOriginal(node, image.id, downloadAbort.signal).catch(
-        (cause) => notifyError(cause, "素材下载尚未发起"),
-      );
+      void downloadCanvasOriginal(
+        node,
+        documentIntegration?.projectId,
+        image.id,
+        downloadAbort.signal,
+      ).catch((cause) => notifyError(cause, "素材下载尚未发起"));
     },
-    [downloadAbort],
+    [documentIntegration?.projectId, downloadAbort],
   );
 
   const captureVideoNodeFrame = useCallback(
@@ -4644,16 +4646,6 @@ function CanvasWorkspace({
     },
     [message, currentGraph, appendGraph, setSelectedNodeIds],
   );
-
-  const saveNodeAsset = (node: CanvasNodeData) => {
-    try {
-      if (!account) throw new Error("请先登录后保存素材");
-      canvasAssetRequest(node, "画布素材", "validation");
-      setAssetSave({ node, accountId: String(account.id) });
-    } catch (error) {
-      notifyError(error, "无法保存素材");
-    }
-  };
 
   const createImageReversePromptNodes = useCallback(
     (node: CanvasNodeData) => {
@@ -5512,9 +5504,7 @@ function CanvasWorkspace({
         selectedNodeIds={selectedNodeIds}
         onFocusNode={focusNode}
         onPreviewNode={setPreviewNodeId}
-        referenceAssets={documentIntegration?.renderReferenceAssets?.(
-          assetsRevision,
-        )}
+        referenceAssets={documentIntegration?.renderReferenceAssets?.(0)}
         navigationRef={setAssetNavigationSlot}
       />
       <section
@@ -6103,7 +6093,6 @@ function CanvasWorkspace({
             onUpload={handleUploadRequest}
             onRemoveAsset={handleRemoveAsset}
             onDownload={downloadNodeImage}
-            onSaveAsset={(node) => void saveNodeAsset(node)}
             onCrop={(node) =>
               setImageDerivation({ kind: "crop", nodeId: node.id })
             }
@@ -6631,16 +6620,6 @@ function CanvasWorkspace({
               />
             ) : null;
           })()}
-        {assetSave && account && assetSave.accountId === String(account.id) && (
-          <CanvasSaveAssetDialog
-            projectId={documentIntegration?.projectId}
-            key={`${assetSave.accountId}:${assetSave.node.id}`}
-            node={assetSave.node}
-            accountId={assetSave.accountId}
-            onClose={() => setAssetSave(null)}
-            onSaved={() => setAssetsRevision((value) => value + 1)}
-          />
-        )}
         <AssetPickerModal
           projectId={documentIntegration?.projectId}
           getDocumentEpoch={documentIntegration?.getDocumentEpoch}

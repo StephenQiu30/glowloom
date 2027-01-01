@@ -10,8 +10,6 @@ const { findProjectModelVersion, readProjectModelCatalog } =
   require("@/lib/project-model-catalog") as typeof import("@/lib/project-model-catalog");
 const { setCreationScope } =
   require("@/lib/request") as typeof import("@/lib/request");
-const { request: requestCanvas } =
-  require("@/components/canvas/runtime/lib/request") as typeof import("@/components/canvas/runtime/lib/request");
 
 const list = mockedFunction(listProjectModels);
 const query = { project_id: "project", capability: "image.generate" };
@@ -131,16 +129,4 @@ it("reads later project model pages without merging separate release schemas", a
   await expect(
     findProjectModelVersion(filter, "second-release"),
   ).resolves.toEqual(last.items[0]);
-});
-
-it("keeps retired Canvas request aliases out of the project model catalog", async () => {
-  const options = {
-    params: { project_id: "00000000-0000-4000-8000-000000000001" },
-  };
-  for (const alias of ["/generation/models/image", "/generation/options"]) {
-    await expect(requestCanvas(alias, options)).rejects.toMatchObject({
-      code: 50100,
-    });
-  }
-  expect(list).not.toHaveBeenCalled();
 });

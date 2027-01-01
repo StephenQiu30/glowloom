@@ -261,7 +261,7 @@ export function DramaStoryboard({
           <DropdownMenuItem
             disabled={!clip || !canvasOriginalFile(clip)}
             onSelect={() =>
-              void downloadCanvasOriginal(clip).catch(() =>
+              void downloadCanvasOriginal(clip, projectID).catch(() =>
                 toast.error("视频原件暂不可下载"),
               )
             }

@@ -9,15 +9,6 @@ export function getBackendOrigin(
   );
 }
 
-export function getCanvasLiveOrigin(
-  environment: BackendEnvironment = process.env,
-): string {
-  const value = environment.GLOWLOOM_CANVAS_LIVE_ORIGIN;
-  return value === undefined
-    ? getBackendOrigin(environment)
-    : requireOrigin(value, "GLOWLOOM_CANVAS_LIVE_ORIGIN");
-}
-
 function requireOrigin(value: string | undefined, name: string): string {
   if (!value?.trim()) {
     throw new Error(`${name} is required`);

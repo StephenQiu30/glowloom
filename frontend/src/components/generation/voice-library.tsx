@@ -27,7 +27,11 @@ import {
   ProjectMediaPreview,
 } from "@/components/media/project-media";
 import { readErrorMessage } from "@/lib/read-error";
-import { RequestError } from "@/lib/request";
+import {
+  RequestError,
+  subscribeContextChange,
+  subscribeSessionInvalidation,
+} from "@/lib/request";
 import {
   changeVoice,
   favoriteSystem,
@@ -436,6 +440,8 @@ type PendingVoice = {
   asset: API.AssetSummary;
 };
 const pendingVoices = new Map<string, PendingVoice>();
+subscribeSessionInvalidation(() => pendingVoices.clear());
+subscribeContextChange(() => pendingVoices.clear());
 
 function CreateVoice({
   projectID,

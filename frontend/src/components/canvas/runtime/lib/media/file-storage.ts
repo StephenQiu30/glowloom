@@ -1,5 +1,9 @@
 import { createPreviewStorage } from "./preview-storage";
 import { canvasId as nanoid } from "@/components/canvas-editor/lib/canvas-id.ts";
+import {
+  subscribeContextChange,
+  subscribeSessionInvalidation,
+} from "@/lib/request";
 
 export type UploadedFile = {
   url: string;
@@ -13,6 +17,14 @@ export type UploadedFile = {
 
 const store = createPreviewStorage();
 const objectUrls = new Map<string, string>();
+
+function clearStoredMedia() {
+  for (const url of objectUrls.values()) URL.revokeObjectURL(url);
+  objectUrls.clear();
+  store.clear();
+}
+subscribeSessionInvalidation(clearStoredMedia);
+subscribeContextChange(clearStoredMedia);
 
 export async function uploadMediaFile(
   input: string | Blob,
@@ -55,6 +67,8 @@ export async function getMediaBlob(storageKey: string) {
 }
 
 export async function setMediaBlob(storageKey: string, blob: Blob) {
+  const previous = objectUrls.get(storageKey);
+  if (previous) URL.revokeObjectURL(previous);
   await store.setItem(storageKey, blob);
   const url = URL.createObjectURL(blob);
   objectUrls.set(storageKey, url);

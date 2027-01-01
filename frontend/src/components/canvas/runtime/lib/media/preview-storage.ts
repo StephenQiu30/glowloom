@@ -21,5 +21,8 @@ export function createPreviewStorage() {
     async keys() {
       return Array.from(items.keys());
     },
+    clear() {
+      items.clear();
+    },
   };
 }

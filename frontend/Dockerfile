@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
-FROM node:24.21.0-bookworm-slim AS base
+FROM node:24.22.2-bookworm-slim@sha256:c86ecead9e55a5210ac1727de38a4ca840bf03dcaf34dc9749addbf383b1920c AS base
 ENV PNPM_HOME=/pnpm PATH="/pnpm:$PATH" NEXT_TELEMETRY_DISABLED=1
-RUN corepack enable
+RUN corepack enable && corepack prepare pnpm@12.4.2 --activate
 WORKDIR /app
 
 FROM base AS collaboration
@@ -32,7 +32,7 @@ COPY backend/internal/creation/prompt/domain/cinema_catalog.json /backend/intern
 RUN test -n "$GLOWLOOM_BACKEND_ORIGIN" \
     && node node_modules/next/dist/bin/next build --webpack
 
-FROM node:24.21.0-bookworm-slim
+FROM node:24.22.2-bookworm-slim@sha256:c86ecead9e55a5210ac1727de38a4ca840bf03dcaf34dc9749addbf383b1920c
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000
 WORKDIR /app
 COPY --from=build --chown=node:node /app/.next/standalone ./

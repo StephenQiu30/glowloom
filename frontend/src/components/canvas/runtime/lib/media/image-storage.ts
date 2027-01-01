@@ -2,6 +2,10 @@ import { createPreviewStorage } from "./preview-storage";
 
 import { canvasId as nanoid } from "@/components/canvas-editor/lib/canvas-id.ts";
 import { createImageThumbnail } from "@/components/canvas/runtime/lib/media/image-thumbnail";
+import {
+  subscribeContextChange,
+  subscribeSessionInvalidation,
+} from "@/lib/request";
 
 export type UploadedImage = {
   url: string;
@@ -18,6 +22,19 @@ const objectUrls = new Map<string, string>();
 const previewUrls = new Map<string, string>();
 const previewListeners = new Set<() => void>();
 let previewRevision = 0;
+
+function clearStoredImages() {
+  for (const url of objectUrls.values()) URL.revokeObjectURL(url);
+  for (const url of previewUrls.values()) URL.revokeObjectURL(url);
+  objectUrls.clear();
+  previewUrls.clear();
+  store.clear();
+  previewStore.clear();
+  previewRevision += 1;
+  for (const listener of previewListeners) listener();
+}
+subscribeSessionInvalidation(clearStoredImages);
+subscribeContextChange(clearStoredImages);
 let previewQueue: Promise<unknown> = Promise.resolve();
 const IMAGE_PREVIEW_VERSION = 1;
 const IMAGE_DOWNLOAD_TIMEOUT_MS = 10 * 60_000;

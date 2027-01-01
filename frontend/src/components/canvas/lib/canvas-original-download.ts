@@ -1,7 +1,7 @@
-import { assetReviewRead } from "@/components/canvas/runtime/api/asset-review-bff";
-import { unwrap } from "@/components/canvas/runtime/lib/request";
-import { startFileDownload } from "@/components/canvas/runtime/components/assets/lib/original-download";
-import { downloadFixedFile } from "@/components/canvas/runtime/components/assets/lib/original-download";
+"use client";
+
+import { readProjectMediaPreview } from "@/components/media/project-preview";
+import { toast } from "@/components/feedback/notification";
 import {
   CanvasNodeType,
   type CanvasNodeData,
@@ -29,8 +29,20 @@ export function canvasOriginalFile(node: CanvasNodeData, imageId?: string) {
     : references[0];
 }
 
+function startSignedDownload(url: string) {
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = "";
+  anchor.rel = "noreferrer";
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  toast.info("已发起下载");
+}
+
 export async function downloadCanvasOriginal(
   node: CanvasNodeData,
+  projectId?: string,
   imageId?: string,
   signal?: AbortSignal,
 ) {
@@ -42,29 +54,13 @@ export async function downloadCanvasOriginal(
         : "请选择图片、视频或音频原件",
     );
   }
-  if (
-    "publicAssetId" in reference &&
-    reference.publicAssetId &&
-    reference.publicRevision
-  ) {
-    const grant = unwrap(
-      await assetReviewRead(
-        {
-          scope: "PUBLIC",
-          id: reference.publicAssetId,
-          revision: reference.publicRevision,
-          purpose: "DOWNLOAD",
-        },
-        { signal },
-      ),
-    );
-    signal?.throwIfAborted();
-    if (!grant.url) throw new Error("原件下载授权无效");
-    startFileDownload(grant.url);
-    return;
-  }
-  await downloadFixedFile(
-    { fileId: reference.fileId, fileVersion: reference.version },
+  if (!projectId) throw new Error("缺少画布项目上下文，无法下载原件");
+  const grant = await readProjectMediaPreview(
+    projectId,
+    reference.fileId,
     signal,
   );
+  signal?.throwIfAborted();
+  if (!grant.url) throw new Error("原件下载授权无效");
+  startSignedDownload(grant.url);
 }

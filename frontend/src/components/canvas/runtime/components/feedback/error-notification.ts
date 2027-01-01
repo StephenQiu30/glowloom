@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { toast } from "@/components/feedback/notification";
-import { ApiError } from "@/components/canvas/runtime/lib/request";
+import { RequestError } from "@/lib/request";
 import { SyncPendingError } from "@/components/canvas/runtime/lib/read-recovery";
 
 const notifications = new WeakMap<Error, string | number>();
@@ -18,7 +18,12 @@ export function notifyError(error: unknown, title = "操作未完成") {
       : typeof error === "string"
         ? error
         : "请稍后重试。";
-  const requestId = error instanceof ApiError ? error.requestId : undefined;
+  const requestId =
+    error instanceof RequestError &&
+    typeof error.meta?.request_id === "string" &&
+    error.meta.request_id
+      ? error.meta.request_id
+      : undefined;
   const id = toast.error(title, {
     description: requestId ? `${reason}（请求编号：${requestId}）` : reason,
   });

@@ -13,7 +13,8 @@ const files = (path: string): string[] =>
   );
 it("business modules avoid browser durable storage outside approved view, search history and recovery stores", () => {
   const allowed = new Set([
-    "components/canvas/hooks/use-canvas-view-state.ts",
+    "components/canvas-editor/hooks/use-canvas-view-state.ts",
+    "components/canvas/yjs-workspace.tsx",
     "components/canvas-editor/director/director-view-preferences.ts",
     "components/canvas-editor/timeline/timeline-view-preferences.ts",
     // PRD14 AC-CJC-21/23 explicitly requires the canvas pending-recovery journal.
@@ -27,10 +28,13 @@ it("business modules avoid browser durable storage outside approved view, search
   ]);
   const violations = files("src")
     .filter((path) => !allowed.has(relative("src", path)))
-    .filter((path) =>
-      /\b(localStorage|sessionStorage|indexedDB)\s*[?.]|\b(caches\.(open|match|put)|serviceWorker\.register)/.test(
-        readFileSync(path, "utf8"),
-      ),
-    );
+    .filter((path) => {
+      const stripped = readFileSync(path, "utf8")
+        .replace(/\/\*[\s\S]*?\*\//g, "")
+        .replace(/\/\/[^\n]*/g, "");
+      return /\b(localStorage|sessionStorage|indexedDB)\b|\b(caches\.(open|match|put)|serviceWorker\.register)/.test(
+        stripped,
+      );
+    });
   expect(violations).toEqual([]);
 });
