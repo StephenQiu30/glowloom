@@ -1372,7 +1372,9 @@ function ProjectWorkspace(
               as="h1"
               className={cn(
                 "min-w-0 truncate font-medium",
-                stage === "assets" ? "max-w-28" : "max-w-64",
+                stage === "assets"
+                  ? "max-w-24 @7xl/stage:max-w-28"
+                  : "max-w-64",
                 stage === "assets" && "@max-2xl/stage:sr-only",
                 stage === "edit" && "@max-xs/stage:sr-only",
               )}
@@ -1428,7 +1430,7 @@ function ProjectWorkspace(
                 <OptionSelect
                   label="切换画布"
                   size="sm"
-                  className="max-w-32 min-w-0 rounded-none border-0 border-l bg-transparent px-2 text-muted-foreground shadow-none dark:bg-transparent"
+                  className="max-w-24 min-w-0 rounded-none border-0 border-l bg-transparent px-2 text-muted-foreground shadow-none @7xl/stage:max-w-32 dark:bg-transparent"
                   disabled={locked}
                   value={mainCanvasID}
                   options={(choices.length
@@ -1468,7 +1470,7 @@ function ProjectWorkspace(
             episodes.length > 0 && (
               <Button
                 ref={bookTrigger}
-                size="sm"
+                size={canvasMode === "canvas" ? "icon-sm" : "sm"}
                 variant="ghost"
                 aria-label="全剧拆解"
                 title="全剧拆解"
@@ -1478,7 +1480,9 @@ function ProjectWorkspace(
                 aria-controls={assistantID}
               >
                 <BookOpen />
-                <span className="@max-5xl/stage:sr-only">全剧拆解</span>
+                {canvasMode !== "canvas" && (
+                  <span className="@max-5xl/stage:sr-only">全剧拆解</span>
+                )}
               </Button>
             )}
           {stage === "edit" && (
@@ -1503,7 +1507,7 @@ function ProjectWorkspace(
                 (canvasMode === "canvas" || canvasMode === "library") &&
                   "min-h-8 max-w-full flex-1 [scrollbar-width:none] overflow-x-auto @max-2xl/stage:order-last @max-2xl/stage:basis-full",
                 canvasMode === "canvas" &&
-                  "@max-4xl/stage:order-last @max-4xl/stage:basis-full",
+                  "@max-3xl/stage:order-last @max-3xl/stage:basis-full",
                 canvasMode === "episodes" &&
                   "max-w-full flex-1 [scrollbar-width:none] overflow-x-auto @max-2xl/stage:has-[button]:order-last @max-2xl/stage:has-[button]:basis-full",
                 canvasMode === "edit" && "flex-1 @max-5xl/stage:contents",
@@ -1514,7 +1518,7 @@ function ProjectWorkspace(
                 <>
                   <div
                     ref={setCollaborationSlot}
-                    className="flex min-w-max flex-1 items-center gap-1"
+                    className="flex min-w-9 flex-1 items-center"
                   />
                   {mainCanvasID && projectSettings}
                   <div

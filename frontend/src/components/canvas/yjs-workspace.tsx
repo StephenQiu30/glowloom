@@ -1014,26 +1014,29 @@ function CollaborativeEditor({
           collaborationSlot &&
           createPortal(
             <div
-              className="flex min-w-max flex-1 items-center gap-1"
+              className="@container/stats flex min-w-0 flex-1 items-center gap-1"
               aria-label="画布统计与搜索"
             >
               {graph && (
-                <div className="hidden items-center text-muted-foreground @5xl/stage:flex">
+                <div className="hidden shrink-0 items-center text-muted-foreground @min-[7rem]/stats:flex">
                   <CanvasNodeSummary
                     nodes={graph.nodes}
                     canvasID={canvasID}
                     projectID={projectID}
                   />
+                </div>
+              )}
+              <div className="@container/disclosure min-w-0 flex-1">
+                {graph && (
                   <Typeset
                     as="span"
                     variant="caption"
-                    className="hidden border-s ps-2 whitespace-nowrap @7xl/stage:inline"
+                    className="hidden border-s ps-2 text-[0.6875rem] whitespace-nowrap @min-[5.25rem]/disclosure:inline"
                   >
                     包含 AI 生成内容
                   </Typeset>
-                </div>
-              )}
-              <div className="flex-1" />
+                )}
+              </div>
               <CanvasNodeSearch
                 dramaProjectID={projectID}
                 nodes={graph?.nodes ?? []}

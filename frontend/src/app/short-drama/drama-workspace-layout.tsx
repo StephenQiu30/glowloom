@@ -126,7 +126,10 @@ export function DramaWorkspaceLayout({
         >
           <header
             ref={toolbarRef}
-            className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 px-2 py-1.5 @2xl/stage:min-h-16 @2xl/stage:px-4"
+            className={cn(
+              "flex min-h-12 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 px-2 py-1.5 @2xl/stage:min-h-16 @2xl/stage:px-4",
+              canvasAssistant && "gap-x-1 @7xl/stage:gap-x-2",
+            )}
           >
             {projectToolbar}
             <DramaAccountToolbar

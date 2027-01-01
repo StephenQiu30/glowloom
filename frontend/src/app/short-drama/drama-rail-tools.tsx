@@ -143,7 +143,7 @@ export function DramaRailTools({
               <Typeset as="h2" variant="section">
                 灵感库
               </Typeset>
-              <ScrollArea className="h-[min(72dvh,42rem)] [&_[data-slot=scroll-area-viewport]>div]:block!">
+              <ScrollArea className="max-h-[72dvh] [&_[data-slot=scroll-area-viewport]]:max-h-[72dvh] [&_[data-slot=scroll-area-viewport]>div]:block!">
                 <div className="@container/home-page">
                   <InspirationGallery />
                 </div>

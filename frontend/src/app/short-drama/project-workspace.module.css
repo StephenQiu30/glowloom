@@ -534,7 +534,7 @@
 }
 .assetCard > span:nth-child(3) {
   line-height: 1rem;
-  color: var(--short-drama-asset-caption);
+  color: var(--muted-foreground);
   font-weight: 400;
 }
 .assetCard > span.missing {
