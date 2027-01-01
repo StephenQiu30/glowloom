@@ -95,11 +95,23 @@ var recordingDevice = regexp.MustCompile(namedAction +
 	`(?i:(?:(?:starts|begins|continues) (?:recording(?: (?:video|audio))?|filming)|records (?:video|audio)|films) (?:on|with|using) (?:his|her|their) (?:own )?)` +
 	`((?i:(?:(?:smart|mobile|cell|wrist|digital|holographic) ){0,2}(?:phone|smartphone|terminal|camera|tablet|recorder))))(?i:[.,!]|$| (?:and|while|as|in|at|from)\b)`)
 
+// A tap can be followed by a handoff. Only the device that was
+// actually touched belongs to this action. A bare pad may be paper.
+var touchedDevice = regexp.MustCompile(namedAction +
+	`(?i:(?:(?:taps|swipes) on|presses (his|her|their) (?:thumb|finger|index finger) (?:to|against|on) the (?:biometric (?:sensor|seal)|fingerprint (?:reader|scanner)|touchscreen) on) (his|her|their) (?:own )?)` +
+	`((?i:(?:(?:smart|mobile|cell|wrist|digital|holographic) ){0,2}(?:phone|smartphone|terminal|tablet)|(?:digital|holographic|touch) pad)))(?i:[.!]|$| (?:and|while)\b)`)
+
 type deviceAction struct {
 	actor, object, relation, quote string
 }
 
 func namedDeviceAction(text string) (deviceAction, bool) {
+	if m := touchedDevice.FindStringSubmatch(text); m != nil && !nonOwner.MatchString(m[2]) {
+		// A named actor pressing her thumb on his phone does not establish ownership.
+		if m[3] == "" || strings.EqualFold(m[3], m[4]) {
+			return deviceAction{actor: m[2], object: m[5], relation: "uses", quote: m[1]}, true
+		}
+	}
 	for _, action := range []struct {
 		match    *regexp.Regexp
 		relation string

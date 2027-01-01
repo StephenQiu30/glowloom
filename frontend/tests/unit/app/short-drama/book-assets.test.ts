@@ -260,6 +260,20 @@ it("原文可补回漏卡的说话人、完整场头和明确所属的道具，�
     ),
   ).toEqual([id(4)]);
   chars.push(item("character", "Alex", 9));
+  const homonyms = ["ALEX LEE", "ALEX LANE"];
+  expect(
+    reuseFromScript(id(1), body, homonyms, entries).map((r) => r.entry_id),
+  ).toEqual([id(4)]);
+  expect(requiresReview("character", "Alex", "", body, homonyms)).toBe(true);
+  expect(
+    requiresReview(
+      "character",
+      "Alex Lane",
+      "",
+      "**ALEX LANE**\n\nStop.",
+      homonyms,
+    ),
+  ).toBe(false);
   expect(
     reuseFromScript(id(1), body, ["ALEX LEE"], entries, []).some(
       (r) => r.kind === "character",
@@ -310,6 +324,53 @@ it("复用复合场头两处和无台词动作主体，排除对白里转述的�
       ),
     ).sort(),
   ).toEqual([id(2), id(3), id(5), id(6)]);
+});
+it("同名人物的简称不能把已有设备自动补到另一集", () => {
+  const title = "Mira’s holographic pad";
+  const entries = new Map<"prop", API.Summary[]>([
+    [
+      "prop",
+      [
+        {
+          name: title,
+          head: {
+            id: id(5),
+            project_id: id(1),
+            kind: "prop",
+            current_version_id: id(6),
+            confirmed_version_id: id(6),
+          },
+        },
+      ],
+    ],
+  ]);
+  const body = "Mira taps on her holographic pad and presents it to Jo.";
+  const cast = ["MIRA LEE", "MIRA PARK"];
+  expect(reuseFromScript(id(1), body, [cast[0]!], entries)).toHaveLength(1);
+  expect(reuseFromScript(id(1), body, cast, entries)).toEqual([]);
+  expect(requiresReview("prop", title, "", body, cast)).toBe(true);
+  expect(
+    requiresReview(
+      "prop",
+      title,
+      "",
+      "Mira’s holographic pad is on the table.",
+      cast,
+      "Mira’s holographic pad is on the table.",
+    ),
+  ).toBe(true);
+  expect(
+    requiresReview(
+      "prop",
+      "Mira Lee's holographic pad",
+      "",
+      "Mira Lee taps on her holographic pad.",
+      cast,
+    ),
+  ).toBe(false);
+  expect(requiresReview("prop", "Jo's holographic pad", "", body, cast)).toBe(
+    true,
+  );
 });
 it("多人共用同类物品时逐句核对所有者，不能以触碰、来电或对话代替归属", () => {
   const text =
@@ -1129,6 +1190,37 @@ it("按具名人物取用本人设备的动作核对，保留竞争人物、否�
     ],
     ["Lian Fox records audio with his own phone.", "Lian Fox's phone", true],
     ["Mira starts recording on her camera.", "Mira's camera", true],
+    [
+      "Mira taps on her holographic pad and presents it to Jo.",
+      "Mira's holographic pad",
+      true,
+    ],
+    ["Mira Lee swipes on her own tablet.", "Mira Lee's tablet", true],
+    [
+      "Mira presses her thumb to the biometric seal on her wrist terminal.",
+      "Mira's wrist terminal",
+      true,
+    ],
+    [
+      "Lian Fox presses his finger against the fingerprint reader on his phone.",
+      "Lian Fox's phone",
+      true,
+    ],
+    ["Mira taps on her pad.", "Mira's pad", false],
+    ["Mira taps on her holographic pad case.", "Mira's holographic pad", false],
+    ["Mira taps on her tablet borrowed from Jo.", "Mira's tablet", false],
+    [
+      "Mira presses her thumb to the biometric seal on his wrist terminal.",
+      "Mira's wrist terminal",
+      false,
+    ],
+    ["Mira taps on her phone if Jo asks.", "Mira's phone", false],
+    ["Jo watches Mira tap on her phone.", "Mira's phone", false],
+    [
+      "**JO**\n\nMira taps on her holographic pad.",
+      "Mira's holographic pad",
+      false,
+    ],
     [
       "Mira starts recording video on her wrist terminal case.",
       "Mira's wrist terminal",

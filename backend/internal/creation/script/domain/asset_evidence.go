@@ -47,6 +47,11 @@ func ScreenplayAssetEvidence(book, body, kind, name string) string {
 			return ""
 		}
 		forms = actorForms(book, name)
+		// An exact short cue is still ambiguous when two people share it.
+		// Numbered extras and other literal speaker labels remain eligible.
+		if len(forms) == 0 && isLatinName(name) {
+			return ""
+		}
 	case "prop":
 		object = evidenceKey(name)
 		if unboundProp.MatchString(object) {

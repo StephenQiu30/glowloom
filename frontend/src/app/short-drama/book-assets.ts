@@ -226,15 +226,23 @@ export function scriptCast(text: string) {
   return [...names];
 }
 
-export function sameRoleNames(name: string, cast: string[]) {
+// A bare name can still be displayed when ambiguous, but it cannot
+// prove the owner of a prop during automatic adoption or relinking.
+function identifiedRoleNames(name: string, cast: string[]) {
   const key = assetNameKey(name);
   const first = key.split(" ")[0]!;
   const names = cast.filter(
     (full) => assetNameKey(full).split(" ")[0] === first,
   );
+  if (first === key && names.length > 1) return [];
   if (names.length !== 1 || !(first === key || assetNameKey(names[0]!) === key))
     return [name];
   return [first, names[0]!];
+}
+
+export function sameRoleNames(name: string, cast: string[]) {
+  const names = identifiedRoleNames(name, cast);
+  return names.length ? names : [name];
 }
 
 function sourceWords(value: string) {
@@ -476,7 +484,8 @@ function ownerEvidence(
   cast: string[],
   lines?: string[],
 ) {
-  const variants = sameRoleNames(owner, cast).map(sourceWords);
+  const variants = identifiedRoleNames(owner, cast).map(sourceWords);
+  if (!variants.length) return false;
   const actions = (lines ?? actionLines(body)).map((line) =>
     line.replace(/[^.!?;。？！；]+[.!?;。？！；]?/gu, (sentence) =>
       /\b(?:if|unless|without|never|not|might|could|should|would|missing|lost|claims?|mentions?|tells?|pretends?|imagines?)\b|[?？]/iu.test(
@@ -540,10 +549,27 @@ function ownerEvidence(
           "iu",
         )
       : null;
+  // Check a touch gesture against its own clause. Whoever receives the
+  // device afterwards need not be its owner.
+  const touch =
+    /^(?:(?:(?:smart|mobile|cell|wrist|digital|holographic) ){0,2}(?:phone|smartphone|terminal|tablet)|(?:digital|holographic|touch) pad)$/u.test(
+      object,
+    )
+      ? new RegExp(
+          namedActor +
+            "(?:(?:taps|swipes) on (?:his|her|their)|presses (his|her|their) (?:thumb|finger|index finger) (?:to|against|on) the (?:biometric (?:sensor|seal)|fingerprint (?:reader|scanner)|touchscreen) on \\1) (?:own )?" +
+            object +
+            "(?:[.!]|$| (?:and|while)\\b)",
+          "iu",
+        )
+      : null;
   return (
     actions.some(
       (line) =>
-        evidence.test(line) || personal.test(line) || recording?.test(line),
+        evidence.test(line) ||
+        personal.test(line) ||
+        recording?.test(line) ||
+        touch?.test(line),
     ) || singleActorPossession(actions, subject, object)
   );
 }
@@ -560,6 +586,7 @@ export function reuseFromScript(
 ) {
   const refs: API.EpisodeReference[] = [];
   function append(kind: AssetKind, name: string) {
+    if (kind === "character" && !identifiedRoleNames(name, cast).length) return;
     const matches = matchingAssets(
       kind,
       name,
@@ -760,11 +787,13 @@ export function requiresReview(
     /^(.+?)'s (.+)$/u.exec(sourceWords(title));
   const explicit =
     owned &&
-    sameRoleNames(owned[1]!, cast).some((owner) =>
+    identifiedRoleNames(owned[1]!, cast).some((owner) =>
       namedObject(sourceWords(owner), owned[2]!).test(
         " " + sourceWords(verifiedQuote!) + " ",
       ),
     );
+  if (kind === "character" && !identifiedRoleNames(title, cast).length)
+    return true;
   if (!explicit && !supportedTitle(kind, title, body, cast)) return true;
   if (kind === "character" && hasOnlyCallerLabel(body, title, cast))
     return true;

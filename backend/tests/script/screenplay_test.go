@@ -573,6 +573,18 @@ func TestStandaloneFlashbackDirectionsAreNotSpeakers(t *testing.T) {
 	}
 }
 
+func TestShortSpeakerDoesNotResolveCompetingIntroductions(t *testing.T) {
+	body := "## EPISODE 2\n### INT. ROOM - DAY\n**MIRA**\n\nHello.\n\nMira taps on her holographic pad."
+	book := "MIRA LEE (31) and MIRA PARK (24) enter.\n" + body
+	require.Empty(t, domain.ScreenplayAssetEvidence(book, body, "character", "Mira"))
+	require.Empty(t, domain.ScreenplayAssetEvidence(book, body, "prop", "Mira's holographic pad"))
+	require.Empty(t, domain.ScreenplayAssetEvidence(book, body, "prop", "Mira Lee's holographic pad"))
+	for _, cue := range []string{"MIRA LEE", "GUARD 2"} {
+		exact := strings.Replace(body, "**MIRA**", "**"+cue+"**", 1)
+		require.NotEmpty(t, domain.ScreenplayAssetEvidence(book, exact, "character", cue), cue)
+	}
+}
+
 func TestNamedPersonalDeviceActionsAndFallingObjects(t *testing.T) {
 	for _, tc := range []struct{ line, owner, want string }{
 		{"MIRA (60s, an elderly visitor) rushes forward and quickly retrieves her own phone.", "Mira's phone", "MIRA's phone"},
@@ -581,6 +593,19 @@ func TestNamedPersonalDeviceActionsAndFallingObjects(t *testing.T) {
 		{"Mira starts RECORDING VIDEO on her wrist terminal.", "Mira's wrist terminal", "Mira's wrist terminal"},
 		{"Lian Fox records audio with his own phone.", "Lian Fox's phone", "Lian Fox's phone"},
 		{"Mira starts recording on her camera.", "Mira's camera", "Mira's camera"},
+		{"Ren taps on his holographic pad and presents it to Mira.", "Ren's holographic pad", "Ren's holographic pad"},
+		{"Mira Lee swipes on her own tablet.", "Mira Lee's tablet", "Mira Lee's tablet"},
+		{"Mira presses her thumb to the biometric seal on her wrist terminal.", "Mira's wrist terminal", "Mira's wrist terminal"},
+		{"Ren presses his finger against the fingerprint reader on his phone.", "Ren's phone", "Ren's phone"},
+		{"Mira presses her thumb to the biometric seal on his wrist terminal.", "Mira's wrist terminal", ""},
+		{"Mira taps on the holographic pad.", "Mira's holographic pad", ""},
+		{"Mira taps on her holographic pad cover.", "Mira's holographic pad", ""},
+		{"Mira taps on her wrist terminal charger.", "Mira's wrist terminal", ""},
+		{"Mira taps on her pad.", "Mira's pad", ""},
+		{"Mira taps on her phone borrowed from Ren.", "Mira's phone", ""},
+		{"If Mira taps on her holographic pad, Ren will leave.", "Mira's holographic pad", ""},
+		{"Mira tells Ren to tap on her holographic pad.", "Mira's holographic pad", ""},
+		{"**JO**\n\nMira taps on her holographic pad.", "Mira's holographic pad", ""},
 		{"Mira starts recording video on her wrist terminal case.", "Mira's wrist terminal", ""},
 		{"Mira checks her wrist terminal case.", "Mira's wrist terminal", ""},
 		{"Mira's wrist terminal case is missing a clasp.", "Mira's wrist terminal", ""},
@@ -643,6 +668,12 @@ func TestPersonalActionNeedsOneActorAndOneSpecificProp(t *testing.T) {
 		{"Mira Lee thrusts her wrist terminal in Kai's face.", "holds"},
 		{"Mira raises her wrist terminal.", "holds"},
 		{"Mira checks her own wrist terminal.", "uses"},
+		{"Mira presses her thumb to the biometric seal on her wrist terminal.", "uses"},
+		{"Mira taps on her wrist terminal and presents it to Kai.", "uses"},
+		{"Mira presses her thumb to the biometric seal on his wrist terminal.", ""},
+		{"Mira taps on her wrist terminal case.", ""},
+		{"Mira taps on her wrist terminal if Kai returns.", ""},
+		{"Mira and Kai tap on their wrist terminal.", ""},
 		{"A door opens. Mira Lee speaks into her wrist terminal.", "uses"},
 		{"Mira starts RECORDING VIDEO on her wrist terminal.", "uses"},
 		{"Mira Lee records audio with her own wrist terminal.", "uses"},
