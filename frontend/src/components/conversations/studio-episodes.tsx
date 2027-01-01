@@ -243,7 +243,7 @@ export function ReviewScope({
         {Object.keys(reviewTopics).map((label) => (
           <Label
             key={label}
-            className="flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-transparent bg-muted px-2 py-1 text-sm hover:bg-accent has-focus-visible:ring-2 has-focus-visible:ring-ring has-data-[state=checked]:border-foreground/40 pointer-coarse:min-h-11"
+            className="flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-transparent bg-muted px-2 py-1 text-sm hover:bg-accent has-data-[state=checked]:border-foreground/40 pointer-coarse:min-h-11"
           >
             <RadioGroupItem value={label} className="size-3.5" />
             {label}

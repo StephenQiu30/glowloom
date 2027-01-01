@@ -270,16 +270,23 @@ function initialView(identity: string, sessionID?: string): View {
     denied: false,
   };
 }
-// Only the two read-only catalog lookups can be retried automatically.
-async function readConversationCatalog<T>(
+// A catalog can be warming up (503). For initial session GETs retry
+// only a lost response. HTTP decisions, submissions and commands never enter
+// the history retry path.
+async function readConversationPart<T>(
+  part: "history" | "catalog",
   read: () => Promise<T>,
   current: () => boolean,
 ) {
   try {
     return await read();
   } catch (error) {
-    if (!(error instanceof RequestError) || error.status !== 503 || !current())
-      throw error;
+    if (!(error instanceof RequestError) || !current()) throw error;
+    const retry =
+      part === "catalog"
+        ? error.status === 503
+        : error.status === 0 && error.code === "request_unconfirmed";
+    if (!retry) throw error;
     await new Promise((resolve) => setTimeout(resolve, 300));
     if (!current()) throw error;
     return read();
@@ -1160,42 +1167,44 @@ export function useConversation({
     const options = { signal: controller.signal };
     const { isCurrent: inContext } = captureRequestContext();
     const isCurrent = () => !controller.signal.aborted && inContext();
-    function watchAccess<T>(read: Promise<T>): Promise<T> {
-      return read.catch((error: unknown) => {
-        if (isCurrent() && denied(error)) {
-          clearQuote();
-          patch((old) => ({
-            ...old,
-            historyStatus: "unavailable",
-            error: message(error),
-            denied: true,
-            outgoing: undefined,
-            failedHistory: [],
-            summaries: [],
-            timeline: [],
-            runs: {},
-            session: null,
-            control: null,
-            controlFeedback: null,
-            activeRunID: null,
-            olderRuns: undefined,
-            unresolved: [],
-          }));
-          controller.abort();
-        }
-        throw error;
-      });
+    function watchAccess<T>(read: () => Promise<T>): Promise<T> {
+      return readConversationPart("history", read, isCurrent).catch(
+        (error: unknown) => {
+          if (isCurrent() && denied(error)) {
+            clearQuote();
+            patch((old) => ({
+              ...old,
+              historyStatus: "unavailable",
+              error: message(error),
+              denied: true,
+              outgoing: undefined,
+              failedHistory: [],
+              summaries: [],
+              timeline: [],
+              runs: {},
+              session: null,
+              control: null,
+              controlFeedback: null,
+              activeRunID: null,
+              olderRuns: undefined,
+              unresolved: [],
+            }));
+            controller.abort();
+          }
+          throw error;
+        },
+      );
     }
     const route = { pid: projectID, sid: lookupSession };
     void Promise.all([
-      watchAccess(getAgentSession(route, options)),
-      watchAccess(
+      watchAccess(() => getAgentSession(route, options)),
+      watchAccess(() =>
         listAgentRuns(
           includeOperations ? { ...route, include_operations: true } : route,
           options,
         ),
       ),
-      watchAccess(getCurrentAgentSubmission(route, options)),
+      watchAccess(() => getCurrentAgentSubmission(route, options)),
     ])
       .then(
         async ([session, page, submission]) => {
@@ -1298,7 +1307,8 @@ export function useConversation({
     const { isCurrent: inContext } = captureRequestContext();
     const isCurrent = () => !controller.signal.aborted && inContext();
     patch((old) => ({ ...old, modelCatalogLoading: true }));
-    void readConversationCatalog(
+    void readConversationPart(
+      "catalog",
       () =>
         readProjectModelCatalog(
           {
@@ -1338,7 +1348,8 @@ export function useConversation({
     const { isCurrent: inContext } = captureRequestContext();
     const isCurrent = () => !controller.signal.aborted && inContext();
     patch((old) => ({ ...old, skillsLoading: true, skillCatalogError: false }));
-    void readConversationCatalog(
+    void readConversationPart(
+      "catalog",
       () => listAgentSkills({ pid: projectID }, { signal: controller.signal }),
       isCurrent,
     ).then(

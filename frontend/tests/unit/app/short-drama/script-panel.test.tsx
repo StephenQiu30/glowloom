@@ -607,3 +607,44 @@ it("目录跳转只展开目标分集，保留已收起的其他集和原始 Mar
   expect(second.getAttribute("aria-expanded")).toBe("true");
   expect(api.episodeText).toHaveBeenCalledTimes(1);
 });
+
+it("长剧只排版读到的正文，跳到末集立即给出场头，保留原文搜索", () => {
+  const episodes = Array.from({ length: 60 }, (_, index) => ({
+    id: String(index + 1),
+    seq_no: index + 1,
+  }));
+  const book = episodes.map((_, i) => ({
+    lines: [
+      "### EXT. STREET " + (i + 1) + " – DAY",
+      "",
+      "Line " + (i + 1) + " begins.",
+    ],
+  }));
+  const view = (startAt: number) => (
+    <ScriptEpisodeReader
+      book={book}
+      startAt={startAt}
+      navigation={startAt}
+      owner="owner"
+      projectID={project}
+      version={resource}
+      episodes={episodes}
+    />
+  );
+  const { rerender, container } = render(view(0));
+  expect(
+    container.querySelectorAll('article[aria-label="剧本阅读"]'),
+  ).toHaveLength(1);
+  expect(container.textContent).toContain("Line 60 begins.");
+  rerender(view(59));
+  expect(
+    screen.getByRole("heading", { name: "EXT. STREET 60 – DAY" }),
+  ).toBeTruthy();
+  expect(
+    screen.getByRole("heading", { name: "EXT. STREET 1 – DAY" }),
+  ).toBeTruthy();
+  expect(
+    container.querySelectorAll('article[aria-label="剧本阅读"]'),
+  ).toHaveLength(2);
+  expect(api.episodeText).not.toHaveBeenCalled();
+});

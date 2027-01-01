@@ -261,6 +261,14 @@ export function ConversationThread({
         return [{ id: entry.id, label: roundName(turn)!, preview }];
       })
     : [];
+  // History is fetched in parallel. A single pending row keeps the last
+  // answer in view and avoids a stack of identical live regions.
+  const pendingRow = rows.findLast(
+    ({ entry }) =>
+      entry.kind === "agent" &&
+      !c.runMap[entry.id] &&
+      !c.failedHistory?.includes(entry.id),
+  );
   const navigate = turns.length > 1;
   const search = filterLabel(filter);
   // Replacing a placeholder can leave the same number of DOM children.
@@ -454,6 +462,12 @@ export function ConversationThread({
               if (!visible) return null;
               const summary = entry.summary;
               const run = c.runMap[summary.root_run_id];
+              if (
+                !run &&
+                !c.failedHistory?.includes(summary.root_run_id) &&
+                entry !== pendingRow?.entry
+              )
+                return null;
               if (!run)
                 return (
                   <MessageScrollerItem
@@ -470,7 +484,7 @@ export function ConversationThread({
                     ) : (
                       <ConversationPending
                         label="正在读取对话"
-                        announce={summary.root_run_id === c.activeRunID}
+                        announce={!!c.activeRunID && !c.runMap[c.activeRunID]}
                       />
                     )}
                   </MessageScrollerItem>

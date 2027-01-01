@@ -40,7 +40,7 @@ export function ScriptEpisodeDirectory({
   const entries = (
     <SidebarMenuSub
       aria-label="分集目录"
-      className="mx-0 min-w-0 gap-0 border-0 px-0"
+      className="mx-0 min-w-0 translate-x-0 gap-0 border-0 px-0"
     >
       {episodes.map((ep, i) => {
         const label = "第 " + (ep.seq_no ?? i + 1) + " 集";

@@ -3725,3 +3725,45 @@ it("从只有直接作品的会话发起首个 Agent 回合，保留会话和顺
   expect(result.current.timeline).toEqual([direct]);
   expect(result.current.summaries.map((r) => r.root_run_id)).toEqual([rid]);
 });
+
+it("首次只读会话遇到传输中断只补读失败的请求，不重发业务动作", async () => {
+  calls.read
+    .mockRejectedValueOnce(new RequestError("request_unconfirmed", 0))
+    .mockResolvedValue({
+      id: sid,
+      project_id: pid,
+      title: "审稿历史",
+      execution_revision: 2,
+    });
+  const { result } = renderHook(() =>
+    useConversation({
+      ownerKey: "actor/space",
+      projectID: pid,
+      sessionID: sid,
+      enabled: true,
+      initialDraft: draft(),
+    }),
+  );
+  await waitFor(() => expect(result.current.historyLoading).toBe(false));
+  expect(result.current.session?.title).toBe("审稿历史");
+  expect(calls.read).toHaveBeenCalledTimes(2);
+  expect(calls.history).toHaveBeenCalledTimes(1);
+  expect(calls.current).toHaveBeenCalledTimes(1);
+  expect(calls.start).not.toHaveBeenCalled();
+});
+it("切换项目后不再补读原会话", async () => {
+  calls.read.mockRejectedValue(new RequestError("request_unconfirmed", 0));
+  const { unmount } = renderHook(() =>
+    useConversation({
+      ownerKey: "actor/space",
+      projectID: pid,
+      sessionID: sid,
+      enabled: true,
+    }),
+  );
+  await waitFor(() => expect(calls.read).toHaveBeenCalledTimes(1));
+  unmount();
+  await new Promise((resolve) => setTimeout(resolve, 380));
+  expect(calls.read).toHaveBeenCalledTimes(1);
+  expect(calls.start).not.toHaveBeenCalled();
+});

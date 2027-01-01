@@ -2887,3 +2887,21 @@ it("技能回执区分本轮选择和实际加载，精确复用原版且不代�
   expect(screen.queryByRole("button", { name: /查看本轮技能/ })).toBeNull();
   expect(document.body.textContent).not.toContain(skill.resource_hash);
 });
+
+it("多轮历史恢复只显示一条加载提示，单轮失败仍可单独重读", () => {
+  const c = controller();
+  c.summaries = Array.from({ length: 9 }, (_, index) => ({
+    ...c.summaries[0]!,
+    root_run_id: "turn-" + index,
+    accepted_revision: index + 1,
+  }));
+  c.activeRunID = null;
+  c.failedHistory = ["turn-1"];
+  render(
+    <ConversationThread conversation={c} drama projectID="project" writable />,
+  );
+  expect(screen.getAllByText("正在读取对话")).toHaveLength(1);
+  expect(screen.getByText("无法读取这轮对话")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "重试" }));
+  expect(c.loadRun).toHaveBeenCalledWith("turn-1");
+});

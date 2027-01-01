@@ -2031,7 +2031,7 @@ function ProjectWorkspace(
               onClick={() => setShowDirectory(false)}
             />
           </SidebarHeader>
-          <SidebarContent>
+          <SidebarContent className="overflow-x-hidden">
             {(!canReadEpisodes || previewSource) && (
               <SidebarMenu>
                 <SidebarMenuItem>
@@ -2076,7 +2076,7 @@ function ProjectWorkspace(
               >
                 <Typeset
                   as="h2"
-                  className="text-2xl leading-snug font-semibold wrap-anywhere"
+                  className="text-2xl leading-snug font-semibold text-balance wrap-anywhere"
                 >
                   {previewSource ||
                     (canReadEpisodes

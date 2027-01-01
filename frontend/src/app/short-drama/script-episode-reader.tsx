@@ -14,7 +14,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ChevronRight, Ellipsis, LockKeyhole } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import useSWR from "swr";
 import { getScriptVersionSourceText } from "@/api/script";
 import { Button } from "@/components/ui/button";
@@ -70,6 +70,39 @@ export function ScriptEpisodeReader({
     if (target && collapsed.includes(target))
       setCollapsed(collapsed.filter((id) => id !== target));
   }
+  // Leave distant episodes searchable as plain text. Parse Markdown once
+  // a row approaches the reader or the author jumps there from a conversation.
+  const [formatted, setFormatted] = useState(
+    () => new Set([episodes[startAt]?.id]),
+  );
+  const requested = episodes[startAt]?.id;
+  if (requested && !formatted.has(requested)) {
+    setFormatted(new Set(formatted).add(requested));
+  }
+  useEffect(() => {
+    const viewport = root.current?.closest<HTMLElement>("[data-script-scroll]");
+    if (!book || !viewport || typeof IntersectionObserver === "undefined")
+      return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries.filter((entry) => entry.isIntersecting);
+        if (!visible.length) return;
+        visible.forEach(({ target }) => observer.unobserve(target));
+        setFormatted((previous) => {
+          const next = new Set(previous);
+          for (const { target } of visible)
+            next.add(target.getAttribute("data-reader-row")!);
+          return next.size === previous.size ? previous : next;
+        });
+      },
+      { root: viewport, rootMargin: "640px 0px" },
+    );
+    root.current
+      ?.querySelectorAll("[data-reader-row]")
+      .forEach((row) => observer.observe(row));
+    return () => observer.disconnect();
+  }, [book]);
+
   const positioned = useRef<number | null>(null);
   const active = useRef(startAt);
   const changed = useRef(onSelect);
@@ -262,7 +295,11 @@ export function ScriptEpisodeReader({
           </Typeset>
           <CollapsibleContent className="px-2 pt-3 pb-4 sm:ps-8">
             {book ? (
-              <Body episode={episode} value={book[index]!.lines.join("\n")} />
+              <Body
+                episode={episode}
+                value={book[index]!.lines.join("\n")}
+                formatted={formatted.has(episode.id)}
+              />
             ) : (
               <EpisodeBody
                 episode={episode}
@@ -336,12 +373,14 @@ export function EpisodeBody({
     return <Typeset role="status">正在读取本集正文…</Typeset>;
   return <Body episode={episode} value={text.data} />;
 }
-function Body({
+const Body = memo(function Body({
   episode,
   value,
+  formatted = true,
 }: {
   episode: ConfirmedEpisode;
   value: string;
+  formatted?: boolean;
 }) {
   const firstBreak = value.indexOf("\n");
   const body =
@@ -349,10 +388,17 @@ function Body({
     layoutLine(value.slice(0, firstBreak)) === layoutLine(episode.title ?? "")
       ? value.slice(firstBreak + 1).trimStart()
       : value;
-  if (/^#{1,6}\s/m.test(value) && body) return <ScriptReading text={body} />;
+  if (/^#{1,6}\s/m.test(value) && body) {
+    if (formatted) return <ScriptReading text={body} />;
+    return (
+      <Typeset className="mx-auto max-w-200 text-base leading-relaxed wrap-anywhere whitespace-pre-line select-text">
+        {body.split("\n").map(layoutLine).join("\n")}
+      </Typeset>
+    );
+  }
   return (
     <Typeset className="text-section leading-relaxed wrap-anywhere whitespace-pre-wrap">
       {body || "本集暂无正文。"}
     </Typeset>
   );
-}
+});
