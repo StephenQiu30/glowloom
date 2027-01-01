@@ -82,17 +82,52 @@ var visibleUse = []*regexp.Regexp{
 
 var directItem = regexp.MustCompile(`(?:^|[.!]\s+)([A-Z][a-zA-Z'-]+(?: [A-Z][a-zA-Z'-]+)?) (?i:(?:steps|climbs|gets) out of (?:her|his|their) ((?:[a-z-]+ ){0,3}(?:car|vehicle|truck|cab|boat|van|ship))|drops (?:her|his|their) ((?:billiard|pool|cue) (?:stick|cue)))(?:[.,!]|$| (?:with|and|while|at|in|on|to)\b)`)
 
-// Only a short introduction and uninterrupted movement may precede
-// an explicit "own" device. A recipient after the noun is not the owner.
-var personalAction = regexp.MustCompile(`(?:^|[.!]\s+)(([A-Z][a-zA-Z'-]+(?: [A-Z][a-zA-Z'-]+)?)(?: \([0-9]{1,2}s?(?:, [a-z -]{1,64})?\))? ` +
+// Keep the named subject and the complete device in a single action.
+// The subject of a recording operates the device. The recording itself,
+// a bystander or a previous device handed to somebody is not the target.
+const namedAction = `^(([A-Z][a-zA-Z'-]+(?: [A-Z][a-zA-Z'-]+)?)(?: \([0-9]{1,2}s?(?:, [a-z -]{1,64})?\))? `
+
+var heldDevice = regexp.MustCompile(namedAction +
 	`(?i:(?:(?:rushes|steps|walks|runs) (?:forward|over|up) and )?(?:quickly |hurriedly )?(?:retrieves|takes out|pulls out) (?:his|her|their) own |thrusts (?:his|her|their) (?:own )?)` +
 	`(` + personalObject + `))(?i:[.!]|$| (?:in|at|towards?|forward|from|out of)\b)`)
 
-func handledObjects(line string, add func(kind, basis, name, quote string)) {
-	for _, m := range personalAction.FindAllStringSubmatch(line, -1) {
-		if !nonOwner.MatchString(m[2]) {
-			add("prop", "owner", m[2]+"'s "+m[3], m[1])
+var recordingDevice = regexp.MustCompile(namedAction +
+	`(?i:(?:(?:starts|begins|continues) (?:recording(?: (?:video|audio))?|filming)|records (?:video|audio)|films) (?:on|with|using) (?:his|her|their) (?:own )?)` +
+	`((?i:(?:(?:smart|mobile|cell|wrist|digital|holographic) ){0,2}(?:phone|smartphone|terminal|camera|tablet|recorder))))(?i:[.,!]|$| (?:and|while|as|in|at|from)\b)`)
+
+type deviceAction struct {
+	actor, object, relation, quote string
+}
+
+func namedDeviceAction(text string) (deviceAction, bool) {
+	for _, action := range []struct {
+		match    *regexp.Regexp
+		relation string
+	}{{heldDevice, "holds"}, {recordingDevice, "uses"}} {
+		if m := action.match.FindStringSubmatch(text); m != nil && !nonOwner.MatchString(m[2]) {
+			return deviceAction{actor: m[2], object: m[3], relation: action.relation, quote: m[1]}, true
 		}
+	}
+	return deviceAction{}, false
+}
+
+func namedDevices(line string) []deviceAction {
+	var found []deviceAction
+	for _, sentence := range actionSentence.FindAllString(line, -1) {
+		if d, ok := namedDeviceAction(strings.TrimSpace(sentence)); ok {
+			found = append(found, d)
+		}
+	}
+	return found
+}
+
+// A case or charger is a separate object. A matching noun prefix is not
+// evidence that the person has the device itself.
+var accessorySuffix = regexp.MustCompile(`(?i)^[\s-]+(?:case|cover|holder|charger|stand|strap|manual|box)\b`)
+
+func handledObjects(line string, add func(kind, basis, name, quote string)) {
+	for _, d := range namedDevices(line) {
+		add("prop", "owner", d.actor+"'s "+d.object, d.quote)
 	}
 	for _, pattern := range visibleUse {
 		for _, m := range pattern.FindAllStringSubmatch(line, -1) {
@@ -312,15 +347,17 @@ func ScreenplayAssetCues(body string) []AssetCue {
 				}
 			}
 			for _, pattern := range []*regexp.Regexp{possessiveObject, subjectObject} {
-				for _, m := range pattern.FindAllStringSubmatch(action, -1) {
-					if nonOwner.MatchString(m[1]) {
+				for _, pos := range pattern.FindAllStringSubmatchIndex(action, -1) {
+					actor := action[pos[2]:pos[3]]
+					if nonOwner.MatchString(actor) || accessorySuffix.MatchString(action[pos[1]:]) {
 						continue
 					}
-					name := m[0]
+					quote := action[pos[0]:pos[1]]
+					name := quote
 					if pattern == subjectObject {
-						name = m[1] + "'s " + m[2]
+						name = actor + "'s " + action[pos[4]:pos[5]]
 					}
-					add("prop", "owner", name, m[0])
+					add("prop", "owner", name, quote)
 				}
 			}
 		}

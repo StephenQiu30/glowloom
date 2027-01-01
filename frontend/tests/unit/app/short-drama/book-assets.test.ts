@@ -1088,6 +1088,36 @@ it("按具名人物取用本人设备的动作核对，保留竞争人物、否�
       "Mira's wrist terminal",
       true,
     ],
+    [
+      "Mira starts RECORDING VIDEO on her wrist terminal.",
+      "Mira's wrist terminal",
+      true,
+    ],
+    ["Lian Fox records audio with his own phone.", "Lian Fox's phone", true],
+    ["Mira starts recording on her camera.", "Mira's camera", true],
+    [
+      "Mira starts recording video on her wrist terminal case.",
+      "Mira's wrist terminal",
+      false,
+    ],
+    ["Mira checks her wrist terminal case.", "Mira's wrist terminal", false],
+    ["Mira's wrist terminal case is red.", "Mira's wrist terminal", false],
+    [
+      "Mira's wrist terminal case is red. Mira's wrist terminal rings.",
+      "Mira's wrist terminal",
+      true,
+    ],
+    ["Mira starts recording video on her badge.", "Mira's badge", false],
+    [
+      "If Mira starts recording video on her phone, Jo will leave.",
+      "Mira's phone",
+      false,
+    ],
+    [
+      "**JO**\n\nMira starts recording video on her phone.",
+      "Mira's phone",
+      false,
+    ],
     ["Mira stands by Lian and retrieves his own phone.", "Mira's phone", false],
     [
       "Mira takes her place and asks Jo to retrieve her own phone.",

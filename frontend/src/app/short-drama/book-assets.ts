@@ -394,6 +394,10 @@ function performsAction(lines: string[], name: string) {
   return lines.some((line) => subject.test(line));
 }
 
+// “Her phone case” is not evidence for the phone itself.
+const deviceBoundary =
+  "(?![\\p{L}\\p{N}']|[\\s-]+(?:case|cover|holder|charger|stand|strap|manual|box)\\b)";
+
 // Keep possessive pronouns inside a single, named stage direction.
 // A second person, a quoted line or a paragraph boundary breaks the link.
 function singleActorPossession(
@@ -405,7 +409,7 @@ function singleActorPossession(
   const possessive = new RegExp(
     "\\b(?:his|her|their) (?:own )?" +
       object.replaceAll(" ", "[-\\s]+") +
-      "\\b",
+      deviceBoundary,
     "iu",
   );
   const posture =
@@ -478,11 +482,15 @@ function ownerEvidence(
     ),
   );
   for (const name of variants) {
+    const namedObject = new RegExp(
+      " " + name + "'s " + object + deviceBoundary,
+      "iu",
+    );
     if (
       actions.some((line) => {
         const source = " " + sourceWords(line) + " ";
         return (
-          source.includes(" " + name + "'s " + object + " ") ||
+          namedObject.test(source) ||
           source.includes(" " + object + " of " + name + " ")
         );
       })
@@ -503,22 +511,38 @@ function ownerEvidence(
       use +
       "\\s+(?:(?:the )?(?:dead )?screen of )?(?:his|her|their) (?:own )?(?:(?:dead|buzzing|broken|flashing|personal|holographic) )?" +
       object +
-      "\\b",
+      deviceBoundary,
     "iu",
   );
-  const personal = new RegExp(
+  const namedActor =
     "(?:^|[.!]\\s+)(?:" +
-      aliases.join("|") +
-      ")" +
-      "(?: \\([0-9]{1,2}s?(?:, [a-z -]{1,64})?\\))? " +
+    aliases.join("|") +
+    ")" +
+    "(?: \\([0-9]{1,2}s?(?:, [a-z -]{1,64})?\\))? ";
+  const personal = new RegExp(
+    namedActor +
       "(?:(?:(?:rushes|steps|walks|runs) (?:forward|over|up) and )?(?:quickly |hurriedly )?(?:retrieves|takes out|pulls out) (?:his|her|their) own |thrusts (?:his|her|their) (?:own )?)" +
       object +
       "(?:[.!]|$| (?:in|at|towards?|forward|from|out of)\\b)",
     "iu",
   );
+  const recording =
+    /^(?:(?:smart|mobile|cell|wrist|digital|holographic) ){0,2}(?:phone|smartphone|terminal|camera|tablet|recorder)$/u.test(
+      object,
+    )
+      ? new RegExp(
+          namedActor +
+            "(?:(?:starts|begins|continues) (?:recording(?: (?:video|audio))?|filming)|records (?:video|audio)|films) (?:on|with|using) (?:his|her|their) (?:own )?" +
+            object +
+            "(?:[.,!]|$| (?:and|while|as|in|at|from)\\b)",
+          "iu",
+        )
+      : null;
   return (
-    actions.some((line) => evidence.test(line) || personal.test(line)) ||
-    singleActorPossession(actions, subject, object)
+    actions.some(
+      (line) =>
+        evidence.test(line) || personal.test(line) || recording?.test(line),
+    ) || singleActorPossession(actions, subject, object)
   );
 }
 

@@ -342,8 +342,8 @@ func (idx SubjectIndex) personalPropAction(sentence string) (interpretation, boo
 	}
 	text := strings.TrimRight(sentence, ".!")
 	var actor, noun, relation string
-	if m := personalAction.FindStringSubmatch(text); m != nil && strings.HasPrefix(text, m[1]) {
-		actor, noun, relation = m[2], m[3], "holds"
+	if d, ok := namedDeviceAction(text); ok {
+		actor, noun, relation = d.actor, d.object, d.relation
 	} else if m := subjectObject.FindStringSubmatch(text); m != nil && strings.HasPrefix(text, m[0]) &&
 		propTail.MatchString(strings.TrimSpace(text[len(m[0]):])) {
 		actor, noun = m[1], m[2]

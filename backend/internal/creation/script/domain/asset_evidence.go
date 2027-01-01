@@ -170,17 +170,27 @@ func propOnStage(line, object, owner string, forms []string) bool {
 		}
 		return strings.Contains(text, " "+object+" ")
 	}
-	held := personalAction.FindAllStringSubmatch(line, -1)
+	devices := namedDevices(line)
 	for _, form := range forms {
 		name := evidenceKey(form)
 		if name == "" {
 			continue
 		}
-		if strings.Contains(text, " "+name+"'s "+object+" ") || strings.Contains(text, " "+object+" of "+name+" ") {
+		if strings.Contains(text, " "+object+" of "+name+" ") {
 			return true
 		}
-		for _, m := range held {
-			if !nonOwner.MatchString(m[2]) && name == evidenceKey(m[2]) && object == evidenceKey(m[3]) {
+		for rest := text; rest != ""; {
+			_, tail, ok := strings.Cut(rest, " "+name+"'s "+object)
+			if !ok {
+				break
+			}
+			if strings.HasPrefix(tail, " ") && !accessorySuffix.MatchString(tail) {
+				return true
+			}
+			rest = tail
+		}
+		for _, d := range devices {
+			if name == evidenceKey(d.actor) && object == evidenceKey(d.object) {
 				return true
 			}
 		}
@@ -198,7 +208,7 @@ func propOnStage(line, object, owner string, forms []string) bool {
 			if !ok {
 				continue
 			}
-			if before, _, found := strings.Cut(tail+" ", " "+object+" "); found && ownerUse.MatchString(before+" ") {
+			if before, after, found := strings.Cut(tail+" ", " "+object+" "); found && ownerUse.MatchString(before+" ") && !accessorySuffix.MatchString(" "+after) {
 				return true
 			}
 		}
@@ -228,7 +238,7 @@ func singleActorUse(line, name, object string) bool {
 		for _, pronoun := range []string{"his", "her", "their"} {
 			mention := regexp.MustCompile(`(?i)\b` + pronoun + ` (?:own )?` + strings.ReplaceAll(regexp.QuoteMeta(object), " ", `[-\s]+`) + `\b`)
 			use := mention.FindStringIndex(action)
-			if use == nil || use[0] > 145 {
+			if use == nil || use[0] > 145 || accessorySuffix.MatchString(action[use[1]:]) {
 				continue
 			}
 			bodyPart := regexp.MustCompile(`(?i)\b` + pronoun + ` (?:hand|arm|wrist|head|collar|knees?|feet|face)\b`)
