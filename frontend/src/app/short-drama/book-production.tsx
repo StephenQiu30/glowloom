@@ -2,12 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, PanelsTopLeft } from "lucide-react";
-import { getAgentEpisodeProduction } from "@/api/agent";
 import { isProjectID } from "@/components/projects/project";
-import {
-  projectDefinitions,
-  type AssetKind,
-} from "@/components/projects/project-definitions";
 import { Button } from "@/components/ui/button";
 import {
   NativeSelect,
@@ -18,10 +13,11 @@ import { Typeset } from "@/components/ui/typeset";
 import { captureRequestContext } from "@/lib/request";
 import {
   mergeReferences,
+  confirmedNodes,
   type BookTask,
   type EpisodeResult,
 } from "./book-assets";
-import { openDefinitionNode, type DefinitionNode } from "./definition-node";
+import { openDefinitionNode } from "./definition-node";
 
 type Selection = { no: number; eid: string; refs: API.EpisodeReference[] };
 
@@ -50,62 +46,6 @@ function choices(
       }
     })
     .sort((a, b) => a.no - b.no);
-}
-
-// The assistant can display a past receipt, but it cannot authorize writes
-// from it. Re-read the episode and check the whole selection before opening
-// any entry. In particular do not add other references created since then.
-async function confirmedNodes(
-  pid: string,
-  canvas: string,
-  { eid, refs }: Selection,
-  signal: AbortSignal,
-) {
-  const plan = await getAgentEpisodeProduction({ pid, eid }, { signal });
-  signal.throwIfAborted();
-  if (
-    plan.episode_id !== eid ||
-    plan.canvas_id !== canvas ||
-    !plan.scenes?.length ||
-    plan.needs_review
-  )
-    return;
-  const linked = mergeReferences(plan.definitions ?? [], []);
-  const catalogs = new Map<AssetKind, API.Summary[]>();
-  const nodes: DefinitionNode[] = [];
-  for (const { kind, entry_id, version_id } of refs) {
-    if (
-      (kind !== "character" && kind !== "location" && kind !== "prop") ||
-      !entry_id ||
-      !version_id ||
-      !linked.some(
-        (r) =>
-          r.entry_id === entry_id &&
-          r.kind === kind &&
-          r.version_id === version_id,
-      )
-    )
-      return;
-    if (!catalogs.has(kind)) {
-      catalogs.set(kind, await projectDefinitions(pid, kind, signal));
-      signal.throwIfAborted();
-    }
-    const head = catalogs.get(kind)?.find((e) => e.head?.id === entry_id)?.head;
-    if (
-      !head ||
-      head.project_id !== pid ||
-      head.kind !== kind ||
-      head.deleted ||
-      head.redirect_id ||
-      head.confirmed_version_id !== version_id ||
-      head.current_version_id !== version_id ||
-      !head.revision ||
-      head.revision < 1
-    )
-      return;
-    nodes.push({ kind, entry_id, version_id, revision: head.revision });
-  }
-  return nodes;
 }
 
 export function EpisodeProductionAction({

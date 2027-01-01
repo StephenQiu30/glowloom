@@ -339,7 +339,37 @@ function prepareProduction() {
   }));
   return { ref, prop, linked, entries };
 }
-it("解析和核对只入库，明确选择分集后只将已关联的版本去重加入画布", async () => {
+it("解析后自动加入本次核实的资产，补关联只读，重复引用不重复写入", async () => {
+  const { ref, prop, linked } = prepareProduction();
+  const { placeParsedAssets } =
+    require("@/app/short-drama/book-assets") as typeof import("@/app/short-drama/book-assets");
+  const input = {
+    pid: data.pid,
+    canvas: data.canvas,
+    signal: new AbortController().signal,
+  };
+  await placeParsedAssets(
+    { ...input, archiveRuns: new Map([[1, id()]]) },
+    linked.episode_id,
+    [ref],
+  );
+  expect(plan).not.toHaveBeenCalled();
+  expect(insert).not.toHaveBeenCalled();
+  insert.mockResolvedValueOnce({
+    ...ref,
+    revision: 3,
+    canvas_ids: [data.canvas],
+  });
+  await placeParsedAssets(input, linked.episode_id, [ref, ref]);
+  expect(insert).toHaveBeenCalledTimes(1);
+  expect(insert.mock.calls[0]?.[0]).toMatchObject({ id: ref.entry_id });
+  plan.mockResolvedValueOnce({ ...linked, definitions: [ref] });
+  await expect(
+    placeParsedAssets(input, linked.episode_id, [ref, prop]),
+  ).rejects.toThrow("分集已关联");
+  expect(insert).toHaveBeenCalledTimes(1);
+});
+it("核对不自动写入，按集制作只将已关联的版本去重加入画布", async () => {
   const { ref, prop } = prepareProduction();
   const target = id();
   insert

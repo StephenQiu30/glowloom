@@ -25,6 +25,7 @@ import {
 import { terminalStatuses } from "@/components/conversations/conversation-state";
 import { RequestError } from "@/lib/request";
 import { isTransientReadError, readErrorMessage } from "@/lib/read-error";
+import { openDefinitionNode, type DefinitionNode } from "./definition-node";
 import { readBook } from "./script-analysis";
 import {
   assetNameKey,
@@ -90,6 +91,7 @@ export type EpisodeResult = {
   sid?: string;
   canvas?: string;
   rid?: string;
+  staged?: boolean;
   retryRun?: string;
   failureCode?: string;
   cards: number;
@@ -181,6 +183,94 @@ export function mergeReferences(
       });
   }
   return [...map.values()];
+}
+
+// The assistant can display a past receipt, but it cannot authorize writes
+// from it. Re-read the episode and check the whole selection before opening
+// any entry. In particular do not add other references created since then.
+export async function confirmedNodes(
+  pid: string,
+  canvas: string,
+  { eid, refs }: { eid: string; refs: API.EpisodeReference[] },
+  signal: AbortSignal,
+) {
+  const plan = await getAgentEpisodeProduction({ pid, eid }, { signal });
+  signal.throwIfAborted();
+  if (
+    plan.episode_id !== eid ||
+    plan.canvas_id !== canvas ||
+    !plan.scenes?.length ||
+    plan.needs_review
+  )
+    return;
+  const linked = mergeReferences(plan.definitions ?? [], []);
+  const catalogs = new Map<AssetKind, API.Summary[]>();
+  const nodes: DefinitionNode[] = [];
+  for (const { kind, entry_id, version_id } of refs) {
+    if (
+      (kind !== "character" && kind !== "location" && kind !== "prop") ||
+      !entry_id ||
+      !version_id ||
+      !linked.some(
+        (r) =>
+          r.entry_id === entry_id &&
+          r.kind === kind &&
+          r.version_id === version_id,
+      )
+    )
+      return;
+    if (!catalogs.has(kind)) {
+      catalogs.set(kind, await projectDefinitions(pid, kind, signal));
+      signal.throwIfAborted();
+    }
+    const head = catalogs.get(kind)?.find((e) => e.head?.id === entry_id)?.head;
+    if (
+      !head ||
+      head.project_id !== pid ||
+      head.kind !== kind ||
+      head.deleted ||
+      head.redirect_id ||
+      head.confirmed_version_id !== version_id ||
+      head.current_version_id !== version_id ||
+      !head.revision ||
+      head.revision < 1
+    )
+      return;
+    nodes.push({ kind, entry_id, version_id, revision: head.revision });
+  }
+  return nodes;
+}
+
+// Parsing may place only the confirmed cards from this receipt. Additional
+// continuity links are available through the explicit per-episode action.
+export async function placeParsedAssets(
+  {
+    pid,
+    canvas,
+    signal,
+    archiveRuns,
+  }: Pick<BookInput, "pid" | "canvas" | "signal" | "archiveRuns">,
+  eid: string,
+  references: API.EpisodeReference[],
+) {
+  if (archiveRuns || !references.length) return;
+  signal.throwIfAborted();
+  try {
+    const nodes = await confirmedNodes(
+      pid,
+      canvas,
+      { eid, refs: mergeReferences([], references) },
+      signal,
+    );
+    check(nodes?.length);
+    for (const node of nodes)
+      await openDefinitionNode(pid, canvas, node, signal);
+  } catch {
+    signal.throwIfAborted();
+    throw new Error(
+      "分集已关联，部分图片节点未能核实。请核对已有任务后按集补充，已有节点会复用。",
+    );
+  }
 }
 
 async function linkEpisode(
@@ -932,7 +1022,7 @@ function episodeFailure(snap: API.RunSnapshot) {
 }
 
 export function bookAssetManifest(part: Part, model: string, digest: string) {
-  // Stage evidence first. Opening a library asset owns the canvas write.
+  // Delivery stages candidates. Only verified, linked cards go to the canvas.
   return {
     turn_mode: "canvas-draft",
     asset_delivery: "library",
@@ -1005,8 +1095,13 @@ async function runEpisode(
     initial = undefined;
     check(snap.session_id === sid && snap.root_run_id === rid);
     const state = snap.state;
-    if (state.status === "completed")
-      return receiptNodes(snap, session.canvas_id, part);
+    if (state.status === "completed") {
+      const nodes = receiptNodes(snap, session.canvas_id, part);
+      out.staged = !!snap.events.findLast(
+        (e) => e.event_type === "run.completed",
+      )?.payload.script_assets;
+      return nodes;
+    }
     if (retryableBookRun(state)) out.retryRun = rid;
     if (terminalStatuses.has(state.status)) {
       const failure = episodeFailure(snap);
@@ -1432,6 +1527,7 @@ async function archive(
   );
   input.activity?.({ kind: "link", no: part.no });
   await linkEpisode(input, part, linked);
+  if (out.staged) await placeParsedAssets(input, part.eid, refs);
   out.linked = linked.length;
   out.references = linked;
   out.supplemental = linked.length - extracted.size;

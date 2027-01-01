@@ -711,7 +711,7 @@ export function BookAssetsTask({
       )}
       {showTask && !records.length && !running && !warning && (
         <Typeset variant="muted">
-          已确认的资产自动入库，存疑项留待核对。选用资产或开始制作时再加入画布。
+          已确认的资产自动入库并加入画布，存疑项留待核对。可在「开始制作」按集补充。
         </Typeset>
       )}
       <BookInspection.Provider
