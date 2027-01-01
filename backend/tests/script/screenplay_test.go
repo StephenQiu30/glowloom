@@ -572,3 +572,101 @@ func TestStandaloneFlashbackDirectionsAreNotSpeakers(t *testing.T) {
 		require.Empty(t, domain.CandidateLine(line).Speaker)
 	}
 }
+
+func TestNamedPersonalDeviceActionsAndFallingObjects(t *testing.T) {
+	for _, tc := range []struct{ line, owner, want string }{
+		{"MIRA (60s, an elderly visitor) rushes forward and quickly retrieves her own phone.", "Mira's phone", "MIRA's phone"},
+		{"Lian Fox steps forward and retrieves his own wrist terminal.", "Lian Fox's wrist terminal", "Lian Fox's wrist terminal"},
+		{"Mira thrusts her wrist terminal in Lian's face.", "Mira's wrist terminal", "Mira's wrist terminal"},
+		{"A scratched holographic family frame slips from his fingers.", "Lian's holographic family frame", "scratched holographic family frame"},
+		{"A picture frame slips off the counter.", "Mira's picture frame", "picture frame"},
+		{"Mira steps toward Lian and retrieves his phone.", "Mira's phone", ""},
+		{"Mira thinks of taking her own phone.", "Mira's phone", ""},
+		{"Mira watches Lian turn and quickly retrieve her own phone.", "Mira's phone", ""},
+		{"Mira (25, a visitor) rushes forward and retrieves her own phone case.", "Mira's phone", ""},
+		{"If Mira thrusts her phone forward, she will drop it.", "Mira's phone", ""},
+		{"Mira never thrusts her wrist terminal forward.", "Mira's wrist terminal", ""},
+		{"Mira pictures a photo frame slipping from his fingers.", "Mira's photo frame", ""},
+		{"If a picture frame slips, Mira will catch it.", "Mira's picture frame", ""},
+		{"A child holding a picture frame slips.", "child's picture frame", ""},
+		{"**JO**\n\nMira thrusts her phone forward.", "Mira's phone", ""},
+	} {
+		t.Run(tc.line, func(t *testing.T) {
+			body := "## EPISODE 2\n### INT. ROOM - DAY\n" + tc.line
+			var got []string
+			for _, cue := range domain.ScreenplayAssetCues(body) {
+				if cue.Kind != "prop" {
+					continue
+				}
+				got = append(got, cue.Name)
+				require.Contains(t, tc.line, cue.Quote)
+				require.NotEmpty(t, domain.ScreenplayAssetEvidence(body, body, "prop", cue.Name))
+			}
+			if tc.want == "" {
+				require.Empty(t, got)
+			} else {
+				require.Equal(t, []string{tc.want}, got)
+			}
+			proof := domain.ScreenplayAssetEvidence(body, body, "prop", tc.owner)
+			if tc.want != "" && strings.EqualFold(tc.want, tc.owner) {
+				require.Equal(t, tc.line, proof)
+			} else {
+				require.Empty(t, proof)
+			}
+		})
+	}
+}
+
+func TestPersonalActionNeedsOneActorAndOneSpecificProp(t *testing.T) {
+	person := domain.SceneSubject{ID: uuid.New(), VersionID: uuid.New(), Kind: "character", Name: "Mira Lee"}
+	device := domain.SceneSubject{ID: uuid.New(), VersionID: uuid.New(), Kind: "prop", Name: "Mira Lee’s wrist terminal"}
+	others := []domain.SceneSubject{
+		{ID: uuid.New(), VersionID: uuid.New(), Kind: "character", Name: "Kai"},
+		{ID: uuid.New(), VersionID: uuid.New(), Kind: "prop", Name: "Kai's wrist terminal"},
+	}
+	idx, err := domain.IndexSubjects(append(others, person, device))
+	require.NoError(t, err)
+	for _, tc := range []struct{ text, relation string }{
+		{"Mira (60s, an elderly visitor) rushes forward and quickly retrieves her own wrist terminal.", "holds"},
+		{"Mira Lee thrusts her wrist terminal in Kai's face.", "holds"},
+		{"Mira raises her wrist terminal.", "holds"},
+		{"Mira checks her own wrist terminal.", "uses"},
+		{"A door opens. Mira Lee speaks into her wrist terminal.", "uses"},
+		{"Mira glances at her wrist terminal.", ""},
+		{"Mira Lee checks her wrist terminal case.", ""},
+		{"Mira Lee checks her wrist terminal if the alert sounds.", ""},
+		{"Mira Lee speaks into her wrist terminal?", ""},
+		{"Kai says Mira Lee checks her wrist terminal.", ""},
+		{"Mira Lee and Kai check their wrist terminal.", ""},
+		{"Mira Lee taps the wrist terminal.", ""},
+		{"Mira Lee taps her phone.", ""},
+		{"She retrieves her own wrist terminal.", ""},
+		{"Mira Lee's wrist terminal buzzes.", ""},
+		{"Mira Lee never checks her wrist terminal.", ""},
+	} {
+		line := domain.SceneLine{Key: uuid.New(), Type: "action", Text: tc.text}
+		facts := idx.Suggestions([]domain.SceneLine{line}, domain.SceneDecision{})
+		if tc.relation == "" {
+			require.Empty(t, facts, tc.text)
+			continue
+		}
+		require.Len(t, facts, 1, tc.text)
+		f := facts[0]
+		require.Equal(t, person.ID, f.SubjectID)
+		require.Equal(t, &device.ID, f.ObjectID)
+		require.Equal(t, tc.relation, f.Relation)
+		require.Len(t, f.Quotes, 1)
+		require.True(t, line.CheckQuote(f.Quotes[0]))
+		require.Empty(t, idx.Suggestions([]domain.SceneLine{line}, domain.SceneDecision{Reviewed: []uuid.UUID{line.Key}}))
+	}
+	line := domain.SceneLine{Key: uuid.New(), Type: "action", Text: "Mira checks her wrist terminal."}
+	for _, extra := range []domain.SceneSubject{
+		{ID: uuid.New(), VersionID: uuid.New(), Kind: "character", Name: "Mira Jones"},
+		{ID: uuid.New(), VersionID: uuid.New(), Kind: "character", Name: "Mira"},
+		{ID: uuid.New(), VersionID: uuid.New(), Kind: "prop", Name: "Mira's wrist terminal"},
+	} {
+		idx, err := domain.IndexSubjects([]domain.SceneSubject{person, device, extra})
+		require.NoError(t, err)
+		require.Empty(t, idx.Suggestions([]domain.SceneLine{line}, domain.SceneDecision{}), extra.Name)
+	}
+}

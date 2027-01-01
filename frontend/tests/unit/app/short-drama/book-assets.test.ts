@@ -1032,3 +1032,51 @@ it("优先采用同版服务端已验证的物主和特写或括号动作，拒�
     expect(needs({ ...data, name: "Mae's wrist terminal" })).toBe(true);
   }
 });
+
+it("按具名人物取用本人设备的动作核对，保留竞争人物、否定及物件后缀的歧义", () => {
+  for (const [line, owner, allowed] of [
+    [
+      "MIRA (60s, an elderly visitor) rushes forward and quickly retrieves her own phone.",
+      "Mira's phone",
+      true,
+    ],
+    [
+      "Lian Fox steps forward and retrieves his own wrist terminal.",
+      "Lian Fox's wrist terminal",
+      true,
+    ],
+    [
+      "Mira thrusts her wrist terminal in Lian's face.",
+      "Mira's wrist terminal",
+      true,
+    ],
+    ["Mira stands by Lian and retrieves his own phone.", "Mira's phone", false],
+    [
+      "Mira takes her place and asks Jo to retrieve her own phone.",
+      "Mira's phone",
+      false,
+    ],
+    [
+      "Mira (25, a visitor) rushes forward and retrieves her own phone case.",
+      "Mira's phone",
+      false,
+    ],
+    [
+      "If Mira thrusts her phone forward, she will drop it.",
+      "Mira's phone",
+      false,
+    ],
+    ["**JO**\n\nMira thrusts her phone forward.", "Mira's phone", false],
+  ] as const) {
+    expect({
+      line,
+      review: requiresReview(
+        "prop",
+        owner,
+        "",
+        "## EPISODE 2\n### INT. ROOM - DAY\n" + line,
+        ["Mira", "Lian Fox"],
+      ),
+    }).toEqual({ line, review: !allowed });
+  }
+});

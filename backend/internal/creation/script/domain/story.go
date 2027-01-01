@@ -207,6 +207,17 @@ func (idx SubjectIndex) SuggestionsAfter(lines []SceneLine, decided SceneDecisio
 				}
 			}
 		}
+		if line.Type == "action" && !strings.ContainsAny(line.Text, `"“”「」『』`) {
+			for _, bounds := range actionSentence.FindAllStringIndex(line.Text, -1) {
+				sentence := line.Text[bounds[0]:bounds[1]]
+				if action, ok := idx.personalPropAction(strings.TrimSpace(sentence)); ok {
+					start := utf8.RuneCountInString(line.Text[:bounds[0]])
+					add(action.actor, action.kind, action.target.ID, "positive", SceneQuote{
+						LineKey: line.Key, Field: "text", Start: start, End: start + utf8.RuneCountInString(sentence), Text: sentence,
+					})
+				}
+			}
+		}
 		names := idx.storyNames(line)
 		for _, r := range idx.interpretActions(line, before, names, frame) {
 			count := len(out)
@@ -320,6 +331,43 @@ func (idx SubjectIndex) SuggestionsAfter(lines []SceneLine, decided SceneDecisio
 		}
 	}
 	return out
+}
+
+// A personal action may resolve a short cue only when the same name
+// also resolves exactly one labelled device. Never bind a bare "the phone",
+// or treat looking at a device as operating it.
+func (idx SubjectIndex) personalPropAction(sentence string) (interpretation, bool) {
+	if sentence == "" || strings.ContainsAny(sentence, "?？") {
+		return interpretation{}, false
+	}
+	text := strings.TrimRight(sentence, ".!")
+	var actor, noun, relation string
+	if m := personalAction.FindStringSubmatch(text); m != nil && strings.HasPrefix(text, m[1]) {
+		actor, noun, relation = m[2], m[3], "holds"
+	} else if m := subjectObject.FindStringSubmatch(text); m != nil && strings.HasPrefix(text, m[0]) &&
+		propTail.MatchString(strings.TrimSpace(text[len(m[0]):])) {
+		actor, noun = m[1], m[2]
+		verb := strings.Fields(m[0][len(actor):])[0]
+		switch strings.ToLower(verb) {
+		case "raises", "holds", "lifts", "grabs", "clutches", "retrieves", "pulls":
+			relation = "holds"
+		case "checks", "taps", "opens", "uses", "speak", "speaks", "dials":
+			relation = "uses"
+		}
+	}
+	if relation == "" || nonOwner.MatchString(actor) || propActions(sentence) != sentence {
+		return interpretation{}, false
+	}
+	key, people, _ := idx.speakerCandidates(actor)
+	props := idx.ids[key+"'s "+subjectKey(noun)]
+	if len(people) != 1 || len(props) != 1 {
+		return interpretation{}, false
+	}
+	if alternatives := idx.shortCues[key]; len(alternatives) > 0 && (len(alternatives) != 1 || alternatives[0] != people[0]) {
+		return interpretation{}, false
+	}
+	a, b := idx.Entries[people[0]], idx.Entries[props[0]]
+	return interpretation{actor: a, target: b, kind: relation}, a.Kind == "character" && b.Kind == "prop"
 }
 
 // A shortened subject can operate an exact prop in the next sentence. Use

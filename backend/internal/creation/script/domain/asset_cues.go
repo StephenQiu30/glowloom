@@ -82,7 +82,18 @@ var visibleUse = []*regexp.Regexp{
 
 var directItem = regexp.MustCompile(`(?:^|[.!]\s+)([A-Z][a-zA-Z'-]+(?: [A-Z][a-zA-Z'-]+)?) (?i:(?:steps|climbs|gets) out of (?:her|his|their) ((?:[a-z-]+ ){0,3}(?:car|vehicle|truck|cab|boat|van|ship))|drops (?:her|his|their) ((?:billiard|pool|cue) (?:stick|cue)))(?:[.,!]|$| (?:with|and|while|at|in|on|to)\b)`)
 
+// Only a short introduction and uninterrupted movement may precede
+// an explicit "own" device. A recipient after the noun is not the owner.
+var personalAction = regexp.MustCompile(`(?:^|[.!]\s+)(([A-Z][a-zA-Z'-]+(?: [A-Z][a-zA-Z'-]+)?)(?: \([0-9]{1,2}s?(?:, [a-z -]{1,64})?\))? ` +
+	`(?i:(?:(?:rushes|steps|walks|runs) (?:forward|over|up) and )?(?:quickly |hurriedly )?(?:retrieves|takes out|pulls out) (?:his|her|their) own |thrusts (?:his|her|their) (?:own )?)` +
+	`(` + personalObject + `))(?i:[.!]|$| (?:in|at|towards?|forward|from|out of)\b)`)
+
 func handledObjects(line string, add func(kind, basis, name, quote string)) {
+	for _, m := range personalAction.FindAllStringSubmatch(line, -1) {
+		if !nonOwner.MatchString(m[2]) {
+			add("prop", "owner", m[2]+"'s "+m[3], m[1])
+		}
+	}
 	for _, pattern := range visibleUse {
 		for _, m := range pattern.FindAllStringSubmatch(line, -1) {
 			if !indirectObject.MatchString(m[1]) {
@@ -127,7 +138,7 @@ const visualAccessory = `(?:[a-z-]+ ){0,2}(?:gold|silver|diamond|pearl|wedding|e
 var (
 	// The complete object must be the subject of a physical movement,
 	// not the passenger, operator or a prop mentioned in a conversation.
-	movingItem     = regexp.MustCompile(`(?i)(?:^|[.!]\s+)(?:(?:suddenly|just then|at that moment), )?(?:a|an|the) ((?:[a-z][a-z-]* ){1,3}(?:[a-z]+-)?(?:car|train|plane|truck|bus|freighter|transport|ship|vehicle|bike|boat|phone|tablet|camera|suitcase|bag|ball|watch|ring|toy))(?: from the previous (?:episode|scene))? (?:hurtles|falls|rolls|drops|slides|skids|screeches|charges|speeds|swerves|brakes|stops|crashes|roars|approaches|collides|lands|accelerates|flies)\b`)
+	movingItem     = regexp.MustCompile(`(?i)(?:^|[.!]\s+)(?:(?:suddenly|just then|at that moment), )?(?:a|an|the) ((?:[a-z][a-z-]* ){1,3}(?:[a-z]+-)?(?:car|train|plane|truck|bus|freighter|transport|ship|vehicle|bike|boat|phone|tablet|camera|suitcase|bag|ball|watch|ring|toy)|(?:[a-z][a-z-]* ){0,2}(?:family|photo|picture) frame)(?: from the previous (?:episode|scene))? (?:hurtles|falls|rolls|drops|slides|slips|skids|screeches|charges|speeds|swerves|brakes|stops|crashes|roars|approaches|collides|lands|accelerates|flies)\b`)
 	indirectObject = regexp.MustCompile(`(?i)\b(?:and|or|of|for|in|on|at|from|beside|behind|inside|under|near|with|by|carrying|holding|using|driving|riding|pushing|wearing|guarding|his|her|their|my|your|our|a|an|the)\b`)
 	closeUp        = regexp.MustCompile(`(?i)(?:^|[.!]\s+)close (?:on|up)[:：]\s*`)
 	visualItem     = regexp.MustCompile(`(?i)^(?:(?:an?|the) )?(` + visualAccessory + `)$`)
@@ -138,6 +149,7 @@ var (
 var (
 	actionSentence  = regexp.MustCompile(`[^.!?;。？！；]+[.!?;。？！；]?`)
 	dependentAction = regexp.MustCompile(`(?i)(?:, as if | as (?:she|he|they) (?:tries|try) to )`)
+	pictureFrame    = regexp.MustCompile(`(?i)\bpicture frame\b`)
 	reportedItem    = regexp.MustCompile(`(?i)\b(?:claims?|reports?|mentions?|describes?|dreams?|hallucinations?|remembers?|recalls?|pictures?|tells?|says?|reads? about|thinks? of|a (?:photo|picture|drawing) of)\b|[？]`)
 )
 
@@ -149,7 +161,7 @@ func propActions(action string) string {
 		if cut := dependentAction.FindStringIndex(sentence); cut != nil && !strings.HasSuffix(sentence, "?") {
 			sentence = sentence[:cut[0]] + "."
 		}
-		if uncertainItem.MatchString(sentence) || reportedItem.MatchString(sentence) {
+		if uncertainItem.MatchString(sentence) || reportedItem.MatchString(pictureFrame.ReplaceAllString(sentence, "frame")) {
 			return ". "
 		}
 		return sentence

@@ -506,8 +506,18 @@ function ownerEvidence(
       "\\b",
     "iu",
   );
+  const personal = new RegExp(
+    "(?:^|[.!]\\s+)(?:" +
+      aliases.join("|") +
+      ")" +
+      "(?: \\([0-9]{1,2}s?(?:, [a-z -]{1,64})?\\))? " +
+      "(?:(?:(?:rushes|steps|walks|runs) (?:forward|over|up) and )?(?:quickly |hurriedly )?(?:retrieves|takes out|pulls out) (?:his|her|their) own |thrusts (?:his|her|their) (?:own )?)" +
+      object +
+      "(?:[.!]|$| (?:in|at|towards?|forward|from|out of)\\b)",
+    "iu",
+  );
   return (
-    actions.some((line) => evidence.test(line)) ||
+    actions.some((line) => evidence.test(line) || personal.test(line)) ||
     singleActorPossession(actions, subject, object)
   );
 }

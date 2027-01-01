@@ -170,6 +170,7 @@ func propOnStage(line, object, owner string, forms []string) bool {
 		}
 		return strings.Contains(text, " "+object+" ")
 	}
+	held := personalAction.FindAllStringSubmatch(line, -1)
 	for _, form := range forms {
 		name := evidenceKey(form)
 		if name == "" {
@@ -177,6 +178,11 @@ func propOnStage(line, object, owner string, forms []string) bool {
 		}
 		if strings.Contains(text, " "+name+"'s "+object+" ") || strings.Contains(text, " "+object+" of "+name+" ") {
 			return true
+		}
+		for _, m := range held {
+			if !nonOwner.MatchString(m[2]) && name == evidenceKey(m[2]) && object == evidenceKey(m[3]) {
+				return true
+			}
 		}
 		if singleActorUse(line, name, object) {
 			return true
