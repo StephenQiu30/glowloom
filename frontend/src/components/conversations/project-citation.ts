@@ -72,3 +72,59 @@ export function citationPin({
 }: ProjectSource): API.ProjectEvidenceCitation {
   return { kind, id, part, version };
 }
+
+// Only edit the visible question. Never replay a derived goal, a citation,
+// an attachment, or a free-form instruction found in a model response.
+export function reviewContinuation(
+  snapshot: API.RunSnapshot,
+  receipt: unknown,
+  sources: ProjectSource[],
+) {
+  const input = snapshot.input;
+  if (
+    !input?.plain_text ||
+    snapshot.history_incomplete ||
+    input.quote ||
+    input.draft?.references?.length ||
+    input.media_pins?.length ||
+    input.storyboard_targets?.length ||
+    !receipt ||
+    typeof receipt !== "object"
+  )
+    return;
+  const { first, through, last } = receipt as Record<string, unknown>;
+  if (
+    typeof first !== "number" ||
+    typeof through !== "number" ||
+    typeof last !== "number" ||
+    ![first, through, last].every(Number.isSafeInteger) ||
+    first < 1 ||
+    first >= through ||
+    through >= last ||
+    last > 9999
+  )
+    return;
+  const read = new Set(
+    sources
+      .filter((s) => s.kind === "episode_passage" && s.key)
+      .map((s) => s.id),
+  );
+  if (read.size < through - first + 1) return;
+  const text = input.plain_text;
+  const range =
+    /(第\s*)(\d{1,4})(?:\s*集)?\s*(?:至|到|[–—~～-])\s*第?\s*(\d{1,4})\s*集|(\bep(?:isode)?\.?\s*)(\d{1,4})\s*(?:to|[–—~-])\s*(?:ep(?:isode)?\.?\s*)?(\d{1,4})(?!\d)/giu;
+  const matches = [...text.matchAll(range)];
+  const m = matches[0];
+  if (
+    matches.length !== 1 ||
+    !m ||
+    Number(m[2] ?? m[5]) !== first ||
+    Number(m[3] ?? m[6]) !== last
+  )
+    return;
+  const at = m.index + (m[1] ?? m[4]!).length;
+  return {
+    through,
+    text: text.slice(0, at) + through + text.slice(at + (m[2] ?? m[5]!).length),
+  };
+}

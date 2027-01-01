@@ -260,7 +260,8 @@ export async function prepareReview(
       locations.set(page, location);
     opened.push(page);
   };
-  const {requested, first, last, omitted} = episodeSelection(question);
+  const {requested, first, last, omitted, forwardRange} =
+    episodeSelection(question);
   const complete: number[] = [];
   let parent: string | undefined;
   const ids = new Map<number, string>();
@@ -489,6 +490,7 @@ export async function prepareReview(
   const scope: ReviewScope = {
     first,
     last,
+    forwardRange,
     complete,
     partial: covered.filter(n => !complete.includes(n)),
     passages,

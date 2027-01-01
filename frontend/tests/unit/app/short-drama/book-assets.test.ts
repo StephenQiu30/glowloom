@@ -4,6 +4,7 @@ import {
   scriptPlaceAliases,
   requiresReview,
   evidenceForEpisode,
+  sourceClue,
   assetFailure,
   bookIssue,
   bookRetries,
@@ -1247,4 +1248,73 @@ it("名称中的地标所有格不自动归为个人物品，普通物件和通�
   );
   expect(reason("glass of water")).toBe("缺少依据");
   expect(reason("a pair of gloves")).toBe("缺少依据");
+});
+
+it("设备屏显只与本集已关联、原文明示、唯一物主的同一设备去重", () => {
+  const label = "MIRA POSITIONING WRISTBAND";
+  const status = label + " — SIGNAL LOST";
+  const accepted = {
+    name: "Mira Lee’s positioning wristband",
+    quote: "She picks up Mira’s positioning wristband.",
+  };
+  const cast = ["MIRA LEE", "NORA LEE"];
+  expect(sameQuotedProp(label, status, [accepted], cast)).toBe(true);
+  expect(sameQuotedProp(label, status, [], cast)).toBe(false);
+  expect(
+    sameQuotedProp(label, status, [accepted], [...cast, "MIRA JONES"]),
+  ).toBe(false);
+  expect(
+    sameQuotedProp(
+      label,
+      status,
+      [{ ...accepted, name: "Nora's positioning wristband" }],
+      cast,
+    ),
+  ).toBe(false);
+  expect(
+    sameQuotedProp(
+      label,
+      status,
+      [{ ...accepted, quote: "Mira picks up her positioning wristband." }],
+      cast,
+    ),
+  ).toBe(false);
+  expect(
+    sameQuotedProp(
+      label,
+      status,
+      [{ ...accepted, name: "Mira's wristband" }],
+      cast,
+    ),
+  ).toBe(false);
+  expect(
+    sameQuotedProp(label, "They build a " + status, [accepted], cast),
+  ).toBe(false);
+  expect(sameQuotedProp(label, status, [accepted, accepted], cast)).toBe(false);
+});
+
+it("只把本集能唯一定位的引文作为阅读线索，不授权自动采用", () => {
+  const phrase = "dialing Lee on his wrist terminal";
+  const line = "Mira runs past Ana, " + phrase + ".";
+  const body = "SCENE 1\n" + line + "\nCUT.";
+  const description = "设备属于Lee，原文“" + phrase + "”。";
+  expect(sourceClue(description, body)).toBe(line);
+  expect(sourceClue("另有「晨光照进卧室的窗户」", "晨光照进卧室的窗户。")).toBe(
+    "晨光照进卧室的窗户。",
+  );
+  expect(sourceClue(description, body + line)).toBeUndefined();
+  expect(sourceClue(description, "Mira runs past Ana.")).toBeUndefined();
+  expect(sourceClue("使用「Lee」", body)).toBeUndefined();
+  expect(sourceClue("没有引用 " + phrase, body)).toBeUndefined();
+  expect(
+    sourceClue(
+      description,
+      " ".repeat(10) + "a".repeat(500) + line + "b".repeat(200),
+    ),
+  ).toBe(phrase);
+  const preview = { name: "Lee’s wrist terminal", description };
+  expect(evidenceForEpisode(preview as API.AssetDraft, body)).toBeUndefined();
+  expect(cardReviewReason("prop", preview.name, preview, body, ["LEE"])).toBe(
+    "设备归属",
+  );
 });

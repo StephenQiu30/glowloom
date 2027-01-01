@@ -2631,3 +2631,81 @@ it("分集候选默认为折叠，确认后才入库，不生成画布定位链�
   );
   expect(screen.queryByRole("button", { name: /查看 1 项候选/ })).toBeNull();
 });
+
+it.each([
+  "ready",
+  "no receipt",
+  "no evidence",
+  "other scope",
+  "draft",
+  "changed",
+  "truncated",
+  "quote",
+  "older",
+  "readonly",
+])("续审沿用上一集和用户的核对重点，只填入草稿（%s）", (mode) => {
+  const c = controller(),
+    change = mockFn();
+  const s = c.runMap.old!.snapshot;
+  const question = "跨集审稿，核对第 1 集至第 60 集的手环归属。";
+  Object.assign(c, { changeDraft: change, draft: emptyPromptDraft() });
+  if (mode === "draft")
+    c.draft.document.content = [
+      { type: "paragraph", content: [{ type: "text", text: "继续写台词" }] },
+    ];
+  if (mode === "older") c.activeRunID = "new";
+  s.state.status = "completed";
+  s.input!.plain_text = question;
+  if (mode === "quote")
+    Object.assign(s.input!, { quote: { text: "引用内容" } });
+  if (mode === "changed") s.history_incomplete = true;
+  c.runMap.old!.messages[0]!.content =
+    "已读第 1 至 4 集正文。第 5 至 60 集未读。";
+  s.events = [
+    {
+      event_type: "run.completed",
+      payload: {
+        ...(mode === "no receipt"
+          ? {}
+          : {
+              review_continuation: {
+                first: 1,
+                through: 4,
+                last: mode === "other scope" ? 9 : 60,
+              },
+            }),
+        truncated: mode === "truncated",
+        project_evidence:
+          mode === "no evidence"
+            ? []
+            : [1, 2, 3, 4].map((i) => ({
+                kind: "episode_passage",
+                id: crypto.randomUUID(),
+                version: "d".repeat(64),
+                key: "E" + i,
+                part: 1,
+                title: "EPISODE " + i,
+              })),
+      },
+    },
+  ];
+  render(
+    <ConversationThread
+      conversation={c}
+      drama
+      projectID="project"
+      writable={mode !== "readonly"}
+    />,
+  );
+  const action = screen.queryByRole("button", { name: "从第 4 集续审" });
+  if (mode !== "ready") {
+    expect(action).toBeNull();
+    return;
+  }
+  expect(change).not.toHaveBeenCalled();
+  fireEvent.click(action!);
+  const draft = JSON.stringify(change.mock.calls);
+  expect(draft).toContain("跨集审稿，核对第 4 集至第 60 集的手环归属。");
+  expect(draft).not.toContain(s.goal);
+  expect(c.retry).not.toHaveBeenCalled();
+});

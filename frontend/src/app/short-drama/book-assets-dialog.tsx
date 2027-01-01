@@ -169,7 +169,7 @@ const reviewHints: Record<ReviewCard["reason"], string> = {
   核对出场:
     "对照场次和台词，区分出镜、发声与仅被提及。来电显示不能单独证明出场。",
   核对场景: "对照本集场头，确认地点和场景名称是否一致。",
-  缺少依据: "卡片缺少可在本集定位的原文依据。请在会话中核对道具名称和出处。",
+  缺少依据: "原文还不足以确认这件道具。请核对名称和出处。",
   名称不符: "卡片名称与原任务不一致。请在会话中核对最新名称。",
   版本有变: "无法确认卡片与正式资产的版本一致。请查看当前资产版本。",
   同名资产: "有多个匹配的资产。请核对具体对象，避免引用错人或错物。",
@@ -185,7 +185,7 @@ function ReviewCards({ row }: { row: BookTask | EpisodeResult }) {
       aria-label={"第 " + no + " 集待核对卡片"}
       className="grid min-w-0 gap-0.5"
     >
-      {cards.map(({ node, title, reason, evidence, kind }) => (
+      {cards.map(({ node, title, reason, evidence, clue, kind }) => (
         <li key={node} className="min-w-0">
           <Collapsible className="grid min-w-0">
             <CollapsibleTrigger asChild>
@@ -204,13 +204,18 @@ function ReviewCards({ row }: { row: BookTask | EpisodeResult }) {
               </Button>
             </CollapsibleTrigger>
             <CollapsibleContent>
-              {evidence && (
+              {!evidence && clue && (
+                <Typeset variant="caption" className="mt-1 pl-6">
+                  原文线索 · 仅供核对
+                </Typeset>
+              )}
+              {(evidence || clue) && (
                 <Typeset
                   as="blockquote"
                   className="my-1 ml-6 border-l-2 pl-3 text-sm leading-relaxed wrap-anywhere whitespace-pre-wrap"
-                  aria-label="本集原文"
+                  aria-label={evidence ? "本集原文" : "本集原文线索"}
                 >
-                  {evidence}
+                  {evidence ?? clue}
                 </Typeset>
               )}
               <Typeset variant="muted" className="pb-2 pl-6">
@@ -533,7 +538,7 @@ export function BookProgress({
         <Inspection>
           <Typeset variant="caption" className="tabular-nums">
             {prior > 0 && `继续前已有 ${prior} 集包含引用。`}
-            已核验 {rows.reduce((s, r) => s + r.cards, 0)} 张卡 · 新建{" "}
+            收到 {rows.reduce((s, r) => s + r.cards, 0)} 张候选卡 · 新建{" "}
             {rows.reduce((s, r) => s + r.created, 0)} 项资产 · 分集引用{" "}
             {rows.reduce((s, r) => s + r.linked, 0)} 次
             {supplemental > 0 && `（原文补充 ${supplemental} 次）`}

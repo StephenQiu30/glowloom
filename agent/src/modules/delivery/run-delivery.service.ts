@@ -727,6 +727,10 @@ export async function deliverReply(
       assistantText = citationCheck.text;
     }
   }
+  const continuation =
+    output?.type === 'evidence-review' && !missing.length
+      ? evidence.reviewContinuation()
+      : undefined;
   return {
     assistantText,
     fabricatedCitationCount,
@@ -734,6 +738,8 @@ export async function deliverReply(
       ? {canvas_draft: delivery}
       : missing.length
         ? {missing_tools: missing}
-        : {},
+        : continuation
+          ? {review_continuation: continuation}
+          : {},
   };
 }

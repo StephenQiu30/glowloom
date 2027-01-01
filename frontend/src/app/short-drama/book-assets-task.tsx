@@ -14,15 +14,13 @@ import { useConversationContext } from "@/components/conversations/conversation-
 import { planningModelAvailable } from "@/components/conversations/conversation-state";
 import { useRefreshDefinitions } from "@/components/projects/use-refresh-definitions";
 import { Button } from "@/components/ui/button";
-import { ChevronDown, BookOpen, Boxes, MapPin, UserRound } from "lucide-react";
+import { ChevronDown, BookOpen } from "lucide-react";
 import { Field, FieldTitle } from "@/components/ui/field";
 import { ModelPicker } from "@/components/generation/model-picker";
 import { GenerativeUIRender } from "@assistant-ui/react";
 import { Spinner } from "@/components/ui/spinner";
-import {
-  assetLabels,
-  type AssetKind,
-} from "@/components/projects/project-definitions";
+import { ProductionLinks } from "./production-start";
+import { type AssetKind } from "@/components/projects/project-definitions";
 import {
   BookInspection,
   BookProgress,
@@ -70,7 +68,7 @@ function activityLabel(step: BookActivity, archive: boolean) {
       return `保存第 ${step.no} 集的资产引用`;
   }
 }
-const icons = { character: UserRound, location: MapPin, prop: Boxes };
+
 function AssetLinks({
   records,
   onLibrary,
@@ -93,32 +91,16 @@ function AssetLinks({
       )
         groups[ref.kind].add(ref.entry_id);
     }
-  const keys = (Object.keys(icons) as AssetKind[]).filter(
-    (kind) => groups[kind].size,
-  );
-  if (!keys.length) return null;
   return (
-    <div
-      role="group"
-      aria-label="已关联资产"
-      className="flex flex-wrap items-center gap-1"
-    >
-      {keys.map((kind) => {
-        const Icon = icons[kind];
-        return (
-          <Button
-            key={kind}
-            size="sm"
-            variant="secondary"
-            className="min-h-8 gap-1.5 tabular-nums"
-            onClick={() => onLibrary(kind)}
-          >
-            <Icon aria-hidden />
-            {assetLabels[kind]} {groups[kind].size}
-          </Button>
-        );
-      })}
-    </div>
+    <ProductionLinks
+      label="已关联资产"
+      counts={{
+        character: groups.character.size,
+        location: groups.location.size,
+        prop: groups.prop.size,
+      }}
+      onLibrary={onLibrary}
+    />
   );
 }
 function Planner({

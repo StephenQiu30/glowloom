@@ -115,6 +115,7 @@ import { ConversationProduction } from "./conversation-production";
 import { ConversationResults } from "./conversation-result";
 import {
   projectSource,
+  reviewContinuation,
   sourceLabel,
   type ProjectSource,
 } from "./project-citation";
@@ -622,6 +623,20 @@ export function ConversationThread({
                 methods.some(
                   (method) => method.builtin_name === "short-drama-write",
                 );
+              const continuation =
+                drama &&
+                latest &&
+                completed &&
+                hasReply &&
+                canPrefill &&
+                !c.active &&
+                !completedPayload?.truncated
+                  ? reviewContinuation(
+                      s,
+                      completedPayload?.review_continuation,
+                      sources,
+                    )
+                  : undefined;
               const shotChanges = completed ? readShotProposals(s) : null;
               const changedCanvas = shotChanges?.[0]?.change.canvas_id;
               const changedNode =
@@ -1150,6 +1165,20 @@ export function ConversationThread({
                           </ConversationReply>
                         );
                       })}
+                      {continuation && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => insertDraft(continuation.text)}
+                          >
+                            从第 {continuation.through} 集续审
+                          </Button>
+                          <Typeset as="span" variant="caption">
+                            保留一集作衔接。先放入草稿，发送后按用量计费。
+                          </Typeset>
+                        </div>
+                      )}
                       {shotChanges && (
                         <ShotFieldProposal
                           snapshot={s}

@@ -109,6 +109,22 @@ export class RunEvidence {
   recordReviewScope(scope: ReviewScope) {
     this.scope = scope;
   }
+  // Resume an explicitly ordered range at its last fully read episode, so
+  // the next pair still has both sides. Never forward excerpts or model text.
+  reviewContinuation() {
+    if (!this.scope?.forwardRange) return;
+    const {first, last, complete, partial, passages} = this.scope;
+    const through = first + complete.length - 1;
+    if (
+      complete.length < 2 ||
+      through >= last ||
+      partial.some(n => n !== through + 1)
+    )
+      return;
+    const seen = new Set([...passages.values()].map(p => p.episode));
+    if (complete.some((n, i) => n !== first + i || !seen.has(n))) return;
+    return {first, through, last};
+  }
   private readonly restoredKeys = new Map<string, string>();
 
   // Reserve private checkpoint labels only. No source becomes visible until

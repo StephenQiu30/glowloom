@@ -5,6 +5,8 @@ export function episodeSelection(question: string) {
   let first = Infinity;
   let last = 0;
   let omitted = false;
+  let mentions = 0;
+  let ascending = false;
   for (const match of question.matchAll(
     /第\s*(\d{1,4}(?:\s*(?:集\s*)?[、，,和与至到–—~～-]\s*第?\s*\d{1,4})*)\s*集|\bep(?:isode)?\.?\s*(\d{1,4}(?:\s*(?:to|[–—~-])\s*(?:ep(?:isode)?\.?\s*)?\d{1,4})?)(?!\d)/giu,
   )) {
@@ -12,9 +14,11 @@ export function episodeSelection(question: string) {
     for (const part of (match[1] ?? match[2]!).matchAll(/(\D*)(\d+)/gu)) {
       const n = Number(part[2]);
       if (!n) continue;
+      mentions++;
       first = Math.min(first, n);
       last = Math.max(last, n);
       if (previous && /至|到|to|[–—~～-]/iu.test(part[1]!)) {
+        ascending = previous < n;
         const step = previous < n ? 1 : -1;
         for (let i = previous; i !== n && requested.size < 13; i += step)
           requested.add(i);
@@ -24,7 +28,13 @@ export function episodeSelection(question: string) {
       previous = n;
     }
   }
-  return {requested: [...requested], first, last, omitted};
+  return {
+    requested: [...requested],
+    first,
+    last,
+    omitted,
+    forwardRange: mentions === 2 && ascending,
+  };
 }
 
 function interval(a: number, b: number) {
@@ -45,6 +55,7 @@ function ranges(numbers: number[]) {
 export type ReviewScope = {
   first: number;
   last: number;
+  forwardRange?: boolean;
   complete: number[];
   partial: number[];
   passages: ReadonlyMap<string, {episode: number; text: string}>;

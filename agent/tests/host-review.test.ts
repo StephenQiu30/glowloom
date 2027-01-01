@@ -1,3 +1,4 @@
+import {episodeSelection} from '@/modules/context/review-scope.helper.js';
 import {randomUUID} from 'node:crypto';
 import {expect, it} from '@jest/globals';
 import {
@@ -25,6 +26,47 @@ it('uses the delivery contract for each judgment without seeding a fake citation
   expect(instructions).toContain('互相排斥');
   expect(instructions).not.toMatch(/\bE\d+\b/);
   expect(evidenceReviewInstructions()).not.toContain('不同分集');
+});
+
+it('offers a continuation only for a verified prefix of one explicit ascending range', () => {
+  const request = '从第 1 集至第 60 集核对道具';
+  const ledger = new RunEvidence();
+  expect(ledger.reviewContinuation()).toBeUndefined();
+  const read = (
+    question: string,
+    complete: number[],
+    partial: number[] = [],
+  ) => {
+    const {first, last, forwardRange} = episodeSelection(question);
+    ledger.recordReviewScope({
+      first,
+      last,
+      forwardRange,
+      complete,
+      partial,
+      requireQuotes: true,
+      passages: new Map(
+        [1, 2, 3, 4, 5].map(episode => [
+          'E' + episode,
+          {episode, text: 'private script'},
+        ]),
+      ),
+    });
+    return ledger.reviewContinuation();
+  };
+  expect(read(request, [1, 2, 3, 4])).toEqual({first: 1, through: 4, last: 60});
+  expect(read('EPISODE 2 to 9', [2, 3], [4])).toEqual({
+    first: 2,
+    through: 3,
+    last: 9,
+  });
+  expect(read(request, [1, 3])).toBeUndefined();
+  expect(read(request, [1], [2])).toBeUndefined();
+  expect(read(request, [1, 2, 3, 4, 5, 6])).toBeUndefined();
+  expect(read('第1集和第9集', [1, 2])).toBeUndefined();
+  expect(read('第1至2集和第8至9集', [1, 2])).toBeUndefined();
+  expect(read('第1至2集', [1, 2])).toBeUndefined();
+  expect(read('第10至1集', [1, 2])).toBeUndefined();
 });
 
 const version = randomUUID();

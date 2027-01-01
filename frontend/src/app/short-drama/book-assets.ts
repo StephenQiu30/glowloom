@@ -60,6 +60,8 @@ export type BookInput = {
 export type ReviewCard = {
   /** Only an exact, server-digested passage of the pinned episode. */
   evidence?: string;
+  /** Literal context for reading only. Never an adoption credential. */
+  clue?: string;
   kind?: AssetKind;
   node: string;
   title: string;
@@ -1001,6 +1003,29 @@ export function evidenceForEpisode(
     : undefined;
 }
 
+// A candidate can quote dialogue accurately but still misidentify the person
+// or prop. Show only text copied from the pinned episode, never the model's
+// explanation, and keep it out of the evidence digest and write path.
+export function sourceClue(description: string, body: string) {
+  for (const match of description.matchAll(
+    /“([^”\r\n]{6,200})”|「([^」\r\n]{6,200})」|"([^"\r\n]{6,200})"/gu,
+  )) {
+    const phrase = (match[1] ?? match[2] ?? match[3]!).trim();
+    if (
+      (phrase.match(/[\p{L}\p{N}]/gu)?.length ?? 0) <
+      (/\p{Script=Han}/u.test(phrase) ? 6 : 12)
+    )
+      continue;
+    const at = body.indexOf(phrase);
+    if (at < 0 || at !== body.lastIndexOf(phrase)) continue;
+    const end = body.indexOf("\n", at);
+    const line = body
+      .slice(body.lastIndexOf("\n", at) + 1, end < 0 ? body.length : end)
+      .trim();
+    return line.length <= 260 ? line : phrase;
+  }
+}
+
 function reviewCard(
   node: string,
   title: string,
@@ -1019,7 +1044,7 @@ function reviewCard(
       : {}),
     ...(evidenceForEpisode(preview, body)
       ? { evidence: preview.script_evidence }
-      : {}),
+      : { clue: sourceClue(preview.description ?? "", body) }),
   };
 }
 
@@ -1031,9 +1056,33 @@ export function sameQuotedProp(
   name: string,
   quote: string,
   linked: QuotedProp[],
+  cast: string[] = [],
 ) {
   const noun = sourceWords(name);
   if (!noun || noun.includes("'s ") || noun.includes(" of ")) return false;
+  // An on-screen status may omit the possessive (MIRA WRISTBAND — OFFLINE).
+  // Never use a status to establish an owner. Only suppress the second card
+  // after an exact possessive was verified and linked in this episode.
+  const screen = /^([A-Z][A-Z\- ]+?)\s*(?:[—–:]|\s-\s)\s*\S/u.exec(
+    quote.trim(),
+  );
+  if (screen?.[1] === name.trim() && cast.length) {
+    const matches = linked.filter((item) => {
+      const owned = /^(.+?)'s (.+)$/u.exec(sourceWords(item.name));
+      if (!owned || !genericDevice(owned[2]!)) return false;
+      const aliases = sameRoleNames(owned[1]!, cast).map(sourceWords);
+      return (
+        aliases.length === 2 &&
+        aliases.some((owner) => owner + " " + owned[2] === noun) &&
+        aliases.some((owner) =>
+          namedObject(owner, owned[2]!).test(
+            " " + sourceWords(item.quote) + " ",
+          ),
+        )
+      );
+    });
+    if (matches.length) return matches.length === 1;
+  }
   const owners = new Set(
     linked.flatMap((item) => {
       if (item.quote !== quote) return [];
@@ -1197,7 +1246,7 @@ async function archive(
     if (
       !p.entry_id &&
       quoted &&
-      sameQuotedProp(quoted.name, quoted.quote, linkedProps)
+      sameQuotedProp(quoted.name, quoted.quote, linkedProps, names)
     )
       continue;
     const list = entries.get(kind)!;

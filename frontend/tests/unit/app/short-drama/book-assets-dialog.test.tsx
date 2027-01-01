@@ -446,3 +446,29 @@ it("任务详情按未完成、待核对、已核清筛选，展开后才出现�
   expect(screen.getByText(/第 2 集/)).toBeTruthy();
   expect(screen.queryByText(/第 3 集/)).toBeNull();
 });
+
+it("把阅读线索与经过服务端核验的证据区分，展开待核对卡才显示原文", () => {
+  const clue = "Mira sees Ana pick up her phone.";
+  render(
+    <BookProgress
+      rows={[
+        {
+          no: 1,
+          cards: 2,
+          created: 1,
+          linked: 1,
+          review: [{ title: "phone", node: "p", reason: "设备归属", clue }],
+        },
+      ]}
+      total={1}
+      prior={0}
+      pid="p"
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: /1 张待核对/ }));
+  expect(screen.queryByText(clue)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /phone/ }));
+  expect(screen.getByText("原文线索 · 仅供核对")).toBeTruthy();
+  expect(screen.getByText(clue)).toBeTruthy();
+  expect(screen.queryByLabelText("本集原文")).toBeNull();
+});

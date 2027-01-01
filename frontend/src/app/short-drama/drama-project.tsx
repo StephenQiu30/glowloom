@@ -86,6 +86,8 @@ import { EpisodeProduction } from "./episode-production";
 import { DramaSettings } from "./drama-settings";
 import { ScriptPanel } from "./script-panel";
 import { ScriptWorkflow } from "./script-workflow";
+import { ProductionStart } from "./production-start";
+import type { AssetKind } from "@/components/projects/project-definitions";
 import { ProductionAssets } from "./production-assets";
 import { VideoPanel } from "./video-panel";
 import {
@@ -888,6 +890,16 @@ function ProjectWorkspace(
       ),
     );
   }
+  function openAssetList(kind: AssetKind) {
+    setBookOpen(false);
+    setAssetView("list");
+    setAssetCategory(kind);
+    const url = new URL(tabURL("assets"), window.location.origin);
+    url.searchParams.set("view", "list");
+    url.searchParams.set("category", kind);
+    url.searchParams.delete("node");
+    openStage("assets", url.pathname + url.search);
+  }
   function openCanvas(id?: string) {
     setNodeID(id);
     setAutoFocusCanvasNodeID(id);
@@ -1597,19 +1609,7 @@ function ProjectWorkspace(
                               )?.resource_hash
                             }
                             episodes={episodes}
-                            onLibrary={(kind) => {
-                              setBookOpen(false);
-                              setAssetView("list");
-                              setAssetCategory(kind);
-                              const url = new URL(
-                                tabURL("assets"),
-                                window.location.origin,
-                              );
-                              url.searchParams.set("view", "list");
-                              url.searchParams.set("category", kind);
-                              url.searchParams.delete("node");
-                              openStage("assets", url.pathname + url.search);
-                            }}
+                            onLibrary={openAssetList}
                             onScript={(id) => {
                               setBookOpen(false);
                               openScript();
@@ -1799,6 +1799,20 @@ function ProjectWorkspace(
           )}
           <ProjectCanvas
             key={mainCanvasID}
+            dramaCanvasStart={
+              script.isLoading ||
+              (head && outline.isLoading) ? null : canWrite &&
+                bookVersion &&
+                episodes.length ? (
+                <ProductionStart
+                  key={bookVersion}
+                  owner={owner}
+                  projectID={projectID}
+                  onLibrary={openAssetList}
+                  onBook={openBook}
+                />
+              ) : undefined
+            }
             dramaScript={
               canvasMode === "canvas" && head && showPreview ? (
                 <ScriptAsset

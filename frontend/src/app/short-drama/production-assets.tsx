@@ -71,9 +71,9 @@ import {
   deleteLibraryRole,
   openLibraryAsset,
   deleteBibleEntry,
-  listBibleEntries,
 } from "@/api/bible";
 import { uploadMediaAsset } from "@/api/media";
+import { useProductionEntries } from "./use-production-entries";
 import { useProductionLibraryMedia } from "./use-production-library-media";
 import { validateUpload } from "@/components/media/library";
 import { ProjectMediaPreview } from "@/components/media/project-media";
@@ -387,31 +387,7 @@ export function ProductionAssets({
     active,
     scene.dto.nodes,
   );
-  function useEntries(kind: Kind) {
-    return useSWR(
-      active ? [owner, projectID, "production-assets", kind] : null,
-      async () => {
-        const entries: API.Summary[] = [];
-        let cursor: string | undefined;
-        do {
-          const result = await listBibleEntries({
-            pid: projectID,
-            kind,
-            limit: 200,
-            cursor,
-          });
-          entries.push(...(result.entries ?? []));
-          cursor = result.next_cursor;
-        } while (cursor);
-        return { entries };
-      },
-    );
-  }
-  const groups = {
-    character: useEntries("character"),
-    location: useEntries("location"),
-    prop: useEntries("prop"),
-  };
+  const groups = useProductionEntries(owner, projectID, active);
   const entities = groups[tab === "media" ? "character" : tab];
   const formats = [
     ["director", "3D 导演台"],
