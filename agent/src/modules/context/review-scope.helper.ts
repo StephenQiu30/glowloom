@@ -47,7 +47,8 @@ export type ReviewScope = {
   last: number;
   complete: number[];
   partial: number[];
-  words: ReadonlySet<string>;
+  passages: ReadonlyMap<string, {episode: number; text: string}>;
+  requireQuotes: boolean;
   records?: {
     automatic: number;
     confirmed: number;
@@ -56,7 +57,9 @@ export type ReviewScope = {
   };
 };
 
-export function unreadBetween(scope: Omit<ReviewScope, 'words'>) {
+export function unreadBetween(
+  scope: Pick<ReviewScope, 'first' | 'last' | 'complete' | 'partial'>,
+) {
   const intervals: {from: number; to: number}[] = [];
   let next = scope.first;
   for (const n of [...scope.complete, ...scope.partial].sort((a, b) => a - b)) {
@@ -90,10 +93,23 @@ export function reviewSummary(scope: ReviewScope) {
   return lines.join('。') + '。';
 }
 
+export function asksForQuotations(question: string) {
+  return question
+    .split(/[。！？；，,;\n]/u)
+    .some(
+      clause =>
+        !/(?:不用|不必|不需|不要|无需|避免|禁止|不要求)/u.test(clause) &&
+        /(?:引用|附上?|列出|写出|给出|指出|摘录|给).{0,12}(?:原句|原文短句|原文片段|逐字引文)|逐字引用/u.test(
+          clause,
+        ),
+    );
+}
+
 export function checkReviewClaim(
   scope: ReviewScope,
   judgment: string,
   statement: string,
+  citations: readonly string[],
 ) {
   // A character opening a door or reading a message can be a story event.
   const compact = statement.replace(/\s/gu, '');
@@ -110,12 +126,38 @@ export function checkReviewClaim(
     )
   )
     return '判断与说明不一致';
-  // In Chinese copy about a Latin-script source, an unseen title-case name
-  // can be a fabricated character or location. Never silently autocorrect it.
-  if (scope.words.size && /\p{Script=Han}/u.test(statement)) {
+  // Do not borrow a name or a quote from a different finding in the same
+  // review. Only the passages attached to this judgment count.
+  const pages = citations.flatMap(key => scope.passages.get(key) ?? []);
+  const quoted = new Set<number>();
+  for (const match of statement.matchAll(
+    /第\s*([1-9]\d{0,3})\s*集[：:\s]*(?:「([^「」\r\n]+)」|“([^“”\r\n]+)”)/gu,
+  )) {
+    const no = Number(match[1]);
+    const text = (match[2] ?? match[3] ?? '').trim();
+    if (
+      !/[\p{L}\p{N}]/u.test(text) ||
+      !pages.some(p => p.episode === no && p.text.includes(text))
+    )
+      return '引文未在所标分集的引用段落中找到';
+    quoted.add(no);
+  }
+  if (
+    judgment !== 'insufficient' &&
+    (scope.requireQuotes ||
+      /(?:两|(?<![第0-9])2)集(?:中|里)?(?:都|均|皆)/u.test(compact)) &&
+    quoted.size < 2
+  )
+    return '缺少两个不同分集可定位的原文短句';
+  if (scope.passages.size && /\p{Script=Han}/u.test(statement)) {
+    const words = new Set(
+      (pages.length ? pages : [...scope.passages.values()]).flatMap(
+        p => p.text.toLowerCase().match(/[a-z]+/g) ?? [],
+      ),
+    );
     for (const [word] of statement.matchAll(/\b[A-Z][a-z]{2,}\b/gu)) {
-      if (!scope.words.has(word.toLowerCase()))
-        return '英文专名未在已读正文中找到';
+      if (!words.has(word.toLowerCase()))
+        return '英文专名未在本项引用段落中找到';
     }
   }
   return '';

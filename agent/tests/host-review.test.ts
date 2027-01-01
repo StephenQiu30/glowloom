@@ -43,7 +43,17 @@ const pass = (ep: ReturnType<typeof episode>, part = 1) => ({
   part,
   excerpt: '不可信搜索片段',
 });
-function fixture(change = false, excerpts: string[] = [], context?: string) {
+function fixture(
+  change = false,
+  excerpts: string[] = [],
+  context?: string,
+  structured?: {
+    pin: Record<string, unknown>;
+    source: Record<string, unknown>;
+    position: Record<string, unknown>;
+    gap?: number;
+  },
+) {
   const ledger = new RunEvidence();
   const first = episode(1),
     ninth = episode(9);
@@ -88,7 +98,15 @@ function fixture(change = false, excerpts: string[] = [], context?: string) {
         script_version_id: version,
         revision: 'a',
         coverage: {complete: false},
-        items: [candidate],
+        items: [
+          structured
+            ? {
+                ...candidate,
+                position: {episode_id, ...structured.position},
+                evidence: [structured.source],
+              }
+            : candidate,
+        ],
       };
       return {
         content: [
@@ -96,18 +114,36 @@ function fixture(change = false, excerpts: string[] = [], context?: string) {
             type: 'text',
             text: JSON.stringify({
               status: 'completed',
-              result: {status: 'ok', items: [], occurrences},
+              result: {
+                status: 'ok',
+                items: structured ? [structured.pin] : [],
+                occurrences,
+              },
             }),
           },
         ],
       };
     }
     const part = Number(args.part ?? Number(args.after_part ?? 0) + 1);
+    const firstPart = ep === first ? 0 : 2;
+    const start =
+      100 +
+      (part === 1
+        ? 0
+        : Array.from(excerpts[firstPart] ?? '').length +
+          (structured?.gap ?? 0));
+    const excerpt = excerpts[firstPart + part - 1] ?? '已回读原文' + part;
     const item = open
       ? {
           ...pass(ep, part),
-          excerpt:
-            excerpts[(ep === first ? 0 : 2) + part - 1] ?? '已回读原文' + part,
+          ...(structured
+            ? {
+                start,
+                end: start + Array.from(excerpt).length,
+                position_unit: 'character',
+              }
+            : {}),
+          excerpt,
           version: change ? 'b'.repeat(64) : ep.version,
         }
       : args.episode_id
@@ -197,6 +233,82 @@ it('reopens all the quotations behind a suggestion, including for Chinese questi
         citations: ['E3', 'E4'],
       }),
     ]);
+  }
+});
+
+it('anchors structured actions only to the same scene, revision and reopened source line', async () => {
+  const scene = randomUUID(),
+    id = randomUUID();
+  const text = 'JON VALE lifts MIRA VALE';
+  const intro = '🌧 On the roof. ';
+  const start = 100 + Array.from(intro).length;
+  const end = start + Array.from(text).length;
+  const position = {scene_key: scene, structure_version: 4};
+  const source = {
+    id,
+    kind: 'script_line',
+    source_start: start,
+    source_end: end,
+    quote: {text},
+  };
+  const pin = {
+    id,
+    kind: 'script_line',
+    title: 'Scene',
+    parent_id: scene,
+    part: 1,
+    revision: 4,
+    version: 'b'.repeat(64),
+    start,
+    end,
+    position_unit: 'character',
+    excerpt: text,
+  };
+  // The first episode has the words in a different line. The second
+  // contains them at precisely the referenced Unicode offsets.
+  const run = async (
+    override: Record<string, unknown>,
+    parts = [intro + text, 'end'],
+    gap = 0,
+  ) => {
+    const {read} = fixture(
+      false,
+      [text + ' '.repeat(40), 'end', ...parts],
+      undefined,
+      {position, pin: {...pin, ...override}, source, gap},
+    );
+    const prompt = await prepareReview('第1、9集的人物关系', read, () => 32);
+    if (typeof prompt !== 'string') throw new Error('expected a review');
+    const data = JSON.parse(prompt.slice(prompt.indexOf('\n') + 1));
+    expect(data.records[0]).toMatchObject({automatic: 1, suggestions: []});
+    return data.records[1].suggestions;
+  };
+  expect(await run({})).toEqual([
+    expect.objectContaining({relation: 'protects', citation: 'E3'}),
+  ]);
+  const split = [intro + 'JON VALE lifts ', 'MIRA VALE'];
+  expect(await run({}, split)).toEqual([
+    expect.objectContaining({citations: ['E3', 'E4']}),
+  ]);
+  expect(await run({}, split, 1)).toEqual([]);
+  expect(
+    await run({}, [intro + 'JON VALE lifts ', 'lifts MIRA VALE'], -6),
+  ).toEqual([expect.objectContaining({citations: ['E3', 'E4']})]);
+  expect(
+    await run({}, [intro + 'JON VALE lifts ', 'calls MIRA VALE'], -6),
+  ).toEqual([]);
+  expect(await run({}, [intro + 'JON VALE leaves MIRA VALE', 'end'])).toEqual(
+    [],
+  );
+  for (const override of [
+    {draft: true},
+    {revision: 5},
+    {parent_id: randomUUID()},
+    {id: randomUUID()},
+    {start: start - 1},
+    {position_unit: 'byte'},
+  ]) {
+    expect(await run(override)).toEqual([]);
   }
 });
 
@@ -361,6 +473,70 @@ it('uses verified page boundaries for scope and distinguishes labels from an ope
   );
 });
 
+it('checks each quoted episode and each named character against the cited passages alone', async () => {
+  const {read, ledger} = fixture(false, [
+    'Nora opens her watch.',
+    'Nora waves to Ken.',
+    'Ivan drops his wallet.',
+    'Nora uses her watch.',
+  ]);
+  await prepareReview(
+    '请核对第1集和第9集的物品变化，逐项引用原句。',
+    read,
+    () => 32,
+    ledger,
+  );
+  const valid = {
+    judgment: 'supported',
+    statement:
+      '第1集「Nora opens her watch」和第9集「Nora uses her watch」都有操作手表的动作。',
+    citations: ['E1', 'E4'],
+  };
+  const publish = (findings: unknown[]) =>
+    ledger.review(JSON.stringify({findings}), 2);
+  expect(publish([valid])).toContain(valid.statement);
+  for (const wrong of [
+    {...valid, citations: ['E1', 'E3']},
+    {...valid, statement: valid.statement.replace('第9集', '第8集')},
+    {...valid, statement: valid.statement.replace('Nora uses', 'Nora drops')},
+    {...valid, statement: valid.statement + 'Ken 也在。'},
+    {...valid, statement: '两集都出现了手表。'},
+    {
+      ...valid,
+      statement: '第1集「Nora opens her watch」和第1集「her watch」均在用表。',
+    },
+  ]) {
+    const result = publish([wrong, valid]);
+    expect(result).toContain('第 1 项已略过');
+    expect(result).toContain(valid.statement);
+    expect(() => publish([wrong])).toThrow();
+  }
+});
+it('preserves paraphrases but requires two grounded quotes for claims shared by both episodes', async () => {
+  const {read, ledger} = fixture(false, [
+    'Nora taps a watch.',
+    'Ken leaves.',
+    'Nora adjusts a watch.',
+    'Ivan calls.',
+  ]);
+  await prepareReview('请对照第1集和第9集的道具。', read, () => 32, ledger);
+  const publish = (statement: string) =>
+    ledger.review(
+      JSON.stringify({
+        findings: [{judgment: 'supported', statement, citations: ['E1', 'E3']}],
+      }),
+      2,
+    );
+  expect(publish('Nora 先轻敲手表，之后又作了调整。')).toContain('Nora');
+  expect(publish('Nora 对手表的动作直到第12集都不能由这两段推出。')).toContain(
+    'Nora',
+  );
+  expect(() => publish('Ken 拿走了手表。')).toThrow(/专名/);
+  expect(() => publish('两集均出现手表。')).toThrow(/原文/);
+  expect(
+    publish('两集都有手表，第1集「taps a watch」和第9集「adjusts a watch」。'),
+  ).toContain('两集都有手表');
+});
 it('marks partial, missing and unrequested episodes separately when the read budget ends', async () => {
   const {ledger, read, calls} = fixture();
   await prepareReview(

@@ -213,7 +213,7 @@ export class RunEvidence {
           return reason + '已略过该项，请单独复核。';
         }
         if (scope) {
-          const problem = checkReviewClaim(scope, judgment, statement);
+          const problem = checkReviewClaim(scope, judgment, statement, keys);
           if (problem === 'scope') return '';
           if (problem) {
             withheld ||= problem;
