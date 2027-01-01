@@ -65,10 +65,16 @@ services:
       GLOWLOOM_REDIS_URL: ${GLOWLOOM_REDIS_URL:?Shared admission requires Redis}
     expose: ["4420"]
     healthcheck:
-      test: ["CMD","node","-e","fetch('http://127.0.0.1:4420/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "require('node:http').get('http://127.0.0.1:4420/readyz', {agent:false}, r=>{r.resume();if(r.statusCode!==200)process.exitCode=1}).on('error',()=>process.exit(1))",
+        ]
       interval: 10s
-      start_period: 30s
-      timeout: 3s
+      start_period: 60s
+      timeout: 10s
       retries: 3
 
   agent:

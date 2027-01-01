@@ -503,19 +503,16 @@ function ProjectWorkspace(
     assetsLocked ||
     episodeLocked ||
     canvasBusy;
+  async function readCurrentProject() {
+    const detail = await getProject({ pid: projectID });
+    const value = requireProject(detail, true);
+    if (value.id !== projectID || value.is_delete || value.status === "copying")
+      throw new RequestError("invalid_receipt");
+    return { ...value, description: detail.description };
+  }
   const project = useSWR(
     [owner, projectID, "short-drama-project"],
-    async () => {
-      const detail = await getProject({ pid: projectID });
-      const value = requireProject(detail, true);
-      if (
-        value.id !== projectID ||
-        value.is_delete ||
-        value.status === "copying"
-      )
-        throw new RequestError("invalid_receipt");
-      return { ...value, description: detail.description };
-    },
+    readCurrentProject,
   );
   const [pickedCanvas, pickCanvas] = useState(initialCanvas);
   const canvases = useSWR(
@@ -1268,7 +1265,7 @@ function ProjectWorkspace(
       project={project.data}
       owner={{ actorId: actorID, scopeId: scopeID }}
       disabled={!canWrite || locked}
-      refresh={() => project.mutate()}
+      refresh={() => project.mutate(readCurrentProject, { revalidate: false })}
     />
   );
   return (

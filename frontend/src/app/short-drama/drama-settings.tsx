@@ -1,12 +1,13 @@
 "use client";
 import { OfficialStylePreview } from "@/components/styles/official-style-preview";
 import { Typeset } from "@/components/ui/typeset";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { captureRequestContext } from "@/lib/session-context";
 import { Paintbrush } from "lucide-react";
 import { toast } from "@/components/feedback/notification";
 import useSWR from "swr";
 import { updateProject } from "@/api/projects";
-import { type Project } from "@/components/projects/project";
+import { requireProject, type Project } from "@/components/projects/project";
 import {
   StyleLibraryPopover,
   type StyleOwner,
@@ -24,6 +25,7 @@ import {
   DropdownMenuRadioItem,
 } from "@/components/ui/dropdown-menu";
 import { compositionRatios as ratios } from "@/components/generation/image-dimensions";
+const noStyle = "00000000-0000-0000-0000-000000000000";
 function FrameIcon({ ratio }: { ratio: string }) {
   const [width, height] = ratio.split(":").map(Number);
   return <MediaRatioIcon width={width} height={height} size={18} />;
@@ -37,9 +39,14 @@ export function DramaSettings({
   project: Project;
   owner: StyleOwner;
   disabled: boolean;
-  refresh: () => Promise<unknown>;
+  refresh: () => Promise<Project | undefined>;
 }) {
   const [saving, setSaving] = useState(false);
+  const pending = useRef<AbortController | null>(null);
+  useEffect(
+    () => () => pending.current?.abort(),
+    [project.id, owner.actorId, owner.scopeId],
+  );
   const id = project.style_preset_id;
   const style = useSWR(
     id ? [owner.actorId, owner.scopeId, "drama-style", id] : null,
@@ -47,30 +54,69 @@ export function DramaSettings({
   );
   const busy = disabled || saving;
   async function save(
-    change: Omit<API.ProjectUpdateRequest, "expected_revision">,
+    change:
+      | { aspect_ratio: NonNullable<API.ProjectUpdateRequest["aspect_ratio"]> }
+      | { style_preset_id: string },
   ) {
-    if (busy) return;
+    if (busy || pending.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    const { signal, isCurrent } = captureRequestContext(controller.signal);
     setSaving(true);
+    let submitted = false;
     try {
-      const saved = await updateProject(
-        { pid: project.id },
-        { expected_revision: project.revision, ...change },
-        { headers: { "Idempotency-Key": crypto.randomUUID() } },
+      // Import, adoption and library writes advance the same project revision.
+      // Rebase a single setting only if it still matches the user's view.
+      const current = await refresh();
+      if (!isCurrent()) return;
+      if (
+        !current ||
+        current.id !== project.id ||
+        current.is_delete !== false ||
+        current.status !== "active" ||
+        current.revision < project.revision
+      )
+        throw Error();
+      const ratio = "aspect_ratio" in change;
+      const requested = ratio ? change.aspect_ratio : change.style_preset_id;
+      const valueOf = (p: Project) =>
+        ratio ? p.aspect_ratio : (p.style_preset_id ?? noStyle);
+      if (valueOf(current) === requested) return;
+      if (valueOf(current) !== valueOf(project)) {
+        toast.error(
+          ratio
+            ? "画幅已更新，请按最新设置重新选择"
+            : "风格已更新，请按最新设置重新选择",
+        );
+        return;
+      }
+      submitted = true;
+      const saved = requireProject(
+        await updateProject(
+          { pid: project.id },
+          { expected_revision: current.revision, ...change },
+          {
+            signal,
+            sessionRecovery: "never",
+            headers: { "Idempotency-Key": crypto.randomUUID() },
+          },
+        ),
       );
       if (
         saved.id !== project.id ||
-        (change.aspect_ratio && saved.aspect_ratio !== change.aspect_ratio) ||
-        (change.style_preset_id &&
-          (saved.style_preset_id ?? "00000000-0000-0000-0000-000000000000") !==
-            change.style_preset_id)
+        saved.revision <= current.revision ||
+        valueOf(saved) !== requested
       )
         throw Error();
     } catch {
-      toast.error("未能确认项目设置，请刷新后重试");
+      if (isCurrent()) toast.error("未能确认项目设置，请核对后重试");
     } finally {
       try {
-        await refresh();
+        if (submitted && isCurrent()) await refresh();
+      } catch {
+        if (isCurrent()) toast.error("暂时无法读取最新设置，请刷新后核对");
       } finally {
+        pending.current = null;
         setSaving(false);
       }
     }
@@ -85,7 +131,7 @@ export function DramaSettings({
         onChange={(v) => {
           if (v?.id !== (id ?? undefined))
             void save({
-              style_preset_id: v?.id ?? "00000000-0000-0000-0000-000000000000",
+              style_preset_id: v?.id ?? noStyle,
             });
         }}
       >

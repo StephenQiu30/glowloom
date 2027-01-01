@@ -3,6 +3,7 @@ package deployment_test
 import (
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/spf13/viper"
@@ -25,6 +26,27 @@ func composeConfig(t *testing.T, name string) *viper.Viper {
 		t.Fatalf("read %s: %v", name, err)
 	}
 	return v
+}
+
+func TestLocalAgentWaitsForGatewayReadiness(t *testing.T) {
+	v := composeConfig(t, "docker-compose.yml")
+	if v.GetString("services.agent.depends_on.ai-gateway.condition") != "service_healthy" {
+		t.Fatal("the agent must wait for gateway readiness")
+	}
+	// Both roles boot the same Node distribution. Under load the first HTTP
+	// check can take longer than the old gateway timeout.
+	const gateway = "services.ai-gateway.healthcheck."
+	const agent = "services.agent.healthcheck."
+	for _, key := range []string{"start_period", "timeout"} {
+		budget := v.GetDuration(gateway + key)
+		if budget <= 0 || budget < v.GetDuration(agent+key) {
+			t.Errorf("gateway readiness %s = %s, shorter than agent startup budget", key, budget)
+		}
+	}
+	probe := strings.Join(v.GetStringSlice(gateway+"test"), " ")
+	if !strings.Contains(probe, "127.0.0.1:4420/readyz") || v.GetDuration(gateway+"interval") > v.GetDuration(agent+"interval") {
+		t.Error("expected a timely local gateway readiness probe")
+	}
 }
 
 func TestComposeUsesModularMonolithTopologyWithGRPC(t *testing.T) {
