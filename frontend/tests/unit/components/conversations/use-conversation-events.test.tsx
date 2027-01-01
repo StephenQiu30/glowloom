@@ -420,6 +420,42 @@ it("静默连接在回到窗口后只补读本轮快照，已完成时停止订�
   unmount();
 });
 
+it("被遮挡的窗口低频核实已受理任务，只合入较新的终态", async () => {
+  jest.useFakeTimers();
+  const hidden = jest.spyOn(document, "hidden", "get").mockReturnValue(true);
+  try {
+    const final = { state: { status: "completed" }, snapshot_cursor: "1:11" };
+    getRun
+      .mockResolvedValueOnce({
+        state: { status: "completed" },
+        snapshot_cursor: "1:1",
+      })
+      .mockResolvedValueOnce(final);
+    const { receive, onSnapshot, unmount } = watch();
+    const signal = subscribe.mock.calls[0]![1].signal as AbortSignal;
+    await act(async () => {
+      receive({ id: "1:8", event: "tool.completed", data: {} });
+      await jest.advanceTimersByTimeAsync(59000);
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(getRun).not.toHaveBeenCalled();
+    await act(async () => jest.advanceTimersByTimeAsync(1000));
+    expect(getRun).toHaveBeenCalledTimes(1);
+    expect(signal.aborted).toBe(false);
+    expect(onSnapshot).not.toHaveBeenCalled();
+    await act(async () => jest.advanceTimersByTimeAsync(121000));
+    expect(getRun).toHaveBeenCalledTimes(2);
+    expect(onSnapshot).toHaveBeenCalledTimes(1);
+    expect(onSnapshot).toHaveBeenCalledWith(final);
+    expect(signal.aborted).toBe(true);
+    expect(refreshWallet).toHaveBeenCalledTimes(1);
+    expect(subscribe).toHaveBeenCalledTimes(1);
+    unmount();
+  } finally {
+    hidden.mockRestore();
+  }
+});
+
 it("有新事件时推迟静默补读；补读期间收到终态仍按新游标取回结果", async () => {
   jest.useFakeTimers();
   const slow = Promise.withResolvers<unknown>();

@@ -232,3 +232,66 @@ it("引用存在但尚未核实全套候选，不能展示已核清或已结束�
   expect(catalog).not.toHaveBeenCalled();
   expect(analyze).not.toHaveBeenCalled();
 });
+
+it("范围切换只改待确认内容，发送使用原稿完整边界及选中的分集 ID", async () => {
+  const episodes = Array.from({ length: 60 }, (_, i) => ({
+    id: id(),
+    seq_no: i + 1,
+    span_start: i * 110,
+    span_end: i * 110 + 110,
+  }));
+  catalog.mockResolvedValue([
+    {
+      key: "planner",
+      current_version: { id: id(), modes: ["text_to_text"] },
+      current_price: { id: id() },
+      capability: "text.generate",
+      available: true,
+      mode_availability: [{ mode: "text_to_text", available: true }],
+    },
+  ]);
+  analyze.mockResolvedValue(undefined);
+  render(
+    <SWRConfig value={{ provider: () => new Map() }}>
+      <BookAssetsTask
+        {...data}
+        episodes={episodes}
+        inspector={null}
+        open
+        onOpenChange={() => {}}
+      />
+    </SWRConfig>,
+  );
+  const g = await screen.findByRole("radiogroup", { name: "解析范围" });
+  expect(g).toBeTruthy();
+  expect(
+    screen
+      .getByRole("radio", { name: "全部 60 集" })
+      .getAttribute("aria-checked"),
+  ).toBe("true");
+  fireEvent.click(screen.getByRole("radio", { name: "仅第 1 集" }));
+  expect((button("解析第 1 集并入库") as HTMLButtonElement).disabled).toBe(
+    true,
+  );
+  fireEvent.click(screen.getByRole("radio", { name: "指定范围" }));
+  fireEvent.change(screen.getByLabelText("解析起始集"), {
+    target: { value: "9" },
+  });
+  fireEvent.change(screen.getByLabelText("解析结束集"), {
+    target: { value: "19" },
+  });
+  expect(screen.getByText(/共 11 集/)).toBeTruthy();
+  await waitFor(() =>
+    expect((button("选择解析模型") as HTMLButtonElement).disabled).toBe(false),
+  );
+  fireEvent.click(button("选择解析模型"));
+  expect(analyze).not.toHaveBeenCalled();
+  fireEvent.click(button("解析第 9–19 集并入库"));
+  await waitFor(() => expect(analyze).toHaveBeenCalledTimes(1));
+  const scope = analyze.mock.calls[0]![0] as BookInput;
+  expect(scope.episodes).toEqual(episodes);
+  expect(scope.selectedEpisodes).toEqual(
+    episodes.slice(8, 19).map((e) => e.id),
+  );
+  expect(scope.model).toBe("planner");
+});

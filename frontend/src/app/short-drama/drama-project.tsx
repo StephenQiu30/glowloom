@@ -537,10 +537,13 @@ function ProjectWorkspace(
   const cardSkills = (projectSkills.data ?? []).filter(
     (skill) =>
       skill.enabled &&
+      skill.publication !== "withdrawn" &&
+      skill.publication !== "superseded" &&
       skill.builtin_name &&
       skill.delivery_kind === "canvas-cards" &&
       (!skill.entries?.length || skill.entries.includes("short-drama")),
   );
+  const assetMethod = cardSkills.find((s) => s.builtin_name === assetSkill);
   const shotCardSkill = cardSkills.find(
     (skill) =>
       skill.delivery_kinds?.includes("shot") && skill.delivery_count === 3,
@@ -1670,6 +1673,7 @@ function ProjectWorkspace(
                   canWrite
                     ? {
                         open: bookOpen,
+                        method: assetMethod,
                         content: (
                           <BookAssetsTask
                             key={[
@@ -1692,11 +1696,7 @@ function ProjectWorkspace(
                             canvas={project.data.canvas_id ?? undefined}
                             styleID={project.data.style_preset_id ?? undefined}
                             version={bookVersion}
-                            digest={
-                              cardSkills.find(
-                                (s) => s.builtin_name === assetSkill,
-                              )?.resource_hash
-                            }
+                            digest={assetMethod?.resource_hash}
                             episodes={episodes}
                             onLibrary={openAssetList}
                             onScript={(id) => {

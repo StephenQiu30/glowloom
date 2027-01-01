@@ -356,6 +356,7 @@ it("长篇审稿先显示判断，句中引文可直接打开，完整原文列�
   const citation = screen.getByRole("button", {
     name: "查看原文 E1 · 第 9 集 · 第 1 段",
   });
+  expect(citation.textContent).toBe("第9集·第1段");
   const trigger = screen.getByRole("button", { name: /本轮原文.*18/ });
   expect(
     citation.compareDocumentPosition(trigger) &
@@ -1589,6 +1590,34 @@ it.each(["needs_reconciliation", "failed"])(
   },
 );
 
+it("分集资产任务沿用核对清单的失败解释，不暴露模型原文或暗示已尝试写入画布", () => {
+  const c = controller();
+  const snapshot = c.runMap.old!.snapshot;
+  snapshot.manifest = { ...snapshot.manifest, asset_delivery: "library" };
+  snapshot.state = { ...snapshot.state, status: "failed" };
+  const fail = (reason: string) => {
+    snapshot.events = [
+      {
+        event_type: "run.failed",
+        payload: { code: "domain_contract_mismatch", reason },
+      },
+    ];
+  };
+  fail("返回了多余字段，未写入画布。");
+  const view = render(
+    <ConversationThread conversation={c} projectID="project" writable />,
+  );
+  expect(screen.getByText("返回了多余字段，本集未入库。")).toBeTruthy();
+  fail("模型原文 xyz");
+  view.rerender(
+    <ConversationThread conversation={c} projectID="project" writable />,
+  );
+  expect(screen.queryByText(/xyz/)).toBeNull();
+  expect(
+    screen.getByText("卡片格式或内容未通过校验，本集未入库。"),
+  ).toBeTruthy();
+});
+
 it("普通分镜格式不完整时说明未写入，不直接显示后台异常", () => {
   const c = controller();
   c.runMap.old!.snapshot = {
@@ -1676,6 +1705,26 @@ it("shows the assistant reply without exposing stored reasoning", () => {
   expect(screen.queryByRole("button", { name: "思考过程" })).toBeNull();
   expect(screen.queryByText("先检索项目设定，再组织分镜节奏。")).toBeNull();
   expect(screen.getAllByRole("button", { name: "复制回复" })).toHaveLength(1);
+});
+
+it("核对多集时按真实工具回执显示检索与查阅次数，不虚报已读集数", () => {
+  const c = controller();
+  c.active = true;
+  c.runMap.old!.snapshot = {
+    ...c.runMap.old!.snapshot,
+    state: { ...c.runMap.old!.snapshot.state, status: "running" },
+  };
+  c.runMap.old!.messages = [];
+  c.runMap.old!.streaming = {
+    reasoningActive: false,
+    messages: [],
+    activeTools: [],
+    activeDelegations: [],
+    sourceActivity: { searches: 6, reads: 9 },
+  };
+  render(<ConversationThread conversation={c} projectID="project" writable />);
+  expect(screen.getByText(/已检索 6 次 · 查阅依据 9 次/)).toBeTruthy();
+  expect(screen.queryByText(/已读 9 集/)).toBeNull();
 });
 
 it("shows live activity and the streaming reply without exposing reasoning or internal tool names", () => {

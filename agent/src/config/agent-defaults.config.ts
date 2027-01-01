@@ -1,3 +1,5 @@
+export const MAX_RUN_TOOL_STEPS = 200;
+
 /**
  * Centralized fallback defaults for the general-purpose Pi Harness runtime.
  * Every value here can be overridden via environment variables in

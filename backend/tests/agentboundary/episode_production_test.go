@@ -210,8 +210,14 @@ func openCreativeStudio(t *testing.T, team bool, model app.ModelCapability) epis
 			return completed(string(out), 0), nil
 		}
 	}
-	definitions := bible.NewService(biblewire.ProvideBibleStoreWithObjects(db, registry, nil), time.Now)
-	boundary := agentwire.NewBoundary(db, model).WithProjectDefinitions(definitions).WithSourceObjects(storage).WithCanvasRuntime(canvasfixture.RuntimeClient(t))
+	canvasRuntime := canvasfixture.RuntimeClient(t)
+	library := biblewire.ProvideBibleStoreWithObjects(db, registry, nil).WithLibraryRoleCanvas(func(tx *gorm.DB) bible.LibraryRoleCanvas {
+		return biblewire.NewLibraryRoleCanvas(tx, func(reader *gorm.DB) canvas.MediaReader {
+			return mediawire.LegacyAssetReader(media.NewAssetQuery(pgmedia.NewScopedStore(reader, mediawire.NewMediaWorkerScopeAccess)))
+		}, canvasRuntime)
+	})
+	definitions := bible.NewService(library, time.Now)
+	boundary := agentwire.NewBoundary(db, model).WithProjectDefinitions(definitions).WithSourceObjects(storage).WithCanvasRuntime(canvasRuntime)
 	businessKey, runtimeKey := uuid.NewString(), uuid.NewString()
 	bridge := gin.New()
 	boundary.BusinessHandler(businessKey).Register(bridge)

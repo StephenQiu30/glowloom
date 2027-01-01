@@ -1008,7 +1008,8 @@ func (s *Store) RoleDocuments(ctx context.Context, project, node uuid.UUID) ([]u
 	err := s.db.WithContext(ctx).Table("canvas.document AS d").
 		Select("d.id").
 		Joins("JOIN canvas.node AS n ON n.document_id = d.id").
-		Where("d.project_id = ? AND NOT d.is_delete AND n.id = ? AND n.node_type = ? AND NOT n.is_delete", project, node, "subject").
+		Where("d.project_id = ? AND NOT d.is_delete AND n.id = ? AND NOT n.is_delete", project, node).
+		Where(`(n.node_type = ? OR (n.node_type = ? AND n.config #>> '{editor,parameters,values,libraryEntryId}' = n.id::text))`, "subject", "image").
 		Order("d.id").
 		Scan(&ids).Error
 	return ids, err

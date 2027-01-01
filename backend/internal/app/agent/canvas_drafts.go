@@ -289,9 +289,16 @@ func draftCardOperations(cards []draftCard, existing []canvasdomain.Node, comman
 	frames := make([]canvasBox, len(cards))
 	operations := make([]canvasdomain.Operation, 0, len(cards))
 	shots, position := 0, 0
+	assetSet := false
 	for _, card := range cards {
-		if card.Kind == "shot" {
+		switch card.Kind {
+		case "shot":
 			shots++
+		case "character", "prop":
+			assetSet = true
+		case "scene":
+			_, prompt := assetText(card.Text)
+			assetSet = assetSet || prompt != ""
 		}
 	}
 	for index, card := range cards {
@@ -314,12 +321,13 @@ func draftCardOperations(cards []draftCard, existing []canvasdomain.Node, comman
 		}
 		kind := canvasdomain.NodeTypeText
 		title := draftCardLabels[card.Kind] + " · " + strings.TrimSpace(card.Title)
-		switch card.Kind {
-		case "character", "scene", "prop":
+		// A standalone scene heading before shots is a storyboard note. A
+		// combined asset and shot delivery still needs editable image drafts.
+		if card.Kind == "character" || card.Kind == "prop" || (card.Kind == "scene" && (shots == 0 || assetSet)) {
 			kind = canvasdomain.NodeTypeImage
 			title = strings.TrimSpace(card.Title)
 			config = visualDraft(card, &frames[index])
-		default:
+		} else {
 			frames[index].w, frames[index].h = newCardSize(kind, text)
 		}
 		if card.Kind == "shot" {

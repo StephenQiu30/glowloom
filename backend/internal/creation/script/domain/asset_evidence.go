@@ -15,7 +15,7 @@ var (
 	actorAction = regexp.MustCompile(`(?i)^(?:\s*\([0-9]{1,2}s?\b[^()]*\)|` +
 		`(?:,?\s+and [a-z'-]+(?: [a-z'-]+)?)?(?:,\s*|\s+)(?:now |still |both |[a-z]+ly )?` +
 		`(?:(?:is|are) (?:trapped|standing|sitting|lying|carried|unconscious|walking)|` +
-		`(?:lean|slam|walk|stand|step|run|enter|exit|kneel|jump|hug|smile|laugh|giggle|nod|turn|collapse|hold|raise|crawl|reach|stumble|sit|fall|climb|storm|grab|kiss|clutch|return|wait|come|arrive|rush|appear|look|follow|approach|wear|take|lie|open|push|pull|get|move|glance|check|stare|cross|press|adjust|tap|lift|hook|wrap|roll|play|cling|dangle|catch|slip|freeze|grin|gasp|shout|beam|stop|watch|carry|writhe|sob|scowl|snatch|smirk|scream|fling|gaze|spring|stride|tremble|crouch|guide|crowd|struggle|scramble|search|flank)(?:s|es|ing)?)\b)`)
+		`(?:lean|slam|walk|stand|step|run|enter|exit|kneel|jump|hug|smile|laugh|giggle|nod|turn|collapse|hold|raise|crawl|reach|stumble|sit|fall|climb|storm|grab|kiss|clutch|return|wait|come|arrive|rush|appear|look|follow|approach|wear|take|lie|open|push|pull|get|move|glance|check|stare|cross|press|adjust|tap|lift|hook|grip|flinch|wrap|roll|play|cling|dangle|catch|slip|freeze|grin|gasp|shout|beam|stop|watch|carry|writhe|sob|scowl|snatch|smirk|scream|fling|gaze|spring|stride|tremble|crouch|guide|crowd|struggle|scramble|search|flank)(?:s|es|ing)?)\b)`)
 	hanAction    = regexp.MustCompile(`^(?:[，,]\s*)?(?:身穿|穿着|换上|身着|披着|戴着|走|跑|站|坐|看|拿|举|转|笑|哭|点头|伸|踢|打|开|抓|进|出|推|躺|起身|冲|跳|弯腰|抱|摇头|挥手|跌|摔)`)
 	actionStart  = regexp.MustCompile(`(?i)(?:(?:^|[.!?,;:]\s+)(?:(?:then|as|with|while|meanwhile|suddenly|behind them|beside them|nearby|the) )?|(?:^|\s)and )$`)
 	carriedActor = regexp.MustCompile(`(?i)\b(?:lifts?|carries|carrying|cradles?|embraces?|gathers?) (?:(?:a|an|the) )?(?:(?:unconscious|injured|sleeping|bleeding) )?$`)
@@ -140,7 +140,18 @@ func evidenceKey(value string) string {
 	}), " ")
 }
 
+var reportedActor = regexp.MustCompile(`(?i)[?？]|\b(?:if|unless|imagine[sd]?|recalls?|claims?|mentions?)\b`)
+
 func actorOnStage(line string, forms []string) bool {
+	for _, sentence := range actionSentence.FindAllString(line, -1) {
+		if !reportedActor.MatchString(sentence) && actorInAction(sentence, forms) {
+			return true
+		}
+	}
+	return false
+}
+
+func actorInAction(line string, forms []string) bool {
 	text := subjectKey(line)
 	for _, form := range forms {
 		name := subjectKey(form)

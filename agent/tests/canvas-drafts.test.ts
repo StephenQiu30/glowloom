@@ -1297,6 +1297,36 @@ it('uses only pinned cues in an episode asset batch after checking the original 
   expect(partial.execute.mock.calls[0]?.[0].cards).toEqual(body);
 });
 
+it('keeps suggested imagery out of the script evidence check before delivery', async () => {
+  const {send, execute, input} = await assetExcerptFixture();
+  const seen = {
+    kind: 'character',
+    title: 'IRIS',
+    text: 'IRIS opens the door.【生图建议】浅色雨衣，侧光。',
+  };
+  for (const cards of [
+    [
+      {
+        kind: 'character',
+        title: 'ELENA',
+        text: 'A train.【生图建议】IRIS opens the door.',
+      },
+    ],
+    [{...seen, text: '【生图建议】IRIS opens the door.'}],
+    [
+      seen,
+      {kind: 'prop', title: 'Bag', text: '  【生图建议】IRIS opens the door.'},
+    ],
+  ]) {
+    await expect(send(cards, input.assetExcerpt)).rejects.toMatchObject({
+      code: 'domain_contract_mismatch',
+    });
+  }
+  expect(execute).not.toHaveBeenCalled();
+  await send([seen], input.assetExcerpt);
+  expect(execute.mock.calls[0]?.[0].cards).toEqual([seen]);
+});
+
 it('splits a combined place only when both locations share a verified heading', async () => {
   const {readAssetCues, supplementAssetCards} =
     await import('@/modules/delivery/screenplay-assets.helper.js');
@@ -1514,9 +1544,12 @@ it('stages only verified episode candidates and never falls back to a Canvas com
     candidates: [{...one, candidate_id: randomUUID(), position: 0}],
   };
   const stage = mockFn(async () => ack(staged));
-  const send = (readReceipt?: () => Promise<unknown>) =>
+  const send = (
+    readReceipt?: () => Promise<unknown>,
+    text = JSON.stringify({reply: '已经写入画布并入库', cards: [one]}),
+  ) =>
     deliverReply(
-      JSON.stringify({reply: '已经写入画布并入库', cards: [one]}),
+      text,
       {...delivery, assetExcerpt: input.assetExcerpt},
       {
         runId,
@@ -1536,6 +1569,17 @@ it('stages only verified episode candidates and never falls back to a Canvas com
         ...(readReceipt ? {readReceipt} : {}),
       },
     );
+  for (const text of [
+    '{"cards":[',
+    JSON.stringify({reply: 'private', cards: [one], private: true}),
+  ]) {
+    await expect(send(undefined, text)).rejects.toMatchObject({
+      code: 'domain_contract_mismatch',
+      message: expect.stringMatching(/本集未入库。$/),
+    });
+  }
+  expect(stage).not.toHaveBeenCalled();
+  expect(execute).not.toHaveBeenCalled();
   const result = await send();
   expect(result.assistantText).not.toMatch(/已.*写入画布|已.*入库/);
   expect(result.details).not.toHaveProperty('canvas_draft');

@@ -164,6 +164,9 @@ func TestLibraryAssetOpenDeduplicatesAcrossDocuments(t *testing.T) {
 		{Kind: domain.KindCharacter, Character: &app.CharacterInput{Name: "Eli", Description: "蓝色外套"}},
 		{Kind: domain.KindLocation, Location: &domain.LocationContent{Name: "旧站台", Description: "雨夜"}},
 		{Kind: domain.KindProp, Prop: &domain.PropContent{Name: "旧站台", Prompt: "车票正面"}},
+		{Kind: domain.KindCharacter, Character: &app.CharacterInput{Name: "Ana", Description: "原文中穿着雨衣", Definition: domain.CharacterDefinition{MultiViewPrompt: "头肩与等高三视图"}}},
+		{Kind: domain.KindLocation, Location: &domain.LocationContent{Name: "山脚", Description: "原文中下雨", Prompt: "无人雨夜空镜"}},
+		{Kind: domain.KindProp, Prop: &domain.PropContent{Name: "行李箱", Description: "原文中提着箱子", Prompt: "单件，箱体与金属搭扣"}},
 	} {
 		c.ProjectID, c.Action, c.Key, c.RequestID = project, "create", uuid.New(), uuid.New()
 		saved, err := service.Change(ctx, bibleActor(actor), c)
@@ -193,9 +196,28 @@ func TestLibraryAssetOpenDeduplicatesAcrossDocuments(t *testing.T) {
 		for _, node := range after.Nodes {
 			if node.ID == saved.EntryID {
 				found = true
-				require.NotNil(t, node.Config.Subject)
-				require.NotNil(t, node.Config.Subject.Local)
-				require.Equal(t, []string{"蓝色外套", "雨夜", "车票正面"}[index], node.Config.Subject.Local.Description)
+				if index < 3 {
+					require.NotNil(t, node.Config.Subject)
+					require.NotNil(t, node.Config.Subject.Local)
+					require.Equal(t, []string{"蓝色外套", "雨夜", "车票正面"}[index], node.Config.Subject.Local.Description)
+					continue
+				}
+				require.Equal(t, graph.NodeTypeImage, node.NodeType)
+				require.Nil(t, node.RefID)
+				require.NotNil(t, node.Config.Draft)
+				require.NotNil(t, node.Config.Draft.Composer)
+				body, err := node.Config.Draft.Composer.Compile()
+				require.NoError(t, err)
+				require.Equal(t, []string{"头肩与等高三视图", "无人雨夜空镜", "单件，箱体与金属搭扣"}[index-3], body.Prompt)
+				values := node.Config.Editor.Parameters.Values
+				require.Contains(t, string(values["assetEvidence"]), "原文中")
+				if index < 5 {
+					require.JSONEq(t, `"16:9"`, string(values["assetRatio"]))
+					require.NotContains(t, string(values["drama"]), "episodes")
+				} else {
+					require.NotEmpty(t, values["assetRatio"])
+				}
+				require.JSONEq(t, `"`+saved.EntryID.String()+`"`, string(values["libraryEntryId"]))
 			}
 		}
 		require.True(t, found, "missing node for %s", c.Kind)

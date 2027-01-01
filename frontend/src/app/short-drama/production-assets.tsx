@@ -272,7 +272,11 @@ export function ProductionAssets({
     if (
       id &&
       canvas.nodes?.some(
-        (node) => node.id === id && node.node_type === "subject",
+        (node) =>
+          node.id === id &&
+          (node.node_type === "subject" ||
+            (node.node_type === "image" &&
+              node.config?.editor?.parameters?.values?.libraryEntryId === id)),
       )
     ) {
       onCanvas(id);

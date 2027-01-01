@@ -34,7 +34,7 @@ import { isProjectID } from "@/components/projects/project";
 import { RunInteractionCard } from "./run-interaction-card";
 import { SceneTimelineAction } from "./scene-timeline-action";
 import { TurnaroundCandidate, TurnaroundResults } from "./turnaround-candidate";
-import { stagedDelivery } from "./asset-delivery";
+import { stagedAssetFailure, stagedDelivery } from "./asset-delivery";
 import {
   Collapsible,
   CollapsibleTrigger,
@@ -569,10 +569,15 @@ export function ConversationThread({
                 failedEvent?.code;
               const failure =
                 state.status === "failed"
-                  ? (failureNotice(failureCode, failedEvent?.reason) ??
-                    issue?.description ??
-                    evidenceFailure ??
-                    episodeFailure)
+                  ? s.manifest?.asset_delivery === "library" &&
+                    failureCode === "domain_contract_mismatch"
+                    ? stagedAssetFailure(
+                        failedEvent?.reason ?? state.failure?.reason,
+                      )
+                    : (failureNotice(failureCode, failedEvent?.reason) ??
+                      issue?.description ??
+                      evidenceFailure ??
+                      episodeFailure)
                   : undefined;
               const previousFlow = readFlowNodes(s.manifest?.creation_flow);
               const selected = requestedSkills(s.manifest, c.skills ?? []);

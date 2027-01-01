@@ -441,8 +441,8 @@
   ) {
   padding-inline: 0;
 }
-/* Size to the actual composer beside the studio rail, including touch targets. */
-@container (width < 19.625rem) {
+/* Leave room for context usage after the first reply and for touch targets. */
+@container (width < 21rem) {
   .assistantContent
     :global([data-slot="composer-toolbar"] button[data-drama-tool] span) {
     display: none;

@@ -430,7 +430,10 @@ export async function deliverReply(
       if (!check.valid)
         throw new DomainError(
           'domain_contract_mismatch',
-          check.reason ?? 'Delivery contract validation failed',
+          stageEpisode
+            ? (check.reason?.replace(/未写入画布。$/u, '本集未入库。') ??
+                '卡片未通过校验，本集未入库。')
+            : (check.reason ?? 'Delivery contract validation failed'),
         );
       checkedDraft = check.draft;
       if (
@@ -547,7 +550,9 @@ export async function deliverReply(
         )
           throw new DomainError(
             'domain_contract_mismatch',
-            '整批资产卡都无法与所选剧本中的名称或原句对应，未写入画布。请核对选文后重试。',
+            stageEpisode
+              ? '候选缺少有效说明，或与本集原文无法对应。请核对范围后重试。'
+              : '整批资产卡都无法与所选剧本中的名称或原句对应，未写入画布。请核对选文后重试。',
           );
         if (
           source &&

@@ -116,7 +116,10 @@ func stagedCandidate(d draftDelivery, run uuid.UUID, i int) (bible.DraftCandidat
 		return out, domain.ErrInvalid
 	}
 	out.Name = c.Title
-	out.Description = c.Text
+	out.Description, out.Prompt = assetText(c.Text)
+	if out.Description == "" {
+		return out, domain.ErrInvalid
+	}
 	out.Source = bible.DraftOrigin{CanvasID: d.CanvasID, CommandID: d.CommandID, NodeID: c.ID, Digest: domain.ContentHash([]any{d.CommandID, d.Source, d.EpisodeID, c})}
 	return out, nil
 }

@@ -1123,6 +1123,57 @@ it("全剧任务占用助手的消息区，收起后保留任务状态和原会�
   expect(screen.getByDisplayValue("E12")).toBe(input);
 });
 
+it("对话里的资产解析入口只打开范围确认，目录停用或缺失版本时不推荐", () => {
+  const skill = {
+    ...featured,
+    skill_id: "asset",
+    builtin_name: "drama-scene-assets",
+    name: "剧本资产清单",
+    required_input: "script_excerpt",
+  };
+  const c = setup({
+    summaries: [{ root_run_id: "run" }] as ConversationController["summaries"],
+    settings: { skills: [] },
+  });
+  const open = jest.fn();
+  const script = {
+    episodes: [
+      { id: "a", seq_no: 1 },
+      { id: "b", seq_no: 2 },
+    ],
+    read: jest.fn(),
+  };
+  const body = (method: API.SkillVersion) => (
+    <ConversationWorkspace
+      {...props}
+      panel
+      studioContext={{}}
+      scriptEpisodes={script}
+      onBookAssets={open}
+      panelTask={{ open: false, content: null, method }}
+    />
+  );
+  const view = render(body(skill));
+  fireEvent.click(
+    within(screen.getByRole("group", { name: "推荐技能" })).getByRole(
+      "button",
+      { name: "解析剧本资产" },
+    ),
+  );
+  expect(open).toHaveBeenCalledTimes(1);
+  expect(c.changeSettings).not.toHaveBeenCalled();
+  expect(c.changeDraft).not.toHaveBeenCalled();
+  expect(c.send).not.toHaveBeenCalled();
+  for (const invalid of [
+    { ...skill, enabled: false },
+    { ...skill, publication: "withdrawn" },
+    { ...skill, resource_hash: "" },
+  ]) {
+    view.rerender(body(invalid));
+    expect(screen.queryByRole("button", { name: "解析剧本资产" })).toBeNull();
+  }
+});
+
 it("短剧有正式分集时从可用目录推荐技能，不选择同名的个人或停用版本，操作只影响草稿", () => {
   const method = {
     ...featured,

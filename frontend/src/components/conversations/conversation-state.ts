@@ -647,6 +647,8 @@ export interface ConversationStreamingState {
   }[];
   activeTools: ConversationStreamingTool[];
   completedActivities?: string[];
+  // Counts only observed, successful host reads. A read is not an episode.
+  sourceActivity?: { searches: number; reads: number };
   activeDelegations: ConversationStreamingDelegation[];
 }
 type StreamingMessage = ConversationStreamingState["messages"][number];
@@ -811,7 +813,22 @@ export function applyStreamingEvent(
       }
       if (eventName === "tool.completed") {
         if (i >= 0) activeTools.splice(i, 1);
-        return rememberCompletion({ ...next, messages, activeTools }, id);
+        const updated = { ...next, messages, activeTools };
+        if (
+          !data.message_id &&
+          !data.delegation_id &&
+          data.is_error === false &&
+          (data.tool_name === "read_project_evidence" ||
+            data.tool_name === "search_project_evidence")
+        ) {
+          const counts = {
+            ...(base.sourceActivity ?? { searches: 0, reads: 0 }),
+          };
+          if (data.tool_name === "read_project_evidence") counts.reads++;
+          else counts.searches++;
+          updated.sourceActivity = counts;
+        }
+        return rememberCompletion(updated, id);
       }
       if (i < 0) {
         if (!nonBlank(data.tool_name)) return base;

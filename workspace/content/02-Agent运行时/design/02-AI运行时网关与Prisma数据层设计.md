@@ -183,9 +183,12 @@ Agent 生成提案从原报价读取发布版本、预占和授权上限。新�
 
 全剧拆解首轮曾有 4 集未写卡，其中一集返回额外字段，三集无法按卡片 JSON 读取。相邻集审稿还出现判断枚举越界及缺少判断列表。请求正常停止不能证明已经交付。仅要求 `json_object` 不能约束字段、类型或枚举。按[方舟结构化输出说明](https://ark.volcengine.com/region%3Acn-beijing/docs/structured-output-beta)和[模型能力页](https://ark.volcengine.com/region%3Acn-beijing/model/detail?name=deepseek-v4-1-flash)，在支持的 Chat 版本使用 `json_schema` 与 `strict: true`，实际可用性以目标渠道回执为准。
 
-- Agent 根据已确定的交付目标，给无工具的单次拆解或审稿选择 `asset_cards_v1` 或 `review_findings_v1`。内部 HTTP 只传枚举 `response_profile`，纳入请求指纹。拒绝带工具、预授权候选或缺失运行范围的混用。用户正文、剧本、技能文本不能指定 Schema。
+- Agent 根据已确定的交付目标，给无工具的单次拆解或审稿选择 `asset_cards_v1` 或 `review_findings_v1`。内部 HTTP 传固定枚举 `response_profile`。审稿还可附带 `review_labels`，只取本轮已授权、打开且版本匹配的原文编号。两者都纳入请求指纹。拒绝带工具、预授权候选或缺失运行范围的混用。用户正文、剧本、技能文本不能指定 Schema。
 - 网关按实际授权的驱动与上游模型判断能力。本次仅覆盖 `ark_deepseek_text_v1` 的 `deepseek-v4-1-flash-261214`。从同一套 Zod 结构生成闭合对象、必填字段、数组和枚举。其他模型保留原始协议，拒绝后不追加一次普通文本请求。
-- 业务端仍检查非空、限长、引用位置、证据所属集数、目标版本及写入回执。仅凭格式正确不能认定人物出场或道具归属。诊断只关联格式名、严格模式和尝试标识，按尝试回查真实结算。
+- 业务端仍检查非空、限长、引用位置、证据所属集数、目标版本及写入回执。仅凭格式正确不能认定人物出场或道具归属。诊断只关联格式名、严格模式、编号数量和尝试标识，按尝试回查真实结算。
+- 审稿发起模型请求时才读取本轮的可引用编号，允许编号不连续。网关只接受合规、无重复且不超过单轮工具步数上限的编号列表。根据[方舟严格模式支持的枚举](https://docs.volcengine.com/docs/ark/structured-output-beta?lang=zh)逐次约束 `citations`。历史客户端未传编号时沿用原结构，网关不从提示词推断编号。交付前分别拦截未打开、缺少引用和正文夹带编号的判断。
+- 授权校验在工具步数预留前因 HTTP 超时中断，单轮可重新读取一次当前授权。撤销、权限拒绝、运行取消都停止。恢复分支不重放工具执行、模型调用或计费请求。预读日志分开标记历史、项目状态与审稿取证阶段。
+
 ### 4.5 选路、共享配额与双向 gRPC 协议扩展
 
 1. **`RouteSelectorService`（遵循[设计40](../../../archive/legacy-ai-gateway/design/40-模型号池与路由设计.md#pool-select)）**：

@@ -5,7 +5,10 @@ import {
   type CircuitOptions,
   defaultCircuitOptions,
 } from '@/config/gateway-protection.config.js';
-import {AGENT_RUNTIME_DEFAULTS} from '@/config/agent-defaults.config.js';
+import {
+  AGENT_RUNTIME_DEFAULTS,
+  MAX_RUN_TOOL_STEPS,
+} from '@/config/agent-defaults.config.js';
 
 export const BUILTIN_SKILL_DIRECTORY = 'resources/skills';
 
@@ -192,7 +195,7 @@ const envSchema = z.object({
     .number()
     .int()
     .min(1)
-    .max(200)
+    .max(MAX_RUN_TOOL_STEPS)
     .default(32),
   GLOWLOOM_REDIS_URL: z.string().optional(),
   GLOWLOOM_PI_HARNESS_DEFAULT_CONTEXT_WINDOW: z.coerce

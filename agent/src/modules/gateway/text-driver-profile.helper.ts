@@ -3,7 +3,17 @@ import {
   type ScriptResponseProfile,
   assetCards,
   reviewFindings,
+  reviewLabel,
 } from '@/common/script-output.contracts.js';
+import {MAX_RUN_TOOL_STEPS} from '@/config/agent-defaults.config.js';
+
+// Each new label requires a separate authenticated read in the tool budget.
+export const reviewLabels = z
+  .array(reviewLabel.max(7))
+  .min(1)
+  .max(MAX_RUN_TOOL_STEPS)
+  .refine(keys => new Set(keys).size === keys.length);
+
 export type TextDriverId =
   'openai_chat_text_v1' | 'deepseek_chat_text_v1' | 'ark_deepseek_text_v1';
 
@@ -69,15 +79,28 @@ const scripts = {
   review_findings_v1: z.toJSONSchema(reviewFindings, {target: 'openapi-3.0'}),
 } satisfies Record<ScriptResponseProfile, unknown>;
 
+function reviewSchema(labels: string[]) {
+  const citations = z.array(z.enum(reviewLabels.parse(labels)));
+  const finding = reviewFindings.shape.findings.element.extend({citations});
+  return z.toJSONSchema(reviewFindings.extend({findings: z.array(finding)}), {
+    target: 'openapi-3.0',
+  });
+}
+
 export function scriptResponseFormat(
   driver: TextDriverProfile | undefined,
   model: string,
   profile: ScriptResponseProfile,
+  labels?: string[],
 ) {
   if (!driver?.isArkDeepSeekReceipt || model !== 'deepseek-v4-1-flash-261214')
     return undefined;
+  const schema =
+    profile === 'review_findings_v1' && labels
+      ? reviewSchema(labels)
+      : scripts[profile];
   return {
     type: 'json_schema',
-    json_schema: {name: profile, strict: true, schema: scripts[profile]},
+    json_schema: {name: profile, strict: true, schema},
   };
 }

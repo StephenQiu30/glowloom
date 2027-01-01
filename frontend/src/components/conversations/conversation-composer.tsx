@@ -127,6 +127,7 @@ export function ConversationComposer({
   standalone = false,
   drama = false,
   scriptEpisodes,
+  taskMethod,
   textReference,
 }: {
   ref?: Ref<ConversationComposerHandle>;
@@ -149,6 +150,7 @@ export function ConversationComposer({
   standalone?: boolean;
   drama?: boolean;
   scriptEpisodes?: StudioEpisodes;
+  taskMethod?: { skill: CatalogSkill; open: () => void };
   textReference?: DraftTextReference;
 }) {
   const [session, setSession] = useState<ComposerSession | null>(null);
@@ -163,7 +165,17 @@ export function ConversationComposer({
   const skillCommandStart = useRef<number | null>(null);
   const [inlineSearch, setInlineSearch] = useState(false);
   const skills = c.skills.filter(isVersionedSkill);
-  const matchingSkills = matchSkills(skills, skillSearch);
+  // A project action needs its own scope and receipt. It must never become
+  // a pin on a free-form chat message or replace an existing selection.
+  const methods = taskMethod
+    ? [
+        ...skills.filter(
+          (skill) => !isSameSkillVersion(skill, taskMethod.skill),
+        ),
+        taskMethod.skill,
+      ]
+    : skills;
+  const matchingSkills = matchSkills(methods, skillSearch);
   const selectableSkills = matchingSkills.filter(
     (skill) =>
       skill.enabled ||
@@ -292,6 +304,11 @@ export function ConversationComposer({
         session.editor.state.doc.textBetween(from, to) === "/" + skillSearch
       )
         session.editor.commands.deleteRange({ from, to });
+    }
+    if (skill === taskMethod?.skill) {
+      resetSkillMenu();
+      taskMethod.open();
+      return;
     }
     c.changeSettings({
       ...c.settings,

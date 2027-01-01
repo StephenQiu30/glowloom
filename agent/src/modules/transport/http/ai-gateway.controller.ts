@@ -1,4 +1,5 @@
 import {scriptResponseProfile} from '@/common/script-output.contracts.js';
+import {reviewLabels} from '@/modules/gateway/text-driver-profile.helper.js';
 import {
   Body,
   Controller,
@@ -88,6 +89,7 @@ const gatewayTextBodySchema = z.object({
   max_output_tokens: z.number().int().optional(),
   temperature: z.number().optional(),
   response_profile: scriptResponseProfile.optional(),
+  review_labels: reviewLabels.optional(),
   top_p: z.number().optional(),
   seed: z.number().int().optional(),
   presence_penalty: z.number().optional(),
@@ -144,6 +146,11 @@ function buildTextInput(
   signal?: AbortSignal,
 ): GatewayTextInput {
   const sampling: NonNullable<GatewayTextInput['sampling']> = {};
+  if (parsed.review_labels) {
+    if (parsed.response_profile !== 'review_findings_v1')
+      throw new AgentError('invalid_request', 'INVALID_RESPONSE_PROFILE', 400);
+    sampling.reviewLabels = parsed.review_labels;
+  }
   if (parsed.response_profile) {
     if (
       parsed.approval ||

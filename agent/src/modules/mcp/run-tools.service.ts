@@ -472,7 +472,7 @@ export async function openRunTools(options: RunToolOptions) {
   // The workflow marks each used package before its first model call. Do not
   // block a run when an unrelated package elsewhere in the catalog changes.
   const active = new Set<PinnedSkill>(explicitlySelected ? packages : []);
-  const authorize = async () => {
+  const checkGrants = async () => {
     signal.throwIfAborted();
     if (failedDomainTool) throw failedDomainTool;
     if (domain?.mcpBindings)
@@ -481,6 +481,25 @@ export async function openRunTools(options: RunToolOptions) {
     const current = domain && (await options.reauthorize(domain));
     signal.throwIfAborted();
     return current;
+  };
+  // Refresh the read-only grant once per run on an HTTP deadline. Never
+  // reuse a stale pin or retry reservation, execution or billing here.
+  let retriedGrant = false;
+  const authorize = async () => {
+    try {
+      return await checkGrants();
+    } catch (cause) {
+      signal.throwIfAborted();
+      if (
+        !domain ||
+        retriedGrant ||
+        !(cause instanceof DOMException) ||
+        cause.name !== 'TimeoutError'
+      )
+        throw cause;
+      retriedGrant = true;
+      return checkGrants();
+    }
   };
   try {
     const current = await authorize();

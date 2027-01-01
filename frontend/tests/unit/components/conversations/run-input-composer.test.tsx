@@ -525,3 +525,27 @@ it("正文以消息和块为单位去重并拒绝断片，工具调用 ID 可跨
   state = applyStreamingEvent(state, "tool.started", tool);
   expect(state?.activeTools.map((x) => x.stage)).toEqual(["executing"]);
 });
+
+it("跨集核对只计入本轮已完成的公开检索和查阅，重放、失败和子任务不重复统计", () => {
+  const r = {
+    tool_call_id: "p1",
+    tool_name: "read_project_evidence",
+    is_error: false,
+    result: "不可公开的段落",
+    args: { query: "内部参数" },
+  };
+  let s = applyStreamingEvent(undefined, "tool.started", r);
+  expect(s?.sourceActivity).toBeUndefined();
+  for (const item of [
+    r,
+    r,
+    { ...r, tool_call_id: "q", tool_name: "search_project_evidence" },
+    { ...r, tool_call_id: "p2", is_error: true },
+    { ...r, tool_call_id: "p3", delegation_id: "d" },
+    { ...r, tool_call_id: "x", tool_name: "other" },
+    { ...r, tool_call_id: "p4", is_error: undefined },
+  ])
+    s = applyStreamingEvent(s, "tool.completed", item);
+  expect(s?.sourceActivity).toEqual({ searches: 1, reads: 1 });
+  expect(JSON.stringify(s)).not.toMatch(/不可公开|内部参数/);
+});

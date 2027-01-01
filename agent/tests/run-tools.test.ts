@@ -315,6 +315,69 @@ it('rechecks the domain grant at execution even after tool selection', async () 
     await run.close();
   }
 });
+it('refreshes a timed out skill grant once before reserving a tool step', async () => {
+  const {options, execute, reserve} = setup();
+  const reauthorize = jest
+    .fn(async () => domain.contract)
+    .mockResolvedValueOnce(domain.contract)
+    .mockRejectedValueOnce(
+      new DOMException('request interrupted', 'TimeoutError'),
+    );
+  const run = await openRunTools({...options, domain, reauthorize});
+  try {
+    await expect(invoke(run.modelTools.lookup)).resolves.toMatchObject({
+      status: 'ok',
+    });
+    expect(reauthorize).toHaveBeenCalledTimes(3);
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(reserve).toHaveBeenCalledTimes(1);
+  } finally {
+    await run.close();
+  }
+});
+
+it.each(['timeout', 'revoked', 'cancelled', 'forbidden'])(
+  'keeps a %s skill lookup closed without executing or reserving',
+  async reason => {
+    const {options, controller, execute, reserve} = setup();
+    const reauthorize = jest
+      .fn(async () => domain.contract)
+      .mockResolvedValueOnce(domain.contract)
+      .mockImplementationOnce(async () => {
+        if (reason === 'cancelled') controller.abort();
+        if (reason === 'forbidden') throw new Error('forbidden');
+        throw new DOMException('request interrupted', 'TimeoutError');
+      });
+    if (reason === 'revoked')
+      reauthorize.mockResolvedValueOnce({...domain.contract, tools: []});
+    else
+      reauthorize.mockRejectedValueOnce(
+        new DOMException('second timeout', 'TimeoutError'),
+      );
+    const run = await openRunTools({...options, domain, reauthorize});
+    try {
+      const result = invoke(run.modelTools.lookup);
+      if (reason === 'revoked')
+        await expect(result).rejects.toMatchObject({
+          code: 'domain_access_revoked',
+        });
+      else if (reason === 'forbidden')
+        await expect(result).rejects.toThrow('forbidden');
+      else
+        await expect(result).rejects.toMatchObject({
+          name: reason === 'cancelled' ? 'AbortError' : 'TimeoutError',
+        });
+      expect(reauthorize).toHaveBeenCalledTimes(
+        reason === 'forbidden' || reason === 'cancelled' ? 2 : 3,
+      );
+      expect(execute).not.toHaveBeenCalled();
+      expect(reserve).not.toHaveBeenCalled();
+    } finally {
+      await run.close();
+    }
+  },
+);
+
 it('revalidates reads before a retry and reports domain failure only after exhaustion', async () => {
   const {options, reserve, execute} = setup();
   const reauthorize = jest.fn(async () => domain.contract);

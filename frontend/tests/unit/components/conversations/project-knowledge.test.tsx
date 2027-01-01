@@ -63,6 +63,45 @@ it("打开原文时重验版本，只把同版引用交给会话", async () => {
   );
   expect(use).toHaveBeenCalledWith(source);
 });
+it("通过查验的分集证据可定位正文，保留当前对话且不替用户发送", async () => {
+  const read = jest.fn(),
+    close = jest.fn(),
+    use = jest.fn();
+  api.resolveProjectCitation.mockResolvedValue({ status: "ok", items: [item] });
+  render(
+    <ProjectKnowledgeDialog
+      projectID="project"
+      writable
+      initial={source}
+      onUse={use}
+      onClose={close}
+      scriptEpisodes={{ episodes: [{ id: source.id, seq_no: 2 }], read }}
+    />,
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: "定位到第 2 集正文" }),
+  );
+  expect(read).toHaveBeenCalledWith(source.id);
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(use).not.toHaveBeenCalled();
+});
+it("来源仍可阅读但不在已采用目录里时不按标题猜测跳转位置", async () => {
+  api.resolveProjectCitation.mockResolvedValue({ status: "ok", items: [item] });
+  render(
+    <ProjectKnowledgeDialog
+      projectID="project"
+      writable
+      initial={source}
+      onClose={() => {}}
+      scriptEpisodes={{
+        episodes: [{ id: "11111111-1111-4111-8111-111111111111", seq_no: 2 }],
+        read: jest.fn(),
+      }}
+    />,
+  );
+  expect(await screen.findByText(item.excerpt)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /定位到第/ })).toBeNull();
+});
 it("换版以后隐藏原文和引用动作", async () => {
   api.resolveProjectCitation.mockResolvedValue({
     status: "changed",
@@ -72,6 +111,10 @@ it("换版以后隐藏原文和引用动作", async () => {
     <ProjectKnowledgeDialog
       projectID="project"
       initial={source}
+      scriptEpisodes={{
+        episodes: [{ id: source.id, seq_no: 2 }],
+        read: jest.fn(),
+      }}
       writable
       onClose={() => {}}
       onUse={() => {}}
@@ -79,6 +122,7 @@ it("换版以后隐藏原文和引用动作", async () => {
   );
   expect(await screen.findByText("来源已换版，请重新搜索。")).toBeTruthy();
   expect(screen.queryByText(item.excerpt)).toBeNull();
+  expect(screen.queryByRole("button", { name: /定位到第/ })).toBeNull();
   expect(screen.queryByText("引用到本轮提问")).toBeNull();
 });
 it("已采用分集可以直接打开本集的分段原文", async () => {

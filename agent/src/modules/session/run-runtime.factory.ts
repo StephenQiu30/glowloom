@@ -435,6 +435,14 @@ export class RunRuntimeFactory {
           : undefined;
       const modelOptions = {
         ...(responseProfile ? {responseProfile} : {}),
+        // Host evidence is opened after the model is bound. Snapshot only
+        // the verified labels at the actual generation step.
+        ...(responseProfile === 'review_findings_v1'
+          ? {
+              reviewLabels: () =>
+                tools.evidence.sources.map(source => source.key),
+            }
+          : {}),
         ...(modelKey ? {modelKey} : {}),
         ...(textOnly || textShot || input.manifest.supports_pi_tools === false
           ? {supportsPiTools: false}

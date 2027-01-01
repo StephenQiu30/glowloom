@@ -320,6 +320,18 @@ export function AssetDetail({
     (l) => !lookID || l.id === lookID,
   );
   const valid = !!current && (!lookID || looks?.length === 1);
+  const prompt =
+    kind === "character"
+      ? current?.character?.definition?.multi_view_prompt
+      : kind === "location"
+        ? current?.location?.prompt
+        : current?.prop?.prompt;
+  const inCanvas = !!(
+    valid &&
+    openCanvas &&
+    current?.[kind]?.description?.trim() &&
+    prompt?.trim()
+  );
   const numbers = new Map(
     episodes.filter((e) => !e.is_delete && e.id).map((e) => [e.id, e.seq_no]),
   );
@@ -399,13 +411,21 @@ export function AssetDetail({
               <LookImages look={look} pid={pid} />
             </section>
           ))}
+        {inCanvas && (
+          <Typeset variant="caption">
+            可在画布中编辑提示词，打开时不会生成图片。
+          </Typeset>
+        )}
         {valid &&
           ((generate && assetName) ||
             (onSheet && (lookID || !looks?.length)) ||
             openCanvas) && (
             <DialogFooter>
               {openCanvas && (
-                <Button variant="outline" onClick={() => accept(openCanvas)}>
+                <Button
+                  variant={inCanvas ? "default" : "outline"}
+                  onClick={() => accept(openCanvas)}
+                >
                   在画布中打开{assetLabels[kind]}
                 </Button>
               )}
@@ -414,7 +434,7 @@ export function AssetDetail({
                   角色三视图
                 </Button>
               )}
-              {generate && assetName && (
+              {generate && assetName && !inCanvas && (
                 <Button
                   onClick={() =>
                     accept(() =>
@@ -423,9 +443,7 @@ export function AssetDetail({
                           kind,
                           assetName,
                           description,
-                          kind === "location"
-                            ? current?.location?.prompt
-                            : current?.prop?.prompt,
+                          prompt,
                         ),
                       ),
                     )

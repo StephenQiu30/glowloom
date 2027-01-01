@@ -37,6 +37,10 @@ func platformResult(raw json.RawMessage, bodies []string) (domain.CallResult, er
 	for i, body := range bodies {
 		cards[i]["text"] += "【生图建议】" + body
 	}
+	return platformCardResponse(cards)
+}
+
+func platformCardResponse(cards []map[string]string) (domain.CallResult, error) {
 	body, _ := json.Marshal(map[string]any{"cards": cards, "reply": "请核对本章设定"})
 	out, err := json.Marshal(map[string]any{"output": string(body), "usage": map[string]int{"input_tokens": 3, "output_tokens": 4}, "stop_reason": "stop", "model_key": "boundary-fixture"})
 	return completed(string(out), 0), err
@@ -312,4 +316,108 @@ func TestEpisodeAssetsOpenAsImageDrafts(t *testing.T) {
 			require.NotEmpty(t, preview.ScriptEvidenceDigest)
 		}
 	}
+}
+
+func TestScriptStageRejectsPromptOnlyEvidence(t *testing.T) {
+	model := func(_ context.Context, _ domain.Scope, _ uuid.UUID, _ json.RawMessage, _ int64) (domain.CallResult, error) {
+		return platformCardResponse([]map[string]string{
+			{"kind": "character", "title": "阿禾", "text": "阿禾穿着一件风衣。"},
+			{"kind": "prop", "title": "皮箱", "text": "【生图建议】小米拿走皮箱。"},
+		})
+	}
+	s := chapterStudio{episodeStudio: openCreativeStudio(t, true, model)}
+	split, manifest := s.stageFirstEpisode(t, "第一集\n"+platformChapter+"\n第二集\n列车开走了。")
+	before := s.state(t).CommitSeq
+	url, run := s.runSkillUntil(t, "drama-scene-assets", "提取本集的角色和道具，不生成媒体。", manifest(split.Episodes[0].ID), "failed")
+	for _, e := range run.Events {
+		require.NotContains(t, e.Payload, "script_assets")
+		require.NotContains(t, e.Payload, "canvas_draft")
+	}
+	operation := uuid.NewSHA1(uuid.MustParse(run.RootRunId), []byte("script_stage_assets"))
+	first := uuid.NewSHA1(operation, []byte("candidate:0"))
+	requestJSON(t, s.public.Client(), "GET", url+"/asset-drafts/"+first.String(), nil, nil, 404)
+	require.Equal(t, before, s.state(t).CommitSeq)
+}
+
+func TestScriptStageSeparatesEvidenceFromImageDraft(t *testing.T) {
+	bodies := []string{"阿禾风衣三视图", "小米全身正侧背", "雨中站台无人空镜", "单件皮箱斜俯视，保留金属扣"}
+	model := func(_ context.Context, _ domain.Scope, _ uuid.UUID, raw json.RawMessage, _ int64) (domain.CallResult, error) {
+		return platformResult(raw, bodies)
+	}
+	s := chapterStudio{episodeStudio: openCreativeStudio(t, true, model)}
+	split, manifest := s.stageFirstEpisode(t, "第一集\n"+platformChapter+"\n第二集\n列车开走了。")
+	before := s.state(t).CommitSeq
+	url, run := s.runSkill(t, "drama-scene-assets", "提取本集的角色、场景和道具，不生成媒体。", manifest(split.Episodes[0].ID))
+	operation := uuid.NewSHA1(uuid.MustParse(run.RootRunId), []byte("script_stage_assets"))
+	id := uuid.NewSHA1(operation, []byte("candidate:0"))
+	endpoint := url + "/asset-drafts/"
+	var rows []app.AssetDraft
+	decode(t, requestJSON(t, s.public.Client(), "GET", endpoint+id.String()+"/batch", nil, nil, 200), &rows)
+	require.Len(t, rows, 4)
+	for i, r := range rows {
+		require.NotContains(t, r.Description, "【生图建议】")
+		require.NotContains(t, r.Description, bodies[i])
+		if i == 2 {
+			require.Empty(t, r.ScriptEvidenceDigest)
+			continue
+		}
+		require.NotEmpty(t, r.ScriptEvidenceDigest)
+		decision := app.AssetDraftDecision{Digest: r.Digest, ScriptEvidenceDigest: r.ScriptEvidenceDigest}
+		var saved, replayed app.AssetDraft
+		path := endpoint + r.NodeID.String()
+		decode(t, requestJSON(t, s.public.Client(), "POST", path, decision, nil, 200), &saved)
+		decode(t, requestJSON(t, s.public.Client(), "POST", path, decision, nil, 200), &replayed)
+		require.Equal(t, saved, replayed)
+		require.Equal(t, r.ScriptEvidence, saved.Description)
+		var detail bible.Detail
+		s.request(t, "/bible/"+r.Kind+"/"+saved.EntryID.String(), nil, &detail, 200)
+		if i == 3 {
+			require.Equal(t, r.ScriptEvidence, detail.Current.Prop.Description)
+			require.Equal(t, bodies[i], detail.Current.Prop.Prompt)
+		} else {
+			require.Equal(t, r.ScriptEvidence, detail.Current.Character.Description)
+			require.Equal(t, bodies[i], detail.Current.Character.Definition.MultiViewPrompt)
+		}
+	}
+	require.Equal(t, before, s.state(t).CommitSeq)
+}
+
+func TestVisualAssetUsesConfirmedEpisodeLinks(t *testing.T) {
+	s := chapterStudio{episodeStudio: openEpisodeStudio(t, false)}
+	s.setupChapters(t)
+	presetID := uuid.New()
+	require.NoError(t, s.business.Exec(`INSERT INTO workspace.style_preset
+		(id, org_id, owner_scope_id, name, style_type, prompt_fragment, negative_prompt)
+		VALUES (?, ?, ?, '月光', 'realistic', '月夜光影', '过曝')`, presetID, s.actor.OrgID, s.actor.ScopeID).Error)
+	require.NoError(t, s.business.Exec(`UPDATE workspace.project SET style_preset_id=? WHERE id=?`, presetID, s.project).Error)
+	var saved bible.Receipt
+	s.request(t, "/bible/location", map[string]any{"expected_revision": 0, "location": map[string]string{"name": "旧站台", "description": "原文中夜间停靠", "prompt": "夜色中空旷的月台"}}, &saved, 200)
+	path := "/bible/location/" + saved.EntryID.String()
+	s.request(t, path+"/confirm", map[string]any{"expected_revision": saved.Revision}, &saved, 200)
+	ep := s.episodes[1]
+	url := s.public.URL + "/api/projects/" + s.project.String() + "/agent/episodes/" + ep.ID.String() + "/production"
+	ref := app.EpisodeReference{Kind: "location", EntryID: saved.EntryID, VersionID: saved.VersionID}
+	requestJSON(t, s.public.Client(), "PUT", url, app.EpisodeSettings{References: []app.EpisodeReference{ref}}, map[string]string{"Idempotency-Key": uuid.NewString()}, 200)
+	before := s.state(t)
+	for _, n := range before.CommandDocument.Nodes {
+		require.NotEqual(t, saved.EntryID, n.ID)
+	}
+	var opened bible.Receipt
+	s.request(t, path+"/open", map[string]any{"expected_revision": saved.Revision, "canvas_id": s.canvas}, &opened, 200)
+	require.Equal(t, []uuid.UUID{s.canvas}, opened.CanvasIDs)
+	node := episodeNode(t, s.state(t), saved.EntryID)
+	require.Equal(t, graph.NodeTypeImage, node.NodeType)
+	values := node.Config.Editor.Parameters.Values
+	require.JSONEq(t, `{"id":"`+presetID.String()+`","name":"月光","prompt_fragment":"月夜光影","negative_prompt":"过曝"}`, string(values["assetStyle"]))
+	require.JSONEq(t, `"16:9"`, string(values["assetRatio"]))
+	var data struct {
+		Episodes []struct {
+			ID     uuid.UUID
+			Number int
+		}
+	}
+	require.NoError(t, json.Unmarshal(values["drama"], &data))
+	require.Len(t, data.Episodes, 1)
+	require.Equal(t, ep.ID, data.Episodes[0].ID)
+	require.Equal(t, 2, data.Episodes[0].Number)
 }

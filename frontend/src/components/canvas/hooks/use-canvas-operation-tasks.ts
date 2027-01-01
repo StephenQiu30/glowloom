@@ -67,6 +67,7 @@ async function readBindings(
 }
 
 export function useCanvasOperationTasks({
+  enabled = true,
   projectID,
   canvasID,
   admission,
@@ -78,6 +79,7 @@ export function useCanvasOperationTasks({
   identity: string;
   admission?: { nodeID: string; operationID: string };
   client?: Client;
+  enabled?: boolean;
 }) {
   const scope = useMemo(
     () => ({ projectID, canvasID, identity }),
@@ -88,7 +90,7 @@ export function useCanvasOperationTasks({
     changes: Record<string, Change>;
   }>();
   const { data, error, mutate } = useSWR(
-    ["canvas-operation-tasks", identity, projectID, canvasID],
+    enabled ? ["canvas-operation-tasks", identity, projectID, canvasID] : null,
     () => readBindings(projectID, canvasID),
     { shouldRetryOnError: false },
   );
@@ -157,12 +159,12 @@ export function useCanvasOperationTasks({
     });
   }, [identity, canvasID, mutate]);
   useEffect(() => {
-    if (error && canRetryLookup(error)) retry();
-  }, [error, retry]);
+    if (enabled && error && canRetryLookup(error)) retry();
+  }, [enabled, error, retry]);
 
   const { nodeID, operationID } = admission ?? {};
   useEffect(() => {
-    if (!isProjectID(nodeID) || !isProjectID(operationID)) return;
+    if (!enabled || !isProjectID(nodeID) || !isProjectID(operationID)) return;
     let disposed = false;
     void readBindings(projectID, canvasID, nodeID)
       .then((page) => {
@@ -176,10 +178,19 @@ export function useCanvasOperationTasks({
     return () => {
       disposed = true;
     };
-  }, [nodeID, operationID, projectID, canvasID, client, update, retry]);
+  }, [
+    enabled,
+    nodeID,
+    operationID,
+    projectID,
+    canvasID,
+    client,
+    update,
+    retry,
+  ]);
 
   useEffect(() => {
-    if (!client) return;
+    if (!enabled || !client) return;
     const seen = new Map<string, number>();
     // One slot per live writer. A burst of repeated presence snapshots
     // should neither queue HTTP calls nor block other editors' lookups.
@@ -245,6 +256,6 @@ export function useCanvasOperationTasks({
       unsubscribe();
       clearTimeout(timer);
     };
-  }, [client, projectID, canvasID, update, retry]);
+  }, [enabled, client, projectID, canvasID, update, retry]);
   return { tasks, register, complete };
 }

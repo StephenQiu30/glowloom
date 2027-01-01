@@ -35,6 +35,24 @@ export function sourceLabel(source: ProjectSource) {
     : source.title;
 }
 
+// Evidence keys are per response. E10 may refer to a passage in episode 1.
+// Only use a number provided by an actual episode title.
+export function inlineSourceLabel(source: ProjectSource) {
+  if (source.kind === "episode_passage" || source.kind === "episode") {
+    const episode = /^第\s*([0-9零〇一二三四五六七八九十百两]{1,6})\s*集/u.exec(
+      source.title,
+    );
+    if (episode)
+      return (
+        "第" +
+        episode[1] +
+        "集" +
+        (source.kind === "episode_passage" ? "·第" + source.part + "段" : "")
+      );
+  }
+  return source.key;
+}
+
 export function projectSource(value: unknown): ProjectSource | null {
   if (!value || typeof value !== "object") return null;
   const item = value as Record<string, unknown>;

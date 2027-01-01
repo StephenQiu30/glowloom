@@ -17,6 +17,9 @@ import (
 	pgcanvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
 	canvasapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	canvasdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
+	scriptpg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/adapter/postgres"
+	scriptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/domain"
+	workspacepg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
 )
 
 // RoleCanvasOwner provides the canonical project role graph.
@@ -42,7 +45,7 @@ type libraryRoleCanvas struct {
 func NewLibraryRoleCanvas(tx *gorm.DB, media pgcanvas.MediaReaderFactory, runtime canvasapp.YjsRuntime) bibleapp.LibraryRoleCanvas {
 	store := pgcanvas.NewScopedStore(tx, media, mediawire.NewCanvasProjectAccess).
 		WithDraftSources(promptwire.DraftSources(subjectwire.NewPromptSources))
-	return libraryRoleCanvas{store: store, service: canvasapp.NewYjsService(store, runtime)}
+	return libraryRoleCanvas{tx: tx, store: store, service: canvasapp.NewYjsService(store, runtime)}
 }
 
 func (a libraryRoleCanvas) CreateRoleNode(ctx context.Context, actor bibleapp.Actor, project, key uuid.UUID, input bibleapp.LibraryRoleInput, version bibledomain.Version) error {
@@ -92,15 +95,38 @@ func (a libraryRoleCanvas) placeAsset(ctx context.Context, actor bibleapp.Actor,
 		return bibleapp.ErrConflict
 	}
 	subject := librarySubject(input, version)
-	return a.change(ctx, actor, project, input.CanvasID, key, func(doc canvasdomain.Document) canvasdomain.Operation {
+
+	var node *canvasdomain.Node
+	if input.Source == "canvas" && input.SubjectID == nil && (subject.Local == nil || subject.Local.Primary == nil) {
+		node = libraryVisual(version)
+	}
+	if node != nil {
+		ratio, err := workspacepg.ReadProjectAspectRatio(ctx, a.tx, project, false)
+		if err != nil {
+			return err
+		}
+		var episodes []scriptdomain.Episode
+		if version.Character != nil || version.Location != nil {
+			episodes, err = scriptpg.AdoptedAssetEpisodes(ctx, a.tx, actor.OrgID, project, version.EntryID)
+			if err != nil {
+				return err
+			}
+		}
+		style, err := workspacepg.ProjectImageStyle(ctx, a.tx, IdentityActor(actor), project)
+		if err != nil {
+			return err
+		}
+		ApplyVisualContext(node.Config, ratio, episodes, style)
+	} else {
 		w, h := canvasdomain.DefaultNodeSize(canvasdomain.NodeTypeSubject)
-		x, y := canvasdomain.PositionAfterNodes(doc.Nodes)
-		node := &canvasdomain.Node{
-			X: x, Y: y, Width: &w, Height: &h,
-			ID: version.EntryID, Title: version.Name(),
+		node = &canvasdomain.Node{
+			Width: &w, Height: &h, ID: version.EntryID, Title: version.Name(),
 			NodeType: canvasdomain.NodeTypeSubject, NodeAction: canvasdomain.NodeActionResource,
 			Config: canvasdomain.NodeConfig{Subject: subject},
 		}
+	}
+	return a.change(ctx, actor, project, input.CanvasID, key, func(doc canvasdomain.Document) canvasdomain.Operation {
+		node.X, node.Y = canvasdomain.PositionAfterNodes(doc.Nodes)
 		return canvasdomain.Operation{Type: canvasdomain.OperationCreateNode, Node: node}
 	})
 }

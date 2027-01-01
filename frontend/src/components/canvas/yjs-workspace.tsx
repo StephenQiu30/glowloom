@@ -501,7 +501,12 @@ function CollaborativeEditor({
     view.dto?.name,
   );
   const admission = useCanvasAdmission(projectID, canvasID);
+  // The library shares the document, but it has no active node task UI.
   const operations = useCanvasOperationTasks({
+    enabled:
+      !!admission ||
+      !renderDramaStage ||
+      (dramaView !== "library" && dramaView !== "episodes"),
     projectID,
     canvasID,
     admission,

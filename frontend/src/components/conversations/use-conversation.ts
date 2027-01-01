@@ -28,6 +28,7 @@ import {
   listAgentMessages,
   getAgentMessage,
 } from "@/api/agent";
+import { isTransientReadError } from "@/lib/read-error";
 import { readProjectModelCatalog } from "@/lib/project-model-catalog";
 import {
   captureRequestContext,
@@ -274,7 +275,7 @@ function initialView(identity: string, sessionID?: string): View {
 // only a lost response. HTTP decisions, submissions and commands never enter
 // the history retry path.
 async function readConversationPart<T>(
-  part: "history" | "catalog",
+  part: "history" | "catalog" | "accepted",
   read: () => Promise<T>,
   current: () => boolean,
 ) {
@@ -283,9 +284,9 @@ async function readConversationPart<T>(
   } catch (error) {
     if (!(error instanceof RequestError) || !current()) throw error;
     const retry =
-      part === "catalog"
-        ? error.status === 503
-        : error.status === 0 && error.code === "request_unconfirmed";
+      (part === "catalog" && error.status === 503) ||
+      (part === "accepted" && isTransientReadError(error)) ||
+      (error.status === 0 && error.code === "request_unconfirmed");
     if (!retry) throw error;
     await new Promise((resolve) => setTimeout(resolve, 300));
     if (!current()) throw error;
@@ -1653,10 +1654,16 @@ export function useConversation({
   }
 
   async function readAccepted(runID: string) {
+    // Preserve the admission and its early event subscription through a lost
+    // first snapshot. Retry only the same GET while this scope is current.
+    const scope = signal.current;
+    const session = sid.current;
+    const live = () =>
+      current() && scope === signal.current && session === sid.current;
     try {
-      await loadRun(runID);
+      await readConversationPart("accepted", () => loadRun(runID), live);
     } catch {
-      if (current())
+      if (live())
         patch((old) =>
           old.activeRunID === runID && !old.runs[runID] && !old.denied
             ? {
@@ -1703,7 +1710,7 @@ export function useConversation({
     if (flight.current) return true;
     flight.current = true;
     try {
-      await submitPending(command, false);
+      await submitPending(command, "check");
     } catch {
       // A transient read failure must not discard the draft or trigger a send.
     } finally {
@@ -1736,8 +1743,22 @@ export function useConversation({
       clearTimeout(timer);
     };
   }, [authorized, identity, state.phase, state.sessionID]);
-  async function submitPending(command: PendingInput, allowReplay: boolean) {
+  async function submitPending(
+    command: PendingInput,
+    action: "send" | "check",
+  ) {
     if (!current() || command.identity !== identity) return;
+    // A missing session response cannot be resolved by a read. Only the
+    // explicit retry may recreate the session with its original request key.
+    if (action === "check" && (!command.sessionID || !command.sent)) {
+      patch((old) => ({
+        ...old,
+        phase: "unknown",
+        canRetrySubmission: true,
+        error: "会话尚未确认，任务尚未提交。草稿已保留，可重试发送。",
+      }));
+      return;
+    }
     if (!command.sessionID) {
       const session = await createAgentSession(
         { pid: projectID },
@@ -1791,7 +1812,7 @@ export function useConversation({
         if (pending.current !== command || !current()) return;
         if (!(error instanceof RequestError && error.status === 404))
           throw error;
-        if (!allowReplay) {
+        if (action === "check") {
           patch((old) => ({
             ...old,
             phase: "unknown",
@@ -1890,7 +1911,7 @@ export function useConversation({
       error: "",
     }));
     try {
-      await submitPending(command, true);
+      await submitPending(command, "send");
     } catch (error) {
       if (!current()) return;
       if (definiteRejection(error)) {
@@ -1917,7 +1938,7 @@ export function useConversation({
           error: "发送结果待确认，正在查看状态。",
         }));
         try {
-          await submitPending(command, false);
+          await submitPending(command, "check");
         } catch {
           if (current())
             patch((old) => ({
@@ -2480,7 +2501,7 @@ export function useConversation({
       pending.current = frozen;
       flight.current = true;
       patch((old) => ({ ...old, phase: "submitting", error: "" }));
-      await submitPending(frozen, true);
+      await submitPending(frozen, "send");
     } catch (error) {
       if (current()) {
         if (definiteRejection(error)) pending.current = null;
@@ -2640,7 +2661,7 @@ export function useConversation({
         checkingSubmission: true,
         canRetrySubmission: false,
       }));
-      void submitPending(pendingInput, false)
+      void submitPending(pendingInput, "check")
         .catch(() => {
           if (current())
             patch((old) => ({

@@ -307,3 +307,16 @@ it("重复分页游标时终止读取", async () => {
   await waitFor(() => expect(api.error).toHaveBeenCalled());
   expect(api.list).toHaveBeenCalledTimes(2);
 });
+
+it("列表和分集阅读不请求画布任务，回到画布才恢复映射", async () => {
+  api.list.mockResolvedValue({ items: [task()] });
+  const { rerender } = renderHook(
+    (enabled: boolean) => useCanvasOperationTasks({ ...props, enabled }),
+    { wrapper: wrapper(), initialProps: false },
+  );
+  await act(async () => {});
+  expect(api.list).not.toHaveBeenCalled();
+  expect(api.error).not.toHaveBeenCalled();
+  rerender(true);
+  await waitFor(() => expect(api.list).toHaveBeenCalledTimes(1));
+});

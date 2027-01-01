@@ -302,8 +302,9 @@ export function useConversationEvents({
         checking ||
         finishing ||
         awaitingSnapshot ||
-        document.hidden ||
-        Date.now() - lastActivity < minIdle
+        // Chrome can keep the stream open while an occluded studio stops
+        // receiving events. Reconcile at most once a minute in the background.
+        Date.now() - lastActivity < (document.hidden ? 60_000 : minIdle)
       )
         return;
       checking = true;

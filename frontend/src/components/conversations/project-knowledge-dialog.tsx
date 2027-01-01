@@ -25,17 +25,22 @@ import {
   type ProjectSource,
 } from "./project-citation";
 import { SceneOccurrences } from "./scene-occurrences";
+import type { StudioEpisodes } from "./studio-episodes";
 import { ProjectKnowledgeSources } from "./project-knowledge-sources";
 
 function Original({
   projectID,
   source,
+  scriptEpisodes,
+  onRead,
   onUse,
   onEpisode,
   onUnavailable,
 }: {
   projectID: string;
   source: ProjectSource;
+  scriptEpisodes?: StudioEpisodes;
+  onRead: (id: string) => void;
   onEpisode: (s: ProjectSource) => void;
   onUnavailable?: () => void;
   onUse?: (s: ProjectSource) => void;
@@ -87,8 +92,11 @@ function Original({
           : "此版本已不可读取。"}
       </Typeset>
     );
+  const episode =
+    (resolved.kind === "episode" || resolved.kind === "episode_passage") &&
+    scriptEpisodes?.episodes.find((ep) => ep.id === resolved.id);
   return (
-    <article className="grid gap-3">
+    <article className="grid min-w-0 gap-3 wrap-anywhere">
       <Typeset as="h3" className="font-medium">
         {resolved.title}
       </Typeset>
@@ -100,26 +108,38 @@ function Original({
         {item.draft && " · 草稿"}
       </Typeset>
       <QuoteReply className="whitespace-pre-wrap">{item.excerpt}</QuoteReply>
-      {resolved.kind === "episode" && (
-        <Button
-          size="sm"
-          variant="outline"
-          className="justify-self-start"
-          onClick={() => onEpisode(resolved)}
-        >
-          查看本集原文
-        </Button>
-      )}
-      {onUse && !!item.excerpt && (
-        <Button
-          size="sm"
-          variant="outline"
-          className="justify-self-start"
-          onClick={() => onUse(resolved)}
-        >
-          引用到本轮提问
-        </Button>
-      )}
+      <div className="flex min-w-0 flex-wrap gap-2">
+        {episode && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => onRead(episode.id)}
+          >
+            定位到第 {episode.seq_no} 集正文
+          </Button>
+        )}
+        {resolved.kind === "episode" && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="justify-self-start"
+            onClick={() => onEpisode(resolved)}
+          >
+            查看本集原文
+          </Button>
+        )}
+        {onUse && !!item.excerpt && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="justify-self-start"
+            onClick={() => onUse(resolved)}
+          >
+            引用到本轮提问
+          </Button>
+        )}
+      </div>
     </article>
   );
 }
@@ -128,6 +148,7 @@ type Props = {
   onUnavailable?: () => void;
   projectID: string;
   initial?: ProjectSource;
+  scriptEpisodes?: StudioEpisodes;
   writable: boolean;
   onClose: () => void;
   onUse?: (s: ProjectSource) => void;
@@ -137,6 +158,8 @@ const episodePageSize = 6;
 function Knowledge({
   projectID,
   initial,
+  scriptEpisodes,
+  onClose,
   writable,
   onUse,
   onUnavailable,
@@ -169,6 +192,12 @@ function Knowledge({
           key={[source.kind, source.id, source.part, source.version].join("/")}
           projectID={projectID}
           source={source}
+          scriptEpisodes={scriptEpisodes}
+          onRead={(id) => {
+            if (!scriptEpisodes) return;
+            onClose();
+            scriptEpisodes.read(id);
+          }}
           onUse={onUse}
           onUnavailable={() => {
             setQuery(null);

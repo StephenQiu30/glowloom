@@ -315,3 +315,44 @@ it.each([
   fireEvent.click(screen.getByRole("button", { name: "在画布中打开" + label }));
   expect(open).toHaveBeenCalledTimes(1);
 });
+
+it.each(["location", "prop"] as const)(
+  "有独立提示词的 %s 从详情复用画布入口，不再另起一轮生成对话",
+  async (kind) => {
+    const item = { ...entry, name: "Hall", head: { ...entry.head, kind } };
+    read.mockResolvedValue({
+      head: item.head,
+      current: {
+        id: "v1",
+        [kind]: {
+          name: "Hall",
+          description: "原文的证据",
+          prompt: "全景构图与柔光",
+        },
+      },
+    });
+    const openCanvas = mockFn(),
+      generate = mockFn();
+    render(
+      <SWRConfig value={{ provider: () => new Map() }}>
+        <AssetDetail
+          owner="actor"
+          pid="project"
+          kind={kind}
+          entry={item}
+          episodes={[]}
+          close={() => {}}
+          openCanvas={openCanvas}
+          generate={generate}
+        />
+      </SWRConfig>,
+    );
+    expect(await screen.findByText("原文的证据")).toBeTruthy();
+    expect(screen.queryByText("准备生成设定图")).toBeNull();
+    expect(screen.getByText(/可在画布中编辑提示词/)).toBeTruthy();
+    expect(openCanvas).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /在画布中打开/ }));
+    expect(generate).not.toHaveBeenCalled();
+    expect(openCanvas).toHaveBeenCalledTimes(1);
+  },
+);

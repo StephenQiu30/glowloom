@@ -60,6 +60,30 @@ func TestScreenplayAssetEvidenceUsesOneFrozenEpisode(t *testing.T) {
 	require.Empty(t, domain.ScreenplayAssetEvidence(cast+"NINA LONG (32) smiles.\n"+body, body, "character", "Nina Fox"))
 }
 
+func TestSilentCharacterRequiresPresentStageAction(t *testing.T) {
+	const cast = "JILL STONE (28) enters.\n"
+	const head = "## EPISODE 3\n### INT. HALL – NIGHT\n"
+	for _, action := range []string{
+		"Jill Stone beams, slipping her fingers into his.",
+		"Jill hooks a finger into Lee’s collar.",
+		"At the door, Jill grips the handle.",
+		"Suddenly, Jill rushes out and disappears.",
+	} {
+		body := head + action
+		require.Equal(t, action, domain.ScreenplayAssetEvidence(cast+body, body, "character", "JILL"), action)
+	}
+	for _, line := range []string{
+		"Caller ID: Jill Stone.", "Jill Stone’s handkerchief falls on the ground.",
+		"The screen reads “Jill hooks the rope.”", "**LEE**\n\nJill Stone beams, right?",
+		"He asks if Jill rushes out.", "Jill Stone's voice filters through.", "Jill beams?", "If I'm gone, Jill rushes out.",
+	} {
+		body := head + line
+		require.Empty(t, domain.ScreenplayAssetEvidence(cast+body, body, "character", "JILL"), line)
+	}
+	body := head + "Jill beams."
+	require.Empty(t, domain.ScreenplayAssetEvidence(cast+"JILL WEST (32) enters.\n"+body, body, "character", "JILL"))
+}
+
 func TestScreenplayAssetEvidenceChinese(t *testing.T) {
 	const text = "第一集\n内景 车站 夜\n阿禾穿着风衣走进大厅。\n小米：小雨借了我的书。\n"
 	for _, tc := range []struct{ kind, name, quote string }{

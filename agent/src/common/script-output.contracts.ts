@@ -1,13 +1,14 @@
 import {z} from 'zod';
 
-// The private Agent / Gateway boundary carries only one of these names. Schema
-// definitions and provider options never come from a prompt or a project file.
+// Only a known profile and opaque, run-local labels cross the private
+// boundary. Prompts and project files never provide a schema or options.
 export const scriptResponseProfile = z.enum([
   'asset_cards_v1',
   'review_findings_v1',
 ]);
 export type ScriptResponseProfile = z.infer<typeof scriptResponseProfile>;
 
+export const reviewLabel = z.string().regex(/^E[1-9]\d*$/);
 export const draftCardKind = z.enum([
   'script',
   'character',

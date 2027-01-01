@@ -708,6 +708,12 @@ export function hasAssetAnchor(cards: DraftCards, excerpt: string) {
     /^(?:episode|scene|int|ext|day|night|morning|evening|the|and|for|with|from|his|her|she|him|you|they|this|that|人物|角色|道具|场景|内景|外景|白天|夜晚|原文|选文)$/u;
   const words = (s: string) =>
     s.replace(/\p{Script=Han}+/gu, ' ').match(/[\p{L}\p{M}]+/gu) ?? [];
+  // Match Go's assetText boundary. A visual suggestion is editable and
+  // can mention a name that never occurs in the evidence for this card.
+  const evidence = cards.map(card =>
+    card.text.split('【生图建议】', 1)[0]!.trim(),
+  );
+  if (evidence.some(text => !text)) return false;
   const body = normalize(excerpt);
   const tokens = words(body);
   const names = new Set(tokens.filter(w => w.length >= 3 && !generic.test(w)));
@@ -715,12 +721,12 @@ export function hasAssetAnchor(cards: DraftCards, excerpt: string) {
     Array.from(body.matchAll(/(?=(\p{Script=Han}{4}))/gu), m => m[1]),
   );
   const pairs = new Set(tokens.slice(1).map((w, i) => tokens[i] + ' ' + w));
-  return cards.some(card => {
+  return cards.some((card, index) => {
     const title = normalize(card.title);
     if (words(title).some(w => names.has(w))) return true;
     for (const [name] of title.matchAll(/\p{Script=Han}{2,}/gu))
       if (!generic.test(name) && body.includes(name)) return true;
-    const text = normalize(card.text);
+    const text = normalize(evidence[index]!);
     for (const [, phrase] of text.matchAll(/(?=(\p{Script=Han}{4}))/gu))
       if (phrases.has(phrase)) return true;
     const quote = words(text);

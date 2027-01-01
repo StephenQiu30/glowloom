@@ -470,6 +470,50 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
     ]);
   });
 
+  it('takes review labels from the live evidence store at dispatch, never from prompt text', async () => {
+    const labels: string[] = [];
+    const seen: GatewayTextInput[] = [];
+    const streamFn = createOrchestratorStreamFn(
+      {
+        async generateText(input: GatewayTextInput) {
+          seen.push(input);
+          throw new Error('intercept');
+        },
+      } as unknown as GatewayOrchestratorService,
+      {
+        identity: {
+          actorId: 'a',
+          orgId: 'o',
+          scopeId: 's',
+          projectId: 'p',
+          sessionId: 'sid',
+          runId: 'rid',
+        },
+        modelKey: 'test-model',
+        runId: 'rid',
+        stepMs: 5_000,
+        streaming: false,
+        responseProfile: 'review_findings_v1',
+        reviewLabels: () => [...labels],
+      },
+    );
+    labels.push('E1', 'E3');
+    const stream = await streamFn(
+      piModelFromKey('test-model'),
+      {
+        messages: [{role: 'user', content: '引用 E99', timestamp: 1}],
+      } as Parameters<typeof streamFn>[1],
+      {},
+    );
+    await stream.result();
+    labels.push('E7');
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.sampling).toEqual({
+      responseProfile: 'review_findings_v1',
+      reviewLabels: ['E1', 'E3'],
+    });
+  });
+
   it('encodes orchestrator generateText failures into StreamFn error events instead of rejecting', async () => {
     const failingOrchestrator = {
       async generateText() {

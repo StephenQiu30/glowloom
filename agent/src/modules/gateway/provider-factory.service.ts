@@ -261,6 +261,7 @@ export class ProviderFactoryService {
               driverProfile,
               candidate.upstreamModelId,
               s.responseProfile,
+              s.reviewLabels,
             );
             if (format) {
               payload.response_format = format;
@@ -272,6 +273,9 @@ export class ProviderFactoryService {
                   profile: format.json_schema.name,
                   format: format.type,
                   strict: format.json_schema.strict,
+                  ...(s.reviewLabels
+                    ? {reviewLabelCount: s.reviewLabels.length}
+                    : {}),
                 },
                 'script_response_format_prepared',
               );

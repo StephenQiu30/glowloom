@@ -15,6 +15,7 @@ import {
   sameQuotedProp,
   matchingAssets,
   bookPlan,
+  selectedBookParts,
   bookAssetManifest,
   checkedAssetPreviews,
   cardReviewReason,
@@ -39,6 +40,25 @@ const episode = {
   span_end: 920,
 };
 const source = { id: id(5), source_lineage_id: id(6), char_count: 920 };
+it("全稿校验后只向连续的选集派发，过期的选集不能回落至全剧", () => {
+  const eps = [
+    episode,
+    { ...episode, id: id(7), seq_no: 2, span_start: 920, span_end: 1000 },
+    { ...episode, id: id(8), seq_no: 3, span_start: 1000, span_end: 1171 },
+  ];
+  const plan = bookPlan(id(1), id(2), eps, { ...source, char_count: 1171 });
+  expect(selectedBookParts(plan)).toEqual(plan);
+  expect(selectedBookParts(plan, [episode.id])).toEqual([plan[0]]);
+  expect(selectedBookParts(plan, [id(7), id(8)])).toEqual(plan.slice(1));
+  for (const bad of [
+    [],
+    [id(0)],
+    [id(7), id(7)],
+    [id(7), episode.id],
+    [episode.id, id(8)],
+  ])
+    expect(() => selectedBookParts(plan, bad)).toThrow();
+});
 const pin = {
   version_id: id(2),
   source_id: id(5),
@@ -324,6 +344,42 @@ it("复用复合场头两处和无台词动作主体，排除对白里转述的�
       ),
     ).sort(),
   ).toEqual([id(2), id(3), id(5), id(6)]);
+});
+it("无台词的同一人物可以凭原文中的明确动作复用，引用、电话标签和同名简称不算出镜", () => {
+  const head = {
+    id: id(10),
+    project_id: id(1),
+    kind: "character" as const,
+    current_version_id: id(12),
+    confirmed_version_id: id(12),
+  };
+  const entries = new Map<"character", API.Summary[]>([
+    ["character", [{ name: "JILL", head }]],
+  ]);
+  const refs = (body: string, names = ["JILL STONE"]) =>
+    reuseFromScript(id(1), body, names, entries);
+  for (const line of [
+    "Jill Stone beams, slipping her fingers into his.",
+    "Jill hooks a finger into Lee’s collar.",
+    "At the door, Jill grips the handle.",
+    "Suddenly, Jill rushes out and disappears.",
+  ]) {
+    expect(refs("### INT. HALL – NIGHT\n" + line)).toEqual([
+      { kind: "character", entry_id: id(10), version_id: id(12) },
+    ]);
+  }
+  for (const line of [
+    "Caller ID: Jill Stone.",
+    "Jill Stone’s handkerchief falls on the ground.",
+    "The screen reads “Jill hooks the rope.”",
+    "**LEE**\n\nJill Stone beams, right?",
+    "He asks if Jill rushes out.",
+    "Jill Stone's voice filters through.",
+    "Jill beams?",
+    "If I'm gone, Jill rushes out.",
+  ])
+    expect(refs(line)).toEqual([]);
+  expect(refs("Jill beams.", ["JILL STONE", "JILL WEST"])).toEqual([]);
 });
 it("同名人物的简称不能把已有设备自动补到另一集", () => {
   const title = "Mira’s holographic pad";
@@ -611,10 +667,11 @@ it("只提交与本集原文逐字相符的服务端依据", () => {
   expect(evidenceForEpisode(pin, "Mira opens the door.")).toBeUndefined();
 });
 
-it("全剧任务和重试交付可编辑画布节点，不请求生成媒体", () => {
+it("全剧任务和重试只能暂存候选，选定制作资产前不写入画布或生成媒体", () => {
   const part = bookPlan(id(1), id(2), [episode], source)[0]!;
   expect(bookAssetManifest(part, "model", "a".repeat(64))).toEqual({
     turn_mode: "canvas-draft",
+    asset_delivery: "library",
     model_key: "model",
     params: {},
     media_preferences: {},
@@ -738,12 +795,21 @@ it("仅回显可识别的卡片校验失败类型，隔离模型原文", () => {
     "返回了多余字段，未写入画布。",
     "第 2 张卡包含多余字段，未写入画布。",
   ]) {
-    expect(assetFailure(code, reason)).toBe(reason);
+    const expected = reason.replace("未写入画布。", "本集未入库。");
+    expect(assetFailure(code, reason)).toBe(expected);
+    expect(assetFailure(code, expected)).toBe(expected);
     expect(assetFailure(code, reason + "secret")).not.toContain("secret");
   }
+  expect(assetFailure(code, "模型没有返回完整的卡片 JSON，未写入画布。")).toBe(
+    "模型返回的卡片格式不完整，本集未入库。",
+  );
   expect(
-    assetFailure(code, "模型没有返回完整的卡片 JSON，未写入画布。"),
-  ).toContain("JSON");
+    assetFailure(
+      code,
+      "候选缺少有效说明，或与本集原文无法对应。请核对范围后重试。",
+    ),
+  ).toContain("原文");
+  expect(assetFailure("domain_dependency_unavailable")).not.toContain("画布");
   expect(
     assetFailure(code, "第 2 张卡的标题格式不符，未写入画布。原文内容"),
   ).not.toContain("原文内容");
@@ -1052,7 +1118,9 @@ it("明确余额不足时停止补位，仍按顺序归档已派发的任务", a
 it("分集回执只展示允许的余额和原稿校验提示", () => {
   const reason =
     "整批资产卡都无法与所选剧本中的名称或原句对应，未写入画布。请核对选文后重试。";
-  expect(assetFailure("domain_contract_mismatch", reason)).toBe(reason);
+  expect(assetFailure("domain_contract_mismatch", reason)).toBe(
+    reason.replace("未写入画布。", "本集未入库。"),
+  );
   expect(
     assetFailure("domain_contract_mismatch", reason + " secret"),
   ).not.toContain("secret");
@@ -1409,6 +1477,33 @@ it("只把本集能唯一定位的引文作为阅读线索，不授权自动采�
   expect(cardReviewReason("prop", preview.name, preview, body, ["LEE"])).toBe(
     "设备归属",
   );
+});
+
+it("待核对设备按物件展示原句，操作人和来电者不能凭线索自动入库", () => {
+  const call = "Ren holds onto Joy, dialing Sam on his wrist terminal.";
+  const borrowed = "Sam hears Ren’s voice and snatches the WRIST TERMINAL.";
+  const box = "Sam sets down the wrist terminal case.";
+  const name = "Sam’s wrist terminal";
+  const item: API.AssetDraft = { kind: "prop", name };
+  const lines = [call, box, borrowed].join("\n");
+  expect(reviewSource(item, lines)).toEqual({ matches: [call, borrowed] });
+  expect(
+    reviewSource({ ...item, name: "wrist terminal of Sam" }, borrowed),
+  ).toEqual({ clue: borrowed });
+  expect(reviewSource({ ...item, name: "wrist terminal" }, call)).toEqual({
+    clue: call,
+  });
+  expect(reviewSource(item, box)).toEqual({});
+  expect(reviewSource({ ...item, name: "Sam’s wristband" }, lines)).toEqual({});
+  expect(reviewSource({ ...item, kind: "character" }, lines)).toEqual({});
+  expect(
+    reviewSource({ ...item, name: "阿遥的手机" }, "阿遥拿起手机。"),
+  ).toEqual({ clue: "阿遥拿起手机。" });
+  expect(
+    reviewSource({ ...item, name: "阿遥的手机" }, "阿遥拿起手机壳。"),
+  ).toEqual({});
+  expect(evidenceForEpisode(item, lines)).toBeUndefined();
+  expect(cardReviewReason("prop", name, item, lines, ["Sam"])).toBe("设备归属");
 });
 
 it("同名设备保留本集各段文字，不能让首个匹配替第二人作证", () => {

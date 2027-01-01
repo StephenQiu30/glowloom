@@ -188,6 +188,7 @@ function serializeTextRequestBody(
     ...(sampling?.responseProfile
       ? {response_profile: sampling.responseProfile}
       : {}),
+    ...(sampling?.reviewLabels ? {review_labels: sampling.reviewLabels} : {}),
     ...(sampling?.topP !== undefined ? {top_p: sampling.topP} : {}),
     ...(sampling?.seed !== undefined ? {seed: sampling.seed} : {}),
     ...(sampling?.presencePenalty !== undefined

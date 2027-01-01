@@ -236,6 +236,43 @@ describe('RemoteGatewayClient & decoupled Agent role', () => {
       ).rejects.toBe(stop);
       expect(received[1]?.sampling).toEqual({});
       expect(received[1]).not.toHaveProperty('response_format');
+      const review = {
+        response_profile: 'review_findings_v1',
+        review_labels: ['E1', 'E3'],
+      };
+      await client.generateText({
+        identity,
+        requestId: 'review',
+        idempotencyKey: 'review',
+        modelKey: 'test',
+        messages: [{role: 'user', content: 'E999'}],
+        sampling: {
+          responseProfile: 'review_findings_v1',
+          reviewLabels: review.review_labels,
+        },
+      });
+      expect(peer.seenBodies[1]).toMatchObject(review);
+      await expect(receive(peer.seenBodies[1])).rejects.toBe(stop);
+      expect(received[2]?.sampling).toEqual({
+        responseProfile: 'review_findings_v1',
+        reviewLabels: review.review_labels,
+      });
+      for (const invalid of [
+        {review_labels: review.review_labels},
+        {...review, response_profile: undefined},
+        {...review, review_labels: []},
+        {...review, review_labels: ['E1', 'E1']},
+        {...review, review_labels: ['E0']},
+        {...review, review_labels: [{type: 'string'}]},
+        {...review, review_labels: ['E1 追加要求']},
+        {
+          ...review,
+          review_labels: Array.from({length: 201}, (_, i) => 'E' + (i + 1)),
+        },
+      ]) {
+        await expect(receive({...wire, ...invalid})).rejects.not.toBe(stop);
+      }
+      expect(received).toHaveLength(3);
     } finally {
       await peer.close();
     }

@@ -234,7 +234,7 @@ export function ConversationWorkspace({
   panelEmptyMessage?: string | null;
   panelWelcome?: (choose: ChoosePrompt) => ReactNode;
   /** Keep a project task mounted when the creator switches back to the thread. */
-  panelTask?: { open: boolean; content: ReactNode };
+  panelTask?: { open: boolean; content: ReactNode; method?: API.SkillVersion };
   compactEntry?: boolean;
   initialSkillsOpen?: boolean;
   initialPreferencesOpen?: boolean;
@@ -350,6 +350,17 @@ export function ConversationWorkspace({
     window.addEventListener("beforeunload", protect);
     return () => window.removeEventListener("beforeunload", protect);
   }, [protectDraft]);
+  const canEditDraft =
+    authorized && !alternateComposer && !c.active && c.phase === "idle";
+  const canPin =
+    authorized &&
+    !options.scriptEpisode &&
+    !options.scriptExcerpt &&
+    !options.canvasSelection &&
+    !c.canvasDraft?.task &&
+    !c.creationFlow?.flow &&
+    !options.requiredPackage &&
+    c.phase === "idle";
   const choices =
     authorized &&
     !c.skillsLoading &&
@@ -357,6 +368,38 @@ export function ConversationWorkspace({
     !c.creationFlow?.flow
       ? c.skills.filter(isVersionedSkill).filter((skill) => skill.enabled)
       : [];
+  const method = panelTask?.method;
+  const taskMethod =
+    canEditDraft &&
+    canPin &&
+    onBookAssets &&
+    !panelTask?.open &&
+    method?.enabled &&
+    method.builtin_name &&
+    isVersionedSkill(method) &&
+    method.publication !== "withdrawn" &&
+    method.publication !== "superseded" &&
+    scriptEpisodes?.episodes.length &&
+    options.studioContext &&
+    !options.studioContext.source_segment &&
+    !c.methodFixed &&
+    !c.skillsLoading &&
+    !c.skillCatalogError &&
+    !c.historyLoading &&
+    !c.canvasDraft?.nodes.length &&
+    !c.quote &&
+    !c.unresolved.length &&
+    !waiting
+      ? {
+          skill: {
+            ...method,
+            name: "解析剧本资产",
+            description:
+              "资产拆解 · 先选择分集，核对原文中的角色、场景和道具。",
+          },
+          open: onBookAssets,
+        }
+      : undefined;
   const recommendations =
     scriptEpisodes && !c.methodFixed && !c.skillCatalogError
       ? [
@@ -369,6 +412,7 @@ export function ConversationWorkspace({
           return method?.name ? [method] : [];
         })
       : [];
+  if (taskMethod) recommendations.splice(1, 0, taskMethod.skill);
   const reviewScope =
     !!scriptEpisodes &&
     scriptEpisodes.episodes.length > 1 &&
@@ -408,15 +452,6 @@ export function ConversationWorkspace({
   } | null>(null);
   const readable =
     options.enabled && !c.denied && !!options.projectID && !independent;
-  const canPin =
-    authorized &&
-    !options.scriptEpisode &&
-    !options.scriptExcerpt &&
-    !options.canvasSelection &&
-    !c.canvasDraft?.task &&
-    !c.creationFlow?.flow &&
-    !options.requiredPackage &&
-    c.phase === "idle";
   const openKnowledge = (initial?: ProjectSource) =>
     setKnowledge({ identity, initial });
   const settingsTriggerId = useId();
@@ -499,8 +534,6 @@ export function ConversationWorkspace({
     focusedRequest.current = promptFocusRequest;
     composer.current.focusPrompt();
   }, [promptFocusRequest, authorized]);
-  const canEditDraft =
-    authorized && !alternateComposer && !c.active && c.phase === "idle";
   // The running input unmounts while the regular composer is unavailable.
   // Only refocus after this live scene, never over a dialog or another editor.
   useEffect(() => {
@@ -765,6 +798,7 @@ export function ConversationWorkspace({
           key={identity}
           projectID={options.projectID}
           initial={knowledge.initial}
+          scriptEpisodes={scriptEpisodes}
           onUnavailable={c.refreshEvidence}
           writable={authorized}
           onClose={() => setKnowledge(null)}
@@ -1081,6 +1115,8 @@ export function ConversationWorkspace({
                       title={skill.description}
                       className="h-auto min-h-8 max-w-full shrink-0 animate-none rounded-lg border-0 bg-muted px-2.5 py-1.5 shadow-none transition-colors hover:translate-y-0 hover:bg-accent motion-safe:active:scale-100 pointer-coarse:min-h-11"
                       onClick={() => {
+                        if (skill === taskMethod?.skill)
+                          return taskMethod.open();
                         c.changeSettings({
                           ...c.settings,
                           skills: selectSkillVersion(c.settings.skills, skill),
@@ -1174,6 +1210,7 @@ export function ConversationWorkspace({
                 <ConversationComposer
                   preparingScope={preparingScope}
                   drama={!!options.studioContext}
+                  taskMethod={taskMethod}
                   scriptEpisodes={
                     canPin &&
                     !options.studioContext?.source_segment &&

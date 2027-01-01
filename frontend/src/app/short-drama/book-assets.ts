@@ -19,6 +19,7 @@ import { isProjectID } from "@/components/projects/project";
 import { emptyPromptDraft } from "@/components/generation/prompt-document";
 import {
   checkedNodes,
+  stagedAssetFailure,
   type AssetCandidate as Node,
 } from "@/components/conversations/asset-delivery";
 import { terminalStatuses } from "@/components/conversations/conversation-state";
@@ -51,6 +52,8 @@ export type BookInput = {
   canvas: string;
   version: string;
   episodes: API.Episode[];
+  // IDs are pinned against the whole adopted split before a paid dispatch.
+  selectedEpisodes?: readonly string[];
   model: string;
   // Only use the completed runs from the last inspection. With these pins,
   // neither missing sessions nor changed receipts can lead to a model call.
@@ -143,6 +146,18 @@ export function bookPlan(
   });
 }
 type Part = ReturnType<typeof bookPlan>[number];
+
+export function selectedBookParts(plan: Part[], ids?: readonly string[]) {
+  if (ids === undefined) return plan;
+  const first = plan.findIndex((part) => part.eid === ids[0]);
+  if (
+    ids.length === 0 ||
+    first < 0 ||
+    ids.some((id, index) => plan[first + index]?.eid !== id)
+  )
+    throw new Error("选中的分集已变化，请核对原稿和解析范围。");
+  return plan.slice(first, first + ids.length);
+}
 export function mergeReferences(
   current: API.EpisodeDefinition[],
   incoming: API.EpisodeReference[],
@@ -396,12 +411,21 @@ function performsAction(lines: string[], name: string) {
   const key = sourceWords(name);
   if (!/^[a-z]+(?: [a-z]+){0,2}$/u.test(key)) return false;
   const subject = new RegExp(
-    "(?:^|[.!?,;:]\\s+)(?:with |while |as )?" +
+    "(?:^|[.!?,;:]\\s+)(?:(?:with|while|as|then|suddenly|meanwhile|nearby) )?" +
       key +
-      "(?:\\s*\\([^)]{1,120}\\))?\\s+(?:leans?|leaning|slams?|walks?|stands?|steps?|runs?|enters?|exits?|kneels?|jumps?|hugs?|smiles?|laughs?|giggles?|nods?|turns?|collapses?|holds?|raises?|crawls?|reaches|stumbles?|sits?|falls?|climbs?|storms?|grabs?|kisses|clutches|returns?)\\b",
+      "(?:\\s*\\([^)]{1,120}\\))?\\s+(?:leans?|leaning|slams?|walks?|stands?|steps?|runs?|enters?|exits?|kneels?|jumps?|hugs?|smiles?|laughs?|giggles?|nods?|turns?|collapses?|holds?|raises?|crawls?|reaches|stumbles?|sits?|falls?|climbs?|storms?|grabs?|kisses|clutches|returns?|beams?|hooks?|grips?|rushes|approaches|grins?|gasps?|flinches|crouches|trembles?)\\b",
     "iu",
   );
-  return lines.some((line) => subject.test(line));
+  return lines.some((line) =>
+    line
+      .match(/[^.!?;。？！；]+[.!?;。？！；]?/gu)
+      ?.some(
+        (sentence) =>
+          !/[?？]|\b(?:if|unless|imagine[sd]?|recalls?|claims?|mentions?)\b/iu.test(
+            sentence,
+          ) && subject.test(sentence.trim()),
+      ),
+  );
 }
 
 // “Her phone case” is not evidence for the phone itself.
@@ -823,25 +847,11 @@ export function assetFailure(code: unknown, reason?: unknown) {
     case "insufficient_funds":
       return "可用积分不足，请先核对付款账户的余额，再重试未完成的分集。";
     case "domain_contract_mismatch":
-      if (
-        reason ===
-          "整批资产卡都无法与所选剧本中的名称或原句对应，未写入画布。请核对选文后重试。" ||
-        reason === "未返回可写入的卡片，请核对选文。" ||
-        reason === "模型没有返回完整的卡片 JSON，未写入画布。" ||
-        reason === "缺少有效的制作说明，未写入画布。" ||
-        reason === "卡片列表缺失或格式不符，未写入画布。" ||
-        reason === "返回了多余字段，未写入画布。" ||
-        (typeof reason === "string" &&
-          /^第 (?:[1-9][0-9]?|100) 张卡(?:的(?:标题|说明|类型|字段)格式不符|包含多余字段)，未写入画布。$/u.test(
-            reason,
-          ))
-      )
-        return reason;
-      return "卡片格式或内容未通过校验，未入库。";
+      return stagedAssetFailure(reason);
     case "domain_dependency_unavailable":
       if (typeof reason === "string" && reason.startsWith("剧本选段"))
         return "无法核实剧本选段，请先检查当前版本、权限和选文范围。";
-      return "原稿读取或画布写入未返回完整回执，请先核对会话。";
+      return "还没收到完整的解析回执，请先核对已有任务。";
     case "lease_expired_recovered":
       return "任务中断，原请求的费用可能仍在对账。重试将发起新请求。";
     case "agent_budget_exceeded":
@@ -922,9 +932,10 @@ function episodeFailure(snap: API.RunSnapshot) {
 }
 
 export function bookAssetManifest(part: Part, model: string, digest: string) {
-  // The canvas draft command writes editable nodes without generating media.
+  // Stage evidence first. Opening a library asset owns the canvas write.
   return {
     turn_mode: "canvas-draft",
+    asset_delivery: "library",
     model_key: model,
     params: {},
     media_preferences: {},
@@ -1022,7 +1033,7 @@ function receiptNodes(snap: API.RunSnapshot, canvas: string, part: Part) {
     check(!event?.payload.canvas_draft && recorded?.status === "staged");
     return checkedNodes(recorded, canvas, part.pin, part.eid);
   }
-  // Older library-only runs still use the staged receipt above.
+  // Only explicit canvas drafts and legacy projects can return written nodes.
   check(snap.manifest?.asset_delivery !== "library");
   return checkedNodes(event?.payload.canvas_draft, canvas, part.pin);
 }
@@ -1066,29 +1077,49 @@ export function sourceClue(description: string, body: string) {
   }
 }
 
+// Split the label for human review only. A possessive in a candidate
+// title cannot establish who owned or operated a device.
+function reviewPropName(key: string) {
+  const owned = /^(.+?)'s (.+)$/u.exec(key);
+  const reversed = /^(.+?) of (.+)$/u.exec(key);
+  const namedDevice = /^(.+)的(.+)$/u.exec(key);
+  if (namedDevice && genericDevice(namedDevice[2]!))
+    return { object: namedDevice[2]!, owner: namedDevice[1] };
+  return {
+    object: owned?.[2] ?? reversed?.[1] ?? key,
+    owner: owned?.[1] ?? reversed?.[2],
+  };
+}
+
 export function reviewSource(preview: API.AssetDraft, body: string) {
   const name = sourceWords(preview.name ?? "");
-  // The server finds the first stage direction for a prop name. A common
-  // name may describe several people's equipment or vehicles.
+  const verified = evidenceForEpisode(preview, body);
+  const { object } = reviewPropName(name);
+  const device = genericDevice(object);
+  // Retain a verified owner-specific quote. Otherwise show matching
+  // passages as clues, without attaching a digest or changing adoption.
   if (
     preview.kind === "prop" &&
-    (genericDevice(name) || preview.script_owner_conflict)
+    (preview.script_owner_conflict ||
+      (device && (!verified || name === object)))
   ) {
-    const word = name.replace(/^(?:an?|the)(?: |$)/u, "");
+    const word = (device ? object : name).replace(/^(?:an?|the)(?: |$)/u, "");
     if (!word) return {};
     const pattern = /\p{Script=Han}/u.test(word)
-      ? new RegExp(word, "u")
+      ? new RegExp(word + "(?!壳|套|盒|支架|充电器|保护膜)", "u")
       : new RegExp(
           "\\b" + word.replaceAll(" ", "[-\\s]+") + deviceBoundary,
           "iu",
         );
     const matches = body.split(/\r?\n/u).filter((line) => pattern.test(line));
     if (matches.length > 1) return { matches };
-    if (preview.script_owner_conflict && matches.length)
+    if (
+      matches.length &&
+      (preview.script_owner_conflict || !preview.script_evidence)
+    )
       return { clue: matches[0] };
   }
-  if (evidenceForEpisode(preview, body))
-    return { evidence: preview.script_evidence };
+  if (verified) return { evidence: preview.script_evidence };
   const clue = sourceClue(preview.description ?? "", body);
   return clue ? { clue } : {};
 }
@@ -1247,13 +1278,8 @@ export function cardReviewReason(
   if (kind === "character") return "核对出场";
   if (kind === "location") return "核对场景";
   const key = sourceWords(title);
-  // Prefer the complete label. “A model of the city's network” and
-  // “a glass of water” do not name the person who owns an object.
-  const owned = /^(.+?)'s (.+)$/u.exec(key);
-  const reversed = /^(.+?) of (.+)$/u.exec(key);
-  const object = owned?.[2] ?? reversed?.[1] ?? key;
+  const { object, owner } = reviewPropName(key);
   if (genericDevice(object)) return "设备归属";
-  const owner = owned?.[1] ?? reversed?.[2];
   if (owner) {
     const aliases = identifiedRoleNames(owner, names).map(sourceWords);
     if (
@@ -1640,11 +1666,12 @@ export async function analyzeBook(
 ) {
   const { pid, version, signal } = input;
   input.activity?.({ kind: "source" });
-  const plan = await loadBookPlan(input);
+  const fullPlan = await loadBookPlan(input);
+  const plan = selectedBookParts(fullPlan, input.selectedEpisodes);
   const text = await readBook(
     pid,
     version,
-    plan.at(-1)!.pin.end,
+    fullPlan.at(-1)!.pin.end,
     signal,
     () => {},
   );

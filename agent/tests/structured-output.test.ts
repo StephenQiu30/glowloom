@@ -23,6 +23,7 @@ async function capture(
   profile?: 'asset_cards_v1' | 'review_findings_v1',
   candidate = ark,
   tools = false,
+  labels?: string[],
 ) {
   const http = new HttpClientService();
   const calls: Record<string, unknown>[] = [];
@@ -41,7 +42,14 @@ async function capture(
       identity: {actorId: 'actor', orgId: 'org', scopeId: 'scope'},
       candidate,
       messages: [{role: 'user', content: 'JSON'}],
-      ...(profile ? {sampling: {responseProfile: profile}} : {}),
+      ...(profile
+        ? {
+            sampling: {
+              responseProfile: profile,
+              ...(labels ? {reviewLabels: labels} : {}),
+            },
+          }
+        : {}),
       ...(tools
         ? {
             tools: [
@@ -91,6 +99,27 @@ describe('constrained screenplay delivery', () => {
         },
       },
     });
+  });
+  it('confines citations to this review, including gaps, without mutating other schemas', async () => {
+    for (const labels of [['E1', 'E4', 'E7'], ['E2']]) {
+      const payload = await capture('review_findings_v1', ark, false, labels);
+      expect(payload.response_format).toMatchObject({
+        json_schema: {
+          strict: true,
+          schema: {
+            properties: {
+              findings: {
+                items: {
+                  properties: {
+                    citations: {items: {type: 'string', enum: labels}},
+                  },
+                },
+              },
+            },
+          },
+        },
+      });
+    }
   });
   it('constrains the judgment vocabulary without sending the internal invalid-value fallback', async () => {
     expect((await capture('review_findings_v1')).response_format).toEqual({

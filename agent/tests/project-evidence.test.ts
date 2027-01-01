@@ -150,6 +150,8 @@ it('withholds an invalid cross-episode verdict without losing independently veri
   expect(() => check([valid, {...malformed, statement: '引用 [E3]'}])).toThrow(
     /未打开/,
   );
+  expect(() => check([{...valid, citations: []}])).toThrow(/缺少原文引用/);
+  expect(() => check([{...valid, statement: '原文 [E1]'}])).toThrow(/正文混入/);
   expect(() => check([valid, {...malformed, extra: true}])).toThrow();
   expect(() => check([valid, {...malformed, citations: ['E1-3']}])).toThrow();
 });

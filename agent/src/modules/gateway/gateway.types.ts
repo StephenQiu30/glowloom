@@ -29,6 +29,7 @@ export type GatewayProviderProtocol =
 
 export interface CreateGatewayModelOptions {
   responseProfile?: ScriptResponseProfile;
+  reviewLabels?: () => string[];
   modelKey?: string;
   supportsPiTools?: boolean;
   reserveModelRequest?: () => Promise<{
@@ -130,6 +131,7 @@ export interface GatewayTextInput {
   temperature?: number;
   sampling?: {
     responseProfile?: ScriptResponseProfile;
+    reviewLabels?: string[];
     topP?: number;
     seed?: number;
     frequencyPenalty?: number;

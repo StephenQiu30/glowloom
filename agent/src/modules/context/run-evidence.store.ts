@@ -1,4 +1,4 @@
-import {reviewFindings} from '@/common/script-output.contracts.js';
+import {reviewFindings, reviewLabel} from '@/common/script-output.contracts.js';
 import {
   type ReviewScope,
   reviewSummary,
@@ -46,7 +46,7 @@ const finding = expectedFinding.extend({
       .transform(() => null),
   ),
   statement: z.string().trim().min(1).max(statementLength),
-  citations: z.array(z.string().regex(/^E[1-9]\d*$/)).max(maxCitations),
+  citations: z.array(reviewLabel).max(maxCitations),
 });
 const review = reviewFindings.extend({
   findings: z.array(finding).min(1).max(maxFindings),
@@ -216,12 +216,17 @@ export class RunEvidence {
     const lines = parsed.data.findings.map(
       ({judgment, statement, citations}, index) => {
         const keys = [...new Set(citations)];
+        const inText = statement.match(/\bE\d+\b/gu) ?? [];
         if (
-          (judgment !== null && judgment !== 'insufficient' && !keys.length) ||
-          keys.some(key => !this.sources.some(source => source.key === key)) ||
-          /\bE\d+\b/u.test(statement)
+          [...keys, ...inText].some(
+            key => !this.sources.some(source => source.key === key),
+          )
         )
           throw new Error('审稿判断引用了本轮未打开的来源。');
+        if (inText.length)
+          throw new Error('审稿正文混入了证据编号，请将引用单独列出。');
+        if (judgment !== null && judgment !== 'insufficient' && !keys.length)
+          throw new Error('审稿判断缺少原文引用。');
         if (judgment === null) {
           // Never publish an unknown verdict, its text, or its source labels.
           // Only a separate, fully grounded comparison can survive this error.

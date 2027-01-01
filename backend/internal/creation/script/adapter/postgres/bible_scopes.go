@@ -75,3 +75,39 @@ func (s *BibleScopes) ValidateLookScopes(ctx context.Context, actor application.
 	}
 	return nil
 }
+
+// AdoptedAssetEpisodes reads only accepted production references under the
+// caller's existing Bible project transaction. Ignore proposed or older splits.
+func AdoptedAssetEpisodes(ctx context.Context, db *gorm.DB, org, project, entry uuid.UUID) ([]domain.Episode, error) {
+	tx := db.WithContext(ctx)
+	state, err := readState(tx, org, project, false)
+	if err != nil || state.AdoptedVersionID == nil {
+		return nil, err
+	}
+	version := *state.AdoptedVersionID
+	head, err := readVersionHead(tx, org, project, version, false)
+	if err != nil || head.ConfirmedSetID == nil {
+		return nil, err
+	}
+	episodes, err := readEpisodes(tx, org, project, version, false)
+	if err != nil || len(episodes) == 0 {
+		return nil, err
+	}
+	var ids []uuid.UUID
+	if err = tx.Table("agent_business.episode_production").
+		Where("episode_id IN ? AND definitions @> jsonb_build_array(jsonb_build_object('entry_id', ?::text))", episodeIDs(episodes), entry.String()).
+		Pluck("episode_id", &ids).Error; err != nil {
+		return nil, err
+	}
+	matched := make(map[uuid.UUID]bool, len(ids))
+	for _, id := range ids {
+		matched[id] = true
+	}
+	linked := make([]domain.Episode, 0, len(ids))
+	for _, ep := range episodes {
+		if matched[ep.ID] {
+			linked = append(linked, ep)
+		}
+	}
+	return linked, nil
+}

@@ -266,28 +266,33 @@ it.each([false, true])(
   },
 );
 
-it("模型和技能目录遇到一次 503 可自行恢复，不重复提交或建立会话", async () => {
-  const transient = new RequestError("dependency_unavailable", 503);
-  calls.models.mockRejectedValueOnce(transient);
-  calls.skills.mockRejectedValueOnce(transient);
-  const { result } = renderHook(() =>
-    useConversation({
-      ownerKey: "actor/space",
-      projectID: pid,
-      enabled: true,
-      createCanvas: true,
-      independent: true,
-      initialDraft: draft(),
-    }),
-  );
-  await waitFor(() => expect(result.current.canSend).toBe(true));
-  await waitFor(() => expect(result.current.skillsLoading).toBe(false));
-  expect(result.current.skillCatalogError).toBe(false);
-  expect(calls.skills).toHaveBeenCalledTimes(2);
-  expect(calls.models).toHaveBeenCalledTimes(2);
-  expect(calls.create).not.toHaveBeenCalled();
-  expect(calls.start).not.toHaveBeenCalled();
-});
+it.each([
+  new RequestError("dependency_unavailable", 503),
+  new RequestError("request_unconfirmed", 0),
+])(
+  "模型和技能目录遇到一次临时只读中断可恢复，不重复提交或建会话 (%s)",
+  async (transient) => {
+    calls.models.mockRejectedValueOnce(transient);
+    calls.skills.mockRejectedValueOnce(transient);
+    const { result } = renderHook(() =>
+      useConversation({
+        ownerKey: "actor/space",
+        projectID: pid,
+        enabled: true,
+        createCanvas: true,
+        independent: true,
+        initialDraft: draft(),
+      }),
+    );
+    await waitFor(() => expect(result.current.canSend).toBe(true));
+    await waitFor(() => expect(result.current.skillsLoading).toBe(false));
+    expect(result.current.skillCatalogError).toBe(false);
+    expect(calls.skills).toHaveBeenCalledTimes(2);
+    expect(calls.models).toHaveBeenCalledTimes(2);
+    expect(calls.create).not.toHaveBeenCalled();
+    expect(calls.start).not.toHaveBeenCalled();
+  },
+);
 
 it("权限拒绝或离开当前空间后不重读创作目录", async () => {
   calls.models.mockRejectedValueOnce(new RequestError("forbidden", 403));
@@ -482,6 +487,39 @@ it("freezes media preferences independently from the planning model", async () =
   expect(manifest.media_preferences).toEqual(preferences);
   expect(manifest.media_preferences).not.toBe(preferences);
 });
+it("never creates a session or starts a billed run on a status check after the session response is lost", async () => {
+  calls.create.mockRejectedValueOnce(new RequestError("network_error"));
+  const { result } = renderHook(() =>
+    useConversation({
+      ownerKey: "actor/space",
+      projectID: pid,
+      enabled: true,
+      initialDraft: draft(),
+    }),
+  );
+  await waitFor(() => expect(result.current.canSend).toBe(true));
+  await act(() => result.current.send());
+  expect(calls.create).toHaveBeenCalledTimes(1);
+  expect(calls.start).not.toHaveBeenCalled();
+  expect(result.current.canRetrySubmission).toBe(true);
+  await act(async () => result.current.refresh());
+  await waitFor(() => expect(result.current.checkingSubmission).toBe(false));
+  expect(result.current.phase).toBe("unknown");
+  expect(result.current.canRetrySubmission).toBe(true);
+  expect(result.current.error).toContain("任务尚未提交");
+  expect(result.current.draft).toEqual(draft());
+  expect(calls.create).toHaveBeenCalledTimes(1);
+  expect(calls.submission).not.toHaveBeenCalled();
+  expect(calls.start).not.toHaveBeenCalled();
+  await act(() => result.current.send());
+  expect(calls.create).toHaveBeenCalledTimes(2);
+  expect(calls.create.mock.calls[1]![1]).toEqual(
+    calls.create.mock.calls[0]![1],
+  );
+  expect(calls.start).toHaveBeenCalledTimes(1);
+  expect(result.current.activeRunID).toBe(rid);
+});
+
 it("finds the original accepted run after a lost response without starting another run", async () => {
   calls.start.mockRejectedValueOnce(new RequestError("network_error"));
   calls.submission.mockResolvedValue(receipt);
@@ -1712,6 +1750,54 @@ it("受理前明确拒绝不留下消息，原文仍可修改", async () => {
   expect(result.current.draft.document).toEqual(draft().document);
   expect(calls.rememberTurn).not.toHaveBeenCalled();
 });
+it.each([503, 403, 0, "switch"])(
+  "受理后首个快照失败时只补读原任务，拒绝或切换时停止 (%s)",
+  async (reason) => {
+    calls.run.mockRejectedValueOnce(
+      new RequestError(
+        reason === 0 ? "request_unconfirmed" : "agent_unavailable",
+        typeof reason === "number" ? reason : 503,
+      ),
+    );
+    const { result, unmount } = renderHook(() =>
+      useConversation({
+        ownerKey: "actor/space",
+        projectID: pid,
+        enabled: true,
+        initialDraft: draft(),
+      }),
+    );
+    await waitFor(() => expect(result.current.canSend).toBe(true));
+    jest.useFakeTimers();
+    try {
+      let sending!: Promise<unknown>;
+      await act(async () => {
+        sending = result.current.send();
+        await jest.advanceTimersByTimeAsync(1);
+      });
+      expect(calls.run).toHaveBeenCalledTimes(1);
+      if (reason === "switch") unmount();
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(1000);
+        await sending;
+      });
+      expect(calls.create).toHaveBeenCalledTimes(1);
+      expect(calls.start).toHaveBeenCalledTimes(1);
+      if (reason === 403 || reason === "switch") {
+        expect(calls.run).toHaveBeenCalledTimes(1);
+        return;
+      }
+      expect(calls.run).toHaveBeenCalledTimes(2);
+      expect(calls.run.mock.calls[1]![0]).toEqual({ pid, sid, rid });
+      expect(result.current.error).toBeFalsy();
+      expect(result.current.runs).toHaveLength(1);
+      expect(result.current.connection).toBe("connected");
+    } finally {
+      jest.useRealTimers();
+    }
+  },
+);
+
 it("新对话在本页接续首轮时只订阅一次，后续草稿属于已受理的会话", async () => {
   const admitted = mockFn();
   calls.run.mockResolvedValue({

@@ -16,6 +16,9 @@ import { useConversationContext } from "@/components/conversations/conversation-
 import { planningModelAvailable } from "@/components/conversations/conversation-state";
 import { useRefreshDefinitions } from "@/components/projects/use-refresh-definitions";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { EpisodeRange } from "@/components/conversations/episode-range";
 import { ChevronDown, BookOpen } from "lucide-react";
 import { Field, FieldTitle } from "@/components/ui/field";
 import { ModelPicker } from "@/components/generation/model-picker";
@@ -106,6 +109,58 @@ function AssetLinks({
     />
   );
 }
+type ScopeMode = "all" | "first" | "range";
+type ScopeChoice = { mode: ScopeMode; start: number; end: number };
+function Scope({
+  numbers,
+  value,
+  update,
+}: {
+  numbers: number[];
+  value: ScopeChoice;
+  update: (next: ScopeChoice) => void;
+}) {
+  const first = numbers[0]!;
+  const choices = {
+    all: `全部 ${numbers.length} 集`,
+    first: `仅第 ${first} 集`,
+    range: "指定范围",
+  };
+  return (
+    <div className="grid min-w-0 gap-2">
+      <FieldTitle>解析范围</FieldTitle>
+      <RadioGroup
+        aria-label="解析范围"
+        value={value.mode}
+        className="flex min-w-0 flex-wrap gap-1.5"
+        onValueChange={(mode) => {
+          if (mode === "all" || mode === "first" || mode === "range")
+            update({ ...value, mode });
+        }}
+      >
+        {Object.entries(choices).map(([mode, label]) => (
+          <Label
+            key={mode}
+            className="flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-transparent bg-muted px-2 py-1 text-sm hover:bg-accent has-data-[state=checked]:border-foreground/40 pointer-coarse:min-h-11"
+          >
+            <RadioGroupItem value={mode} className="size-3.5" />
+            {label}
+          </Label>
+        ))}
+      </RadioGroup>
+      {value.mode === "range" && (
+        <EpisodeRange
+          label="解析"
+          numbers={numbers}
+          start={value.start}
+          end={value.end}
+          single
+          update={(start, end) => update({ ...value, start, end })}
+        />
+      )}
+    </div>
+  );
+}
 function Planner({
   items,
   selected,
@@ -175,7 +230,14 @@ function Command({
 }
 // A receipt chooses which controls are available. No model-authored action,
 // URL, price or script quotation is ever dispatched as a command.
-const controls = { BookProgress, TaskHistory, AssetLinks, Planner, Command };
+const controls = {
+  BookProgress,
+  TaskHistory,
+  AssetLinks,
+  Scope,
+  Planner,
+  Command,
+};
 
 export function BookAssetsTask({
   open,
@@ -201,13 +263,50 @@ export function BookAssetsTask({
   const busy = phase !== undefined;
   const [activity, setActivity] = useState<BookActivity>();
   const [checking, setChecking] = useState("");
-  const [history, setHistory] = useState<BookTask[]>();
+  const [inspected, setHistory] = useState<BookTask[]>();
   const [prior, setPrior] = useState(0);
   const [rows, setRows] = useState<EpisodeResult[]>([]);
   const [warning, setWarning] = useState("");
   const [changed, setChanged] = useState(false);
   const [choice, setChoice] = useState("");
-  const total = episodes.length;
+  const numbers = episodes.map((e, i) => e.seq_no ?? i + 1);
+  const [scope, setScope] = useState<ScopeChoice>({
+    mode: "all",
+    start: numbers[0] ?? 1,
+    end: numbers[0] ?? 1,
+  });
+  const scopeEnabled =
+    episodes.length > 1 &&
+    episodes.every(
+      (e, i) => e.id && e.seq_no && (i === 0 || numbers[i - 1]! < e.seq_no),
+    );
+  const range =
+    scope.mode === "all"
+      ? numbers
+      : scope.mode === "first"
+        ? numbers.slice(0, 1)
+        : numbers.filter((n) => n >= scope.start && n <= scope.end);
+  const partial = scope.mode !== "all";
+  const validScope =
+    !partial ||
+    (scopeEnabled &&
+      range.length > 0 &&
+      (scope.mode === "first" ||
+        (range[0] === scope.start && range.at(-1) === scope.end)));
+  const selectedEpisodes = partial
+    ? episodes
+        .filter((_, index) => range.includes(numbers[index]!))
+        .map((e) => e.id!)
+    : undefined;
+  const history = partial
+    ? inspected?.filter((t) => range.includes(t.no))
+    : inspected;
+  const total = range.length;
+  const rangeName = partial
+    ? total === 1
+      ? `第 ${range[0]} 集`
+      : `第 ${range[0]}–${range.at(-1)} 集`
+    : "全剧";
   const complete = total > 0 && rows.filter((r) => r.linked).length === total;
   const running = phase === "parse" || phase === "archive";
   const restored = Boolean(history?.length);
@@ -219,7 +318,7 @@ export function BookAssetsTask({
   const covered =
     history?.filter((t) => !t.needsReview && (t.currentReferences ?? 0) > 0)
       .length ?? 0;
-  const needsScript = !version || !total;
+  const needsScript = !version || !episodes.length;
   const archiveRuns = bookArchiveRuns(history, total);
   const models = useSWR(
     open &&
@@ -246,6 +345,7 @@ export function BookAssetsTask({
   );
   const model = models.data?.find((m) => m.key === choice);
   const ready =
+    validScope &&
     !changed &&
     canvas &&
     digest &&
@@ -311,6 +411,7 @@ export function BookAssetsTask({
           canvas,
           version,
           episodes,
+          ...(selectedEpisodes ? { selectedEpisodes } : {}),
           digest,
           visualStyle:
             styleID && !archiveRuns
@@ -363,7 +464,7 @@ export function BookAssetsTask({
     if (!task.current && !history && !rows.length && !warning) void inspect();
   });
   useEffect(() => {
-    if (!open || !canvas || !version || !total) return;
+    if (!open || !canvas || !version || !episodes.length) return;
     let active = true;
     queueMicrotask(() => {
       if (active) restore();
@@ -371,7 +472,7 @@ export function BookAssetsTask({
     return () => {
       active = false;
     };
-  }, [open, canvas, version, total]);
+  }, [open, canvas, version, episodes.length]);
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (open) title.current?.focus({ preventScroll: true });
@@ -403,7 +504,9 @@ export function BookAssetsTask({
           : archiveRuns && !verified
             ? "部分候选待核实"
             : records.length
-              ? "继续全剧拆解"
+              ? partial
+                ? "继续分集拆解"
+                : "继续全剧拆解"
               : "全剧资产拆解";
   if (!open) {
     if (!records.length && !busy && !warning) return null;
@@ -416,7 +519,8 @@ export function BookAssetsTask({
       >
         <BookOpen aria-hidden />
         <span className="truncate">
-          全剧拆解 · {running ? `已处理 ${rows.length}/${total} 集` : status}
+          {partial ? rangeName + "拆解" : "全剧拆解"} ·{" "}
+          {running ? `已处理 ${rows.length}/${total} 集` : status}
         </span>
       </Button>
     );
@@ -434,6 +538,19 @@ export function BookAssetsTask({
     !changed &&
     !warning;
   if (showTask) {
+    if (
+      scopeEnabled &&
+      !busy &&
+      !warning &&
+      !changed &&
+      inspected &&
+      (partial || !archiveRuns)
+    )
+      root.push({
+        component: "Scope",
+        key: "scope",
+        props: { numbers, value: scope, update: setScope },
+      });
     if (restored)
       root.push({
         component: "TaskHistory",
@@ -492,17 +609,26 @@ export function BookAssetsTask({
   else if (needsScript) commands.push(command("前往剧本", "read", true));
   else if (!inspecting) {
     if (canvas && (records.length || warning))
-      commands.push(command("核对已有任务", "inspect"));
+      commands.push(
+        command(
+          partial && rows.length ? "选择其他集" : "核对已有任务",
+          "inspect",
+        ),
+      );
     if (!warning && archiveRuns && ready)
       commands.push(command("补充入库与关联", "start", !done));
     else if (askModel)
       commands.push(
         command(
-          allowedRetries.size
-            ? `重试失败的 ${allowedRetries.size} 集并继续`
-            : records.length
-              ? "继续解析并入库"
-              : "解析并入库",
+          partial
+            ? allowedRetries.size
+              ? `重试所选范围内的 ${allowedRetries.size} 集并继续`
+              : `解析${rangeName}并入库`
+            : allowedRetries.size
+              ? `重试失败的 ${allowedRetries.size} 集并继续`
+              : records.length
+                ? "继续解析并入库"
+                : "解析并入库",
           "start",
           true,
           !ready,
@@ -529,7 +655,9 @@ export function BookAssetsTask({
           <Typeset variant="caption" className="mt-1">
             {needsScript
               ? "请先采用剧本并确认分集。"
-              : total + " 集 · 角色、场景和道具"}
+              : partial && validScope
+                ? `${rangeName} · 共 ${total} 集，其他分集不变`
+                : episodes.length + " 集 · 角色、场景和道具"}
           </Typeset>
         </div>
         <Button
@@ -561,7 +689,7 @@ export function BookAssetsTask({
       )}
       {showTask && !records.length && !running && !warning && (
         <Typeset variant="muted">
-          按原文逐集核对。依据充分的资产自动入库，有疑问的留给你确认。选中图片节点即可编辑生图提示词。
+          按原文逐集核对。依据充分的资产自动入库，有疑问的留给你确认。选择资产后再加入画布，选中图片节点即可编辑生图提示词。
         </Typeset>
       )}
       <BookInspection.Provider
@@ -583,6 +711,9 @@ export function BookAssetsTask({
         <Typeset role="alert">
           当前无法开始拆解，请检查项目画布和资产提取技能。
         </Typeset>
+      )}
+      {!validScope && (
+        <Typeset role="alert">分集已变化，请重新选择解析范围。</Typeset>
       )}
       {changed && (
         <Typeset role="status" variant="muted">
@@ -630,6 +761,8 @@ export function BookAssetsTask({
                   task.current?.abort();
                   break;
                 case "inspect":
+                  if (partial && rows.length)
+                    setScope({ ...scope, mode: "all" });
                   void inspect();
                   break;
                 case "read":

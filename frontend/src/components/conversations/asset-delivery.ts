@@ -103,3 +103,29 @@ export function stagedDelivery(
     return;
   }
 }
+
+// Old card receipts mention a canvas write. An episode breakdown only stages
+// candidates. Keep messages identical in the conversation and the checklist
+// without displaying arbitrary upstream text.
+export function stagedAssetFailure(reason: unknown) {
+  if (typeof reason === "string") {
+    if (
+      reason === "未返回可写入的卡片，请核对选文。" ||
+      reason === "候选缺少有效说明，或与本集原文无法对应。请核对范围后重试。" ||
+      reason === "无法核实分集原文。"
+    )
+      return reason;
+    const message = reason.replace("未写入画布。", "本集未入库。");
+    if (message === "模型没有返回完整的卡片 JSON，本集未入库。")
+      return "模型返回的卡片格式不完整，本集未入库。";
+    if (
+      message ===
+        "整批资产卡都无法与所选剧本中的名称或原句对应，本集未入库。请核对选文后重试。" ||
+      /^(?:缺少有效的制作说明|卡片列表缺失或格式不符|返回了多余字段|卡片字段缺失、超长或格式不符|返回的卡片类型不在当前技能范围内|第 (?:[1-9][0-9]?|100) 张卡(?:的(?:标题|说明|类型|字段)格式不符|包含多余字段))，本集未入库。$/u.test(
+        message,
+      )
+    )
+      return message;
+  }
+  return "卡片格式或内容未通过校验，本集未入库。";
+}

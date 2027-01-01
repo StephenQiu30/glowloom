@@ -742,6 +742,7 @@ export class RootAgent {
       !this.options.flow &&
       !delegated;
     if (needsSource || verifyDialogue || hostReview) {
+      this.phase = hostReview ? 'context.evidence' : 'context.studio';
       // Losing access to studio_status must not bypass episode isolation.
       let seq = 0;
       const read = async (

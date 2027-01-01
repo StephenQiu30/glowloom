@@ -28,13 +28,13 @@ func (o DraftOrigin) Key() uuid.UUID {
 
 // DraftCandidate holds the verified text and optional merge target.
 type DraftCandidate struct {
-	Source            DraftOrigin
-	ProjectID         uuid.UUID
-	Kind              domain.Kind
-	Name, Description string
-	EntryID           uuid.UUID
-	ExpectedRevision  int64
-	Looks             []LookInput
+	Source                    DraftOrigin
+	ProjectID                 uuid.UUID
+	Kind                      domain.Kind
+	Name, Description, Prompt string
+	EntryID                   uuid.UUID
+	ExpectedRevision          int64
+	Looks                     []LookInput
 }
 
 // AdoptDraft is available only to the owner bridge after an explicit creator
@@ -50,11 +50,11 @@ func (s *Service) AdoptDraft(ctx context.Context, actor Actor, d DraftCandidate)
 	}
 	switch d.Kind {
 	case domain.KindCharacter:
-		c.Character = &CharacterInput{Name: d.Name, Description: d.Description}
+		c.Character = &CharacterInput{Name: d.Name, Description: d.Description, Definition: domain.CharacterDefinition{MultiViewPrompt: d.Prompt}}
 	case domain.KindLocation:
-		c.Location = &domain.LocationContent{Name: d.Name, Description: d.Description}
+		c.Location = &domain.LocationContent{Name: d.Name, Description: d.Description, Prompt: d.Prompt}
 	case domain.KindProp:
-		c.Prop = &domain.PropContent{Name: d.Name, Description: d.Description}
+		c.Prop = &domain.PropContent{Name: d.Name, Description: d.Description, Prompt: d.Prompt}
 	default:
 		return Receipt{}, domain.ErrInvalidContent
 	}

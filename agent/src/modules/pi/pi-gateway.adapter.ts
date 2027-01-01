@@ -44,6 +44,7 @@ export function assistantMessage(model: Model<string>): AssistantMessage {
 
 export interface PiGatewayBinding {
   responseProfile?: ScriptResponseProfile;
+  reviewLabels?: () => string[];
   identity: GatewayDispatchIdentity;
   modelKey: string;
   runId: string;
@@ -153,6 +154,10 @@ export function createOrchestratorStreamFn(
         ? runIdentifier(binding.runId, requestLabel)
         : randomUUID();
 
+      const labels =
+        !tools.length && binding.responseProfile === 'review_findings_v1'
+          ? binding.reviewLabels?.()
+          : undefined;
       commonInput = {
         onAssistantMessage: message => {
           nativeMessage = message;
@@ -165,7 +170,12 @@ export function createOrchestratorStreamFn(
         messages,
         ...(tools.length > 0 ? {tools} : {}),
         ...(!tools.length && binding.responseProfile
-          ? {sampling: {responseProfile: binding.responseProfile}}
+          ? {
+              sampling: {
+                responseProfile: binding.responseProfile,
+                ...(labels?.length ? {reviewLabels: labels} : {}),
+              },
+            }
           : {}),
         ...(binding.maxOutputTokens !== undefined
           ? {maxOutputTokens: binding.maxOutputTokens}

@@ -392,6 +392,39 @@ it("never interprets an editing shortcut as stopping the current run", () => {
   expect(value.stop).toHaveBeenCalledTimes(1);
 });
 
+it("技能工具栏搜索资产拆解只打开范围卡，不覆盖已选技能或发送提问", () => {
+  const value = controller();
+  const open = mockFn();
+  const skill = {
+    skill_id: "assets",
+    builtin_name: "drama-scene-assets",
+    version: "1.0.3",
+    resource_hash: "assets-hash",
+    enabled: true,
+    name: "解析剧本资产",
+    description: "资产拆解 · 先选择分集",
+  };
+  render(
+    <ConversationComposer
+      conversation={value}
+      contextKey="test"
+      projectID="project"
+      authorized
+      onChooseProject={() => {}}
+      drama
+      taskMethod={{ skill, open }}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "使用技能" }));
+  const search = screen.getByRole("searchbox", { name: "搜索技能" });
+  fireEvent.change(search, { target: { value: "资产拆解" } });
+  fireEvent.click(screen.getByRole("option", { name: "解析剧本资产" }));
+  expect(open).toHaveBeenCalledTimes(1);
+  expect(value.changeSettings).not.toHaveBeenCalled();
+  expect(value.send).not.toHaveBeenCalled();
+  expect(screen.queryByRole("searchbox", { name: "搜索技能" })).toBeNull();
+});
+
 it("searches available skill descriptions and keeps a selected version while filtering", () => {
   const value = controller();
   value.skills = [

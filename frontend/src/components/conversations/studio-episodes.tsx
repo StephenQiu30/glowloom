@@ -4,10 +4,7 @@ import { BookOpen, X } from "lucide-react";
 import { Fragment, useState } from "react";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
-import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@/components/ui/native-select";
+import { EpisodeRange } from "./episode-range";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Typeset } from "@/components/ui/typeset";
 import { episodeSubtitle } from "@/lib/script-labels";
@@ -196,42 +193,16 @@ export function ReviewScope({
       <Typeset as="h3" className="text-base font-semibold">
         核对哪几集？
       </Typeset>
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <NativeSelect
-          size="sm"
-          aria-label="审稿起始集"
-          value={start}
-          onChange={(event) => {
-            const seq = Number(event.currentTarget.value);
-            setStart(seq);
-            const next = episodes.find((e) => e.seq_no > seq);
-            if (end <= seq && next) setEnd(next.seq_no);
-          }}
-        >
-          {episodes.slice(0, -1).map((e) => (
-            <NativeSelectOption key={e.id} value={e.seq_no}>
-              第 {e.seq_no} 集
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
-        <Typeset as="span" variant="caption">
-          至
-        </Typeset>
-        <NativeSelect
-          size="sm"
-          aria-label="审稿结束集"
-          value={end}
-          onChange={(event) => setEnd(Number(event.currentTarget.value))}
-        >
-          {episodes
-            .filter((e) => e.seq_no > start)
-            .map((e) => (
-              <NativeSelectOption key={e.id} value={e.seq_no}>
-                第 {e.seq_no} 集
-              </NativeSelectOption>
-            ))}
-        </NativeSelect>
-      </div>
+      <EpisodeRange
+        label="审稿"
+        numbers={episodes.map((e) => e.seq_no)}
+        start={start}
+        end={end}
+        update={(a, b) => {
+          setStart(a);
+          setEnd(b);
+        }}
+      />
       <RadioGroup
         aria-label="核对重点"
         className="flex min-w-0 flex-wrap gap-1.5"

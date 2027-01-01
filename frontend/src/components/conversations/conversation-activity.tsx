@@ -384,8 +384,18 @@ export function ConversationActivity({
   ) {
     title = "等待确认：" + approval.title;
   } else if (live) {
+    const sources = streaming?.sourceActivity;
     if (tools.length > 1) title = `正在处理 ${tools.length} 项任务`;
-    else if (tools.length) title = activeToolLabel(tools[0]!);
+    else if (
+      sources &&
+      !delegates.length &&
+      !hasReply &&
+      (!tools.length ||
+        tools[0]?.name === "read_project_evidence" ||
+        tools[0]?.name === "search_project_evidence")
+    ) {
+      title = `已检索 ${sources.searches} 次 · 查阅依据 ${sources.reads} 次`;
+    } else if (tools.length) title = activeToolLabel(tools[0]!);
     else if (delegates.length)
       title =
         (specialistLabels[delegates[0]!.expertId] ??
