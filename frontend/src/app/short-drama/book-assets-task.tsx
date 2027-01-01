@@ -8,6 +8,8 @@ import {
   useRef,
   useState,
 } from "react";
+import { readStyle } from "@/components/styles/style-api";
+import { studioStyleText } from "./studio-input";
 import useSWR, { useSWRConfig } from "swr";
 import { useRefreshCreditWallet } from "@/components/billing/use-credit-wallet";
 import { useConversationContext } from "@/components/conversations/conversation-context";
@@ -45,6 +47,7 @@ type Props = {
   onOpenChange: (open: boolean) => void;
   owner: string;
   pid: string;
+  styleID?: string;
   canvas?: string;
   version?: string;
   episodes: API.Episode[];
@@ -179,6 +182,7 @@ export function BookAssetsTask({
   onOpenChange,
   owner,
   pid,
+  styleID,
   canvas,
   version,
   episodes,
@@ -308,6 +312,10 @@ export function BookAssetsTask({
           version,
           episodes,
           digest,
+          visualStyle:
+            styleID && !archiveRuns
+              ? studioStyleText(await readStyle(styleID))
+              : undefined,
           model: archiveRuns ? "" : (model?.key ?? ""),
           activity: setActivity,
           ...(archiveRuns ? { archiveRuns } : {}),
@@ -553,7 +561,7 @@ export function BookAssetsTask({
       )}
       {showTask && !records.length && !running && !warning && (
         <Typeset variant="muted">
-          按原文逐集核对。依据充分的资产自动入库，有疑问的留给你确认。选择资产后再加入画布。
+          按原文逐集核对。依据充分的资产自动入库，有疑问的留给你确认。选中图片节点即可编辑生图提示词。
         </Typeset>
       )}
       <BookInspection.Provider

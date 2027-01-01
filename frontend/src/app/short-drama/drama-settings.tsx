@@ -1,4 +1,5 @@
 "use client";
+import { OfficialStylePreview } from "@/components/styles/official-style-preview";
 import { Typeset } from "@/components/ui/typeset";
 import { useState } from "react";
 import { Paintbrush } from "lucide-react";
@@ -108,7 +109,12 @@ export function DramaSettings({
               />
             </span>
           ) : (
-            <Paintbrush data-icon="inline-start" />
+            <span className="relative inline-flex h-4 w-6 shrink-0 justify-center overflow-hidden rounded-sm">
+              <OfficialStylePreview
+                style={style.data}
+                fallback={<Paintbrush data-icon="inline-start" />}
+              />
+            </span>
           )}
           <Typeset as="span" className="hidden max-w-32 truncate md:inline">
             {style.data?.name ?? "风格库"}

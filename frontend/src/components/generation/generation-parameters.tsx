@@ -38,34 +38,16 @@ export function generationBackgroundLabel(value: string) {
   return backgroundLabels.get(value);
 }
 
+import { imageDimensions, generationImageSizeRatio } from "./image-dimensions";
+export { generationImageSizeRatio };
 export function generationAspectRatioLabel(value: string | number) {
   return value === "adaptive" || value === "auto" ? "智能比例" : value;
-}
-
-function imageDimensions(value: string | number) {
-  return typeof value === "string"
-    ? value.match(/^([1-9]\d*)\s*[x×]\s*([1-9]\d*)$/i)
-    : null;
 }
 
 export function generationImageSizeLabel(value: string | number) {
   const dimensions = imageDimensions(value);
   if (dimensions) return `${dimensions[1]} × ${dimensions[2]}`;
   return value === "auto" ? "自动" : value;
-}
-
-export function generationImageSizeRatio(value: string | number) {
-  const dimensions = imageDimensions(value);
-  if (!dimensions) return "";
-  const width = Number(dimensions[1]);
-  const height = Number(dimensions[2]);
-  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height)) return "";
-  let divisor = width;
-  let remainder = height;
-  while (remainder !== 0) {
-    [divisor, remainder] = [remainder, divisor % remainder];
-  }
-  return `${width / divisor}:${height / divisor}`;
 }
 
 export function generationQualityLabel(value: string | number) {

@@ -102,6 +102,9 @@ func requireUsablePreset(tx *gorm.DB, project domain.Project, scope uuid.UUID) e
 	if project.StylePresetID == uuid.Nil {
 		return nil
 	}
+	if err := ensureOfficialStyle(tx, project.OrgID, scope, project.StylePresetID); err != nil {
+		return err
+	}
 	var row struct {
 		StyleType    string
 		StyleSubtype *string

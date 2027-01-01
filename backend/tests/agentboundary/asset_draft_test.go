@@ -284,6 +284,23 @@ func TestEpisodeAssetsOpenAsImageDrafts(t *testing.T) {
 		compiled, err := n.Config.Draft.Composer.Compile()
 		require.NoError(t, err)
 		require.Equal(t, bodies[i], compiled.Prompt)
+		values := n.Config.Editor.Parameters.Values
+		if i < 3 {
+			require.JSONEq(t, `"16:9"`, string(values["assetRatio"]))
+			var data struct {
+				Episodes []struct {
+					ID     uuid.UUID
+					Number int
+				}
+			}
+			require.NoError(t, json.Unmarshal(values["drama"], &data))
+			require.Len(t, data.Episodes, 1)
+			require.Equal(t, split.Episodes[0].ID, data.Episodes[0].ID)
+			require.Equal(t, 1, data.Episodes[0].Number)
+		} else {
+			require.NotEmpty(t, values["assetRatio"])
+			require.Greater(t, *n.Width, *n.Height)
+		}
 		var preview app.AssetDraft
 		decode(t, requestJSON(t, s.public.Client(), "GET", url+"/asset-drafts/"+id.String(), nil, nil, 200), &preview)
 		require.NotContains(t, preview.Description, "【生图建议】")

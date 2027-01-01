@@ -652,7 +652,7 @@ export const CanvasNode = React.memo(function CanvasNode({
                     variant="ghost"
                     type="button"
                     data-canvas-pan-handle=""
-                    className="canvas-node-title min-w-0 justify-start px-0"
+                    className="canvas-node-title max-w-full min-w-0 shrink justify-start overflow-hidden px-0"
                     aria-label={heading === title ? undefined : title}
                     title="双击或按 Enter 修改节点名称"
                     onKeyDown={(event) => {

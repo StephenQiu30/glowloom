@@ -26,6 +26,7 @@ import {
   CharacterControls,
   CharacterDialog,
   DramaAssetCard,
+  DramaPropCard,
   DramaAssetMenu,
   type CharacterPanel,
   type AssetAction,
@@ -262,6 +263,23 @@ export function useDramaWorkspace(
   function renderAsset(node: CanvasNodeData, menu: boolean) {
     if (!enabled) return null;
     const data = dramaData(node);
+    if (
+      !menu &&
+      !data &&
+      node.type === "image" &&
+      node.documentData?.parameters?.values?.assetEvidence
+    ) {
+      return (
+        <DramaPropCard
+          disabled={disabled}
+          onPrompt={() => focus(node.id)}
+          onReference={() => source(node.id, "image")}
+          onPick={(upload) =>
+            assetPickerRef.current?.({ id: node.id, type: node.type }, upload)
+          }
+        />
+      );
+    }
     if (!data || data.kind === "board") return null;
     const hasAudio =
       data.kind === "character" &&

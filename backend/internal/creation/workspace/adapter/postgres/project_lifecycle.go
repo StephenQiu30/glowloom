@@ -206,6 +206,9 @@ func (s *Store) ApplyProjectChange(ctx context.Context, actor identityapp.Princi
 			return err
 		}
 		if id := input.Patch.StylePresetID; id != nil && *id != uuid.Nil && *id != current.Project.StylePresetID {
+			if err := ensureOfficialStyle(tx, actor.OrgID, actor.ScopeID, *id); err != nil {
+				return err
+			}
 			// Library presets are visual overrides independent of the creation style type.
 			if _, err := readLibraryStyle(tx, actor, *id, false, false); err != nil {
 				if !errors.Is(err, ErrStylePresetNotFound) {

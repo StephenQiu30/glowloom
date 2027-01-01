@@ -110,6 +110,7 @@ func (s *StyleLibraryStore) ListStyleLibrary(ctx context.Context, a identity.Pri
 		if err := query.Order("name, id").Limit(in.Limit + 1).Find(&rows).Error; err != nil {
 			return err
 		}
+		rows = withOfficialStyles(rows, a.ScopeID, in)
 		if len(rows) > in.Limit {
 			rows = rows[:in.Limit]
 			last := rows[len(rows)-1]
@@ -196,6 +197,14 @@ func (s *StyleLibraryStore) ReadStyleLibrary(ctx context.Context, a identity.Pri
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := s.authorize(ctx, tx, a, false); err != nil {
 			return err
+		}
+		for _, preset := range officialStyles(a.ScopeID) {
+			if id == preset.ID {
+				var err error
+				out, err = preset.detail(a)
+				setStyleReferences(&out, []app.StyleLibraryReference{})
+				return err
+			}
 		}
 		row, err := readLibraryStyle(tx, a, id, false, false)
 		if err != nil {

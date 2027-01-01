@@ -466,3 +466,38 @@ it("对话中可先选择首尾帧再添加图片，无参考的全能输入使�
     ),
   ).toBe("text2video");
 });
+
+it("分集图片用模型实际支持的画幅，不改写已选模型和手动参数", () => {
+  const draft = emptyPromptDraft();
+  const wide: API.ModelResponse = {
+    ...model,
+    current_version: {
+      ...model.current_version,
+      id: "wide",
+      param_schema: [
+        {
+          field: "aspect_ratio",
+          label: "比例",
+          type: "string",
+          component: "select",
+          enum: ["1:1", "16:9"],
+          default: "1:1",
+        },
+      ],
+    },
+  };
+  const catalog = [model, wide];
+  expect(defaultGenerationDraft(draft, catalog, false, "16:9")).toMatchObject({
+    modelVersion: "wide",
+    params: { aspect_ratio: "16:9" },
+  });
+  expect(
+    defaultGenerationDraft(draft, catalog, false, "9:16").modelVersion,
+  ).toBe("v1");
+  const chosen = {
+    ...draft,
+    modelVersion: "wide",
+    params: { aspect_ratio: "1:1" },
+  };
+  expect(defaultGenerationDraft(chosen, catalog, false, "16:9")).toBe(chosen);
+});

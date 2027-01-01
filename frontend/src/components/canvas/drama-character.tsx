@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ClipboardList,
   CloudSun,
+  Type,
   Focus,
   ImagePlus,
   LayoutPanelTop,
@@ -279,7 +280,7 @@ export function DramaAssetMenu({
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" size="sm" disabled={disabled}>
           <Icon data-icon="inline-start" />
-          {role ? "角色设定" : "场景工具"}
+          {role ? "角色设计" : "场景设计"}
           <ChevronDown data-icon="inline-end" />
         </Button>
       </DropdownMenuTrigger>
@@ -347,6 +348,58 @@ function ViewOptions({
     </DropdownMenuRadioGroup>
   );
 }
+export function DramaPropCard({
+  disabled,
+  onPick,
+  onReference,
+  onPrompt,
+}: {
+  disabled: boolean;
+  onPick: (upload: boolean) => void;
+  onReference: () => void;
+  onPrompt: () => void;
+}) {
+  return (
+    <div className="flex size-full flex-col items-center justify-center gap-1 rounded-[inherit] bg-card text-card-foreground">
+      <Button
+        variant="secondary"
+        size="sm"
+        className="w-40"
+        disabled={disabled}
+        onClick={() => onPick(true)}
+      >
+        <Upload />
+        上传
+      </Button>
+      <Button
+        variant="secondary"
+        size="sm"
+        className="w-40"
+        disabled={disabled}
+        onClick={() => onPick(false)}
+      >
+        <Library />
+        素材库
+      </Button>
+      <Typeset className="mt-3 text-xs text-muted-foreground">
+        你还可以试试：
+      </Typeset>
+      <Button variant="ghost" size="sm" disabled={disabled} onClick={onPrompt}>
+        <Type />
+        文生图
+      </Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        disabled={disabled}
+        onClick={onReference}
+      >
+        <ImagePlus />
+        图生图
+      </Button>
+    </div>
+  );
+}
 export function DramaAssetCard({
   title,
   data,
@@ -365,7 +418,10 @@ export function DramaAssetCard({
           <Badge variant="secondary">待补充</Badge>
         </div>
         <Typeset className="mt-1 truncate text-muted-foreground">
-          出现集数：{episodeLabels(data.episodes)}
+          出现集数：
+          {data.episodes?.length
+            ? "第 " + episodeLabels(data.episodes) + " 集"
+            : "暂无"}
         </Typeset>
       </div>
       <Button
@@ -396,7 +452,7 @@ export function DramaAssetCard({
             onClick={() => onAction("upload")}
           >
             <Upload data-icon="inline-start" />
-            上传图片
+            上传
           </Button>
           <Button
             className="min-w-24"
@@ -410,6 +466,9 @@ export function DramaAssetCard({
           </Button>
         </div>
         <div className="grid gap-0.5">
+          <Typeset className="text-xs text-muted-foreground">
+            你还可以试试：
+          </Typeset>
           {(role ? characterActions : sceneActions).map(
             ([Icon, title, action]) => (
               <Button

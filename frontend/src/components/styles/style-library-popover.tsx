@@ -1,4 +1,5 @@
 "use client";
+import { OfficialStylePreview } from "@/components/styles/official-style-preview";
 import { Typeset } from "@/components/ui/typeset";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { PageSizeSelect } from "@/components/ui/page-size-select";
@@ -254,6 +255,9 @@ function ScopedStyleLibrary({
           )}
         </PopoverTrigger>
         <PopoverContent
+          onInteractOutside={(event) => {
+            if (selecting) event.preventDefault();
+          }}
           align="start"
           side="top"
           collisionPadding={16}
@@ -380,7 +384,10 @@ function ScopedStyleLibrary({
                         />
                       ) : (
                         <span className="flex size-full items-center justify-center">
-                          <ImageIcon />
+                          <OfficialStylePreview
+                            style={item}
+                            fallback={<ImageIcon />}
+                          />
                         </span>
                       )}
                     </span>

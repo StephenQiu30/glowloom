@@ -563,7 +563,12 @@ function EditorWorkspace({
 }) {
   const [initialDraft] = useState(() =>
     presentation === "canvas" && !canvas?.readOnly && !initialCurrent.submission
-      ? defaultGenerationDraft(snapshot.draft, initialModels)
+      ? defaultGenerationDraft(
+          snapshot.draft,
+          initialModels,
+          false,
+          canvas?.preferredRatio,
+        )
       : snapshot.draft,
   );
   const formFieldId = useId();
@@ -642,7 +647,12 @@ function EditorWorkspace({
           !session.pendingTarget
         ) {
           const before = session.snapshot().draft;
-          const next = defaultGenerationDraft(before, available);
+          const next = defaultGenerationDraft(
+            before,
+            available,
+            false,
+            canvas?.preferredRatio,
+          );
           if (next !== before && next.modelVersion && next.mode) {
             if (!canvasEdited.current) {
               session.applyAuthoritative(

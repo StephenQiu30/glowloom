@@ -141,6 +141,9 @@ func (b *Boundary) appendCanvasDrafts(ctx context.Context, in domain.CallInput) 
 	var prepared productionCommand
 	if !accepted {
 		ops := draftCardOperations(input.Cards, state.CommandDocument.Nodes, command)
+		if err := b.bindVisualContext(ctx, grant.Scope, input.Source, ops); err != nil {
+			return domain.CallReceipt{}, err
+		}
 		brief, _, e := agentpg.CreativeBrief(b.db.WithContext(ctx), grant.RootRunID, productReadTool)
 		if e != nil {
 			return domain.CallReceipt{}, e

@@ -1999,7 +1999,8 @@ function CanvasWorkspace({
     !(
       documentIntegration?.renderGenerationPanel &&
       !isMobile &&
-      isEmptyCanvasMedia(selectedNodes[0])
+      isEmptyCanvasMedia(selectedNodes[0]) &&
+      !selectedNodes[0].documentData?.parameters?.values?.assetEvidence
     )
       ? selectedNodes[0]
       : null;

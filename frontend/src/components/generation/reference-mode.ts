@@ -1,4 +1,5 @@
 import { modelAvailableForMode } from "./model-availability";
+import { generationImageSizeRatio } from "./image-dimensions";
 import { fieldsForMode } from "./contracts";
 import type { PromptDraft } from "./prompt-document";
 import { modelInputs, type ModelInput } from "./reference-source";
@@ -140,8 +141,14 @@ export function defaultGenerationDraft(
   draft: PromptDraft,
   models: API.ModelResponse[],
   directVideo = false,
+  preferredRatio?: string,
 ): PromptDraft {
   if (draft.modelVersion) return draft;
+  let fallback: PromptDraft | undefined;
+  const ratio =
+    draft.params.size || draft.params.ratio || draft.params.aspect_ratio
+      ? undefined
+      : preferredRatio;
   for (const model of models) {
     const version = model.current_version?.id;
     if (!version || !modelAvailableForMode(model)) continue;
@@ -152,7 +159,34 @@ export function defaultGenerationDraft(
       undefined,
       directVideo,
     );
-    if (generation.mode) return { ...candidate, ...generation };
+    if (!generation.mode) continue;
+    const next = { ...candidate, ...generation };
+    if (!ratio) return next;
+    fallback ??= next;
+    let fields;
+    try {
+      fields = fieldsForMode(
+        model.current_version?.param_schema,
+        generation.mode,
+      );
+    } catch {
+      continue;
+    }
+    const field =
+      fields.find((f) => f.field === "aspect_ratio" || f.field === "ratio") ??
+      fields.find((f) => f.field === "size");
+    const value = field?.enum?.find(
+      (v) => v === ratio || generationImageSizeRatio(v) === ratio,
+    );
+    if (field && value !== undefined) {
+      const params = { ...next.params, [field.field]: value };
+      if (
+        !draft.params.resolution &&
+        fields.some((f) => f.field === "resolution" && f.enum?.includes("1K"))
+      )
+        params.resolution = "1K";
+      return { ...next, params };
+    }
   }
-  return draft;
+  return fallback ?? draft;
 }

@@ -1,8 +1,14 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
+
 	"strings"
+
+	app "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
+	scriptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/script"
+	workspacepg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
 
 	"github.com/google/uuid"
 
@@ -27,7 +33,7 @@ func visualDraft(card draftCard, frame *canvasBox) graph.NodeConfig {
 		frame.w, frame.h = 400, 468
 		values["drama"] = json.RawMessage(`{"version":1,"kind":"scene"}`)
 	default:
-		frame.w, frame.h = newCardSize(graph.NodeTypeImage, "")
+		frame.w, frame.h = 430, 242
 	}
 	body = strings.TrimSpace(body)
 	if body == "" {
@@ -74,4 +80,55 @@ func draftContent(command uuid.UUID, n graph.Node) (string, string) {
 		return "", ""
 	}
 	return evidence, domain.ContentHash([]any{command, n.ID, evidence, c.Draft.Composer})
+}
+
+// Use the confirmed split rather than parsing episode labels out of LLM text.
+func (b *Boundary) bindVisualContext(ctx context.Context, scope domain.Scope, pin *scriptExcerptPin, ops []graph.Operation) error {
+	if pin == nil {
+		return nil
+	}
+	var images []*graph.Node
+	for _, op := range ops {
+		if op.Node != nil && op.Node.NodeType == graph.NodeTypeImage {
+			images = append(images, op.Node)
+		}
+	}
+	if len(images) == 0 {
+		return nil
+	}
+	ratio, err := workspacepg.ReadProjectAspectRatio(ctx, b.db, scope.ProjectID, false)
+	if err != nil {
+		return businessError(err)
+	}
+	view, err := sourceStore(b.db).Episodes(ctx, scriptwire.Actor(app.Principal(scope)), scope.ProjectID, pin.VersionID)
+	if err != nil {
+		return businessError(err)
+	}
+	var episode json.RawMessage
+	if split := view.Head.ConfirmedSetID; split != nil && view.VersionID == pin.VersionID {
+		id := episodeForSpan(scope.ProjectID, *split, *pin, view.Episodes)
+		for _, ep := range view.Episodes {
+			if id != uuid.Nil && id == ep.ID {
+				episode, _ = json.Marshal([]map[string]any{{"id": ep.ID, "number": ep.SeqNo}})
+				break
+			}
+		}
+	}
+	for _, node := range images {
+		applyVisualContext(node.Config, ratio, episode)
+	}
+	return nil
+}
+
+func applyVisualContext(config graph.NodeConfig, ratio string, episode json.RawMessage) {
+	values := config.Editor.Parameters.Values
+	if raw, ok := values["drama"]; ok {
+		ratio = "16:9"
+		var data map[string]json.RawMessage
+		if len(episode) > 0 && json.Unmarshal(raw, &data) == nil && data != nil {
+			data["episodes"] = episode
+			values["drama"], _ = json.Marshal(data)
+		}
+	}
+	values["assetRatio"], _ = json.Marshal(ratio)
 }

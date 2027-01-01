@@ -230,10 +230,14 @@ export function addCharacterSource(
 ) {
   const character = graph.nodes.find((n) => n.id === id);
   const data = dramaData(character);
-  if (!character || data?.kind !== "character")
+  const prop =
+    character?.type === "image" &&
+    !data &&
+    character.documentData?.parameters?.values?.assetEvidence;
+  if (!character || (data?.kind !== "character" && !(prop && type === "image")))
     throw new Error("请重新选择角色");
   const source = createCanvasNode(type, origin);
-  if (type === "audio") {
+  if (type === "audio" && data?.kind === "character") {
     graph = replaceNode(
       {
         ...graph,
@@ -244,7 +248,8 @@ export function addCharacterSource(
       withDramaData(character, { ...data, audioID: source.id }),
     );
   }
-  source.title = type === "audio" ? "角色音频" : "角色参考图";
+  source.title =
+    type === "audio" ? "角色音频" : prop ? "道具参考图" : "角色参考图";
   source.position = adjacentNodePosition(character, source, false, graph.nodes);
   return {
     id: source.id,

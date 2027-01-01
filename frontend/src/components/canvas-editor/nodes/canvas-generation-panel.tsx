@@ -215,7 +215,9 @@ export function CanvasGenerationPanel({
       : [];
   });
   const drama = dramaData(node);
+  const ratio = node.documentData?.parameters?.values?.assetRatio;
   const owner: CanvasComposerOwner = {
+    preferredRatio: typeof ratio === "string" ? ratio : undefined,
     taskIdentity: ownerKey,
     contextKey: `${canvasID}/${nodeID}`,
     readOnly: !view.writable || view.migration,

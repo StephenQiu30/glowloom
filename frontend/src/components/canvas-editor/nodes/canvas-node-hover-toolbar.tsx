@@ -31,6 +31,10 @@ import {
 } from "@/components/ui/tooltip";
 import { cn } from "cn";
 import {
+  ChevronDown,
+  Scan,
+  ImagePlus,
+  ScanLine,
   Download,
   Ellipsis,
   Image as ImageIcon,
@@ -411,15 +415,26 @@ export function CanvasNodeHoverToolbar({
     onClick: () => onViewImage(node),
   };
   if (previewOnly && !hasImage && !hasVideo) return null;
-  const primaryTools = previewOnly
-    ? [preview]
-    : hasImage
-      ? toolbarTools
-      : hasVideo
-        ? [preview, ...toolbarTools.filter((tool) => tool.id === "download")]
-        : toolbarTools.filter(
-            (tool) => !["info", "delete", "saveAsset"].includes(tool.id),
-          );
+  const asset =
+    !previewOnly &&
+    isImage &&
+    Boolean(node.documentData?.parameters?.values?.assetEvidence);
+  const sections = [
+    { title: "视角与构图", Icon: Scan, ids: ["resize", "crop"] },
+    { title: "画面编辑", Icon: ImagePlus, ids: ["replace", "split"] },
+    { title: "超分与提取", Icon: ScanLine, ids: ["upscale"] },
+  ];
+  const primaryTools = asset
+    ? []
+    : previewOnly
+      ? [preview]
+      : hasImage
+        ? toolbarTools
+        : hasVideo
+          ? [preview, ...toolbarTools.filter((tool) => tool.id === "download")]
+          : toolbarTools.filter(
+              (tool) => !["info", "delete", "saveAsset"].includes(tool.id),
+            );
   const moreTools = [
     ...baseToolbarTools,
     ...nodeToolbarTools,
@@ -427,6 +442,7 @@ export function CanvasNodeHoverToolbar({
   ].filter(
     (tool) =>
       !primaryTools.some((primary) => primary.id === tool.id) &&
+      !(asset && sections.some((section) => section.ids.includes(tool.id))) &&
       tool.id !== "view",
   );
   const selectableImageToolbarTools = [
@@ -489,7 +505,50 @@ export function CanvasNodeHoverToolbar({
         onMouseDown={(event) => event.stopPropagation()}
         onPointerDown={(event) => event.stopPropagation()}
       >
-        {!previewOnly && hasImage && mediaTools}
+        {!previewOnly && (hasImage || asset) && mediaTools}
+        {asset &&
+          sections.map(({ title, Icon, ids }) => (
+            <DropdownMenu key={title}>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="sm">
+                  <Icon />
+                  {title}
+                  <ChevronDown />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                align="start"
+                data-canvas-shortcuts-ignore
+                data-canvas-no-zoom
+                onPointerDown={(e) => e.stopPropagation()}
+              >
+                <DropdownMenuGroup>
+                  {ids
+                    .map((id) => imageTools.find((tool) => tool.id === id))
+                    .map(
+                      (tool) =>
+                        tool && (
+                          <DropdownMenuItem
+                            key={tool.id}
+                            disabled={
+                              !hasImage &&
+                              tool.id !== "replace" &&
+                              tool.id !== "resize"
+                            }
+                            onSelect={tool.onClick}
+                          >
+                            {tool.icon}
+                            {!hasImage && tool.id === "replace"
+                              ? "上传图片"
+                              : tool.label}
+                          </DropdownMenuItem>
+                        ),
+                    )}
+                </DropdownMenuGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ))}
+
         {primaryTools.map((tool) => (
           <ToolbarAction
             key={tool.id}

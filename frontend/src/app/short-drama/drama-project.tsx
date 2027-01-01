@@ -1690,6 +1690,7 @@ function ProjectWorkspace(
                             owner={owner}
                             pid={projectID}
                             canvas={project.data.canvas_id ?? undefined}
+                            styleID={project.data.style_preset_id ?? undefined}
                             version={bookVersion}
                             digest={
                               cardSkills.find(

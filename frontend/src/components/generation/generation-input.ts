@@ -34,6 +34,7 @@ export type GenerationSeed = {
 };
 
 export type CanvasComposerOwner = {
+  preferredRatio?: string;
   readOnly?: boolean;
   taskIdentity?: string;
   contextKey: string;

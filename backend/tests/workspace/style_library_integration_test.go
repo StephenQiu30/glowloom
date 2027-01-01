@@ -217,8 +217,13 @@ func TestStyleLibraryTeamOwnershipAndSessionRecheck(t *testing.T) {
 		t.Fatalf("same-scope peer read owned prompt: %v", err)
 	}
 	page, err := s.List(ctx, member, app.StyleLibraryFilter{})
-	if err != nil || len(page.Items) != 0 {
-		t.Fatalf("same-scope peer saw private card: %+v %v", page, err)
+	if err != nil || len(page.Items) != 8 {
+		t.Fatalf("expected official styles only: %+v %v", page, err)
+	}
+	for _, item := range page.Items {
+		if item.ID == out.Preset.ID || item.Owned || item.CanEdit {
+			t.Fatalf("same-scope peer saw private card: %+v", item)
+		}
 	}
 	lifecycleFixtureSQL(t, db, `UPDATE workspace.team SET status='archived' WHERE id=?`, teamRow.TeamID)
 	readOnly, err := s.Read(ctx, owner, out.Preset.ID)
@@ -383,5 +388,34 @@ func TestStyleLibraryRuntimeRoleAndCAS(t *testing.T) {
 	}
 	if successes != 1 || conflicts != 1 {
 		t.Fatalf("lost CAS update: %+v", errs)
+	}
+}
+
+func TestOfficialStyleLibraryScopeAndPaging(t *testing.T) {
+	ctx, db := workspaceMigrationDB(t)
+	actor := insertWorkspaceActor(ctx, t, db, insertWorkspaceOrganization(ctx, t, db))
+	service := styleLibraryService(db)
+	filter := app.StyleLibraryFilter{Category: "realistic", Limit: 1}
+	page, err := service.List(ctx, actor, filter)
+	if err != nil || len(page.Items) != 1 || page.Next == nil {
+		t.Fatalf("first: %+v %v", page, err)
+	}
+	filter.After = page.Next
+	next, err := service.List(ctx, actor, filter)
+	if err != nil || len(next.Items) != 1 || next.Items[0].ID == page.Items[0].ID {
+		t.Fatalf("next: %+v %v", next, err)
+	}
+	matches, err := service.List(ctx, actor, app.StyleLibraryFilter{Query: "好莱坞"})
+	if err != nil || len(matches.Items) != 1 {
+		t.Fatalf("filter: %+v %v", matches, err)
+	}
+	id := matches.Items[0].ID
+	detail, err := service.Read(ctx, actor, id)
+	if err != nil || detail.PromptFragment == "" || detail.CanEdit || !detail.ReferencesAvailable {
+		t.Fatalf("read: %+v %v", detail, err)
+	}
+	other := insertWorkspaceActor(ctx, t, db, insertWorkspaceOrganization(ctx, t, db))
+	if _, err := service.Read(ctx, other, id); !errors.Is(err, workspacesource.ErrStylePresetNotFound) {
+		t.Fatal("cross-scope style read", err)
 	}
 }

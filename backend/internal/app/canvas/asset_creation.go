@@ -118,7 +118,30 @@ func (c independentCreator) CreateAsset(ctx context.Context, actor identity.Prin
 	if input.Studio != nil && input.Studio.Ratio != "" {
 		ratio = input.Studio.Ratio
 	}
-	project, err := workspaceapp.NewCreateProjectCommand(store, time.Now).ExecuteIdempotent(ctx, actor, projectKey, workspacesource.CreateProjectInput{Name: input.Name, AspectRatio: ratio, StyleType: "realistic", RequestID: projectKey.String()})
+	settings := workspacesource.CreateProjectInput{Name: input.Name, AspectRatio: ratio, StyleType: "realistic", RequestID: projectKey.String()}
+	if b := input.Studio; b != nil && b.StyleID != "" {
+		id, e := uuid.Parse(b.StyleID)
+		if e != nil {
+			return zero, domain.ErrInvalidCommand
+		}
+		style, e := workspacewire.ProvideStyleLibraryStore(c.db).ReadStyleLibrary(ctx, actor, id)
+		if e != nil {
+			return zero, assetMutationError(e)
+		}
+		if style.Revision != b.StyleRevision {
+			return zero, domain.ErrInvalidCommand
+		}
+		if !style.Owned {
+			settings.StylePresetID = id
+			switch style.Category {
+			case "2d":
+				settings.StyleType, settings.StyleSubtype = "stylized", "anime_jp"
+			case "3d":
+				settings.StyleType, settings.StyleSubtype = "stylized", "cartoon_3d"
+			}
+		}
+	}
+	project, err := workspaceapp.NewCreateProjectCommand(store, time.Now).ExecuteIdempotent(ctx, actor, projectKey, settings)
 	if errors.Is(err, workspacesource.ErrIdempotencyConflict) {
 		return zero, application.ErrIdempotencyConflict
 	}
