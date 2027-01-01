@@ -161,9 +161,11 @@ it("引用核对超时不计作零条，已核实为零的集数仍展示零条"
   expect(screen.queryByText(/第 20 集/)).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: /任务明细/ }));
   expect(screen.getByText(/1 集已有引用，共 10 次/)).toBeTruthy();
-  expect(screen.getByText(/第 20 集 .*10 条引用/)).toBeTruthy();
-  expect(screen.getByText(/第 21 集 .*引用未核实/)).toBeTruthy();
-  expect(screen.getByText(/第 22 集 .* 0 条引用/)).toBeTruthy();
+  const task = (no: number) =>
+    within(screen.getByRole("listitem", { name: `第 ${no} 集任务` }));
+  expect(task(20).getByText("12 张卡 · 10 条引用")).toBeTruthy();
+  expect(task(21).getByText("12 张卡 · 引用未核实")).toBeTruthy();
+  expect(task(22).getByText("12 张卡 · 0 条引用")).toBeTruthy();
 });
 
 it("重开任务明细可按集查未通过原文核对的卡片，未读到回执的集数单独显示", () => {
@@ -196,7 +198,7 @@ it("重开任务明细可按集查未通过原文核对的卡片，未读到回�
     name: "筛选分集或待核对卡片",
   });
   fireEvent.change(search, { target: { value: "腰带" } });
-  expect(screen.queryByText(/第 2 集 .*条引用/)).toBeNull();
+  expect(screen.queryByRole("listitem", { name: "第 2 集任务" })).toBeNull();
   expect(screen.getByText("手杖、腰带")).toBeTruthy();
   fireEvent.change(search, { target: { value: "3" } });
   expect(screen.queryByText("手杖、腰带")).toBeNull();
@@ -285,3 +287,87 @@ it("重新核对后展示一次余额提示，后来成功的任务不保留旧�
   expect(screen.queryByRole("alert")).toBeNull();
   expect(screen.queryByRole("link", { name: "查看积分" })).toBeNull();
 });
+
+it.each(["解析完成", "重开"])(
+  "%s时只列出匹配的待核对卡，按集查询仍保留完整清单和已完成会话",
+  (mode) => {
+    const records = [
+      {
+        no: 9,
+        review: ["Jay’s wrist terminal", "长浴袍"],
+        linked: 2,
+        cards: 4,
+        created: 2,
+        currentReferences: 2,
+        canvas: "c9",
+        sid: "s9",
+        status: "已写卡",
+      },
+      {
+        no: 19,
+        review: ["WRISTBAND", "雨伞"],
+        linked: 1,
+        cards: 3,
+        created: 1,
+        currentReferences: 1,
+        canvas: "c19",
+        sid: "s19",
+        status: "已写卡",
+      },
+      {
+        no: 20,
+        review: [],
+        linked: 1,
+        cards: 2,
+        created: 0,
+        currentReferences: 1,
+        canvas: "c20",
+        sid: "s20",
+        status: "已写卡",
+      },
+    ];
+    render(
+      mode === "解析完成" ? (
+        <BookProgress pid="pid" rows={records} prior={0} total={3} />
+      ) : (
+        <TaskHistory pid="pid" tasks={records} />
+      ),
+    );
+    const toggle = screen.getByRole("button", { name: /4 张待核对/ });
+    fireEvent.click(toggle);
+    const input = screen.getByRole("searchbox", {
+      name: "筛选分集或待核对卡片",
+    });
+    const find = (value: string) =>
+      fireEvent.change(input, { target: { value } });
+    find(" wrist ");
+    expect(screen.getByText("Jay’s wrist terminal")).toBeTruthy();
+    expect(screen.getByText("WRISTBAND")).toBeTruthy();
+    expect(screen.queryByText("长浴袍")).toBeNull();
+    expect(screen.getByText("匹配 2 集 · 2 张卡")).toBeTruthy();
+    expect(screen.getAllByText(/1 张匹配/)).toHaveLength(2);
+    expect(screen.queryByText("雨伞")).toBeNull();
+    expect(screen.getAllByRole("link")).toHaveLength(2);
+    expect(toggle.textContent).toContain("4 张待核对");
+    find("Jay's");
+    expect(screen.getByText("Jay’s wrist terminal")).toBeTruthy();
+    expect(screen.queryByText("WRISTBAND")).toBeNull();
+    find("第 ０９ 集");
+    expect(screen.getByText("长浴袍")).toBeTruthy();
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+    expect(
+      screen
+        .getByRole("link", { name: "查看第 9 集会话" })
+        .getAttribute("href"),
+    ).toBe("/short-drama/pid?tab=assets&session=s9&canvas=c9");
+    find("20");
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+    expect(screen.getByRole("link", { name: "查看第 20 集会话" })).toBeTruthy();
+    find("找不到");
+    expect(screen.getByText(/未找到匹配/)).toBeTruthy();
+    expect(screen.queryAllByRole("link")).toHaveLength(0);
+    find("");
+    expect(screen.getAllByRole("link")).toHaveLength(3);
+    expect(screen.getByText("雨伞")).toBeTruthy();
+  },
+);

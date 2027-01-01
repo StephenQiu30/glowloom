@@ -29,6 +29,7 @@ import { Typeset } from "@/components/ui/typeset";
 import { readProjectModelCatalog } from "@/lib/project-model-catalog";
 import { captureRequestContext, RequestError } from "@/lib/request";
 import { readErrorMessage } from "@/lib/read-error";
+import { assetNameKey } from "./script-assets";
 import { useAnalysisDialogFocus } from "./use-analysis-dialog-focus";
 import {
   analyzeBook,
@@ -127,9 +128,11 @@ function ReviewTitles({ no, titles }: { no: number; titles?: string[] }) {
 export function BookReviewList({
   pid,
   rows,
+  byTitle = false,
 }: {
   pid: string;
   rows: EpisodeResult[];
+  byTitle?: boolean;
 }) {
   const issues = rows
     .filter((row) => row.review.length || row.error)
@@ -138,7 +141,7 @@ export function BookReviewList({
   const toCheck = issues.filter((row) => row.review.length);
   return (
     <section aria-label="核对清单" className="grid min-w-0 gap-2 text-sm">
-      {toCheck.length > 0 && (
+      {!byTitle && toCheck.length > 0 && (
         <Typeset variant="muted" className="tabular-nums">
           待核对 {toCheck.reduce((total, row) => total + row.review.length, 0)}{" "}
           张卡 · 涉及 {toCheck.length} 集
@@ -153,7 +156,9 @@ export function BookReviewList({
                 {fundsDenied(row)
                   ? " · 积分不足"
                   : !row.error
-                    ? " · " + row.review.length + " 张待核对"
+                    ? " · " +
+                      row.review.length +
+                      (byTitle ? " 张匹配" : " 张待核对")
                     : row.cards
                       ? " · 已写卡，关联待核对"
                       : row.retryRun
@@ -179,6 +184,45 @@ export function BookReviewList({
   );
 }
 
+function reviewSearchKey(text: string) {
+  return assetNameKey(text).replaceAll("’", "'");
+}
+
+function useTaskFilter<T extends { no: number; review?: string[] }>(rows: T[]) {
+  const [filter, setFilter] = useState("");
+  const query = reviewSearchKey(filter);
+  const episode = /^(?:第\s*)?(\d+)\s*集?$/u.exec(query)?.[1];
+  // Keep the original receipts and the totals intact while narrowing card names.
+  const visible = !query
+    ? rows
+    : rows.flatMap((row) => {
+        if (episode) return row.no === Number(episode) ? [row] : [];
+        const review = row.review?.filter((name) =>
+          reviewSearchKey(name).includes(query),
+        );
+        return review?.length ? [{ ...row, review }] : [];
+      });
+  const search = (rows.length > 1 || !!filter) && (
+    <>
+      <Input
+        type="search"
+        value={filter}
+        onChange={(event) => setFilter(event.target.value)}
+        aria-label="筛选分集或待核对卡片"
+        placeholder="搜索集号或待核对卡片名"
+      />
+      {query && (!visible.length || !episode) && (
+        <Typeset role="status" variant="caption" className="tabular-nums">
+          {!visible.length
+            ? "未找到匹配的分集或卡片。"
+            : `匹配 ${visible.length} 集 · ${visible.reduce((n, row) => n + (row.review?.length ?? 0), 0)} 张卡`}
+        </Typeset>
+      )}
+    </>
+  );
+  return { visible, search, byTitle: !!query && !episode };
+}
+
 export function TaskHistory({
   pid,
   tasks,
@@ -186,7 +230,7 @@ export function TaskHistory({
   pid: string;
   tasks: BookTask[];
 }) {
-  const [filter, setFilter] = useState("");
+  const { visible, search, byTitle } = useTaskFilter(tasks);
   if (!tasks.length)
     return (
       <Typeset role="status" variant="muted">
@@ -200,18 +244,17 @@ export function TaskHistory({
   const retryable = tasks.filter((t) => t.retryRun).length;
   const pending = written.reduce((n, t) => n + (t.review?.length ?? 0), 0);
   const unread = written.filter((t) => t.review === undefined).length;
-  const query = filter.trim().toLowerCase();
-  const episode = /^(?:第\s*)?(\d+)\s*集?$/u.exec(query)?.[1];
-  const visible = !query
-    ? tasks
-    : tasks.filter((task) =>
-        episode
-          ? task.no === Number(episode)
-          : task.review?.some((title) => title.toLowerCase().includes(query)),
-      );
-
   return (
     <Collapsible className="grid min-w-0 gap-2">
+      <Typeset variant="muted" role="status" className="tabular-nums">
+        {written.length} 集已写卡，共 {written.reduce((n, t) => n + t.cards, 0)}{" "}
+        张。
+        {written.filter((t) => (t.currentReferences ?? 0) > 0).length}{" "}
+        集已有引用，共{" "}
+        {written.reduce((n, t) => n + (t.currentReferences ?? 0), 0)}{" "}
+        次（含手动添加）。
+        {unread ? unread + " 集卡片未核实。" : ""}
+      </Typeset>
       <CollapsibleTrigger asChild>
         <Button
           variant="ghost"
@@ -229,55 +272,34 @@ export function TaskHistory({
       </CollapsibleTrigger>
       {tasks.some(fundsDenied) && <FundsNotice />}
       <CollapsibleContent className="grid min-w-0 gap-2">
-        <Typeset variant="caption">
-          {written.length} 集已写卡，共{" "}
-          {written.reduce((n, t) => n + t.cards, 0)} 张。
-          {written.filter((t) => (t.currentReferences ?? 0) > 0).length}{" "}
-          集已有引用，共{" "}
-          {written.reduce((n, t) => n + (t.currentReferences ?? 0), 0)}{" "}
-          次（含手动添加）。
-          {unread ? unread + " 集卡片未核实。" : ""}
-        </Typeset>
-        {pending > 0 && (
-          <Typeset variant="caption">
-            已按本版原文重新核对。点击「查看会话」检查对应卡片。
-          </Typeset>
-        )}
-        {tasks.length > 1 && (
-          <Input
-            type="search"
-            value={filter}
-            onChange={(event) => setFilter(event.target.value)}
-            aria-label="筛选分集或待核对卡片"
-            placeholder="搜索集号或待核对卡片名"
-          />
-        )}
-        {!visible.length && (
-          <Typeset role="status" variant="muted">
-            未找到匹配的分集或卡片。
-          </Typeset>
-        )}
-        <ol className="grid max-h-[32dvh] min-w-0 gap-2 overflow-y-auto overscroll-contain tabular-nums">
+        {search}
+        <ol className="grid max-h-[min(42dvh,24rem)] min-w-0 gap-3 overflow-y-auto tabular-nums">
           {visible.map((t) => (
-            <li key={t.no} className="grid min-w-0 gap-1">
-              <div className="flex flex-wrap items-center justify-between gap-1">
-                <Typeset as="span" className="wrap-anywhere">
+            <li
+              key={t.no}
+              aria-label={`第 ${t.no} 集任务`}
+              className="grid min-w-0 gap-1"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                <Typeset as="span" variant="label" className="wrap-anywhere">
                   第 {t.no} 集 · {fundsDenied(t) ? "积分不足" : t.status}
-                  {t.cards
-                    ? " · " +
-                      t.cards +
-                      " 张卡 · " +
-                      (t.currentReferences === undefined
-                        ? "引用未核实"
-                        : t.currentReferences + " 条引用")
-                    : ""}
                   {t.cards && !t.review ? " · 卡片未核实" : ""}
                   {t.review?.length
-                    ? " · " + t.review.length + " 张待核对"
+                    ? " · " +
+                      t.review.length +
+                      (byTitle ? " 张匹配" : " 张待核对")
                     : ""}
                 </Typeset>
                 <SessionLink pid={pid} row={t} />
               </div>
+              {t.cards > 0 && (
+                <Typeset variant="caption">
+                  {t.cards} 张卡 ·{" "}
+                  {t.currentReferences === undefined
+                    ? "引用未核实"
+                    : t.currentReferences + " 条引用"}
+                </Typeset>
+              )}
               <ReviewTitles no={t.no} titles={t.review} />
             </li>
           ))}
@@ -299,7 +321,10 @@ export function BookProgress({
   total: number;
 }) {
   const linked = rows.filter((row) => row.linked);
-  const resolved = linked.filter((row) => !row.review.length && !row.error);
+  const { visible, search, byTitle } = useTaskFilter(rows);
+  const resolved = visible.filter(
+    (row) => row.linked && !row.review.length && !row.error,
+  );
   const failures = rows.filter((row) => row.error).length;
   const review = rows.reduce((sum, row) => sum + row.review.length, 0);
   const supplemental = rows.reduce(
@@ -338,7 +363,7 @@ export function BookProgress({
         aria-valuetext={progress}
       />
       {rows.some(fundsDenied) && <FundsNotice />}
-      <CollapsibleContent className="grid max-h-[36dvh] min-w-0 gap-3 overflow-y-auto overscroll-contain pt-2">
+      <CollapsibleContent className="grid min-w-0 gap-2 pt-2">
         <Typeset variant="caption" className="tabular-nums">
           {prior > 0 && `继续前已有 ${prior} 集包含引用。`}
           已核验 {rows.reduce((s, r) => s + r.cards, 0)} 张卡 · 新建{" "}
@@ -346,25 +371,28 @@ export function BookProgress({
           {rows.reduce((s, r) => s + r.linked, 0)} 次
           {supplemental > 0 && `（原文补充 ${supplemental} 次）`}
         </Typeset>
-        <BookReviewList pid={pid} rows={rows} />
-        {resolved.length > 0 && (
-          <ol aria-label="已关联分集" className="grid gap-1 tabular-nums">
-            {resolved.map((row) => (
-              <li
-                key={row.no}
-                className="flex flex-wrap items-center justify-between gap-1"
-              >
-                <Typeset as="span">
-                  第 {row.no} 集 · {row.cards} 张卡 · {row.linked} 条引用
-                  {row.supplemental
-                    ? `（原文补充 ${row.supplemental} 条）`
-                    : ""}
-                </Typeset>
-                <SessionLink pid={pid} row={row} />
-              </li>
-            ))}
-          </ol>
-        )}
+        {search}
+        <div className="grid max-h-[min(42dvh,24rem)] min-w-0 gap-3 overflow-y-auto">
+          <BookReviewList pid={pid} rows={visible} byTitle={byTitle} />
+          {resolved.length > 0 && (
+            <ol aria-label="已关联分集" className="grid gap-1 tabular-nums">
+              {resolved.map((row) => (
+                <li
+                  key={row.no}
+                  className="flex flex-wrap items-center justify-between gap-1"
+                >
+                  <Typeset as="span">
+                    第 {row.no} 集 · {row.cards} 张卡 · {row.linked} 条引用
+                    {row.supplemental
+                      ? `（原文补充 ${row.supplemental} 条）`
+                      : ""}
+                  </Typeset>
+                  <SessionLink pid={pid} row={row} />
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
       </CollapsibleContent>
     </Collapsible>
   );
@@ -537,15 +565,13 @@ export function BookAssetsDialog({
                     : "全剧资产拆解"}
           </DialogTitle>
           <DialogDescription
-            className={
-              running || checking || complete || archiveRuns
-                ? "sr-only"
-                : undefined
-            }
+            className={running || checking || complete ? "sr-only" : undefined}
           >
             {needsScript
               ? "请先采用剧本并确认分集。"
-              : `${total} 集 · 角色、场景和道具自动入库并关联分集`}
+              : archiveRuns
+                ? "用已有卡片补充入库和分集引用，不调用模型。"
+                : `${total} 集 · 角色、场景和道具自动入库并关联分集`}
           </DialogDescription>
         </DialogHeader>
         {!needsScript && (
@@ -564,27 +590,7 @@ export function BookAssetsDialog({
                     total={total}
                   />
                 )}
-                {archiveRuns && history && (
-                  <Typeset
-                    role="status"
-                    variant="muted"
-                    className="tabular-nums"
-                  >
-                    {history.length} 集已写卡 ·{" "}
-                    {history.reduce((n, t) => n + t.cards, 0)} 张卡 ·{" "}
-                    {
-                      history.filter((t) => (t.currentReferences ?? 0) > 0)
-                        .length
-                    }{" "}
-                    集已有引用
-                  </Typeset>
-                )}
                 {history && <TaskHistory pid={pid} tasks={history} />}
-                {archiveRuns && (
-                  <Typeset variant="caption">
-                    可用已有卡片补充入库和分集引用，不调用模型。已有引用包含手动添加的内容。
-                  </Typeset>
-                )}
                 {!busy &&
                   !complete &&
                   !archiveRuns &&
