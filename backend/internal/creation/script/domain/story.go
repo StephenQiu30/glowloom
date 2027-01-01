@@ -57,12 +57,48 @@ func (idx SubjectIndex) storyNames(line SceneLine) []storyName {
 	return names
 }
 
+// StoryContext carries only explicit screenplay directions across scene
+// headings within an episode. Prose, dialogue and inline cuts stay local.
+type StoryContext struct {
+	flashback bool
+	scene     string
+}
+
+var (
+	beginFlashback = regexp.MustCompile(`(?i)^(?:BEGIN FLASHBACK|FLASHBACK BEGINS)(?:$|[ .:：–—(-])`)
+	endFlashback   = regexp.MustCompile(`(?i)^(?:BACK TO PRESENT|END (?:OF )?FLASHBACK|FLASHBACK ENDS)(?:$|[.:：–—]| (?:[–—(-]))`)
+)
+
+// Advance follows transitions even when a scene is filtered or already reviewed.
+func (c *StoryContext) Advance(line SceneLine) string {
+	if line.Type == "heading" || line.Type == "action" {
+		label := displayLine(line.Text)
+		switch {
+		case endFlashback.MatchString(label):
+			c.flashback = false
+			c.scene = "present"
+		case beginFlashback.MatchString(label):
+			c.flashback = !strings.Contains(strings.ToUpper(label), "END FLASHBACK")
+		}
+	}
+	if line.Type == "heading" {
+		c.scene = storyFrame(line.Text, "present")
+	}
+	if c.flashback {
+		return "flashback"
+	}
+	if c.scene == "" {
+		return "present"
+	}
+	return c.scene
+}
+
 func storyFrame(text, base string) string {
 	label := strings.ToUpper(strings.TrimSpace(displayLine(text)))
 	switch {
-	case startsWithAny(label, "BACK TO PRESENT", "END FLASHBACK"):
+	case endFlashback.MatchString(label):
 		return "present"
-	case startsWithAny(label, "FLASHBACK:", "QUICK FLASHBACK:", "FLASHBACK –", "FLASHBACK -"):
+	case beginFlashback.MatchString(label), startsWithAny(label, "FLASHBACK:", "QUICK FLASHBACK:", "FLASHBACK –", "FLASHBACK -"):
 		return "flashback"
 	case strings.Contains(text, "回到现实") || strings.Contains(text, "闪回结束") || strings.Contains(text, "梦醒"):
 		return "present"
@@ -103,12 +139,15 @@ func (idx SubjectIndex) speakerCandidates(cue string) (string, []uuid.UUID, bool
 // Suggestions binds explicit cues to the current edition's stable identities.
 // Nothing here writes a review, allocates a new subject or establishes coverage.
 func (idx SubjectIndex) Suggestions(lines []SceneLine, decided SceneDecision) []OccurrenceDecision {
-	return idx.SuggestionsAfter(lines, decided, SceneLine{}, SceneLine{})
+	return idx.SuggestionsAfter(lines, decided, SceneLine{}, &StoryContext{})
 }
 
 // SuggestionsAfter also accepts the preceding action when reading a passage at a time.
-func (idx SubjectIndex) SuggestionsAfter(lines []SceneLine, decided SceneDecision, prior, heading SceneLine) []OccurrenceDecision {
+func (idx SubjectIndex) SuggestionsAfter(lines []SceneLine, decided SceneDecision, prior SceneLine, context *StoryContext) []OccurrenceDecision {
 	if decided.Status == "verified" || decided.Status == "failed" {
+		for _, line := range lines {
+			context.Advance(line)
+		}
 		return nil
 	}
 	var out []OccurrenceDecision
@@ -120,10 +159,9 @@ func (idx SubjectIndex) SuggestionsAfter(lines []SceneLine, decided SceneDecisio
 		}
 		seen[k] = true
 	}
-	frame := storyFrame(heading.Text, "present")
 	for _, line := range lines {
+		frame := context.Advance(line)
 		if line.Type == "heading" {
-			frame = storyFrame(line.Text, "present")
 			prior = SceneLine{}
 			continue
 		}
@@ -154,7 +192,19 @@ func (idx SubjectIndex) SuggestionsAfter(lines []SceneLine, decided SceneDecisio
 			}
 			if len(ids) == 1 && idx.Entries[ids[0]].Kind == "character" {
 				// Even an explicitly bound speaker can be off camera.
-				add(idx.Entries[ids[0]], "voice", uuid.Nil, "positive", SceneQuote{LineKey: line.Key, Field: "speaker", End: utf8.RuneCountInString(line.Speaker), Text: line.Speaker})
+				speaker := SceneQuote{LineKey: line.Key, Field: "speaker", End: utf8.RuneCountInString(line.Speaker), Text: line.Speaker}
+				actor := idx.Entries[ids[0]]
+				add(actor, "voice", uuid.Nil, "positive", speaker)
+				if aside, label := directedDevice(line.Text); label != "" && (line.Type == "dialogue" || line.Type == "voiceover") {
+					objects := idx.ids[subjectKey(label)]
+					if len(objects) == 1 && idx.Entries[objects[0]].Kind == "prop" && line.CheckQuote(speaker) {
+						count := len(out)
+						add(actor, "uses", objects[0], "positive", SceneQuote{LineKey: line.Key, Field: "text", End: utf8.RuneCountInString(aside), Text: aside})
+						if len(out) > count {
+							out[count].Quotes = append(out[count].Quotes, speaker)
+						}
+					}
+				}
 			}
 		}
 		names := idx.storyNames(line)
@@ -218,7 +268,7 @@ func (idx SubjectIndex) SuggestionsAfter(lines []SceneLine, decided SceneDecisio
 			mid := strings.TrimSpace(string(text[n.end:b.start]))
 			tail := string(text[b.end:hi])
 			if strings.TrimSpace(before) == "" && separatorIsDeclarative(text, hi) && !strings.ContainsAny(line.Text, `"“”「」『』`) {
-				if relation := englishAction(mid, b.Kind, tail); relation != "" {
+				if relation := englishAction(mid, b.SceneSubject, tail); relation != "" {
 					emit(relation, b.ID)
 				}
 			}
@@ -284,7 +334,7 @@ func (idx SubjectIndex) shortPropAction(prior []storyName, prop storyName, text 
 	if !ok || len(ids) != 1 || len(idx.ids[name]) != 0 || nonOwner.MatchString(name) || !isLatinName(cue) {
 		return interpretation{}, false
 	}
-	relation := englishAction(verb, prop.Kind, string(text[prop.end:q.End]))
+	relation := englishAction(verb, prop.SceneSubject, string(text[prop.end:q.End]))
 	if relation == "" {
 		return interpretation{}, false
 	}
@@ -313,23 +363,30 @@ var usesBodyToLift = regexp.MustCompile(`^uses (?:his|her|their) (?:[a-z]+ )?(?:
 
 // Do not mistake the first words of another item (a phone case, a
 // photograph, etc.) for the object of the verb.
-var propTail = regexp.MustCompile(`(?i)^(?:$|[,;:]|\s*(?:and|from|with|while|as|in|to|at|against|by|beside|before|after|on|under|near|up|down|out|away|for|then|again)\b)`)
+var propTail = regexp.MustCompile(`(?i)^(?:$|[,;:]|\s*(?:and|from|with|while|as|in|to|at|against|by|beside|before|after|on|under|near|up|down|out|away|for|then|again|sealed in)\b)`)
 
-func englishAction(mid, kind, tail string) string {
+func englishAction(mid string, target SceneSubject, tail string) string {
 	v := strings.ToLower(mid)
-	if kind == "prop" {
-		if !propTail.MatchString(strings.TrimSpace(tail)) {
+	if target.Kind == "prop" {
+		if !propTail.MatchString(strings.TrimSpace(tail)) || uncertainItem.MatchString(tail) {
 			return ""
 		}
-		v = strings.TrimSuffix(v, " the")
+		if !strings.Contains(subjectKey(target.Name), "'s ") {
+			for _, article := range []string{" the", " a", " an"} {
+				if strings.HasSuffix(v, article) {
+					v = strings.TrimSuffix(v, article)
+					break
+				}
+			}
+		}
 		switch v {
 		case "taps on", "frantically taps on", "taps", "uses", "activates", "operates", "presses", "checks", "answers", "swipes":
 			return "uses"
-		case "holds", "grips", "picks up", "carries", "grasps", "snatches", "grabs", "clutches":
+		case "holds", "holds up", "pulls out", "grips", "picks up", "carries", "grasps", "snatches", "grabs", "clutches":
 			return "holds"
 		}
 	}
-	if kind == "character" {
+	if target.Kind == "character" {
 		switch v {
 		case "protects", "rescues", "saves", "shields":
 			return "protects"

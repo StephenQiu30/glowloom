@@ -379,3 +379,196 @@ func TestOwnedPropSpellingResolvesOperatorWithoutInventingAnOwnerAction(t *testi
 	require.Len(t, got, 1)
 	require.Equal(t, &p, got[0].ObjectID)
 }
+
+func TestDialogueDeviceDirectionPreservesOperatorAndOwner(t *testing.T) {
+	a, b, p := uuid.New(), uuid.New(), uuid.New()
+	entries := []domain.SceneSubject{
+		{ID: a, VersionID: uuid.New(), Kind: "character", Name: "MAYA LIN"},
+		{ID: b, VersionID: uuid.New(), Kind: "character", Name: "JO LANE"},
+		{ID: p, VersionID: uuid.New(), Kind: "prop", Name: "Jo Lane's positioning wristband"},
+	}
+	idx, err := domain.IndexSubjects(entries)
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		said string
+		uses bool
+	}{
+		{"(shouting into Jo’s positioning wristband) Hello!", true},
+		{"(speaking into JO LANE'S positioning wristband) Can you hear me?", true},
+		{"(holding Jo's positioning wristband) I cannot call.", false},
+		{"(not speaking into Jo's positioning wristband) Hi.", false},
+		{"(pretending to shout into Jo's positioning wristband) Hi.", false},
+		{"(hesitant) I am screaming into Jo’s positioning wristband.", false},
+		{"She talks into Jo's positioning wristband.", false},
+	} {
+		text := "## EPISODE 2\n**MAYA**\n\n" + tc.said
+		line := domain.SceneLine{Key: uuid.New(), Type: "dialogue", Speaker: "MAYA", Text: tc.said}
+		found := false
+		for _, fact := range idx.Suggestions([]domain.SceneLine{line}, domain.SceneDecision{}) {
+			if fact.Relation == "voice" || fact.Relation == "mentioned" {
+				continue
+			}
+			require.Equal(t, "uses", fact.Relation)
+			require.Equal(t, a, fact.SubjectID)
+			require.Equal(t, &p, fact.ObjectID)
+			require.Len(t, fact.Quotes, 2)
+			for _, q := range fact.Quotes {
+				require.True(t, line.CheckQuote(q))
+			}
+			found = true
+		}
+		require.Equal(t, tc.uses, found, tc.said)
+		quote := domain.ScreenplayAssetEvidence("JO LANE (30) enters.\n"+text, text, "prop", "Jo Lane's positioning wristband")
+		require.Equal(t, tc.uses, quote != "", tc.said)
+		require.Empty(t, domain.ScreenplayAssetEvidence(text, text, "prop", "Maya's positioning wristband"))
+		props := 0
+		for _, c := range domain.ScreenplayAssetCues(text) {
+			if c.Kind == "prop" {
+				props++
+				require.Equal(t, "owner", c.Basis)
+				require.Contains(t, tc.said, c.Quote)
+			}
+		}
+		require.Equal(t, tc.uses, props == 1, tc.said)
+	}
+}
+func TestCameraDirectionsProvideObjectsNotSpeakers(t *testing.T) {
+	for _, tc := range []struct {
+		action, prop string
+		visible      bool
+	}{
+		{"CLOSE ON JO'S WRIST TERMINAL: The display flashes.", "JO'S WRIST TERMINAL", true},
+		{"Jo's hazy POV: Mia wipes her face with a towel, glancing down.", "towel", true},
+		{"Jo's dream POV: Mia wipes her face with a towel, glancing down.", "towel", false},
+		{"Mia reads “Jo’s wrist terminal”.", "Jo’s wrist terminal", false},
+		{"CAPTION: Jo's wrist terminal.", "Jo's wrist terminal", false},
+		{"CLOSE ON JO'S WRIST TERMINAL: “Mia's phone is here”", "Mia's phone", false},
+	} {
+		text := "## EPISODE 3\n" + tc.action
+		found := false
+		for _, c := range domain.ScreenplayAssetCues(text) {
+			require.NotEqual(t, "character", c.Kind)
+			if c.Name == tc.prop {
+				require.Contains(t, tc.action, c.Quote)
+				found = true
+			}
+		}
+		require.Equal(t, tc.visible, found, tc.action)
+		require.Equal(t, tc.visible, domain.ScreenplayAssetEvidence(text, text, "prop", tc.prop) != "", tc.action)
+	}
+}
+
+func TestFlashbackMarkersSurviveHeadingsWithoutChangingPresentCustody(t *testing.T) {
+	a, b, p := uuid.New(), uuid.New(), uuid.New()
+	people := []domain.SceneSubject{
+		{ID: a, VersionID: uuid.New(), Kind: "character", Name: "Mae"},
+		{ID: b, VersionID: uuid.New(), Kind: "character", Name: "Lee"},
+		{ID: p, VersionID: uuid.New(), Kind: "prop", Name: "Lee's watch"},
+	}
+	idx, err := domain.IndexSubjects(people)
+	require.NoError(t, err)
+	for _, begin := range []string{"FLASHBACK BEGINS", "**FLASHBACK BEGINS (FOOTAGE)**", "FLASHBACK BEGINS – EARLIER THAT DAY"} {
+		body := "## EPISODE 2\n### INT. CAR – DAY\nLee holds Lee's watch.\n" + begin + "\n### EXT. BAY – NIGHT\nMae grabs Lee's watch.\n**MAE**\n\n(screaming into Lee's watch) Help!\n### INT. HALL – NIGHT\n**LEE**\n\nEND FLASHBACK is a phrase.\nMae checks Lee's watch.\nEND FLASHBACK\n### INT. CAR – DAY\nMae grabs Lee's watch."
+		head := domain.Episode{ID: uuid.New(), SeqNo: 2, End: len([]rune(body))}
+		lines, err := domain.EpisodeLines(head, body)
+		require.NoError(t, err)
+		choices := make([]domain.LineChoice, len(lines))
+		ep := app.ReviewEpisode{Head: head}
+		for i, line := range lines {
+			choices[i] = domain.LineChoice{Key: line.Key, Type: line.Suggested}
+			ep.Raw = append(ep.Raw, app.StoryLine{Line: domain.CandidateLine(line), Part: 1 + i/3})
+		}
+		doc, err := domain.ClassifyEpisode(head, lines, choices)
+		require.NoError(t, err)
+		require.Len(t, doc.Scenes, 4)
+		book := app.ReviewBook{VersionID: uuid.New(), Revision: "v1", Index: idx, Subjects: people, Episodes: []app.ReviewEpisode{ep}}
+		for _, structured := range []bool{false, true} {
+			if structured {
+				s := &domain.EpisodeStructure{ID: uuid.New(), Document: doc}
+				book.Episodes[0].Structure = s
+				sheet, err := book.Sheet(s.ID, doc.Scenes[2].Key)
+				require.NoError(t, err)
+				require.NotEmpty(t, sheet.Suggestions)
+				for _, v := range sheet.Suggestions {
+					require.Equal(t, "flashback", v.Narrative)
+				}
+				single, err := book.Page(app.OccurrenceQuery{Timeline: true, EpisodeID: &head.ID, SceneKey: &doc.Scenes[1].Key})
+				require.NoError(t, err)
+				require.NotEmpty(t, single.Items)
+				for _, v := range single.Items {
+					require.Equal(t, "flashback", v.Narrative)
+				}
+			}
+			page, err := book.Page(app.OccurrenceQuery{Timeline: true, Relation: "holds"})
+			require.NoError(t, err)
+			require.Len(t, page.Items, 3)
+			require.Equal(t, "present", page.Items[0].Narrative)
+			require.Equal(t, "flashback", page.Items[1].Narrative, begin)
+			require.Nil(t, page.Items[1].Previous)
+			require.Equal(t, "present", page.Items[2].Narrative)
+			require.NotNil(t, page.Items[2].Previous)
+			require.Equal(t, b, page.Items[2].Previous.Subject.ID)
+			uses, err := book.Page(app.OccurrenceQuery{Timeline: true, Relation: "uses", Narrative: "flashback"})
+			require.NoError(t, err)
+			require.Len(t, uses.Items, 2)
+			for _, f := range uses.Items {
+				require.True(t, f.Automatic)
+				require.Equal(t, a, f.Subject.ID)
+				require.Equal(t, p, f.Object.ID)
+			}
+		}
+	}
+}
+func TestDirectPropHandlingRespectsLabelsAndQualifiedClauses(t *testing.T) {
+	a, p, c := uuid.New(), uuid.New(), uuid.New()
+	idx, err := domain.IndexSubjects([]domain.SceneSubject{
+		{ID: a, VersionID: uuid.New(), Kind: "character", Name: "Mira"},
+		{ID: p, VersionID: uuid.New(), Kind: "prop", Name: "Kai's wristband"},
+		{ID: c, VersionID: uuid.New(), Kind: "prop", Name: "glass mirror"},
+	})
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		text string
+		want uuid.UUID
+	}{
+		{"Mira pulls out Kai’s wristband sealed in an envelope.", p},
+		{"Mira pulls out Kai's wristband from a pocket.", p},
+		{"Mira holds up a glass mirror.", c},
+		{"Mira holds a glass mirror.", c},
+		{"Mira grabs a glass mirror from a table.", c},
+		{"Mira pulls out a picture of Kai's wristband.", uuid.Nil},
+		{"Mira pulls out Kai's wristband case.", uuid.Nil},
+		{"Mira holds a glass mirror stand.", uuid.Nil},
+		{"Mira never pulls out Kai's wristband.", uuid.Nil},
+		{"Mira pulls out Kai's wristband?", uuid.Nil},
+		{"If Mira pulls out Kai's wristband, stop.", uuid.Nil},
+		{"Mira grabs a Kai's wristband.", uuid.Nil},
+		{"Mira holds up a glass mirror if the signal comes.", uuid.Nil},
+		{"Mira holds up a glass mirror, if the signal comes.", uuid.Nil},
+	} {
+		line := domain.SceneLine{Key: uuid.New(), Type: "action", Text: tc.text}
+		facts := idx.Suggestions([]domain.SceneLine{line}, domain.SceneDecision{})
+		if tc.want == uuid.Nil {
+			require.Empty(t, facts, tc.text)
+			continue
+		}
+		require.Len(t, facts, 1, tc.text)
+		require.Equal(t, "holds", facts[0].Relation)
+		require.Equal(t, a, facts[0].SubjectID)
+		require.Equal(t, &tc.want, facts[0].ObjectID)
+		require.True(t, line.CheckQuote(facts[0].Quotes[0]))
+	}
+}
+
+func TestStandaloneFlashbackDirectionsAreNotSpeakers(t *testing.T) {
+	body := "## EPISODE 1\n### INT. ROOM - DAY\nFLASHBACK BEGINS\nMae takes a breath.\nEND FLASHBACK\nMae nods."
+	lines, err := domain.AnalyzeEpisodeBody(domain.Episode{ID: uuid.New(), End: len([]rune(body))}, body)
+	require.NoError(t, err)
+	require.Len(t, lines, 6)
+	require.True(t, domain.HasJoinedTimeCard([]domain.SourceLine{{Text: "FLASHBACK BEGINS\nMae takes a breath."}}))
+	require.False(t, domain.HasJoinedTimeCard(lines))
+	for _, line := range lines[2:] {
+		require.Equal(t, "action", line.Suggested)
+		require.Empty(t, domain.CandidateLine(line).Speaker)
+	}
+}

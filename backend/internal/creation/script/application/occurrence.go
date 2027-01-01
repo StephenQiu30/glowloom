@@ -144,7 +144,8 @@ func (b *ReviewBook) Sheet(structure, key uuid.UUID) (ReviewSheet, error) {
 	pos, d, last := b.current(ep, scene)
 	result := ReviewSheet{Position: pos, VersionID: b.VersionID, Revision: b.Revision, Parser: domain.ReviewParser, Lines: domain.SceneLines(scene), Gaps: ep.Structure.Document.Unassigned,
 		Subjects: b.Subjects, Hits: []domain.SceneMatch{}, Decision: d, Last: last}
-	result.Suggestions = b.Index.Suggestions(result.Lines, d)
+	context := ep.storyContext(scene.Key)
+	result.Suggestions = b.Index.SuggestionsAfter(result.Lines, d, domain.SceneLine{}, &context)
 	for _, line := range result.Lines {
 		result.Hits = append(result.Hits, b.Index.Matches(line)...)
 	}

@@ -246,6 +246,10 @@ func (b *ReviewBook) Page(q OccurrenceQuery) (OccurrencePage, error) {
 		}
 		progress.Unassigned = len(ep.Structure.Document.Unassigned)
 		out.Coverage.Unassigned += progress.Unassigned
+		var context domain.StoryContext
+		if q.Timeline && q.SceneKey != nil {
+			context = ep.storyContext(*q.SceneKey)
+		}
 		hasEpisode := false
 		for _, scene := range ep.Structure.Document.Scenes {
 			if last && foundStop && q.ThroughScene != nil {
@@ -275,7 +279,7 @@ func (b *ReviewBook) Page(q OccurrenceQuery) (OccurrencePage, error) {
 			var ordered []storyEvent
 			count := len(d.Facts)
 			if q.Timeline {
-				ordered = orderedStory(lines, d.Facts, b.Index.Suggestions(lines, d))
+				ordered = orderedStory(lines, d.Facts, b.Index.SuggestionsAfter(lines, d, domain.SceneLine{}, &context))
 				count = len(ordered)
 			}
 			for ordinal := range count {

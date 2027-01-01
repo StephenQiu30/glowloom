@@ -29,6 +29,39 @@ var (
 
 const personalObject = `(?i:(?:(?:smart|mobile|cell|wrist|positioning|holographic|digital|gold|silver|pocket|wedding|engagement|ID|key)\s+){0,2}(?:phone|smartphone|terminal|wristband|watch|bracelet|necklace|pendant|ring|wallet|handbag|passport|badge|keys?|keycard|laptop|tablet|camera|earpiece|radio|device))`
 
+// A parenthetical device direction describes the speaker's action. Quoted
+// dialogue after the parenthesis must never become part of its proof.
+const communicationDevice = `(?i:(?:(?:smart|mobile|cell|wrist|positioning|holographic|digital)\s+){0,2}(?:phone|smartphone|terminal|wristband|watch|earpiece|radio|device))`
+
+var deviceAside = regexp.MustCompile(`^\((?i:talking|speaking|whispering|yelling|screaming|shouting) into (([A-Z][a-zA-Z'-]+(?: [A-Z][a-zA-Z'-]+)?)['’][sS] ` + communicationDevice + `)\)`)
+
+func directedDevice(words string) (direction, label string) {
+	if m := deviceAside.FindStringSubmatch(words); m != nil && !nonOwner.MatchString(m[2]) {
+		return m[0], m[1]
+	}
+	return "", ""
+}
+
+var (
+	cameraClose = regexp.MustCompile(`(?i)^close (?:on|up)(?:[:：]\s*|\s+)`)
+	cameraPOV   = regexp.MustCompile(`(?i)^(?:from )?[a-z'-]+(?: [a-z'-]+)?['’]s (?:(?:hazy|blurry|blurred) )?pov[:：]\s*`)
+)
+
+// Strip only a supported camera prefix. Do not promote the viewer to the
+// owner of an item, or treat a caption, vision or sound cue as an action.
+func physicalDirection(line string) string {
+	if !isDirection(line) {
+		return line
+	}
+	if prefix := cameraClose.FindString(line); prefix != "" {
+		return line[len(prefix):]
+	}
+	if prefix := cameraPOV.FindString(line); prefix != "" {
+		return line[len(prefix):]
+	}
+	return ""
+}
+
 const toyModel = `(?:[a-z]+-)?(?:car|train|plane|truck|boat|robot|rocket|bus|ship)`
 
 // A visible action can establish a prop without establishing ownership.
@@ -105,7 +138,7 @@ var (
 var (
 	actionSentence  = regexp.MustCompile(`[^.!?;。？！；]+[.!?;。？！；]?`)
 	dependentAction = regexp.MustCompile(`(?i)(?:, as if | as (?:she|he|they) (?:tries|try) to )`)
-	reportedItem    = regexp.MustCompile(`(?i)\b(?:claims?|reports?|mentions?|describes?|dreams?|remembers?|recalls?|pictures?|tells?|says?|reads? about|thinks? of|a (?:photo|picture|drawing) of)\b|[？]`)
+	reportedItem    = regexp.MustCompile(`(?i)\b(?:claims?|reports?|mentions?|describes?|dreams?|hallucinations?|remembers?|recalls?|pictures?|tells?|says?|reads? about|thinks? of|a (?:photo|picture|drawing) of)\b|[？]`)
 )
 
 // Keep a sentence boundary in place of a discarded claim so later
@@ -237,6 +270,11 @@ func ScreenplayAssetCues(body string) []AssetCue {
 			}
 		case "dialogue", "voiceover", "inner":
 			name, cue := speakingName(line.Text)
+			if _, words, ok := splitSpeech(line.Text); ok && name != "" {
+				if _, label := directedDevice(words); label != "" {
+					add("prop", "owner", label, label)
+				}
+			}
 			if name == "" {
 				continue
 			}
@@ -250,7 +288,8 @@ func ScreenplayAssetCues(body string) []AssetCue {
 			if name := visualObject(visible); name != "" {
 				add("prop", "object", name, name)
 			}
-			if isDirection(visible) {
+			visible = physicalDirection(visible)
+			if visible == "" {
 				continue
 			}
 			action := propActions(visible)

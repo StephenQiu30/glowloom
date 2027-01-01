@@ -53,19 +53,26 @@ func displayLine(line string) string {
 }
 
 func isDirection(v string) bool {
-	return direction.MatchString(v) || screenDirection.MatchString(v)
+	return direction.MatchString(v) || screenDirection.MatchString(v) || isFlashbackMarker(v)
 }
 
 // A standalone time card can be formatted exactly like a character cue.
 // Keep the original token separate from the action that follows it.
 var timeCard = regexp.MustCompile(`(?i)^(?:later|(?:(?:a|an|one|two|three|a few|several|[0-9]+) )?(?:moment|second|minute|hour|day|week|month|year)s? later|稍后|片刻后|几分钟后)$`)
 
+func isFlashbackMarker(v string) bool {
+	return beginFlashback.MatchString(v) || endFlashback.MatchString(v)
+}
+
 // HasJoinedTimeCard detects cached analyses written before time cards were
 // separated. Existing human structures still need their original line keys.
 func HasJoinedTimeCard(lines []SourceLine) bool {
 	for _, line := range lines {
-		if first, _, ok := strings.Cut(line.Text, "\n"); ok && timeCard.MatchString(displayLine(first)) {
-			return true
+		if first, _, ok := strings.Cut(line.Text, "\n"); ok {
+			card := displayLine(first)
+			if timeCard.MatchString(card) || isFlashbackMarker(card) {
+				return true
+			}
 		}
 	}
 	return false

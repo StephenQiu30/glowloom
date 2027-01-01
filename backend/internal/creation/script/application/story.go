@@ -69,20 +69,34 @@ type StoryLine struct {
 	Part int
 }
 
+// A single-scene lookup and a full timeline must start in the same frame.
+func (ep ReviewEpisode) storyContext(key uuid.UUID) domain.StoryContext {
+	var context domain.StoryContext
+	for _, scene := range ep.Structure.Document.Scenes {
+		if scene.Key == key {
+			break
+		}
+		for _, line := range domain.SceneLines(scene) {
+			context.Advance(line)
+		}
+	}
+	return context
+}
+
 func (b *ReviewBook) unstructured(ep ReviewEpisode, q OccurrenceQuery, track storyTrack, take func() bool) []OccurrenceFact {
 	var items []OccurrenceFact
-	var heading domain.SceneLine
+	var context domain.StoryContext
 	var prior StoryLine
 	for _, source := range ep.Raw {
 		line := source.Line
 		if line.Type == "heading" {
-			heading = line
+			context.Advance(line)
 			prior = StoryLine{}
 			continue
 		}
 		before := prior
 		prior = source
-		for _, f := range b.Index.SuggestionsAfter([]domain.SceneLine{line}, domain.SceneDecision{}, before.Line, heading) {
+		for _, f := range b.Index.SuggestionsAfter([]domain.SceneLine{line}, domain.SceneDecision{}, before.Line, &context) {
 			pos := ScenePosition{EpisodeID: ep.Head.ID, EpisodeNo: ep.Head.SeqNo, Title: ep.Head.Title, VersionNo: ep.Head.Revision, Status: "unstructured"}
 			prev := track.advance(pos, f, b.Index, true)
 			if !q.match(f) || !take() {

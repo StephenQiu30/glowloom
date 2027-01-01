@@ -1002,3 +1002,33 @@ it("只对完整的一轮已写卡任务开放免模型补关联，校验集号�
   expect(bookArchiveRuns([first], 2)).toBeUndefined();
   expect(bookArchiveRuns([], 0)).toBeUndefined();
 });
+
+it("优先采用同版服务端已验证的物主和特写或括号动作，拒绝串卡与仅提及", () => {
+  for (const [quote, name] of [
+    [
+      "CLOSE ON JO'S WRIST TERMINAL: An alert flashes.",
+      "Jo Lane’s wrist terminal",
+    ],
+    [
+      "(screaming into Jo’s positioning wristband)",
+      "Jo's positioning wristband",
+    ],
+  ] as const) {
+    const body =
+      "## EPISODE 2\n" +
+      (quote.startsWith("(") ? "**MAYA**\n\n" + quote + " Hello!" : quote);
+    const data = {
+      name,
+      kind: "prop",
+      script_evidence: quote,
+      script_evidence_digest: "f".repeat(64),
+    };
+    const needs = (d: API.AssetDraft) =>
+      cardNeedsReview("prop", name, d, body, ["JO LANE"]);
+    expect(needs(data)).toBe(false);
+    expect(needs({ ...data, script_evidence_digest: undefined })).toBe(true);
+    expect(needs({ ...data, script_evidence: "MAYA" })).toBe(true);
+    expect(needs({ ...data, description: "仅提及" })).toBe(true);
+    expect(needs({ ...data, name: "Mae's wrist terminal" })).toBe(true);
+  }
+});

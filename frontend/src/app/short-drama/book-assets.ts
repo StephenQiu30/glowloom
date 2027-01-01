@@ -712,8 +712,22 @@ export function requiresReview(
   description: string,
   body: string,
   cast: string[] = [],
+  verifiedQuote?: string,
 ) {
-  if (!supportedTitle(kind, title, body, cast)) return true;
+  // A verified preview can also identify the device in a speech direction
+  // or an insert shot. Never scan arbitrary dialogue to infer this owner.
+  const owned =
+    kind === "prop" &&
+    verifiedQuote &&
+    /^(.+?)'s (.+)$/u.exec(sourceWords(title));
+  const explicit =
+    owned &&
+    sameRoleNames(owned[1]!, cast).some((owner) =>
+      (" " + sourceWords(verifiedQuote!) + " ").includes(
+        " " + sourceWords(owner) + "'s " + owned[2] + " ",
+      ),
+    );
+  if (!explicit && !supportedTitle(kind, title, body, cast)) return true;
   if (kind === "character" && hasOnlyCallerLabel(body, title, cast))
     return true;
   // Keep the original candidate visible on the canvas. A model disclaimer
@@ -1025,8 +1039,17 @@ export function cardNeedsReview(
   if (preview.entry_id)
     return !preview.digest || preview.adopted_digest !== preview.digest;
   return (
+    !preview.name ||
+    assetNameKey(preview.name) !== assetNameKey(title) ||
     !evidenceForEpisode(preview, body) ||
-    requiresReview(kind, title, preview.description ?? "", body, names)
+    requiresReview(
+      kind,
+      title,
+      preview.description ?? "",
+      body,
+      names,
+      preview.script_evidence,
+    )
   );
 }
 

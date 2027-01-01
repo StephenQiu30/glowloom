@@ -43,7 +43,7 @@ const pass = (ep: ReturnType<typeof episode>, part = 1) => ({
   part,
   excerpt: '不可信搜索片段',
 });
-function fixture(change = false, excerpts: string[] = []) {
+function fixture(change = false, excerpts: string[] = [], context?: string) {
   const ledger = new RunEvidence();
   const first = episode(1),
     ninth = episode(9);
@@ -72,6 +72,16 @@ function fixture(change = false, excerpts: string[] = []) {
             part: 1,
             quote: {text: 'JON VALE lifts MIRA VALE'},
           },
+          ...(context
+            ? [
+                {
+                  id: episode_id,
+                  kind: 'episode_passage',
+                  part: 2,
+                  quote: {text: context},
+                },
+              ]
+            : []),
         ],
       };
       const occurrences = {
@@ -167,6 +177,29 @@ it('anchors short names, possessives and automatic relations to verified actions
   });
   expect(prompt).toContain('所有者');
 });
+it('reopens all the quotations behind a suggestion, including for Chinese questions without names', async () => {
+  const action = 'JON VALE lifts MIRA VALE';
+  const context = 'Mira is in danger.';
+  for (const question of ['第1、9集的人物关系', '第1、9集 Jon 的关系']) {
+    const {read} = fixture(
+      false,
+      [action, 'wrong context', action, context],
+      context,
+    );
+    const prompt = await prepareReview(question, read, () => 32);
+    if (typeof prompt !== 'string') throw new Error('expected a review');
+    const data = JSON.parse(prompt.slice(prompt.indexOf('\n') + 1));
+    expect(data.records[0]).toMatchObject({automatic: 1, suggestions: []});
+    expect(data.records[1].suggestions).toEqual([
+      expect.objectContaining({
+        relation: 'protects',
+        citation: 'E3',
+        citations: ['E3', 'E4'],
+      }),
+    ]);
+  }
+});
+
 it('does not infer a unique full name when the same short name could identify two people', async () => {
   const {read} = fixture(false, ['MIRA VALE meets MIRA HILL. Mira nods.']);
   const prompt = await prepareReview('第1集 Mira', read, () => 32);

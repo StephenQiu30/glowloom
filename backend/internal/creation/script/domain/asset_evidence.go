@@ -89,6 +89,13 @@ func ScreenplayAssetEvidence(book, body, kind, name string) string {
 		case "dialogue", "voiceover", "inner":
 			if _, words, ok := splitSpeech(raw); ok {
 				skip = speechAside.MatchString(words)
+				if kind == "prop" && owner != "" {
+					if aside, label := directedDevice(words); label != "" && propOnStage(label, object, owner, forms) {
+						if speaker, _ := speakingName(raw); speaker != "" {
+							return aside
+						}
+					}
+				}
 			}
 			if kind == "character" {
 				speaker, cue := speakingName(raw)
