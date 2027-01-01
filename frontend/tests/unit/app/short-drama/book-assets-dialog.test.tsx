@@ -472,3 +472,36 @@ it("把阅读线索与经过服务端核验的证据区分，展开待核对卡�
   expect(screen.getByText(clue)).toBeTruthy();
   expect(screen.queryByLabelText("本集原文")).toBeNull();
 });
+
+it("同集重名候选逐张标号，原句只在展开后显示且不替用户认定物主", () => {
+  const passages = ["Lee holds his phone.", "Ana answers her phone."];
+  render(
+    <BookProgress
+      rows={[
+        {
+          no: 7,
+          cards: 2,
+          created: 0,
+          linked: 0,
+          review: ["Phone", "PHONE"].map((title, i) => ({
+            title,
+            node: String(i),
+            reason: "设备归属" as const,
+            kind: "prop" as const,
+            matches: passages,
+          })),
+        },
+      ]}
+      total={1}
+      prior={0}
+      pid="p"
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: /2 张待核对/ }));
+  expect(screen.getByRole("button", { name: /Phone.*1 ?\/ ?2/ })).toBeTruthy();
+  expect(screen.queryByText(passages[0]!)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /PHONE.*2 ?\/ ?2/ }));
+  expect(screen.getByText(/2 段原文提到同名设备/)).toBeTruthy();
+  expect(screen.queryByLabelText("本集原文")).toBeNull();
+  for (const s of passages) expect(screen.getByText(s)).toBeTruthy();
+});

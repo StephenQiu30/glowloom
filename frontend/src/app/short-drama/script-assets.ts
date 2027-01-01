@@ -1,7 +1,11 @@
 import { layoutLine } from "@/lib/script-labels";
 export { layoutLine } from "@/lib/script-labels";
-import type { AssetKind } from "@/components/projects/project-definitions";
+import {
+  assetNameKey,
+  type AssetKind,
+} from "@/components/projects/project-definitions";
 export {
+  assetNameKey,
   assetLabels,
   projectDefinitions,
   type AssetKind,
@@ -13,10 +17,6 @@ export type Suggestion = {
   sourceLine: number;
   voiceOnly: boolean;
 };
-
-export function assetNameKey(name: string) {
-  return name.normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase();
-}
 
 // The caller scopes entries to the project and kind. Keep ambiguous matches
 // visible so a shared alias never silently selects the wrong definition.

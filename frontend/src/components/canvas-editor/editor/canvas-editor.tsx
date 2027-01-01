@@ -5503,6 +5503,7 @@ function CanvasWorkspace({
         names={displayNames}
         selectedNodeIds={selectedNodeIds}
         onFocusNode={focusNode}
+        onDownloadSelection={downloadSelection}
         onPreviewNode={setPreviewNodeId}
         referenceAssets={documentIntegration?.renderReferenceAssets?.(0)}
         navigationRef={setAssetNavigationSlot}

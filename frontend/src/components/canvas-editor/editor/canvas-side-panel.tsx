@@ -22,6 +22,10 @@ import { TabsContent, TabsTrigger, Tabs, TabsList } from "@/components/ui/tabs";
 import { useIsMobile } from "@/hooks/use-mobile";
 import {
   ChevronRight,
+  Download,
+  ListChecks,
+  ListX,
+  SquareCheck,
   Filter,
   Folder,
   Eye,
@@ -51,6 +55,7 @@ import {
   type Ref,
 } from "react";
 
+import { useCanvasPreviewOnly } from "../lib/canvas-media-context.ts";
 import { getNodeDefinition } from "../lib/node-registry.ts";
 import { useCanvasAssetWindow } from "../hooks/use-canvas-asset-window.ts";
 import {
@@ -100,6 +105,7 @@ type Props = {
   names: ReadonlyMap<string, string>;
   selectedNodeIds: Set<string>;
   onFocusNode: (nodeId: string) => void;
+  onDownloadSelection: (ids: Set<string>) => void;
   onPreviewNode: (nodeId: string) => void;
   onPreviewVisibility?: (id: string, visible: boolean) => void;
 };
@@ -143,7 +149,9 @@ export function CanvasSidePanel({
   onFocusNode,
   onPreviewNode,
   onPreviewVisibility,
+  onDownloadSelection,
 }: Props) {
+  const previewOnly = useCanvasPreviewOnly();
   const tab = useCanvasSidePanelStore((state) => state.tab);
   const setTab = useCanvasSidePanelStore((state) => state.setTab);
   const [assetsVisited, setAssetsVisited] = useState(false);
@@ -239,7 +247,15 @@ export function CanvasSidePanel({
           onPreviewVisibility={
             panelOpen && tab === "canvas" ? onPreviewVisibility : undefined
           }
-          key={referenceNode?.id ?? ""}
+          key={
+            referenceNode
+              ? `reference-${referenceNode.id}`
+              : previewOnly
+                ? "preview"
+                : "canvas"
+          }
+          onDownloadSelection={onDownloadSelection}
+          previewOnly={previewOnly}
           referenceNode={referenceNode}
           referencedByIds={referencedByIds}
           onClearReference={onClearReference}
@@ -380,12 +396,18 @@ function CanvasNodesTab({
   onFocusNode,
   onPreviewNode,
   onPreviewVisibility,
-}: Omit<Props, "referenceAssets" | "navigationRef" | "widthLimit">) {
+  onDownloadSelection,
+  previewOnly,
+}: Omit<Props, "referenceAssets" | "navigationRef" | "widthLimit"> & {
+  previewOnly: boolean;
+}) {
   useSyncExternalStore(
     subscribeImagePreviews,
     getImagePreviewRevision,
     () => 0,
   );
+  const [checked, setChecked] = useState<Set<string> | null>(null);
+  const canSelect = !previewOnly && !referenceNode;
   const [keyword, setKeyword] = useState("");
   const [typeFilter, setTypeFilter] = useState<NodeAssetType>("all");
   const [layout, setLayout] = useState<CanvasAssetLayout>("grid");
@@ -457,6 +479,27 @@ function CanvasNodesTab({
     layout,
   );
   const visibleRows = rows.slice(first, end);
+  // Panel selection never drives camera focus or the editor's selection.
+  const selectedIds = useMemo(() => {
+    if (!checked || !canSelect) return null;
+    return new Set(
+      nodes.filter(({ id }) => checked.has(id)).map(({ id }) => id),
+    );
+  }, [canSelect, checked, nodes]);
+  const allChecked =
+    !!selectedIds &&
+    filtered.length > 0 &&
+    filtered.every(({ id }) => selectedIds.has(id));
+
+  function toggleResult(id: string) {
+    if (!selectedIds) {
+      onFocusNode(id);
+      return;
+    }
+    const next = new Set(selectedIds);
+    if (!next.delete(id)) next.add(id);
+    setChecked(next);
+  }
 
   return (
     <div className="flex h-full flex-col">
@@ -488,6 +531,16 @@ function CanvasNodesTab({
           />
         )}
         <CanvasToolbarGroup appearance="plain" aria-label="画布资产工具">
+          {canSelect && (
+            <CanvasToolbarButton
+              aria-label="多选节点"
+              title={selectedIds ? "退出多选" : "多选节点"}
+              aria-pressed={!!selectedIds}
+              onClick={() => setChecked(selectedIds ? null : new Set())}
+            >
+              <ListChecks />
+            </CanvasToolbarButton>
+          )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <CanvasToolbarButton
@@ -550,7 +603,7 @@ function CanvasNodesTab({
                 const Icon =
                   NODE_TYPE_ICON[type] ??
                   (type === "other" ? FileText : Square);
-                const selected = selectedNodeIds.has(node.id);
+                const selected = (selectedIds ?? selectedNodeIds).has(node.id);
                 const collapsed = collapsedGroups.has(node.id);
                 const status = node.metadata?.status;
                 const canPreview =
@@ -593,10 +646,13 @@ function CanvasNodesTab({
                       type="button"
                       variant="ghost"
                       className="canvas-asset-item-trigger h-auto justify-start p-0"
-                      aria-label={`定位节点：${name}，${typeLabel}`}
-                      aria-current={selected ? "true" : undefined}
+                      aria-label={`${selectedIds ? "选择" : "定位"}节点：${name}，${typeLabel}`}
+                      aria-current={
+                        !selectedIds && selected ? "true" : undefined
+                      }
+                      aria-pressed={selectedIds ? selected : undefined}
                       title={name}
-                      onClick={() => onFocusNode(node.id)}
+                      onClick={() => toggleResult(node.id)}
                     >
                       <span className="canvas-asset-cover" aria-hidden="true">
                         <CanvasNodeThumbnail
@@ -615,6 +671,9 @@ function CanvasNodesTab({
                             />
                           }
                         />
+                        {selectedIds && selected && (
+                          <SquareCheck className="canvas-asset-check" />
+                        )}
                         {duration && duration > 0 && type === "video" ? (
                           <span className="canvas-asset-duration">
                             {formatDuration(duration)}
@@ -632,7 +691,7 @@ function CanvasNodesTab({
                         </span>
                       </span>
                     </Button>
-                    {canPreview && (
+                    {!selectedIds && canPreview && (
                       <CanvasToolbarButton
                         className="canvas-asset-preview"
                         aria-label={`预览：${name}`}
@@ -661,6 +720,40 @@ function CanvasNodesTab({
           />
         )}
       </div>
+      {selectedIds && (
+        <CanvasToolbarGroup
+          appearance="plain"
+          className="canvas-asset-selection shrink-0"
+          aria-label="批量操作"
+        >
+          <CanvasToolbarButton
+            aria-label={allChecked ? "取消全选" : "全选当前结果"}
+            title={allChecked ? "取消全选" : "全选当前结果"}
+            disabled={!filtered.length}
+            onClick={() => {
+              const next = new Set(selectedIds);
+              for (const { id } of filtered) {
+                if (allChecked) next.delete(id);
+                else next.add(id);
+              }
+              setChecked(next);
+            }}
+          >
+            {allChecked ? <ListX /> : <ListChecks />}
+          </CanvasToolbarButton>
+          <Typeset as="span" variant="caption" className="flex-1" role="status">
+            已选 {selectedIds.size} 项
+          </Typeset>
+          <CanvasToolbarButton
+            aria-label="下载所选节点"
+            title="逐项下载所选节点"
+            disabled={!selectedIds.size}
+            onClick={() => onDownloadSelection(selectedIds)}
+          >
+            <Download />
+          </CanvasToolbarButton>
+        </CanvasToolbarGroup>
+      )}
     </div>
   );
 }

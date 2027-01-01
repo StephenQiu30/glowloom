@@ -176,6 +176,32 @@ const reviewHints: Record<ReviewCard["reason"], string> = {
   核对卡片: "已有原文片段，请核对卡片名称、描述与实际出场的物件是否相符。",
 };
 
+function ReviewSource({ card }: { card: ReviewCard }) {
+  const { matches, evidence, clue } = card;
+  if (!matches?.length && !evidence && !clue) return null;
+  return (
+    <>
+      <Typeset variant="caption">
+        {evidence
+          ? "本集原文"
+          : matches?.length
+            ? `${matches.length} 段原文提到同名设备，归属待核对`
+            : "原文线索 · 仅供核对"}
+      </Typeset>
+      {(matches ?? [evidence ?? clue]).map((quote, index) => (
+        <Typeset
+          key={index}
+          as="blockquote"
+          className="my-1 border-l-2 pl-3 text-sm leading-relaxed wrap-anywhere whitespace-pre-wrap"
+          aria-label={evidence ? "本集原文" : "本集原文线索"}
+        >
+          {quote}
+        </Typeset>
+      ))}
+    </>
+  );
+}
+
 function ReviewCards({ row }: { row: BookTask | EpisodeResult }) {
   const { no, sid, rid, canvas, review: cards } = row;
   const adoption = useContext(BookInspection)?.adoption;
@@ -185,64 +211,83 @@ function ReviewCards({ row }: { row: BookTask | EpisodeResult }) {
       aria-label={"第 " + no + " 集待核对卡片"}
       className="grid min-w-0 gap-0.5"
     >
-      {cards.map(({ node, title, reason, evidence, clue, kind }) => (
-        <li key={node} className="min-w-0">
-          <Collapsible className="grid min-w-0">
-            <CollapsibleTrigger asChild>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-auto min-h-8 min-w-0 justify-start gap-1.5 px-1 text-left whitespace-normal aria-expanded:[&>svg]:rotate-90"
-              >
-                <ChevronRight aria-hidden data-icon="inline-start" />
-                <span className="min-w-0 flex-1 font-normal wrap-anywhere">
-                  {title}
-                </span>
-                <Typeset as="span" variant="caption" className="shrink-0">
-                  {reason}
-                </Typeset>
-              </Button>
-            </CollapsibleTrigger>
-            <CollapsibleContent>
-              {!evidence && clue && (
-                <Typeset variant="caption" className="mt-1 pl-6">
-                  原文线索 · 仅供核对
-                </Typeset>
-              )}
-              {(evidence || clue) && (
-                <Typeset
-                  as="blockquote"
-                  className="my-1 ml-6 border-l-2 pl-3 text-sm leading-relaxed wrap-anywhere whitespace-pre-wrap"
-                  aria-label={evidence ? "本集原文" : "本集原文线索"}
+      {cards.map((card) => {
+        const { node, title, reason, kind, candidateDigest } = card;
+        const siblings = cards.filter(
+          (other) =>
+            other.kind === kind &&
+            assetNameKey(other.title) === assetNameKey(title),
+        );
+        return (
+          <li key={node} className="min-w-0">
+            <Collapsible className="grid min-w-0">
+              <CollapsibleTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-auto min-h-8 min-w-0 justify-start gap-1.5 px-1 text-left whitespace-normal aria-expanded:[&>svg]:rotate-90"
                 >
-                  {evidence ?? clue}
+                  <ChevronRight aria-hidden data-icon="inline-start" />
+                  <span className="min-w-0 flex-1 font-normal wrap-anywhere">
+                    {title}
+                    {siblings.length > 1 && (
+                      <span className="ml-1 text-xs text-muted-foreground tabular-nums">
+                        {siblings.indexOf(card) + 1}/{siblings.length}
+                      </span>
+                    )}
+                  </span>
+                  <Typeset as="span" variant="caption" className="shrink-0">
+                    {reason}
+                  </Typeset>
+                </Button>
+              </CollapsibleTrigger>
+              <CollapsibleContent>
+                <div className="pl-6">
+                  <ReviewSource card={card} />
+                </div>
+                <Typeset variant="muted" className="pb-2 pl-6">
+                  {reviewHints[reason]}
                 </Typeset>
-              )}
-              <Typeset variant="muted" className="pb-2 pl-6">
-                {reviewHints[reason]}
-              </Typeset>
-              {adoption &&
-                kind &&
-                isProjectID(sid) &&
-                isProjectID(rid) &&
-                isProjectID(node) &&
-                isProjectID(canvas) && (
-                  <div className="pb-2 pl-6">
-                    <AssetDraftAction
-                      owner={adoption.owner}
-                      title={title}
-                      kind={kind}
-                      canvasID={canvas}
-                      params={{ pid: adoption.pid, sid, rid, node }}
-                      fromBook
-                      onAdopted={adoption.onAdopted}
-                    />
-                  </div>
-                )}
-            </CollapsibleContent>
-          </Collapsible>
-        </li>
-      ))}
+                {adoption &&
+                  kind &&
+                  isProjectID(sid) &&
+                  isProjectID(rid) &&
+                  isProjectID(node) &&
+                  isProjectID(canvas) && (
+                    <div className="pb-2 pl-6">
+                      <AssetDraftAction
+                        owner={adoption.owner}
+                        title={title}
+                        kind={kind}
+                        canvasID={canvas}
+                        params={{ pid: adoption.pid, sid, rid, node }}
+                        fromBook
+                        review={
+                          candidateDigest
+                            ? {
+                                digest: candidateDigest,
+                                source:
+                                  card.evidence ||
+                                  card.clue ||
+                                  card.matches?.length ? (
+                                    <ReviewSource card={card} />
+                                  ) : (
+                                    <Typeset variant="muted">
+                                      未定位到对应原句。请先返回本集核对。
+                                    </Typeset>
+                                  ),
+                              }
+                            : undefined
+                        }
+                        onAdopted={adoption.onAdopted}
+                      />
+                    </div>
+                  )}
+              </CollapsibleContent>
+            </Collapsible>
+          </li>
+        );
+      })}
     </ul>
   );
 }

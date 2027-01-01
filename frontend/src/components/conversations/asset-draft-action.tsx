@@ -1,10 +1,11 @@
 "use client";
 
 import { Typeset } from "@/components/ui/typeset";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { adoptAgentAssetDraft, previewAgentAssetDraft } from "@/api/agent";
 import {
   assetLabels,
+  assetNameKey,
   projectDefinitions,
   type AssetKind,
 } from "@/components/projects/project-definitions";
@@ -20,10 +21,19 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { ChevronsUpDown } from "lucide-react";
 import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@/components/ui/native-select";
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import {
+  Command,
+  CommandInput,
+  CommandEmpty,
+  CommandList,
+  CommandItem,
+} from "@/components/ui/command";
 import { readErrorMessage } from "@/lib/read-error";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 
@@ -34,6 +44,7 @@ type CandidateProps = {
   kind: AssetKind;
   title: string;
   fromBook?: boolean;
+  review?: { digest: string; source: ReactNode };
   onAdopted?: () => void;
 };
 
@@ -61,6 +72,90 @@ function checkResult(
     throw new Error("采用记录不完整，请重新核对。");
 }
 
+function AdoptionPicker({
+  kind,
+  choices,
+  value,
+  onChange,
+  disabled,
+}: {
+  kind: AssetKind;
+  choices: API.Summary[];
+  value: string;
+  onChange: (next: string) => void;
+  disabled: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const needle = assetNameKey(query);
+  const name = choices.find((c) => c.head?.id === value)?.name;
+  const label = name
+    ? `合并至「${name}」`
+    : value === "new"
+      ? "新建设定"
+      : "选择采用方式";
+  const placeholder = `搜索已有${assetLabels[kind]}`;
+  function close(next: boolean) {
+    setOpen(next);
+    if (!next) setQuery("");
+  }
+  function select(next: string) {
+    onChange(next);
+    close(false);
+  }
+  return (
+    <Popover open={open} onOpenChange={close}>
+      <PopoverTrigger asChild>
+        <Button
+          type="button"
+          variant="outline"
+          className="h-auto min-h-9 w-full min-w-0 justify-between text-left whitespace-normal"
+          aria-label={value ? `采用方式，${label}` : "采用方式"}
+          disabled={disabled}
+        >
+          <span className="min-w-0 wrap-anywhere">{label}</span>
+          <ChevronsUpDown data-icon="inline-end" aria-hidden />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        aria-label="选择采用方式"
+        className="max-h-(--radix-popover-content-available-height) w-(--radix-popover-trigger-width) max-w-(--radix-popover-content-available-width) p-0"
+      >
+        <Command shouldFilter={false}>
+          <CommandInput
+            aria-label={placeholder}
+            placeholder={placeholder}
+            value={query}
+            onValueChange={setQuery}
+          />
+          <CommandList className="min-h-0 overscroll-contain">
+            <CommandEmpty>没有匹配的设定</CommandEmpty>
+            {!needle && (
+              <CommandItem value="new" onSelect={select}>
+                新建设定
+              </CommandItem>
+            )}
+            {choices
+              .filter((c) => assetNameKey(c.name ?? "").includes(needle))
+              .map((c) => (
+                <CommandItem
+                  key={c.head!.id}
+                  value={c.head!.id}
+                  onSelect={select}
+                >
+                  <span className="min-w-0 wrap-anywhere">
+                    合并至「{c.name}」
+                  </span>
+                </CommandItem>
+              ))}
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 export function AssetDraftAction(props: CandidateProps) {
   const { params, kind, title } = props;
   const refreshDefinitions = useRefreshDefinitions(props.owner, params.pid);
@@ -73,6 +168,11 @@ export function AssetDraftAction(props: CandidateProps) {
   const ticket = useRef(0);
   const sending = useRef(false);
   const target = choices.find((c) => c.head?.id === value)?.head;
+  const changed = !!(
+    props.review &&
+    item &&
+    props.review.digest !== item.digest
+  );
   async function refresh() {
     const current = ++ticket.current;
     setItem(undefined);
@@ -84,10 +184,15 @@ export function AssetDraftAction(props: CandidateProps) {
       const p = await previewAgentAssetDraft(params);
       if (ticket.current !== current) return;
       checkResult(props, p);
+      if (props.review && p.digest !== props.review.digest) {
+        setItem(p);
+        return;
+      }
       const list = p.entry_id
         ? []
         : (await projectDefinitions(params.pid, kind)).filter(
-            ({ head: h }) =>
+            ({ head: h, name }) =>
+              name?.trim() &&
               h?.project_id === params.pid &&
               h.kind === kind &&
               isProjectID(h.id) &&
@@ -115,6 +220,7 @@ export function AssetDraftAction(props: CandidateProps) {
   async function confirm() {
     if (
       !item?.digest ||
+      changed ||
       item.entry_id ||
       busy ||
       sending.current ||
@@ -163,47 +269,60 @@ export function AssetDraftAction(props: CandidateProps) {
           核对设定
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[85dvh] overflow-y-auto">
+      <DialogContent
+        className={
+          props.review
+            ? "max-h-[85dvh] overflow-y-auto sm:max-w-[min(46rem,calc(100%-2rem))]"
+            : "max-h-[85dvh] overflow-y-auto"
+        }
+      >
         <DialogHeader>
           <DialogTitle>核对{assetLabels[kind]}设定</DialogTitle>
           <DialogDescription>
-            {item?.entry_id
-              ? item.digest === item.adopted_digest
-                ? props.fromBook
-                  ? "该版本已入库。回到全剧拆解可核对分集引用。"
-                  : "该版本已确认。"
-                : "已采用早前版本。此后对卡片的修改未写入设定。"
-              : props.fromBook
-                ? "这是候选说明，请先对照本集原文。确认后写入资产库，分集引用可在全剧拆解中补充。"
-                : "确认后写入项目设定，其余候选保持不变。"}
+            {changed
+              ? "候选设定已变化。请返回全剧拆解，核对已有任务后再打开。"
+              : item?.entry_id
+                ? item.digest === item.adopted_digest
+                  ? props.fromBook
+                    ? "该版本已入库。回到全剧拆解可核对分集引用。"
+                    : "该版本已确认。"
+                  : "已采用早前版本。此后对卡片的修改未写入设定。"
+                : props.fromBook
+                  ? "对照原文确认后写入资产库。可在全剧拆解中补充分集引用。"
+                  : "确认后写入项目设定，其余候选保持不变。"}
           </DialogDescription>
         </DialogHeader>
-        {item && (
+        {item && !changed && (
           <div className="min-w-0 space-y-2 wrap-anywhere">
             <Typeset as="strong">{item.name}</Typeset>
-            <Typeset variant="muted" className="whitespace-pre-wrap">
-              {item.description}
-            </Typeset>
+            <div
+              className={
+                props.review ? "grid min-w-0 gap-4 sm:grid-cols-2" : undefined
+              }
+            >
+              <div className="min-w-0">
+                {props.fromBook && (
+                  <Typeset variant="caption">候选说明</Typeset>
+                )}
+                <Typeset variant="muted" className="whitespace-pre-wrap">
+                  {item.description}
+                </Typeset>
+              </div>
+              {props.review && (
+                <div className="min-w-0">{props.review.source}</div>
+              )}
+            </div>
           </div>
         )}
-        {item && !item.entry_id && choices.length > 0 && (
-          <div className="space-y-2">
-            <NativeSelect
-              aria-label="采用方式"
+        {item && !changed && !item.entry_id && choices.length > 0 && (
+          <div className="min-w-0 space-y-2">
+            <AdoptionPicker
+              kind={kind}
+              choices={choices}
               value={value}
-              onChange={(e) => setValue(e.target.value)}
+              onChange={setValue}
               disabled={busy}
-            >
-              <NativeSelectOption value="" disabled>
-                选择采用方式
-              </NativeSelectOption>
-              <NativeSelectOption value="new">新建设定</NativeSelectOption>
-              {choices.map((c) => (
-                <NativeSelectOption key={c.head!.id} value={c.head!.id}>
-                  合并至「{c.name}」
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
+            />
             {target && (
               <Typeset variant="muted">
                 保留已有名称和内容，追加这段描述，名称不同时将新名称加入别名。
@@ -225,14 +344,14 @@ export function AssetDraftAction(props: CandidateProps) {
               重新核对
             </Button>
           )}
-          {item && !item.entry_id && (
+          {item && !changed && !item.entry_id && (
             <Button disabled={busy || !value} onClick={() => void confirm()}>
-              {target ? "合并并确认" : "新建并确认"}
+              {!value ? "确认采用" : target ? "合并并确认" : "新建并确认"}
             </Button>
           )}
-          {item?.entry_id && (
+          {(item?.entry_id || changed) && (
             <Button variant="outline" onClick={() => setOpen(false)}>
-              完成
+              {changed ? "返回" : "完成"}
             </Button>
           )}
         </DialogFooter>

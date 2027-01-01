@@ -5,6 +5,7 @@ import {
   requiresReview,
   evidenceForEpisode,
   sourceClue,
+  reviewSource,
   assetFailure,
   bookIssue,
   bookRetries,
@@ -1317,4 +1318,37 @@ it("只把本集能唯一定位的引文作为阅读线索，不授权自动采�
   expect(cardReviewReason("prop", preview.name, preview, body, ["LEE"])).toBe(
     "设备归属",
   );
+});
+
+it("同名设备保留本集各段文字，不能让首个匹配替第二人作证", () => {
+  const a = "Ana picks up her wrist terminal.";
+  const b = "Lee snatches the WRIST TERMINAL and speaks.";
+  const body = [
+    a,
+    "An old wrist terminal case.",
+    "He reads terminally.",
+    b,
+  ].join("\n");
+  const p = {
+    kind: "prop",
+    name: "wrist terminal",
+    description: "Lee 正在说话",
+    script_evidence: a,
+    script_evidence_digest: "a".repeat(64),
+  };
+  expect(reviewSource(p, body)).toEqual({ matches: [a, b] });
+  expect(reviewSource({ ...p, script_evidence: undefined }, body)).toEqual({
+    matches: [a, b],
+  });
+  expect(reviewSource({ ...p, name: "Ana’s wrist terminal" }, body)).toEqual({
+    evidence: a,
+  });
+  expect(reviewSource(p, a)).toEqual({ evidence: a });
+  expect(reviewSource(p, b)).toEqual({});
+  expect(reviewSource({ ...p, kind: "location" }, body)).toEqual({
+    evidence: a,
+  });
+  expect(
+    reviewSource({ ...p, name: "手机" }, "小禾拿起手机。\n阿玉放下手机。"),
+  ).toEqual({ matches: ["小禾拿起手机。", "阿玉放下手机。"] });
 });

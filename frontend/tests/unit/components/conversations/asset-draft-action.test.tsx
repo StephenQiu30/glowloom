@@ -64,10 +64,13 @@ it("合并只发送已确认的同项目目标和服务端摘要，丢失响应�
   });
   adopt.mockRejectedValueOnce(new Error("中断"));
   open();
-  const mode = await screen.findByRole("combobox", { name: "采用方式" });
+  const mode = await screen.findByRole("button", { name: /^采用方式/ });
+  fireEvent.click(mode);
   expect(screen.queryByText(/同名草稿|其他项目/)).toBeNull();
   expect(adopt).not.toHaveBeenCalled();
-  fireEvent.change(mode, { target: { value: id(6) } });
+  fireEvent.click(
+    await screen.findByRole("option", { name: "合并至「原件」" }),
+  );
   fireEvent.click(screen.getByRole("button", { name: "合并并确认" }));
   fireEvent.click(await screen.findByRole("button", { name: "重新核对" }));
   await screen.findByText("该版本已确认。");
@@ -98,4 +101,79 @@ it("采用后编辑的正文不会被再次确认", async () => {
   await screen.findByText(/已采用早前版本/);
   expect(screen.queryByRole("button", { name: "新建并确认" })).toBeNull();
   expect(list).not.toHaveBeenCalled();
+});
+
+function fromBook(digest: string) {
+  render(
+    <AssetDraftAction
+      params={params}
+      kind="prop"
+      canvasID={card.canvas_id}
+      title={card.name}
+      fromBook
+      review={{ digest, source: <blockquote>小禾提起皮箱。</blockquote> }}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "核对「皮箱」设定" }));
+}
+it("确认前可同时读到原文与候选说明，阅读内容不进入写入请求", async () => {
+  preview.mockResolvedValue(card);
+  list.mockResolvedValue({ entries: [] });
+  adopt.mockResolvedValue(saved);
+  fromBook(card.digest);
+  expect(await screen.findByText("小禾提起皮箱。")).toBeTruthy();
+  expect(screen.getByText("候选说明")).toBeTruthy();
+  expect(screen.getByText(card.description)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "新建并确认" }));
+  await screen.findByText(/该版本已入库/);
+  expect(adopt).toHaveBeenCalledWith(params, {
+    digest: card.digest,
+    expected_revision: 0,
+  });
+});
+it("核对中版本更新后不并列旧原文或接受新卡", async () => {
+  preview.mockResolvedValue({ ...card, digest: "b".repeat(64) });
+  list.mockResolvedValue({ entries: [] });
+  fromBook(card.digest);
+  await screen.findByText(/候选设定已变化。请返回全剧拆解/);
+  expect(screen.getByRole("button", { name: "返回" })).toBeTruthy();
+  expect(screen.queryByText("小禾提起皮箱。")).toBeNull();
+  expect(screen.queryByRole("button", { name: "新建并确认" })).toBeNull();
+  expect(list).not.toHaveBeenCalled();
+  expect(adopt).not.toHaveBeenCalled();
+});
+
+it("本集候选在同类正式设定里按名称搜索，选中只预览合并目标", async () => {
+  preview.mockResolvedValue(card);
+  const entry = (i: number, name: string) => ({
+    name,
+    head: {
+      kind: "prop",
+      project_id: params.pid,
+      id: id(i),
+      revision: 1,
+      current_version_id: id(9),
+      confirmed_version_id: id(9),
+    },
+  });
+  list.mockResolvedValue({
+    entries: [entry(6, "Mira 的银皮箱"), entry(7, "工具箱")],
+  });
+  fromBook(card.digest);
+  await screen.findByRole("button", { name: "确认采用" });
+  expect(screen.queryByRole("button", { name: "新建并确认" })).toBeNull();
+  fireEvent.click(await screen.findByRole("button", { name: /^采用方式/ }));
+  const search = await screen.findByPlaceholderText("搜索已有道具");
+  fireEvent.change(search, { target: { value: "没有此物" } });
+  expect(screen.getByText("没有匹配的设定")).toBeTruthy();
+  expect(screen.queryByRole("option", { name: "新建设定" })).toBeNull();
+  fireEvent.change(search, { target: { value: "ｍｉｒａ" } });
+  expect(screen.queryByText(/工具箱/)).toBeNull();
+  fireEvent.click(
+    await screen.findByRole("option", { name: "合并至「Mira 的银皮箱」" }),
+  );
+  expect(
+    screen.getByRole("button", { name: /^采用方式/ }).textContent,
+  ).toContain("Mira 的银皮箱");
+  expect(adopt).not.toHaveBeenCalled();
 });

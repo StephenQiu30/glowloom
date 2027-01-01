@@ -1470,8 +1470,10 @@ it("大画布资产只挂载窗口内的行，搜索和全选仍覆盖末尾的�
     width: 240,
     height: 180,
   }));
-  renderEditor(nodes);
+  const { surface, replaceDocument } = renderEditor(nodes);
+  const world = surface.querySelector<HTMLElement>("[data-canvas-world]")!;
   act(() => useCanvasSidePanelStore.getState().openPanel());
+  const initial = world.style.transform;
   const list = await screen.findByRole("list", { name: "画布资产" });
   expect(list.children.length).toBeGreaterThan(0);
   expect(list.children.length).toBeLessThan(100);
@@ -1488,6 +1490,74 @@ it("大画布资产只挂载窗口内的行，搜索和全选仍覆盖末尾的�
   );
   fireEvent.click(screen.getByLabelText("取消全选"));
   expect(screen.getByText("已选 502 项")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /^选择节点：素材 502/ }));
+  expect(world.style.transform).toBe(initial);
+  replaceDocument(nodes, false, "other-canvas");
+  expect(screen.queryByLabelText("下载所选节点")).toBeNull();
+  fireEvent.click(screen.getByLabelText("收起资产管理"));
+});
+
+it("侧栏勾选不抢画布焦点，下载只传当前节点，预览权限清空选择", () => {
+  const { useCanvasSidePanelStore } =
+    require("@/components/canvas-editor/store/use-canvas-side-panel-store") as typeof import("@/components/canvas-editor/store/use-canvas-side-panel-store");
+  const { CanvasSidePanel } =
+    require("@/components/canvas-editor/editor/canvas-side-panel") as typeof import("@/components/canvas-editor/editor/canvas-side-panel");
+  const { CanvasMediaContext } =
+    require("@/components/canvas-editor/lib/canvas-media-context") as typeof import("@/components/canvas-editor/lib/canvas-media-context");
+  const onFocusNode = jest.fn<(id: string) => void>();
+  const onDownloadSelection = jest.fn<(ids: Set<string>) => void>();
+  const nodes = ["甲", "乙"].map((id) => ({
+    id,
+    title: id,
+    type: "text",
+    position: { x: 0, y: 0 },
+    width: 200,
+    height: 140,
+  }));
+  const panel = (items = nodes, previewOnly = false) => (
+    <TooltipProvider>
+      <CanvasMediaContext.Provider
+        value={{
+          canvasId: "1",
+          scopeId: "project",
+          bindingRevision: 1,
+          previewOnly,
+        }}
+      >
+        <CanvasSidePanel
+          nodes={items}
+          widthLimit={360}
+          names={new Map(nodes.map(({ id }) => [id, id]))}
+          navigationRef={null}
+          selectedNodeIds={new Set()}
+          onPreviewNode={mockFn()}
+          onFocusNode={onFocusNode}
+          onDownloadSelection={onDownloadSelection}
+        />
+      </CanvasMediaContext.Provider>
+    </TooltipProvider>
+  );
+  useCanvasSidePanelStore.getState().openPanel();
+  const { rerender } = render(panel());
+  fireEvent.click(screen.getByLabelText("多选节点"));
+  const download = () =>
+    screen.getByLabelText<HTMLButtonElement>("下载所选节点");
+  expect(download().disabled).toBe(true);
+  fireEvent.click(screen.getByLabelText(/^选择节点：甲/));
+  expect(onFocusNode).not.toHaveBeenCalled();
+  expect(onDownloadSelection).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByLabelText("全选当前结果"));
+  rerender(panel(nodes.slice(1)));
+  expect(screen.getByText("已选 1 项")).toBeTruthy();
+  fireEvent.click(download());
+  expect(onDownloadSelection).toHaveBeenCalledWith(new Set(["乙"]));
+  rerender(panel(nodes, true));
+  expect(screen.queryByLabelText("多选节点")).toBeNull();
+  expect(screen.queryByLabelText("下载所选节点")).toBeNull();
+  rerender(panel());
+  expect(screen.queryByLabelText("下载所选节点")).toBeNull();
+  fireEvent.click(screen.getByLabelText(/^定位节点：乙/));
+  expect(onFocusNode).toHaveBeenCalledWith("乙");
   fireEvent.click(screen.getByLabelText("收起资产管理"));
 });
 

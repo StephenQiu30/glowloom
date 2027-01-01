@@ -62,6 +62,10 @@ export type ReviewCard = {
   evidence?: string;
   /** Literal context for reading only. Never an adoption credential. */
   clue?: string;
+  /** Multiple literal mentions are reading aids, never proof of identity. */
+  matches?: string[];
+  /** Pins the preview shown to a human. Does not authorize automatic adoption. */
+  candidateDigest?: string;
   kind?: AssetKind;
   node: string;
   title: string;
@@ -1026,6 +1030,27 @@ export function sourceClue(description: string, body: string) {
   }
 }
 
+export function reviewSource(preview: API.AssetDraft, body: string) {
+  const device = sourceWords(preview.name ?? "");
+  // The server finds the first stage direction for a prop name. A common
+  // device name may describe several people's equipment in this episode.
+  if (preview.kind === "prop" && genericDevice(device)) {
+    const word = device.replace(/^(?:an?|the) /u, "");
+    const pattern = /\p{Script=Han}/u.test(word)
+      ? new RegExp(word, "u")
+      : new RegExp(
+          "\\b" + word.replaceAll(" ", "[-\\s]+") + deviceBoundary,
+          "iu",
+        );
+    const matches = body.split(/\r?\n/u).filter((line) => pattern.test(line));
+    if (matches.length > 1) return { matches };
+  }
+  if (evidenceForEpisode(preview, body))
+    return { evidence: preview.script_evidence };
+  const clue = sourceClue(preview.description ?? "", body);
+  return clue ? { clue } : {};
+}
+
 function reviewCard(
   node: string,
   title: string,
@@ -1042,9 +1067,8 @@ function reviewCard(
     preview.kind === "location"
       ? { kind: preview.kind }
       : {}),
-    ...(evidenceForEpisode(preview, body)
-      ? { evidence: preview.script_evidence }
-      : { clue: sourceClue(preview.description ?? "", body) }),
+    candidateDigest: preview.digest,
+    ...reviewSource(preview, body),
   };
 }
 

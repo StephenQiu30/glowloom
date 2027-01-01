@@ -24,3 +24,7 @@ export async function projectDefinitions(projectID: string, kind: AssetKind) {
   } while (cursor);
   return entries;
 }
+
+export function assetNameKey(name: string) {
+  return name.normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase();
+}
