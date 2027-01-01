@@ -1004,7 +1004,7 @@ export function checkedAssetPreviews(
   check(
     Array.isArray(rows) && nodes.length > 0 && nodes.length === rows.length,
   );
-  return nodes.map(({ kind, title, node }, i) => {
+  const previews = nodes.map(({ kind, title, node }, i) => {
     const p = rows[i];
     check(
       p &&
@@ -1019,6 +1019,15 @@ export function checkedAssetPreviews(
     );
     return { kind, title, node, p: { ...p, name: p.name, digest: p.digest } };
   });
+  // Validate in receipt order first. Archive and history then use the same
+  // stable order so explicit owners precede bare names in both views.
+  const priority = (node: Node) => {
+    if (node.kind !== "prop") return 0;
+    const name = sourceWords(node.title);
+    if (name.includes("'s ")) return 0;
+    return /^(?:an?|the) /u.test(name) ? 2 : 1;
+  };
+  return previews.sort((a, b) => priority(a) - priority(b));
 }
 
 async function readCardBatch(
@@ -1099,14 +1108,6 @@ async function archive(
     signal,
   );
   const linkedProps: QuotedProp[] = [];
-  // Check explicit owners before bare names regardless of model order.
-  const priority = (node: Node) => {
-    if (node.kind !== "prop") return 0;
-    const name = sourceWords(node.title);
-    if (name.includes("'s ")) return 0;
-    return /^(?:an?|the) /u.test(name) ? 2 : 1;
-  };
-  previews.sort((a, b) => priority(a) - priority(b));
   for (const { kind, title, node, p } of previews) {
     signal.throwIfAborted();
     if (cardNeedsReview(kind, title, p, body, names)) {

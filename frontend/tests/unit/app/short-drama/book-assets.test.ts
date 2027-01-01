@@ -839,6 +839,44 @@ it("临时中断最多补读一次，权限、冲突、取消和错误回执均�
   }
 });
 
+it("首轮归档与重开详情沿用同一物主优先顺序，仍按原回执验证每张卡", () => {
+  const titles = [
+    "door key",
+    "Mira’s wallet",
+    "The bag",
+    "wrist terminal",
+    "Sam's wrist terminal",
+    "a ring",
+  ];
+  const nodes = titles.map((title, i) => ({
+    title,
+    node: id(40 + i),
+    kind: "prop" as const,
+  }));
+  const cards = nodes.map(({ title, node, kind }) => ({
+    node_id: node,
+    canvas_id: id(8),
+    kind,
+    name: title,
+    description: "待核对道具",
+    digest: "a".repeat(64),
+  }));
+  const ordered = checkedAssetPreviews(nodes, id(8), cards);
+  expect(ordered.map(({ node }) => node)).toEqual(
+    [41, 44, 40, 43, 42, 45].map((n) => id(n)),
+  );
+  expect(ordered.every(({ title, p }) => p.name === title)).toBe(true);
+  expect(nodes.map(({ title }) => title)).toEqual(titles);
+  expect(cards.map(({ name }) => name)).toEqual(titles);
+  expect(() =>
+    checkedAssetPreviews(
+      nodes,
+      id(8),
+      ordered.map(({ p }) => p),
+    ),
+  ).toThrow(RequestError);
+});
+
 it("同批预览必须完整匹配回执，再允许逐卡确认", () => {
   const nodes = [
     { node: id(31), title: "Aurelia", kind: "character" as const },
