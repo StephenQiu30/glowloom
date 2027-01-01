@@ -3,6 +3,7 @@ import {z} from 'zod';
 import {readonlySnapshot} from './infinite-canvas/readonly-snapshot.js';
 import {positionSchema} from './infinite-canvas/schema.js';
 import type {Position} from './viewport.js';
+import type {CanvasActivity} from '../protocol/presence.js';
 
 const dimension = z.number().finite().positive();
 export const activitySchema = z.object({
@@ -19,7 +20,7 @@ export const activitySchema = z.object({
   positions: z.array(positionSchema).max(100).optional(),
   origins: z.array(positionSchema).max(100).optional(),
 });
-export type CanvasActivity = z.infer<typeof activitySchema>;
+export type {CanvasActivity};
 export type CanvasPeer = {
   clientId: string;
   actorId: string;

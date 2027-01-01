@@ -11,7 +11,7 @@ import {HttpAdapterHost} from '@nestjs/core';
 import {WebSocket, WebSocketServer} from 'ws';
 import {ConfigService} from '../../config/config.service.js';
 
-import {activitySchema} from '../../editor/presence.js';
+import {parseCanvasActivity} from '../../protocol/presence.js';
 
 interface Session {
   room: string;
@@ -117,8 +117,7 @@ export class CollaborationModule
           continue;
         }
         context.awarenessId = id;
-        const parsed = activitySchema.safeParse(sample?.activity);
-        const activity = parsed.success ? parsed.data : undefined;
+        const activity = parseCanvasActivity(sample?.activity);
         if (
           activity &&
           (!activity.nodeIds.length ||
@@ -129,7 +128,10 @@ export class CollaborationModule
             [activity.positions, activity.origins].some(
               points =>
                 points &&
-                (activity.kind !== 'move' ||
+                ((activity.kind !== 'move' &&
+                  !(
+                    activity.kind === 'resize' && activity.nodeIds.length === 1
+                  )) ||
                   points.length !== activity.nodeIds.length ||
                   points.some(
                     point => Math.abs(point.x) > 1e7 || Math.abs(point.y) > 1e7,
@@ -154,8 +156,14 @@ export class CollaborationModule
 
   // Authenticate with the authoritative Go session before subscribing to a room.
   private async admit(session: Session, token: string) {
-    const join = JSON.parse(token) as {type: string; client_id: string};
+    let join: {type?: unknown; client_id?: unknown};
+    try {
+      join = JSON.parse(token) as {type?: unknown; client_id?: unknown};
+    } catch {
+      throw new Error('Invalid join');
+    }
     if (
+      !join ||
       join.type !== 'join' ||
       typeof join.client_id !== 'string' ||
       !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(join.client_id)
@@ -185,11 +193,23 @@ export class CollaborationModule
       commands.on('message', data => {
         const payload = data.toString();
         if (!session.actorId) {
-          const packet = JSON.parse(payload) as {
-            type: string;
-            actor_id?: string;
-          };
-          if (packet.type === 'error' || !packet.actor_id) {
+          let packet: {type?: unknown; actor_id?: unknown};
+          try {
+            packet = JSON.parse(payload) as {
+              type?: unknown;
+              actor_id?: unknown;
+            };
+          } catch {
+            commands.terminate();
+            reject(new Error('Invalid admission packet'));
+            return;
+          }
+          if (
+            !packet ||
+            packet.type === 'error' ||
+            typeof packet.actor_id !== 'string' ||
+            !packet.actor_id
+          ) {
             reject({reason: payload});
             return;
           }
@@ -219,10 +239,15 @@ export class CollaborationModule
       const supplied = Buffer.from(
         String(request.headers['x-canvas-runtime'] ?? ''),
       );
+      const portNumber =
+        typeof port === 'string' && /^[1-9]\d{0,4}$/.test(port)
+          ? Number(port)
+          : 0;
       if (
         !room ||
         typeof port !== 'string' ||
-        !/^\d{1,5}$/.test(port) ||
+        portNumber < 1 ||
+        portNumber > 65535 ||
         supplied.length !== expected.length ||
         !timingSafeEqual(supplied, expected)
       ) {
@@ -256,8 +281,9 @@ export class CollaborationModule
       });
     });
   }
-  onApplicationShutdown() {
+  async onApplicationShutdown() {
     for (const client of this.sockets.clients) client.terminate();
     this.sockets.close();
+    await this.rooms.destroy();
   }
 }

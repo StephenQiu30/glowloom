@@ -10,7 +10,7 @@ Compose 的 `canvas` 镜像同时运行 Go Canvas 和 Node 协作服务。Go 负
 
 服务不直连业务库。Yjs 在隔离文档中计算候选，Go 鉴权并持久化接受的修改。在线光标、拖动预览和选区使用临时消息，不进入文档或历史。
 
-最初导入的 JavaScript 基线及逐文件摘要见 `source-manifest.json`；第三方许可见前端公开许可声明。
+第三方许可见[源码对照](./canvas-sources.md)与前端公开许可声明。
 
 ## NestJS 运行时开发
 
@@ -22,7 +22,7 @@ Canvas 使用 Nest CLI Standard mode 并按 `agent/` 同款分层组织。`src/m
 
 [浏览器编辑器 SDK](#浏览器编辑器-sdk) 从 [Infinite Canvas 1.1.0 的源码](https://github.com/basketikun/infinite-canvas/tree/1eff1c64671eeb46873b4ae859f7dcc17b028899) 抽取通用能力。上游的 shared、workbench、plugin-sdk 都是私有工作区包，涉及上游的本地文件、模型、媒体和插件运行环境。织光直接复用其图操作、分组、索引、选区、对齐、裁剪和插件作用域等代码，保留原有 DOM 视口的触控与拖动处理。逐文件版本、适配范围、SHA-256 与 MIT 声明见[源码对照](./canvas-sources.md#canvas-sdk-源码对照)。
 
-如需复核上游，准备包含表中两个提交的 Infinite Canvas Git 仓库，在织光仓库根目录运行 `node canvas/scripts/verify-infinite-canvas.mjs /path/to/infinite-canvas`。该检查比对上游原始文件与许可，确认本地适配文件存在。适配行为由编辑器和协作测试验证。
+适配行为由编辑器和协作测试验证。
 
 正式 `/canvas` 由 [YjsCanvasWorkspace](../frontend/src/components/canvas/yjs-workspace.tsx) 调用 `useSync({session: client})` 管理业务会话。[CanvasEditor](../frontend/src/components/canvas-editor/editor/canvas-editor.tsx) 使用 `CanvasSession.bindDocument` 绑定业务图，向 SDK 的 `Canvas` 传入同一 Store 上的 Editor。[业务插件](../frontend/src/components/canvas-editor/hooks/use-workspace-plugin.ts) 提供命令与准入规则，协作时使用会话的个人撤销历史。
 
@@ -35,7 +35,7 @@ React、Tiptap、ProseMirror、Yjs 的实例一致性由前端包边界测试检
 - Canvas 与前端构建及验证见 [CI 工作流](../.github/workflows/ci.yml)。
 - 独立交互夹具：在 frontend 执行 `pnpm canvas:browser`，打开 `/tests/browser/canvas.html`。夹具使用合成数据，不代表真实身份、供应商或生产接受。
 
-存储评估见[SQLite 调研](../workspace/content/research/58-2026-11-16-画布存储压力与SQLite适配评估.md)，实际验证见[计划13](../workspace/content/plan/13-画布编辑与素材实施计划.md)。
+画布编辑与素材实施验证见[计划01](../workspace/content/03-Canvas画布服务/plan/01-画布编辑与素材实施计划.md)。
 
 ## 独立 Canvas MCP 本地联调
 
@@ -52,7 +52,7 @@ React、Tiptap、ProseMirror、Yjs 的实例一致性由前端包边界测试检
 
 在 `backend` 运行 `go test -race ./tests/canvas -run '^TestIndependentCanvas' -count=1 -v`。设置 `GLOWLOOM_TEST_CANVAS_DB_DSN`、`GLOWLOOM_TEST_CANVAS_SERVICE_DB_DSN`、`GLOWLOOM_TEST_CANVAS_AUTHORITY_DB_DSN`、`GLOWLOOM_TEST_CANVAS_REDIS_URL` 和隔离的测试存储配置，Canvas 测试库名为 `canvas_service_test`。浏览器验收时在 `frontend` 启动 `pnpm canvas:browser`，设置 `GLOWLOOM_TEST_CANVAS_BROWSER_VITE=http://127.0.0.1:5198` 和 `GLOWLOOM_TEST_CANVAS_BROWSER_EXE` 指向 Chrome。设置 `GLOWLOOM_TEST_CANVAS_KAFKA_BROKERS` 可验收创建和撤权事件的真实 Kafka 重放。实际 Pi 工具循环使用脚本化模型，执行前需安装 Canvas、Agent 与前端依赖，并编译 Node Yjs 运行时。
 
-这些配置用于隔离验收。Canvas 可用 `GLOWLOOM_KAFKA_BROKERS` 发布自身的事务 outbox，Backend Relay 消费主画布内容更新并更新项目最近活动。已入库素材通过 Backend 的版本化事实校验，再由 Canvas 在提交事务中校验回收屏障。资产写入、项目复制和到期清理、生成绑定及分镜卡片经生命周期 RPC 提交。项目复制修复命令也需要生命周期地址和令牌。 [独立 Canvas 切换设计](../workspace/content/design/59-独立Canvas服务架构设计.md)
+这些配置用于隔离验收。Canvas 可用 `GLOWLOOM_KAFKA_BROKERS` 发布自身的事务 outbox，Backend Relay 消费主画布内容更新并更新项目最近活动。已入库素材通过 Backend 的版本化事实校验，再由 Canvas 在提交事务中校验回收屏障。资产写入、项目复制和到期清理、生成绑定及分镜卡片经生命周期 RPC 提交。项目复制修复命令也需要生命周期地址和令牌。 [独立 Canvas 架构设计](../workspace/content/03-Canvas画布服务/design/01-独立Canvas服务架构设计.md)
 
 ## 存量画布离线搬迁
 

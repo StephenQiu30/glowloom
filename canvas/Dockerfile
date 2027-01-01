@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
-FROM node:24.21.0-bookworm-slim AS base
+FROM node:24.22.2-bookworm-slim@sha256:c86ecead9e55a5210ac1727de38a4ca840bf03dcaf34dc9749addbf383b1920c AS base
 WORKDIR /app
-RUN corepack enable
+RUN corepack enable && corepack prepare pnpm@12.4.2 --activate
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 
 FROM base AS build
