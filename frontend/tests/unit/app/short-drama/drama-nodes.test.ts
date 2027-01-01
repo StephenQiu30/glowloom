@@ -23,6 +23,7 @@ import {
   addCharacterSource,
   bindDramaImage,
   deriveDramaImage,
+  derivePropImage,
   applyScenePreset,
   editBoard,
   boardClips,
@@ -212,6 +213,41 @@ const pin = {
   fileVersion: "3",
 };
 const asset = { id: pin.fileId, revision: 3, kind: pin.kind };
+it("道具图按已核对版本创建角色或九宫格草稿，保留源图且不覆盖其它节点", () => {
+  const { graph, save } = fixture();
+  const image = replaceCanvasNodeAsset(
+    createCanvasNode("image", { x: 0, y: 0 }),
+    pin,
+  );
+  const source = save({ ...graph, nodes: [image] });
+  const original = source.nodes[0];
+  expect(() => derivePropImage(source, original.id, "grid")).toThrow();
+  original.documentData!.parameters = {
+    mode: "GENERATE",
+    values: { assetEvidence: "watch" },
+  };
+  for (const mode of ["grid", "character"] as const) {
+    const next = derivePropImage(source, original.id, mode);
+    const restored = save(
+      bindDramaImage(source, next.graph, original.id, asset),
+    );
+    expect(restored.nodes).toHaveLength(2);
+    const child = restored.nodes.find((n) => n.id === next.id)!;
+    expect(child.serviceData?.config?.draft?.composer?.references).toEqual([
+      expect.objectContaining({
+        source: { kind: "media", sourceId: asset.id, sourceVersion: "3" },
+      }),
+    ]);
+    if (mode === "grid")
+      expect(JSON.stringify(child.serviceData?.config?.draft)).toContain(
+        "九宫格",
+      );
+    else expect(dramaData(child)?.kind).toBe("character");
+    expect(restored.nodes[0].documentData?.fileReferences?.[0].fileId).toBe(
+      pin.fileId,
+    );
+  }
+});
 it("主图、配音与选角分别保存，替换音频不删除原素材，改名后仍能按角色搜索", () => {
   const { graph, save } = fixture();
   const role = addDramaNode(graph, "drama:character");

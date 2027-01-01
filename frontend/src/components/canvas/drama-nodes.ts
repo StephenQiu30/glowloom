@@ -223,6 +223,36 @@ export function deriveDramaImage(
         : applyScenePreset(linked, created.id, action),
   };
 }
+export function derivePropImage(
+  graph: CanvasEditorState,
+  sourceID: string,
+  action: "grid" | "character",
+) {
+  const source = graph.nodes.find((n) => n.id === sourceID);
+  if (
+    source?.type !== "image" ||
+    dramaData(source) ||
+    !source.documentData?.parameters?.values?.assetEvidence
+  )
+    throw new Error("道具已变更，请重新选择");
+  const node =
+    action === "character"
+      ? addDramaNode(graph, "drama:character").graph.nodes.at(-1)!
+      : createDramaStartNode(
+          "image",
+          "九宫格",
+          "以参考图中的同一件道具为主体，生成三行三列等大的九宫格。第一行依次为正面、左前方、左侧，第二行为背面、右后方、右侧，第三行为俯视、仰视、连接处特写。保持造型、材质、颜色与布光一致。中性无缝背景，无文字、边框或水印。",
+        );
+  node.position = adjacentNodePosition(source, node, true, graph.nodes);
+  return {
+    id: node.id,
+    graph: connectCanvasDocument(
+      { ...graph, nodes: [...graph.nodes, node] },
+      sourceID,
+      node.id,
+    ),
+  };
+}
 export function addCharacterSource(
   graph: CanvasEditorState,
   id: string,

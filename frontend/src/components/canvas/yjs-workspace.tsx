@@ -1179,6 +1179,7 @@ function CollaborativeEditor({
                 />
               ),
               renderMediaTools: drama.mediaTools,
+              onDeriveProp: drama.deriveProp,
               renderToolNode: (nodeID, type, selected, mediaNodes) =>
                 type === "drama_board" ? (
                   <DramaStoryboard

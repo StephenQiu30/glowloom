@@ -39,6 +39,7 @@ import {
   bindDramaImage,
   addDramaNode,
   deriveDramaImage,
+  derivePropImage,
   applyScenePreset,
   createDramaStartNode,
   updateCharacter,
@@ -402,6 +403,11 @@ export function useDramaWorkspace(
     card(node?: CanvasNodeData) {
       return node && isEmptyCanvasMedia(node) ? renderAsset(node, false) : null;
     },
+    deriveProp:
+      enabled && !disabled
+        ? (id: string, action: "grid" | "character") =>
+            void withImage(id, (graph) => derivePropImage(graph, id, action))
+        : undefined,
     mediaTools(node: CanvasNodeData) {
       return renderAsset(node, true);
     },

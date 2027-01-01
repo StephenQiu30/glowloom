@@ -1805,7 +1805,7 @@ function CanvasWorkspace({
   const assetValues = panelNode?.documentData?.parameters?.values;
   const assetPanelWidth = assetValues?.assetEvidence
     ? Math.min(
-        assetValues.drama ? 752 : 960,
+        dramaData(panelNode)?.kind === "character" ? 752 : 960,
         Math.max(0, size.width - panelPadding.left - panelPadding.right),
       )
     : undefined;
@@ -6136,6 +6136,7 @@ function CanvasWorkspace({
             extraTools={
               toolbarNode ? buildNodeToolbarItems(toolbarNode) : undefined
             }
+            onDeriveProp={documentIntegration?.onDeriveProp}
             assetActions={
               toolbarNode &&
               documentIntegration?.viewStateKey && (

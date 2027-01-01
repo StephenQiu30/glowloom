@@ -98,6 +98,7 @@ export type CanvasDocumentIntegration = {
     onClose: () => void,
   ) => ReactNode;
   textBinding?: (nodeId: string) => NodeTextBinding | undefined;
+  onDeriveProp?: (id: string, action: "grid" | "character") => void;
   renderMediaTools?: (node: CanvasNodeData) => ReactNode;
   renderToolNode?: (
     nodeId: string,

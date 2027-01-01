@@ -35,6 +35,9 @@ import {
   Scan,
   ImagePlus,
   ScanLine,
+  UserRound,
+  Grid3X3,
+  Grid2X2,
   Download,
   Ellipsis,
   Image as ImageIcon,
@@ -107,6 +110,7 @@ type CanvasNodeHoverToolbarProps = {
   onToggleFreeResize: (node: CanvasNodeData) => void;
   onDelete: (node: CanvasNodeData) => void;
   onUngroup?: (node: CanvasNodeData) => void;
+  onDeriveProp?: (id: string, action: "grid" | "character") => void;
   assetActions?: ReactNode;
   mediaTools?: ReactNode;
   extraTools?: CanvasNodeToolbarItem[];
@@ -145,6 +149,7 @@ export function CanvasNodeHoverToolbar({
   onToggleFreeResize,
   onDelete,
   onUngroup,
+  onDeriveProp,
   assetActions,
   mediaTools,
   extraTools = [],
@@ -423,9 +428,14 @@ export function CanvasNodeHoverToolbar({
     !previewOnly &&
     isImage &&
     Boolean(node.documentData?.parameters?.values?.assetEvidence);
+  const prop = asset && !node.documentData?.parameters?.values?.drama;
   const sections = [
     { title: "视角与构图", Icon: Scan, ids: ["resize", "crop"] },
-    { title: "画面编辑", Icon: ImagePlus, ids: ["replace", "split"] },
+    {
+      title: "画面编辑",
+      Icon: ImagePlus,
+      ids: prop ? ["replace"] : ["replace", "split"],
+    },
     { title: "超分与提取", Icon: ScanLine, ids: ["upscale"] },
   ];
   const primaryTools = asset
@@ -446,6 +456,7 @@ export function CanvasNodeHoverToolbar({
   ].filter(
     (tool) =>
       !primaryTools.some((primary) => primary.id === tool.id) &&
+      !(prop && tool.id === "split") &&
       !(asset && sections.some((section) => section.ids.includes(tool.id))) &&
       tool.id !== "view",
   );
@@ -488,6 +499,7 @@ export function CanvasNodeHoverToolbar({
         aria-label="节点工具栏"
         className="canvas-node-actions absolute z-[70] w-max -translate-x-1/2 -translate-y-full flex-wrap items-center overflow-visible rounded-lg border-0 text-sm"
         style={{
+          minHeight: asset ? 40 : undefined,
           left,
           ...nodeActionOffsets(
             top,
@@ -510,6 +522,32 @@ export function CanvasNodeHoverToolbar({
         onPointerDown={(event) => event.stopPropagation()}
       >
         {!previewOnly && (hasImage || asset) && mediaTools}
+        {prop && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="sm">
+                <UserRound />
+                角色设计
+                <ChevronDown />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="start"
+              data-canvas-shortcuts-ignore
+              data-canvas-no-zoom
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              <DropdownMenuGroup>
+                <DropdownMenuItem
+                  disabled={!hasImage || !onDeriveProp}
+                  onSelect={() => onDeriveProp?.(node.id, "character")}
+                >
+                  以此图建角色
+                </DropdownMenuItem>
+              </DropdownMenuGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
         {asset &&
           sections.map(({ title, Icon, ids }) => (
             <DropdownMenu key={title}>
@@ -561,6 +599,28 @@ export function CanvasNodeHoverToolbar({
             </DropdownMenu>
           ))}
 
+        {prop && (
+          <>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={!hasImage || !onDeriveProp}
+              onClick={() => onDeriveProp?.(node.id, "grid")}
+            >
+              <Grid3X3 />
+              九宫格
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={!hasImage || !onDeriveProp}
+              onClick={() => onSplit(node)}
+            >
+              <Grid2X2 />
+              宫格切分
+            </Button>
+          </>
+        )}
         {asset && assetActions}
         {primaryTools.map((tool) => (
           <ToolbarAction
