@@ -20,27 +20,28 @@ var ErrInvalid = errors.New("invalid configuration")
 
 // Config is the validated configuration shared by every backend role.
 type Config struct {
-	AgentSearchKey                 string
+	AgentSearchKey                 string `json:"-" yaml:"-"`
 	AgentSearchScopes              string
 	AgentOrigin                    string
-	AgentServiceToken              string
+	AgentServiceToken              string `json:"-" yaml:"-"`
 	AIGatewayOrigin                string
-	AIGatewayServiceToken          string
-	AIGatewayBusinessToken         string
+	AIGatewayServiceToken          string `json:"-" yaml:"-"`
+	AIGatewayBusinessToken         string `json:"-" yaml:"-"`
 	AIGatewayConsumerSlots         int64
 	AIGatewayInteractiveReserved   int64
-	AgentBusinessToken             string
+	AgentBusinessToken             string `json:"-" yaml:"-"`
 	AgentBusinessGRPCAddr          string
 	CanvasRuntimeURL               string
-	CanvasRuntimeToken             string
-	CanvasAuthorityToken           string
+	CanvasCollaborationAddr        string
+	CanvasRuntimeToken             string `json:"-" yaml:"-"`
+	CanvasAuthorityToken           string `json:"-" yaml:"-"`
 	CanvasAuthorityOrigin          string
-	CanvasDBDSN                    string
+	CanvasDBDSN                    string `json:"-" yaml:"-"`
 	CanvasHTTPAddr                 string
 	CanvasRoomID                   string
 	CanvasRoomPeers                string
 	CanvasGRPCAddr                 string
-	CanvasServiceToken             string
+	CanvasServiceToken             string `json:"-" yaml:"-"`
 	CanvasLifecycleOrigin          string
 	CanvasHTTPOrigin               string
 	Env                            string
@@ -52,16 +53,16 @@ type Config struct {
 	WorkerHealthAddr               string
 	RelayHealthAddr                string
 	LogLevel                       string
-	DBDSN                          string
-	PartitionMaintenanceDBDSN      string
-	StorageMaintenanceDSN          string
-	RedisURL                       string
+	DBDSN                          string `json:"-" yaml:"-"`
+	PartitionMaintenanceDBDSN      string `json:"-" yaml:"-"`
+	StorageMaintenanceDSN          string `json:"-" yaml:"-"`
+	RedisURL                       string `json:"-" yaml:"-"`
 	KafkaBrokers                   string
 	ObjectStorage                  *ObjectStorageConfig
 	CredentialPublicKeyPEM         string `json:"-" yaml:"-"`
 	CredentialPrivateKeyPEM        string `json:"-" yaml:"-"`
 	CredentialKeyID                string
-	CredentialRequestMACKey        string
+	CredentialRequestMACKey        string `json:"-" yaml:"-"`
 	GatewayMasterKeys              string `json:"-" yaml:"-"`
 	GatewayAllowPrivateNetwork     bool
 	VideoDepthPythonPath           string
@@ -74,14 +75,14 @@ type Config struct {
 	SMTPPort                       int
 	SMTPTLSMode                    string
 	SMTPUsername                   string
-	SMTPPassword                   string
+	SMTPPassword                   string `json:"-" yaml:"-"`
 	SMTPFromEmail                  string
 	SMTPFromName                   string
-	IdentityJWTPrivateKey          string
+	IdentityJWTPrivateKey          string `json:"-" yaml:"-"`
 	IdentityJWTVerifyKeys          string
 	IdentityJWTActiveKID           string
-	IdentityRefreshReceiptKey      string
-	IdentityKey                    string
+	IdentityRefreshReceiptKey      string `json:"-" yaml:"-"`
+	IdentityKey                    string `json:"-" yaml:"-"`
 	IdentityMailSourceHourlyLimit  int
 	IdentityMailGlobalHourlyLimit  int
 	CreditCommandRequestsPerMinute int
@@ -145,6 +146,7 @@ func Load() (Config, error) {
 		AgentBusinessToken:             strings.TrimSpace(v.GetString("GLOWLOOM_AGENT_BUSINESS_TOKEN")),
 		AgentBusinessGRPCAddr:          strings.TrimSpace(v.GetString("GLOWLOOM_AGENT_BUSINESS_GRPC_ADDR")),
 		CanvasRuntimeURL:               strings.TrimSpace(v.GetString("GLOWLOOM_CANVAS_RUNTIME_URL")),
+		CanvasCollaborationAddr:        strings.TrimSpace(v.GetString("GLOWLOOM_CANVAS_COLLAB_ADDR")),
 		CanvasRuntimeToken:             v.GetString("GLOWLOOM_COLLAB_RUNTIME_TOKEN"),
 		CanvasAuthorityToken:           strings.TrimSpace(v.GetString("GLOWLOOM_CANVAS_AUTHORITY_TOKEN")),
 		CanvasAuthorityOrigin:          strings.TrimSpace(v.GetString("GLOWLOOM_CANVAS_AUTHORITY_ORIGIN")),
@@ -258,8 +260,8 @@ func (c Config) validate() error {
 			return fmt.Errorf("%w: invalid internal canvas runtime configuration", ErrInvalid)
 		}
 	}
-	if c.CanvasAuthorityToken != "" && c.Env != "local" {
-		return fmt.Errorf("%w: Canvas authority preview requires the local environment", ErrInvalid)
+	if c.CanvasAuthorityToken != "" && len(c.CanvasAuthorityToken) < 32 {
+		return fmt.Errorf("%w: invalid GLOWLOOM_CANVAS_AUTHORITY_TOKEN", ErrInvalid)
 	}
 	if c.AIGatewayOrigin != "" {
 		endpoint, err := url.Parse(c.AIGatewayOrigin)
@@ -287,11 +289,11 @@ func (c Config) validate() error {
 	}
 	if c.CanvasLifecycleOrigin != "" {
 		endpoint, err := url.Parse(c.CanvasLifecycleOrigin)
-		if c.Env != "local" || err != nil || endpoint.Host == "" || (endpoint.Scheme != "grpc" && endpoint.Scheme != "grpcs") ||
+		if err != nil || endpoint.Host == "" || (endpoint.Scheme != "grpc" && endpoint.Scheme != "grpcs") ||
 			endpoint.User != nil || endpoint.Path != "" || endpoint.RawQuery != "" || endpoint.Fragment != "" ||
 			len(c.CanvasServiceToken) < 32 || c.CanvasServiceToken == c.CanvasAuthorityToken || c.CanvasServiceToken == c.CanvasRuntimeToken ||
 			c.CanvasServiceToken == c.AgentBusinessToken || c.CanvasServiceToken == c.AgentServiceToken {
-			return fmt.Errorf("%w: invalid Canvas lifecycle preview configuration", ErrInvalid)
+			return fmt.Errorf("%w: invalid Canvas lifecycle configuration", ErrInvalid)
 		}
 	}
 

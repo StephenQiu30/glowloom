@@ -99,7 +99,7 @@ func (promptDraftReceiptRow) TableName() string { return "workspace.prompt_draft
 
 // advisoryLockPromptDraft acquires a PostgreSQL transaction-scoped advisory lock, which GORM has no query builder for.
 func advisoryLockPromptDraft(tx *gorm.DB, key string) error {
-	return tx.Exec(`SELECT pg_advisory_xact_lock(69360,hashtext(?))`, key).Error
+	return tx.Exec(`SELECT pg_advisory_xact_lock(69370,hashtext(?))`, key).Error
 }
 
 func readDraft(tx *gorm.DB, actor, p, id uuid.UUID) (application.DraftSnapshot, error) {

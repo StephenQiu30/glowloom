@@ -66,7 +66,6 @@ func (s *Store) readBillingFacts(tx *gorm.DB, projectID, id uuid.UUID, status do
 		return application.BillingOutcomeFacts{}, err
 	}
 	recoverable := row.Staged && (status.IsTerminal() || catalog.IsManagedCloud(row.AdapterKey) && row.Queue == "provider") ||
-		row.Receipt && row.AdapterKey == "codex" && row.Queue == "agent.codex" ||
 		row.Task && row.AdapterKey == "mock" && row.Queue == "agent.mock" && row.SupportsQuery
 	f := application.BillingOutcomeFacts{ProviderSettlementState: observation.State, ReservationStatus: row.Status, ChargedMicros: row.ChargedMicros, ReleasedMicros: row.ReleasedMicros, Ready: ready, Recoverable: recoverable, Terminal: status.IsTerminal()}
 	if row.Amount == nil {

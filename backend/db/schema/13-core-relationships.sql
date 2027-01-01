@@ -543,12 +543,6 @@ ALTER TABLE ONLY mediatool.export_command
 ALTER TABLE ONLY mediatool.export_job
     ADD CONSTRAINT export_job_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY mediatool.transcription_command
-    ADD CONSTRAINT transcription_command_event_id_key UNIQUE (event_id);
-
-ALTER TABLE ONLY mediatool.transcription_command
-    ADD CONSTRAINT transcription_command_pkey PRIMARY KEY (actor_id, request_id);
-
 ALTER TABLE ONLY mediatool.transcription_job
     ADD CONSTRAINT transcription_job_pkey PRIMARY KEY (id);
 
@@ -1718,9 +1712,6 @@ ALTER TABLE ONLY mediatool.export_command
 
 ALTER TABLE ONLY mediatool.export_job
     ADD CONSTRAINT export_job_project_id_fkey FOREIGN KEY (project_id) REFERENCES workspace.project(id);
-
-ALTER TABLE ONLY mediatool.transcription_command
-    ADD CONSTRAINT transcription_command_job_id_fkey FOREIGN KEY (job_id) REFERENCES mediatool.transcription_job(id);
 
 ALTER TABLE ONLY mediatool.transcription_job
     ADD CONSTRAINT transcription_job_project_id_fkey FOREIGN KEY (project_id) REFERENCES workspace.project(id);

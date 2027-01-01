@@ -24,7 +24,7 @@ func init() {
 	standardStrategy := &OpenAIStandardStrategy{}
 	openrouterStrategy := &OpenRouterStrategy{}
 
-	RegisterDriver(NewOpenAICompatibleDriver(standardStrategy), "openai", "deepseek", "codex")
+	RegisterDriver(NewOpenAICompatibleDriver(standardStrategy), "openai", "deepseek")
 	RegisterDriver(NewOpenAICompatibleDriver(openrouterStrategy), "openrouter")
 }
 

@@ -11,7 +11,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 )
 
-// OpenAIStandardStrategy implements ProtocolStrategy for official OpenAI, DeepSeek, and Codex endpoints.
+// OpenAIStandardStrategy implements ProtocolStrategy for official OpenAI and DeepSeek endpoints.
 type OpenAIStandardStrategy struct{}
 
 // Name returns the adapter protocol key.
@@ -100,10 +100,6 @@ func (s *OpenAIStandardStrategy) Probe(ctx context.Context, c *Client, config ca
 	result := catalogapp.ProbeResult{Auth: "unknown", Adapter: "ok", Discovery: "unsupported", Candidates: []catalogapp.ModelCandidate{}}
 	if config.Validate() != nil || !validKey(key) {
 		result.Adapter = "unsupported"
-		return result
-	}
-	if config.AdapterKey == "codex" {
-		result.Auth = "ok"
 		return result
 	}
 

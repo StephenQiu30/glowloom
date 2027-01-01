@@ -29,19 +29,7 @@ INSERT INTO infra.task_work (kind,business_id,next_run_at) VALUES
  ('workspace.retention','periodic','infinity'),
  ('operation.quote_expiry','periodic',now());
 
--- Administrator trials previously kept their owner-scoped state in external
--- execution history. This is the business record for new local trial requests.
-CREATE TABLE operation.development_trial (
- id text PRIMARY KEY,
- input jsonb NOT NULL,
- state jsonb NOT NULL,
- phase text NOT NULL CHECK(phase IN ('ready','dispatching','poll','done')),
- generation bigint NOT NULL DEFAULT 1,
- polls integer NOT NULL DEFAULT 0,
- updated_at timestamptz NOT NULL DEFAULT now()
-);
-
-GRANT SELECT, INSERT, UPDATE ON infra.task_work, operation.development_trial TO glowloom_app;
+GRANT SELECT, INSERT, UPDATE ON infra.task_work TO glowloom_app;
 
 -- A resumed batch acknowledges failures observed before the operator reopened admission.
 ALTER TABLE operation.batch ADD COLUMN resumed_at timestamptz;

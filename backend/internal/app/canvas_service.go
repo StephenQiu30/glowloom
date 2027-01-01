@@ -128,6 +128,9 @@ func RunCanvas(ctx context.Context, cfg config.Config, logger *zap.Logger) error
 		canvaswire.InternalKeepalive(),
 	)
 	runtime := yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken)
+	if cfg.CanvasCollaborationAddr != "" {
+		runtime.WithCollaborationAddress(cfg.CanvasCollaborationAddr)
+	}
 	defer closeResource("collaboration runtime connection", runtime.Close)
 	roomStore := pgcanvas.NewIndependentStore(connection.DB, nil)
 	rooms, err := canvaslive.NewRoomRouter(ctx, roomStore, cfg.CanvasRoomID, cfg.CanvasRoomPeers)

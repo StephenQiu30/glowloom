@@ -44,7 +44,7 @@ func (assetPreferenceRow) TableName() string { return "canvas.asset_preference" 
 
 // lockFavoriteAsset uses PostgreSQL-only pg_advisory_xact_lock that cannot be expressed with GORM query builders.
 func lockFavoriteAsset(tx *gorm.DB, key string) error {
-	return tx.Exec(`SELECT pg_advisory_xact_lock(69361, hashtext(?))`, key).Error
+	return tx.Exec(`SELECT pg_advisory_xact_lock(69363, hashtext(?))`, key).Error
 }
 
 func assetCommandFacts(tx *gorm.DB, actor identity.Principal, id uuid.UUID, write bool) (application.AssetMutationFacts, error) {

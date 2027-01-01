@@ -28,9 +28,9 @@ type Store struct {
 func NewStore(db *gorm.DB, access func(*gorm.DB) Access) *Store { return &Store{db, access} }
 
 // setLocalStatementTimeout bounds query duration inside the active transaction;
-// GORM query builders have no typed primitive for PostgreSQL SET LOCAL.
+// GORM query builders have no typed primitive for PostgreSQL set_config.
 func setLocalStatementTimeout(tx *gorm.DB, timeout string) error {
-	return tx.Exec("SET LOCAL statement_timeout = '" + timeout + "'").Error
+	return tx.Exec("SELECT set_config('statement_timeout', ?, true)", timeout).Error
 }
 
 // CheckSession rechecks revoked, disabled and epoch-invalid callers.

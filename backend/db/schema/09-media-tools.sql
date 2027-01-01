@@ -147,22 +147,6 @@ CREATE TABLE mediatool.export_job (
     CONSTRAINT export_job_status_check CHECK ((status = ANY (ARRAY['queued'::text, 'running'::text, 'review_required'::text, 'succeeded'::text, 'failed'::text, 'cancel_requested'::text, 'cancelled'::text])))
 );
 
-CREATE TABLE mediatool.transcription_command (
-    actor_id uuid NOT NULL,
-    request_id uuid NOT NULL,
-    job_id uuid NOT NULL,
-    request_hash text NOT NULL,
-    response jsonb NOT NULL,
-    event_id uuid,
-    event_action text,
-    event_attempt integer,
-    created_at timestamp with time zone NOT NULL,
-    CONSTRAINT transcription_command_check CHECK (((event_id IS NULL) = (event_action IS NULL))),
-    CONSTRAINT transcription_command_check1 CHECK (((event_id IS NULL) = (event_attempt IS NULL))),
-    CONSTRAINT transcription_command_event_action_check CHECK ((event_action = ANY (ARRAY['start'::text, 'cancel'::text]))),
-    CONSTRAINT transcription_command_request_hash_check CHECK ((request_hash ~ '^[a-f0-9]{64}$'::text))
-);
-
 CREATE TABLE mediatool.transcription_job (
     id uuid NOT NULL,
     project_id uuid NOT NULL,

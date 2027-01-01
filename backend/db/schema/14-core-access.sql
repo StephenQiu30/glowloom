@@ -536,8 +536,6 @@ GRANT UPDATE(active_worker) ON TABLE mediatool.export_job TO glowloom_app;
 
 GRANT UPDATE(updated_at) ON TABLE mediatool.export_job TO glowloom_app;
 
-GRANT SELECT,INSERT ON TABLE mediatool.transcription_command TO glowloom_app;
-
 GRANT SELECT,INSERT ON TABLE mediatool.transcription_job TO glowloom_app;
 
 GRANT UPDATE(actor_id) ON TABLE mediatool.transcription_job TO glowloom_app;

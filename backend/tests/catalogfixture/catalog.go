@@ -131,16 +131,9 @@ func source(adapter string) (domain.PresetDocument, domain.ModelCandidateCatalog
 	return document, catalog
 }
 
-// BuiltinModelCatalog reads explicit candidate rows from the SQL JSON seed or the runtime-only Codex fixture.
+// BuiltinModelCatalog reads explicit candidate rows from the SQL JSON seed.
 // SQL-expanded version snapshots are read from PostgreSQL in integration tests.
 func BuiltinModelCatalog(adapter string) domain.ModelCandidateCatalog {
-	if adapter == "codex" {
-		one := 1
-		return domain.ModelCandidateCatalog{Version: "runtime-selection-v1", Models: []domain.ModelCandidatePreset{
-			{Key: "codex-chat", AdapterKey: "codex", DisplayName: "Codex 聊天 · 选择节点模型", Capability: "text.generate", Modes: []string{"text_to_text"}, SourceURL: "https://learn.chatgpt.com/docs/app-server", ReviewedAt: "2026-10-20", Lifecycle: "runtime_selection", RequiresModelSelection: true},
-			{Key: "codex-image", AdapterKey: "codex", DisplayName: "Codex 生图 · 选择节点模型", Capability: "image.generate", Modes: []string{"text_to_image"}, SourceURL: "https://learn.chatgpt.com/docs/app-server", ReviewedAt: "2026-10-20", Lifecycle: "runtime_selection", RequiresModelSelection: true, MaxOutputs: &one},
-		}}
-	}
 	document, catalog := source(adapter)
 	if len(catalog.Models) == 0 {
 		return catalog

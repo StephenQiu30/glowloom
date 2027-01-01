@@ -15,7 +15,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/storageoperator"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/config"
-	lvlog "github.com/StephenQiu30/glowloom-server/backend/internal/platform/log"
+	platformlog "github.com/StephenQiu30/glowloom-server/backend/internal/platform/log"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/redisconn"
 )
 
@@ -67,7 +67,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	logger, err := lvlog.New(cfg.Env, cfg.LogLevel)
+	logger, err := platformlog.New(cfg.Env, cfg.LogLevel)
 	if err != nil {
 		return err
 	}

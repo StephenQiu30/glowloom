@@ -215,16 +215,4 @@ func init() {
 			"audio.generate": {"speaker", "speech_rate", "loudness_rate", "pitch_rate", "enable_subtitle"},
 		},
 	})
-
-	RegisterAdapterSpec(AdapterSpecification{
-		DisplayName: "Codex", LogoKey: "codex", ProtocolIDs: []string{"codex"}, CheckCapabilities: []string{},
-		AdapterKey:     "codex",
-		AllowedBaseURL: "",
-		Capabilities:   []string{"text", "image"},
-		IsManagedCloud: false,
-		ParameterFields: map[string][]string{
-			"text.generate":  standardTextParams,
-			"image.generate": {"resolution", "seed"},
-		},
-	})
 }

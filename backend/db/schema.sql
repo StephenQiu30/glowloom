@@ -28,7 +28,6 @@
 \ir schema/22-model-pricing.sql
 \ir schema/23-agent-operation-link.sql
 \ir schema/24-provider-routing.sql
-\ir schema/25-developer-workspace.sql
 \ir schema/26-service-ownership.sql
 \ir schema/27-notifications.sql
 \ir schema/28-ai.sql

@@ -13,7 +13,7 @@ import (
 )
 
 func TestCommonCandidatesAreNotPublishableTemplates(t *testing.T) {
-	for _, adapter := range []string{"volcengine_ark", "openrouter", "byteplus", "deepseek", "codex", "volcengine_speech"} {
+	for _, adapter := range []string{"volcengine_ark", "openrouter", "byteplus", "deepseek", "volcengine_speech"} {
 		t.Run(adapter, func(t *testing.T) {
 			catalog := catalogfixture.BuiltinModelCatalog(adapter)
 			assertPublicCandidates(t, adapter, catalog)

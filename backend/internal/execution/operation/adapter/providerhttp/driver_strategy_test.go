@@ -19,7 +19,6 @@ func TestDriverRegistryCompleteness(t *testing.T) {
 	}{
 		{"openai", "*providerhttp.OpenAICompatibleDriver"},
 		{"deepseek", "*providerhttp.OpenAICompatibleDriver"},
-		{"codex", "*providerhttp.OpenAICompatibleDriver"},
 		{"openrouter", "*providerhttp.OpenAICompatibleDriver"},
 		{"volcengine_ark", "*providerhttp.VolcengineArkDriver"},
 		{"byteplus", "*providerhttp.VolcengineArkDriver"},
