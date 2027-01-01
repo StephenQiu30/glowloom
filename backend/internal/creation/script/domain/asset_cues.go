@@ -2,6 +2,7 @@ package domain
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -281,17 +282,63 @@ func headingPlaces(raw string) []string {
 // A named vehicle interior can be both a reusable setting and a physical
 // prop. Keep the entire possessive phrase and require a complete place, not
 // a partial match such as a car park or a showroom.
+const vehicleType = `(?:car|truck|plane|boat|jet|bike|motorcycle|van|bus|shuttle|vehicle|taxi|helicopter|ship)`
+
 var (
 	interiorPrefix = regexp.MustCompile(`^(?i:INT\.?/EXT\.|I/E\.|INT\.)\s+`)
-	ownedVehicle   = regexp.MustCompile(`^([A-Z][a-zA-Z-]+(?: [A-Z][a-zA-Z-]+)?)['’][sS] (?i:(?:[a-z-]+ ){0,2}(?:car|truck|plane|boat|jet|bike|motorcycle|van|bus|shuttle|vehicle|taxi|helicopter|ship))$`)
+	ownedVehicle   = regexp.MustCompile(`^([A-Z][a-zA-Z-]+(?: [A-Z][a-zA-Z-]+)?)['’][sS] (?i:(?:[a-z-]+ ){0,2}` + vehicleType + `)$`)
+	vehicleSuffix  = regexp.MustCompile(`(?:^| )` + vehicleType + `$`)
 )
 
-func vehicleInterior(raw, place string) bool {
+func vehicleOwner(raw, place string) string {
 	if !interiorPrefix.MatchString(displayLine(raw)) {
-		return false
+		return ""
 	}
 	match := ownedVehicle.FindStringSubmatch(strings.TrimSpace(place))
-	return match != nil && !nonOwner.MatchString(match[1])
+	if match == nil || nonOwner.MatchString(match[1]) {
+		return ""
+	}
+	return match[1]
+}
+
+// ScreenplayVehicleOwnerConflict prevents a generic prop from binding different
+// named vehicles across episodes. Only complete interiors from this same book
+// count. A single owner does not, by itself, prove the identity of the prop.
+func ScreenplayVehicleOwnerConflict(book, name string) bool {
+	key := evidenceKey(name)
+	if !vehicleSuffix.MatchString(key) || strings.Contains(key, "'s ") {
+		return false
+	}
+	if article, rest, ok := strings.Cut(key, " "); ok && (article == "the" || article == "a" || article == "an") {
+		key = rest
+	}
+	var first string
+	var aliases []string
+	for raw := range strings.SplitSeq(book, "\n") {
+		if !strings.ContainsAny(raw, "'’") {
+			continue
+		}
+		for _, place := range headingPlaces(raw) {
+			owner := vehicleOwner(raw, place)
+			if owner == "" || !strings.HasSuffix(evidenceKey(place), " "+key) {
+				continue
+			}
+			if first == "" {
+				first = owner
+				continue
+			}
+			if strings.EqualFold(first, owner) {
+				continue
+			}
+			if aliases == nil {
+				aliases = actorForms(book, first)
+			}
+			if !slices.ContainsFunc(aliases, func(alias string) bool { return strings.EqualFold(alias, owner) }) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // ScreenplayAssetCues only handles one headed episode. Partial selections
@@ -323,7 +370,7 @@ func ScreenplayAssetCues(body string) []AssetCue {
 		case "heading":
 			for _, place := range headingPlaces(line.Text) {
 				add("scene", "heading", place, line.Text)
-				if vehicleInterior(line.Text, place) {
+				if vehicleOwner(line.Text, place) != "" {
 					add("prop", "owner", strings.TrimSpace(place), strings.TrimSpace(place))
 				}
 			}

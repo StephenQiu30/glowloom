@@ -123,8 +123,13 @@ it("确认前可同时读到原文与候选说明，阅读内容不进入写入�
   fromBook(card.digest);
   expect(await screen.findByText("小禾提起皮箱。")).toBeTruthy();
   expect(screen.getByText("候选说明")).toBeTruthy();
-  expect(screen.getByText(card.description)).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "新建并确认" }));
+  const comparison = screen.getByRole("region", { name: "候选说明与原文" });
+  expect(comparison.tabIndex).toBe(0);
+  expect(comparison.contains(screen.getByText(card.description))).toBe(true);
+  expect(comparison.contains(screen.getByText("小禾提起皮箱。"))).toBe(true);
+  const confirm = screen.getByRole("button", { name: "新建并确认" });
+  expect(comparison.contains(confirm)).toBe(false);
+  fireEvent.click(confirm);
   await screen.findByText(/该版本已入库/);
   expect(adopt).toHaveBeenCalledWith(params, {
     digest: card.digest,

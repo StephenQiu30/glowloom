@@ -1444,3 +1444,53 @@ it("同名设备保留本集各段文字，不能让首个匹配替第二人作�
     reviewSource({ ...p, name: "手机" }, "小禾拿起手机。\n阿玉放下手机。"),
   ).toEqual({ matches: ["小禾拿起手机。", "阿玉放下手机。"] });
 });
+
+it("跨集同类道具的泛称必须核对物主，保留已确认的选择", () => {
+  const a = "Ari rushes to the electric car.";
+  const b = "The electric car pulls away.";
+  const p = {
+    name: "the electric car",
+    kind: "prop",
+    digest: "a".repeat(64),
+    script_owner_conflict: true,
+  };
+  const reason = (preview: API.AssetDraft) =>
+    cardReviewReason("prop", p.name, preview, a, []);
+  expect(reason(p)).toBe("区分物主");
+  expect(
+    reason({
+      ...p,
+      script_evidence: a,
+      script_evidence_digest: "b".repeat(64),
+    }),
+  ).toBe("区分物主");
+  expect(
+    reason({ ...p, entry_id: id(1), adopted_digest: p.digest }),
+  ).toBeUndefined();
+  expect(
+    reason({ ...p, entry_id: id(1), adopted_digest: "c".repeat(64) }),
+  ).toBe("版本有变");
+  expect(reviewSource(p, a)).toEqual({ clue: a });
+  expect(reviewSource(p, [a, b].join("\n"))).toEqual({ matches: [a, b] });
+  expect(reviewSource(p, "Electric carpeting")).toEqual({});
+  expect(reviewSource({ ...p, name: "the " }, a)).toEqual({});
+});
+
+it("同名人物的场头可以指明地点，不能用来给车辆指认物主", () => {
+  const title = "MIRA'S ELECTRIC CAR";
+  const body = "INT. " + title + " – DAY";
+  const cast = ["MIRA FOX", "MIRA LEE"];
+  const p = {
+    name: title,
+    script_evidence: body,
+    script_evidence_digest: "c".repeat(64),
+  };
+  expect(cardReviewReason("prop", title, p, body, cast)).toBe("道具归属");
+  expect(cardReviewReason("prop", title, { name: title }, body, cast)).toBe(
+    "道具归属",
+  );
+  expect(cardReviewReason("location", title, p, body, cast)).toBeUndefined();
+  expect(
+    cardReviewReason("prop", title, p, body, ["MIRA LEE"]),
+  ).toBeUndefined();
+});

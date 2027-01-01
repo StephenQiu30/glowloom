@@ -849,3 +849,35 @@ func TestDialogueAnchorNeverExpandsTheAliasIndex(t *testing.T) {
 	known.Text = "Subject to a deal, Mira Lee carefully picks up the glass mirror."
 	require.Zero(t, check(idx, known))
 }
+
+func TestScreenplayVehicleOwnerConflict(t *testing.T) {
+	const first = "## EPISODE 1\n### INT. JO FOX'S ELECTRIC CAR – DAY\n"
+	const second = "## EPISODE 2\n### I/E. MAIN ROAD / MAE’S ELECTRIC CAR – NIGHT\n"
+	for _, tc := range []struct {
+		book, name string
+		conflict   bool
+	}{
+		{first + second, "electric car", true},
+		{second + first, "THE ELECTRIC CAR", true},
+		{first + second, "a car", true},
+		{first + second, "Jo Fox’s electric car", false},
+		{first + second, "green electric car", false},
+		{first + second, "electric car keys", false},
+		{first + first, "electric car", false},
+		{first + "INT. MAE'S ELECTRIC CAR SHOWROOM – DAY", "electric car", false},
+		{first + "EXT. MAE'S ELECTRIC CAR – DAY", "electric car", false},
+		{first + "She remembers MAE'S ELECTRIC CAR.", "electric car", false},
+		{first + "JO FOX (23) runs.\nINT. JO’S ELECTRIC CAR – NIGHT", "electric car", false},
+		{"INT. ARI'S VAN — DAY\nINT. MAE'S VAN — NIGHT", "van", true},
+	} {
+		require.Equal(t, tc.conflict, domain.ScreenplayVehicleOwnerConflict(tc.book, tc.name), "%s in %s", tc.name, tc.book)
+	}
+}
+
+func TestSharedFirstNameDoesNotIdentifyVehicleOwner(t *testing.T) {
+	const intro = "MIRA FOX (27) waits.\nMIRA LEE (29) runs.\n"
+	const body = "## EPISODE 4\nINT. MIRA'S ELECTRIC CAR – DAY\nINT. MIRA LEE'S VAN – NIGHT\n"
+	require.Empty(t, domain.ScreenplayAssetEvidence(intro+body, body, "prop", "MIRA'S ELECTRIC CAR"))
+	require.NotEmpty(t, domain.ScreenplayAssetEvidence(intro+body, body, "location", "MIRA'S ELECTRIC CAR"))
+	require.NotEmpty(t, domain.ScreenplayAssetEvidence(intro+body, body, "prop", "MIRA LEE'S VAN"))
+}

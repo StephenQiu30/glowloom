@@ -72,6 +72,7 @@ export type ReviewCard = {
   reason:
     | "设备归属"
     | "道具归属"
+    | "区分物主"
     | "核对出场"
     | "核对场景"
     | "缺少依据"
@@ -675,6 +676,7 @@ function supportedTitle(
     if (genericDevice(name)) return false;
     const titled = /^(.+?)'s (.+)$/u.exec(name);
     if (titled) {
+      if (!identifiedRoleNames(titled[1]!, cast).length) return false;
       if (
         body
           .split("\n")
@@ -1060,11 +1062,15 @@ export function sourceClue(description: string, body: string) {
 }
 
 export function reviewSource(preview: API.AssetDraft, body: string) {
-  const device = sourceWords(preview.name ?? "");
+  const name = sourceWords(preview.name ?? "");
   // The server finds the first stage direction for a prop name. A common
-  // device name may describe several people's equipment in this episode.
-  if (preview.kind === "prop" && genericDevice(device)) {
-    const word = device.replace(/^(?:an?|the) /u, "");
+  // name may describe several people's equipment or vehicles.
+  if (
+    preview.kind === "prop" &&
+    (genericDevice(name) || preview.script_owner_conflict)
+  ) {
+    const word = name.replace(/^(?:an?|the)(?: |$)/u, "");
+    if (!word) return {};
     const pattern = /\p{Script=Han}/u.test(word)
       ? new RegExp(word, "u")
       : new RegExp(
@@ -1073,6 +1079,8 @@ export function reviewSource(preview: API.AssetDraft, body: string) {
         );
     const matches = body.split(/\r?\n/u).filter((line) => pattern.test(line));
     if (matches.length > 1) return { matches };
+    if (preview.script_owner_conflict && matches.length)
+      return { clue: matches[0] };
   }
   if (evidenceForEpisode(preview, body))
     return { evidence: preview.script_evidence };
@@ -1217,6 +1225,7 @@ export function cardReviewReason(
       : undefined;
   if (!preview.name || assetNameKey(preview.name) !== assetNameKey(title))
     return "名称不符";
+  if (kind === "prop" && preview.script_owner_conflict) return "区分物主";
   const verified = evidenceForEpisode(preview, body);
   if (
     verified &&
@@ -1241,8 +1250,11 @@ export function cardReviewReason(
   if (genericDevice(object)) return "设备归属";
   const owner = owned?.[1] ?? reversed?.[2];
   if (owner) {
-    const aliases = sameRoleNames(owner, names).map(sourceWords);
-    if (names.some((full) => aliases.includes(sourceWords(full))))
+    const aliases = identifiedRoleNames(owner, names).map(sourceWords);
+    if (
+      !aliases.length ||
+      names.some((full) => aliases.includes(sourceWords(full)))
+    )
       return "道具归属";
   }
   return verified ? "核对卡片" : "缺少依据";

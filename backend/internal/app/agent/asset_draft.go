@@ -191,7 +191,8 @@ func (b *Boundary) resolveCandidate(ctx context.Context, actor identity.Principa
 	}
 	var err error
 	preview := draftPreview{DraftCandidate: candidate}
-	if view.excerpt != "" {
+	conflict := view.excerpt != "" && candidate.Kind == setting.KindProp && script.ScreenplayVehicleOwnerConflict(view.book, candidate.Name)
+	if view.excerpt != "" && !conflict {
 		preview.quote = script.ScreenplayAssetEvidence(view.book, view.excerpt, string(candidate.Kind), candidate.Name)
 		if preview.quote != "" {
 			preview.quoteDigest = domain.ContentHash([]any{a.Scope.ProjectID, view.delivery.Source, candidate.Source.Digest, preview.quote})
@@ -211,7 +212,7 @@ func (b *Boundary) resolveCandidate(ctx context.Context, actor identity.Principa
 	}
 	d := preview.DraftCandidate
 	d.ProjectID = a.Scope.ProjectID
-	result = app.AssetDraft{NodeID: node, CanvasID: d.Source.CanvasID, Kind: string(d.Kind), Digest: d.Source.Digest, Name: d.Name, Description: d.Description, ScriptEvidence: preview.quote, ScriptEvidenceDigest: preview.quoteDigest}
+	result = app.AssetDraft{NodeID: node, CanvasID: d.Source.CanvasID, Kind: string(d.Kind), Digest: d.Source.Digest, Name: d.Name, Description: d.Description, ScriptEvidence: preview.quote, ScriptEvidenceDigest: preview.quoteDigest, ScriptOwnerConflict: conflict}
 	author := biblewire.Actor(actor)
 	var saved *bible.Receipt
 	if decision == nil {

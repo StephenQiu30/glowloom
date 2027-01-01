@@ -368,6 +368,8 @@ declare namespace API {
     /** ScriptEvidence is an exact excerpt available for automatic adoption. */
     script_evidence?: string;
     script_evidence_digest?: string;
+    /** ScriptOwnerConflict leaves a generic prop for review without exposing other episodes. */
+    script_owner_conflict?: boolean;
     version_id?: string;
   };
 

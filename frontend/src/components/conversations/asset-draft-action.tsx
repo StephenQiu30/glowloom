@@ -272,11 +272,11 @@ export function AssetDraftAction(props: CandidateProps) {
       <DialogContent
         className={
           props.review
-            ? "max-h-[85dvh] overflow-y-auto sm:max-w-[min(46rem,calc(100%-2rem))]"
+            ? "flex flex-col gap-3 sm:max-w-[min(46rem,calc(100%-2rem))]"
             : "max-h-[85dvh] overflow-y-auto"
         }
       >
-        <DialogHeader>
+        <DialogHeader className="shrink-0 pr-6">
           <DialogTitle>核对{assetLabels[kind]}设定</DialogTitle>
           <DialogDescription>
             {changed
@@ -293,7 +293,16 @@ export function AssetDraftAction(props: CandidateProps) {
           </DialogDescription>
         </DialogHeader>
         {item && !changed && (
-          <div className="min-w-0 space-y-2 wrap-anywhere">
+          <div
+            role={props.review ? "region" : undefined}
+            aria-label={props.review ? "候选说明与原文" : undefined}
+            tabIndex={props.review ? 0 : undefined}
+            className={
+              props.review
+                ? "min-h-14 min-w-0 space-y-2 overflow-y-auto overscroll-contain wrap-anywhere focus-visible:outline-ring"
+                : "min-w-0 space-y-2 wrap-anywhere"
+            }
+          >
             <Typeset as="strong">{item.name}</Typeset>
             <div
               className={
@@ -315,7 +324,7 @@ export function AssetDraftAction(props: CandidateProps) {
           </div>
         )}
         {item && !changed && !item.entry_id && choices.length > 0 && (
-          <div className="min-w-0 space-y-2">
+          <div className="min-w-0 shrink-0 space-y-2">
             <AdoptionPicker
               kind={kind}
               choices={choices}
@@ -338,7 +347,7 @@ export function AssetDraftAction(props: CandidateProps) {
             正在读取设定…
           </Typeset>
         )}
-        <DialogFooter>
+        <DialogFooter className="shrink-0">
           {error && (
             <Button onClick={() => void refresh()} disabled={busy}>
               重新核对

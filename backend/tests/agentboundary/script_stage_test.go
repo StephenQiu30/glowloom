@@ -1,6 +1,8 @@
 package agentboundary_test
 
 import (
+	"context"
+	"encoding/json"
 	"strconv"
 	"testing"
 
@@ -8,18 +10,17 @@ import (
 	"github.com/stretchr/testify/require"
 
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	script "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/application"
 )
 
-// Exercise the public skill, the host-only tool, and the adoption endpoint
-// together. A library candidate has an identity but never has a canvas node.
-func TestScriptStageOnlyHoldsImmutableAssetCandidates(t *testing.T) {
-	s := chapterStudio{episodeStudio: openCreativeStudio(t, true, platformCards)}
+func (s *chapterStudio) stageFirstEpisode(t *testing.T, book string) (script.SplitReceipt, func(uuid.UUID) map[string]any) {
+	t.Helper()
 	var src script.SourceReceipt
 	s.request(t, "/script-sources", map[string]any{
 		"expected_revision": 0, "rights_confirmed": true, "source_kind": "chapter",
 		"title": "回程", "status": "ready", "provenance": map[string]any{},
-		"document": episodeDocument("第一集\n" + platformChapter + "\n第二集\n列车开走了。"),
+		"document": episodeDocument(book),
 	}, &src, 200)
 	require.Len(t, src.Mappings, 1)
 	var view script.EpisodeView
@@ -34,7 +35,6 @@ func TestScriptStageOnlyHoldsImmutableAssetCandidates(t *testing.T) {
 	s.request(t, "/script-versions/"+src.VersionID.String()+"/adopt", map[string]any{
 		"expected_revision": split.ScriptRevision, "expected_split_revision": split.SplitRevision,
 	}, nil, 200)
-	before := s.state(t).CommitSeq
 	first := split.Episodes[0]
 	manifest := func(id uuid.UUID) map[string]any {
 		return map[string]any{
@@ -46,6 +46,16 @@ func TestScriptStageOnlyHoldsImmutableAssetCandidates(t *testing.T) {
 			},
 		}
 	}
+	return split, manifest
+}
+
+// Exercise the public skill, the host-only tool, and the adoption endpoint
+// together. A library candidate has an identity but never has a canvas node.
+func TestScriptStageOnlyHoldsImmutableAssetCandidates(t *testing.T) {
+	s := chapterStudio{episodeStudio: openCreativeStudio(t, true, platformCards)}
+	split, manifest := s.stageFirstEpisode(t, "第一集\n"+platformChapter+"\n第二集\n列车开走了。")
+	before := s.state(t).CommitSeq
+	first := split.Episodes[0]
 	const skill, goal = "drama-scene-assets", "提取本集角色、场景和道具，不生成媒体。"
 	url, result := s.runSkill(t, skill, goal, manifest(first.ID))
 	operation := uuid.NewSHA1(uuid.MustParse(result.RootRunId), []byte("script_stage_assets"))
@@ -101,5 +111,33 @@ func TestScriptStageOnlyHoldsImmutableAssetCandidates(t *testing.T) {
 		require.NotContains(t, e.Payload, "canvas_draft")
 	}
 	requestJSON(t, client, "GET", endpoint(badURL, ids[3]), nil, nil, 404)
+	require.Equal(t, before, s.state(t).CommitSeq)
+}
+
+func TestStagedVehicleWithMultipleOwnersRequiresReview(t *testing.T) {
+	model := func(context.Context, domain.Scope, uuid.UUID, json.RawMessage, int64) (domain.CallResult, error) {
+		return piReply(`{"reply":"核对车辆。","cards":[{"kind":"prop","title":"electric car","text":"The electric car stops."}]}`), nil
+	}
+	s := chapterStudio{episodeStudio: openCreativeStudio(t, true, model)}
+	split, manifest := s.stageFirstEpisode(t, "第一集\nThe electric car stops.\n第二集\nINT. JO'S ELECTRIC CAR – DAY\nINT. LEE'S ELECTRIC CAR – NIGHT")
+	before := s.state(t).CommitSeq
+	url, res := s.runSkill(t, "drama-scene-assets", "提取本集道具，不生成媒体。", manifest(split.Episodes[0].ID))
+	operation := uuid.NewSHA1(uuid.MustParse(res.RootRunId), []byte("script_stage_assets"))
+	path := url + "/asset-drafts/" + uuid.NewSHA1(operation, []byte("candidate:0")).String()
+	client := s.public.Client()
+	var rows []app.AssetDraft
+	decode(t, requestJSON(t, client, "GET", path+"/batch", nil, nil, 200), &rows)
+	require.NotEmpty(t, rows)
+	row := rows[0]
+	require.Equal(t, "electric car", row.Name)
+	require.True(t, row.ScriptOwnerConflict)
+	require.Empty(t, row.ScriptEvidenceDigest)
+	require.Empty(t, row.ScriptEvidence)
+	decision := app.AssetDraftDecision{Digest: row.Digest, ScriptEvidenceDigest: row.Digest}
+	requestJSON(t, client, "POST", path, decision, nil, 409)
+	decision.ScriptEvidenceDigest = ""
+	var confirmed app.AssetDraft
+	decode(t, requestJSON(t, client, "POST", path, decision, nil, 200), &confirmed)
+	require.NotNil(t, confirmed.EntryID)
 	require.Equal(t, before, s.state(t).CommitSeq)
 }

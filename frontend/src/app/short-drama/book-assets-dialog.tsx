@@ -169,6 +169,8 @@ const reviewHints: Record<ReviewCard["reason"], string> = {
   核对出场:
     "对照场次和台词，区分出镜、发声与仅被提及。来电显示不能单独证明出场。",
   核对场景: "对照本集场头，确认地点和场景名称是否一致。",
+  区分物主:
+    "全剧出现了不同人物的同类车辆。这张卡只写了通用名称，请核对本集原文后再选择已有设定或单独入库。",
   缺少依据: "原文还不足以确认这件道具。请核对名称和出处。",
   名称不符: "卡片名称与原任务不一致。请在会话中核对最新名称。",
   版本有变: "无法确认卡片与正式资产的版本一致。请查看当前资产版本。",
@@ -185,7 +187,7 @@ function ReviewSource({ card }: { card: ReviewCard }) {
         {evidence
           ? "本集原文"
           : matches?.length
-            ? `${matches.length} 段原文提到同名设备，归属待核对`
+            ? `${matches.length} 段原文提到${card.reason === "区分物主" ? "同类车辆" : "同名设备"}，归属待核对`
             : "原文线索 · 仅供核对"}
       </Typeset>
       {(matches ?? [evidence ?? clue]).map((quote, index) => (

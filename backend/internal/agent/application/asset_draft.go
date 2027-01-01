@@ -5,6 +5,8 @@ import "github.com/google/uuid"
 // AssetDraft is a preview of the live text of one delivered candidate.
 // The confirmed version remains pinned if the author later edits the card.
 type AssetDraft struct {
+	// ScriptOwnerConflict leaves a generic prop for review without exposing other episodes.
+	ScriptOwnerConflict bool `json:"script_owner_conflict,omitempty"`
 	// ScriptEvidence is an exact excerpt available for automatic adoption.
 	ScriptEvidence       string     `json:"script_evidence,omitempty"`
 	ScriptEvidenceDigest string     `json:"script_evidence_digest,omitempty"`

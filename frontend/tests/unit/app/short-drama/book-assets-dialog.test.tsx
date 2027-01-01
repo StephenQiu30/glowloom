@@ -505,3 +505,38 @@ it("同集重名候选逐张标号，原句只在展开后显示且不替用户�
   expect(screen.queryByLabelText("本集原文")).toBeNull();
   for (const s of passages) expect(screen.getByText(s)).toBeTruthy();
 });
+
+it("只在展开跨集车辆泛称后说明物主冲突并给出本集原文", () => {
+  const lines = ["The red van slows.", "Ari parks the van."];
+  render(
+    <BookProgress
+      rows={[
+        {
+          no: 2,
+          cards: 1,
+          created: 0,
+          linked: 0,
+          review: [
+            {
+              node: "v",
+              kind: "prop",
+              title: "van",
+              reason: "区分物主",
+              matches: lines,
+            },
+          ],
+        },
+      ]}
+      total={1}
+      prior={0}
+      pid="p"
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: /1 张待核对/ }));
+  expect(screen.queryByText(lines[0]!)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /van.*区分物主/ }));
+  expect(screen.getByText(/不同人物的同类车辆/)).toBeTruthy();
+  expect(screen.getByText(/2 段原文提到同类车辆/)).toBeTruthy();
+  for (const line of lines) expect(screen.getByText(line)).toBeTruthy();
+  expect(screen.queryByLabelText("本集原文")).toBeNull();
+});

@@ -67,6 +67,11 @@ func ScreenplayAssetEvidence(book, body, kind, name string) string {
 		}
 		if owner != "" {
 			forms = actorForms(book, owner)
+			// A literal heading identifies the set even if the abbreviated
+			// owner is ambiguous. It cannot also establish the prop.
+			if len(forms) == 0 && isLatinName(owner) {
+				return ""
+			}
 		}
 	}
 	var speech string
@@ -83,7 +88,7 @@ func ScreenplayAssetEvidence(book, body, kind, name string) string {
 		case "heading":
 			if kind == "location" || kind == "scene" || kind == "prop" {
 				for _, place := range headingPlaces(raw) {
-					if kind == "prop" && !vehicleInterior(raw, place) {
+					if kind == "prop" && vehicleOwner(raw, place) == "" {
 						continue
 					}
 					if key := evidenceKey(place); key != "" && key == evidenceKey(name) {
