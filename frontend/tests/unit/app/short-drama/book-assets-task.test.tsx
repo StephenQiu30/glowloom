@@ -176,6 +176,7 @@ it("只读恢复，检查通过后仍需明确选模型；收起、展开都不�
   expect(analyze).toHaveBeenCalledTimes(1);
   const input = analyze.mock.calls[0]![0] as BookInput;
   expect(input.model).toBe("planner");
+  expect(input.productionEpisodes).toBeUndefined();
   fireEvent.click(button("收起任务，返回对话"));
   expect(input.signal.aborted).toBe(false);
   fireEvent.click(button(/全剧拆解 ·/));
@@ -283,7 +284,12 @@ it("范围切换只改待确认内容，发送使用原稿完整边界及选中�
       .getByRole("radio", { name: "全部 60 集" })
       .getAttribute("aria-checked"),
   ).toBe("true");
+  const choose = () => screen.getByRole("checkbox", { name: "解析后开始制作" });
+  expect(choose().getAttribute("aria-checked")).toBe("false");
+  fireEvent.click(choose());
+  expect(choose().getAttribute("aria-checked")).toBe("true");
   fireEvent.click(screen.getByRole("radio", { name: "仅第 1 集" }));
+  expect(choose().getAttribute("aria-checked")).toBe("false");
   expect((button("解析第 1 集并入库") as HTMLButtonElement).disabled).toBe(
     true,
   );
@@ -300,13 +306,15 @@ it("范围切换只改待确认内容，发送使用原稿完整边界及选中�
   );
   fireEvent.click(button("选择解析模型"));
   expect(analyze).not.toHaveBeenCalled();
-  fireEvent.click(button("解析第 9–19 集并入库"));
+  fireEvent.click(choose());
+  fireEvent.click(button("解析第 9–19 集并开始制作"));
   await waitFor(() => expect(analyze).toHaveBeenCalledTimes(1));
   const scope = analyze.mock.calls[0]![0] as BookInput;
   expect(scope.episodes).toEqual(episodes);
   expect(scope.selectedEpisodes).toEqual(
     episodes.slice(8, 19).map((e) => e.id),
   );
+  expect(scope.productionEpisodes).toEqual(new Set(scope.selectedEpisodes));
   expect(scope.model).toBe("planner");
 });
 
@@ -339,7 +347,7 @@ function prepareProduction() {
   }));
   return { ref, prop, linked, entries };
 }
-it("解析后自动加入本次核实的资产，补关联只读，重复引用不重复写入", async () => {
+it("只有明确开始制作的分集可在关联后加入画布。未选、越界与补关联均不写入", async () => {
   const { ref, prop, linked } = prepareProduction();
   const { placeParsedAssets } =
     require("@/app/short-drama/book-assets") as typeof import("@/app/short-drama/book-assets");
@@ -347,7 +355,14 @@ it("解析后自动加入本次核实的资产，补关联只读，重复引用�
     pid: data.pid,
     canvas: data.canvas,
     signal: new AbortController().signal,
+    productionEpisodes: new Set([linked.episode_id]),
   };
+  await placeParsedAssets(
+    { ...input, productionEpisodes: undefined },
+    linked.episode_id,
+    [ref],
+  );
+  await placeParsedAssets(input, id(), [ref]);
   await placeParsedAssets(
     { ...input, archiveRuns: new Map([[1, id()]]) },
     linked.episode_id,
@@ -412,5 +427,28 @@ it("分集需要复核、关联被替换或最后一项改版时，整组都不�
     await screen.findByText(/分集或资产已变化/);
     expect(insert).not.toHaveBeenCalled();
   }
+  expect(analyze).not.toHaveBeenCalled();
+});
+
+it("读取剧本和分集期间、暂时不可用时都不能提示用户重新采用或派发", () => {
+  const retry = mockFn();
+  const panel = (loading: boolean) => (
+    <BookAssetsTask
+      {...data}
+      open
+      onOpenChange={() => {}}
+      inspector={null}
+      sourceRead={loading ? "loading" : retry}
+    />
+  );
+  const screenView = render(panel(true));
+  expect(screen.getByText("正在读取剧本与分集…")).toBeTruthy();
+  expect(screen.queryByText(/请先采用剧本/)).toBeNull();
+  screenView.rerender(panel(false));
+  expect(screen.queryByText(/请先采用剧本/)).toBeNull();
+  fireEvent.click(button("重新读取剧本与分集"));
+  expect(retry).toHaveBeenCalledTimes(1);
+  expect(inspect).not.toHaveBeenCalled();
+  expect(catalog).not.toHaveBeenCalled();
   expect(analyze).not.toHaveBeenCalled();
 });

@@ -536,6 +536,22 @@ func TestCanvasPatchEditorTextKeepsNodeAndBindings(t *testing.T) {
 	}
 }
 
+func TestVisualSuggestionKeepsOneLookAndPreservesOriginalReceipt(t *testing.T) {
+	run, ep := uuid.New(), uuid.New()
+	cmd := uuid.NewSHA1(run, []byte(stageAssetsTool))
+	first := "Aurelia picks up the chips. 【生图建议】 主卧，孕装，侧面与背面"
+	d := draftDelivery{Status: "staged", CommandID: cmd, EpisodeID: &ep, Source: &scriptExcerptPin{}, Candidates: []stagedAsset{{ID: stageKey(cmd, 0), Kind: "character", Title: "Aurelia", Text: first}}}
+	original, err := stagedCandidate(d, run, 0)
+	require.NoError(t, err)
+	d.Candidates[0].Text += " 【生图建议】走廊，墨镜与礼服"
+	alternate, err := stagedCandidate(d, run, 0)
+	require.NoError(t, err)
+	require.Equal(t, "Aurelia picks up the chips.", alternate.Description)
+	require.Equal(t, "主卧，孕装，侧面与背面", alternate.Prompt)
+	require.Equal(t, original.Prompt, alternate.Prompt)
+	require.NotEqual(t, original.Source.Digest, alternate.Source.Digest)
+	require.Contains(t, d.Candidates[0].Text, "墨镜与礼服")
+}
 func TestSupplementedPropKeepsVisualDraftAfterStaging(t *testing.T) {
 	run, ep := uuid.New(), uuid.New()
 	cmd := uuid.NewSHA1(run, []byte(stageAssetsTool))

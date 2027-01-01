@@ -76,6 +76,7 @@ import {
 } from "@/components/ui/tooltip";
 
 import { RequestError } from "@/lib/request";
+import { liveReadRetry } from "@/lib/read-error";
 import { ProductionStoryboards } from "./production-storyboards";
 import {
   timelineBoardOrigin,
@@ -573,7 +574,7 @@ function ProjectWorkspace(
         throw new RequestError("invalid_receipt");
       return response.state;
     },
-    { keepPreviousData: true },
+    { ...liveReadRetry, keepPreviousData: true },
   );
   const scriptVersion =
     script.data?.adopted_version_id ?? script.data?.draft_version_id;
@@ -582,7 +583,18 @@ function ProjectWorkspace(
       ? [owner, projectID, scriptVersion, "episode-split"]
       : null,
     () => listScriptEpisodes({ pid: projectID, version_id: scriptVersion! }),
+    liveReadRetry,
   );
+  const sourceRead =
+    project.error || script.error || outline.error
+      ? () => {
+          if (project.error) void project.mutate();
+          else if (script.error) void script.mutate();
+          else void outline.mutate();
+        }
+      : script.isLoading || outline.isLoading
+        ? ("loading" as const)
+        : undefined;
   const episodes =
     outline.data?.episodes
       ?.filter(
@@ -1703,6 +1715,7 @@ function ProjectWorkspace(
                             canvas={project.data.canvas_id ?? undefined}
                             styleID={project.data.style_preset_id ?? undefined}
                             version={bookVersion}
+                            sourceRead={sourceRead}
                             digest={assetMethod?.resource_hash}
                             episodes={episodes}
                             onLibrary={openAssetList}

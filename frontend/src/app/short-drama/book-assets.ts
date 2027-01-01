@@ -55,6 +55,8 @@ export type BookInput = {
   episodes: API.Episode[];
   // IDs are pinned against the whole adopted split before a paid dispatch.
   selectedEpisodes?: readonly string[];
+  // UI consent is scoped to these episode IDs for this submission only.
+  productionEpisodes?: ReadonlySet<string>;
   model: string;
   // Only use the completed runs from the last inspection. With these pins,
   // neither missing sessions nor changed receipts can lead to a model call.
@@ -249,11 +251,16 @@ export async function placeParsedAssets(
     canvas,
     signal,
     archiveRuns,
-  }: Pick<BookInput, "pid" | "canvas" | "signal" | "archiveRuns">,
+    productionEpisodes,
+  }: Pick<
+    BookInput,
+    "pid" | "canvas" | "signal" | "archiveRuns" | "productionEpisodes"
+  >,
   eid: string,
   references: API.EpisodeReference[],
 ) {
-  if (archiveRuns || !references.length) return;
+  if (archiveRuns || !productionEpisodes?.has(eid) || !references.length)
+    return;
   signal.throwIfAborted();
   try {
     const nodes = await confirmedNodes(
@@ -1527,10 +1534,10 @@ async function archive(
   );
   input.activity?.({ kind: "link", no: part.no });
   await linkEpisode(input, part, linked);
-  if (out.staged) await placeParsedAssets(input, part.eid, refs);
   out.linked = linked.length;
   out.references = linked;
   out.supplemental = linked.length - extracted.size;
+  if (out.staged) await placeParsedAssets(input, part.eid, refs);
 }
 
 type BookIdentity = Pick<

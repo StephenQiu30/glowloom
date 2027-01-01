@@ -20,7 +20,11 @@ import (
 // Only evidence may be used for attribution. The entire original card,
 // including the optional prompt, remains covered by its delivery digest.
 func assetText(text string) (string, string) {
-	evidence, body, _ := strings.Cut(text, "【生图建议】")
+	const divider = "【生图建议】"
+	evidence, body, _ := strings.Cut(text, divider)
+	// Some cards include multiple alternatives. Only the first look belongs
+	// in the default editor. Keep every alternative in the signed source.
+	body, _, _ = strings.Cut(body, divider)
 	return strings.TrimSpace(evidence), strings.TrimSpace(body)
 }
 

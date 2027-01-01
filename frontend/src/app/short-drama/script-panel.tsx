@@ -81,6 +81,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { RequestError } from "@/lib/request";
+import { liveReadRetry } from "@/lib/read-error";
 import type { ScriptExcerpt } from "@/components/conversations/use-conversation";
 import {
   ScriptEpisodeDirectory,
@@ -275,6 +276,7 @@ export function ScriptPanel({
         after: sourcePage,
         limit: pageSize,
       }),
+    liveReadRetry,
   );
   const hasMoreSources =
     sourcePage > 0 || sources.data?.next_position !== undefined;
@@ -292,6 +294,7 @@ export function ScriptPanel({
       ? [owner, projectID, "source", version, selected]
       : null,
     () => getScriptSource({ ...sourceParams, lineage: selected! }),
+    liveReadRetry,
   );
   const [rawID, setRawID] = useState<string>();
   const sourceDetail = detail.data;
@@ -939,7 +942,14 @@ export function ScriptPanel({
             state="error"
             title="无法读取剧本来源"
             actions={
-              <Button onClick={() => void sources.mutate()}>重试</Button>
+              <Button
+                onClick={() => {
+                  void sources.mutate();
+                  if (detail.error && selected) void detail.mutate();
+                }}
+              >
+                重试
+              </Button>
             }
           />
         )}
@@ -1047,10 +1057,14 @@ export function ScriptPanel({
             下一批来源
           </Button>
         )}
-        {detail.error && (
-          <Alert role="alert">
-            <AlertDescription>无法读取此剧本正文。</AlertDescription>
-          </Alert>
+        {detail.error && !sources.error && (
+          <ContentState
+            state="error"
+            title="无法读取此剧本正文"
+            actions={
+              <Button onClick={() => void detail.mutate()}>重新读取正文</Button>
+            }
+          />
         )}
         {detail.isLoading && <Typeset role="status">正在读取正文…</Typeset>}
         {sourceDetail && (
