@@ -3,7 +3,7 @@ import type {draftResult} from '@/modules/skill/skill-draft-result.parser.js';
 
 const cue = z.strictObject({
   kind: z.enum(['character', 'scene', 'prop']),
-  basis: z.enum(['speech', 'voice', 'heading', 'owner', 'object']),
+  basis: z.enum(['speech', 'voice', 'action', 'heading', 'owner', 'object']),
   name: z
     .string()
     .trim()
@@ -38,6 +38,10 @@ export function readAssetCues(raw: unknown, text: string): AssetCue[] {
     if (!checked.success) return [];
     const {name, kind, basis, quote} = checked.data;
     if (!text.includes(quote)) return [];
+    if (kind === 'character' && basis === 'action')
+      return quote.startsWith(name + ' ') || quote.startsWith(name + ',')
+        ? [checked.data]
+        : [];
     if (kind === 'character')
       return (basis === 'speech' || basis === 'voice') &&
         (quote === name || quote.split(/[（(]/u, 1)[0]?.trim() === name)
@@ -65,6 +69,7 @@ export function readAssetCues(raw: unknown, text: string): AssetCue[] {
 }
 
 const labels = {
+  action: '动作出场',
   speech: '发言标签',
   voice: '声音标签，未判定出镜',
   heading: '场头',

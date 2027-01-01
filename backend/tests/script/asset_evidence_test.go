@@ -238,3 +238,15 @@ func TestPhysicalItemBeforeAnUncertainComparison(t *testing.T) {
 		require.Equal(t, tc.line, domain.ScreenplayAssetEvidence(body, body, "prop", tc.name))
 	}
 }
+
+func TestSilentCharacterActionCue(t *testing.T) {
+	const prefix = "EPISODE 1\nINT. BEDROOM – DAY\n"
+	const line = "MARA LEWIS stands before a mirror."
+	cue := domain.AssetCue{Kind: "character", Basis: "action", Name: "MARA LEWIS", Quote: line}
+	require.Contains(t, domain.ScreenplayAssetCues(prefix+line+" CLOSE ON: Gold watch."), cue)
+	for _, other := range []string{"If MARA LEWIS stands, leave.", "MARA LEWIS stands here?", "ALEX: MARA LEWIS stands before a mirror.", "“MARA LEWIS stands.”", "MARA LEWIS's watch falls.", "THE CAMERA moves."} {
+		for _, c := range domain.ScreenplayAssetCues(prefix + other) {
+			require.NotEqual(t, "action", c.Basis, other)
+		}
+	}
+}

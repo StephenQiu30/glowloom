@@ -17,6 +17,8 @@ type AssetCue struct {
 }
 
 var (
+	// A capitalized full name by itself is not evidence of an appearance.
+	actionName     = regexp.MustCompile(`^[A-Z][A-Z'-]+(?: [A-Z][A-Z'-]+){1,2}\b`)
 	placePrefix    = regexp.MustCompile(`^(?i:INT\.?/EXT\.|I/E\.|INT\.|EXT\.|内外景|内景|外景|第[〇零一二三四五六七八九十百两0-9]+场|场景\s*[0-9]+)[：:\s.、-]+(?:内景\s+|外景\s+)?`)
 	placeTime      = regexp.MustCompile(`(?i)(?:\s+-\s+|\s*[–—·]\s*|\s+)(?:DAY|NIGHT|DAWN|DUSK|EVENING|MORNING|AFTERNOON|日|夜|白天|夜晚|傍晚|深夜|清晨|黄昏|黎明)$`)
 	placeSeparator = regexp.MustCompile(`\s+[/／]\s+`)
@@ -397,6 +399,14 @@ func ScreenplayAssetCues(body string) []AssetCue {
 			visible = physicalDirection(visible)
 			if visible == "" {
 				continue
+			}
+			for _, sentence := range actionSentence.FindAllString(quotedSpeech.ReplaceAllString(visible, " "), -1) {
+				sentence = strings.TrimSpace(sentence)
+				name := actionName.FindString(sentence)
+				if name != "" && !nonOwner.MatchString(name) && !nonActor.MatchString(name) &&
+					strings.Contains(visible, sentence) && actorOnStage(sentence, []string{name}) {
+					add("character", "action", name, sentence)
+				}
 			}
 			action := propActions(visible)
 			handledObjects(action, add)

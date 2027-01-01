@@ -1331,6 +1331,23 @@ it('keeps suggested imagery out of the script evidence check before delivery', a
   expect(execute.mock.calls[0]?.[0].cards).toEqual([seen]);
 });
 
+it('keeps a silent actor as a separate asset only for a matching action cue', async () => {
+  const {readAssetCues, supplementAssetCards} =
+    await import('@/modules/delivery/screenplay-assets.helper.js');
+  const quote = 'MARA LEWIS stands before a mirror.';
+  const cue = {kind: 'character', basis: 'action', name: 'MARA LEWIS', quote};
+  const cues = readAssetCues([cue, {...cue, name: 'MIRA'}], quote);
+  expect(cues).toEqual([cue]);
+  const scene = {kind: 'scene' as const, title: 'Room', text: 'Interior'};
+  expect(supplementAssetCards([scene], cues)[1]?.title).toBe(cue.name);
+  const role = {
+    kind: 'character' as const,
+    title: cue.name,
+    text: '动作【生图建议】四视图',
+  };
+  expect(supplementAssetCards([scene, role], cues)).toEqual([scene, role]);
+});
+
 it('splits a combined place only when both locations share a verified heading', async () => {
   const {readAssetCues, supplementAssetCards} =
     await import('@/modules/delivery/screenplay-assets.helper.js');
