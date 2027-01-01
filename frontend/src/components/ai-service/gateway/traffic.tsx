@@ -6,6 +6,9 @@ import { useState } from "react";
 import useSWR from "swr";
 import {
   Activity,
+  Box,
+  Route,
+  Server,
   Clock3,
   Waypoints,
   ArrowRightLeft,
@@ -27,6 +30,11 @@ import {
 import { useCompactTable } from "@/components/governance/use-compact-table";
 import { ListPagination } from "@/components/layout/list-pagination";
 import { DataTable } from "@/components/layout/data-table";
+import {
+  Collapsible,
+  CollapsibleTrigger,
+  CollapsibleContent,
+} from "@/components/ui/collapsible";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { IconAction } from "@/components/ui/icon-action";
@@ -165,6 +173,46 @@ function Totals({
         ],
       ]}
     />
+  );
+}
+function RouteMetrics({ summary: s }: { summary: API.GatewayTrafficSummary }) {
+  return (
+    <Collapsible className="border-t pt-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <CollapsibleTrigger asChild>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="aria-expanded:[&>svg]:rotate-90"
+          >
+            请求指标
+            <ChevronRight aria-hidden />
+          </Button>
+        </CollapsibleTrigger>
+        <dl className="flex flex-wrap gap-x-6 gap-y-2">
+          {(
+            [
+              ["请求", s.requests],
+              ["线路或账号切换", s.switched],
+              ["记录失败", s.failed],
+              ["待核对", s.uncertain],
+            ] as const
+          ).map(([key, value]) => (
+            <div key={key} className="flex flex-col-reverse">
+              <Typeset as="dt" variant="caption">
+                {key}
+              </Typeset>
+              <Typeset as="dd" className="text-lg font-semibold tabular-nums">
+                {count(value)}
+              </Typeset>
+            </div>
+          ))}
+        </dl>
+      </div>
+      <CollapsibleContent className="pt-3">
+        <Totals data={s} usage={false} />
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 export function GatewayTraffic({
@@ -384,9 +432,20 @@ export function GatewayTraffic({
                 className="flex items-center gap-2 text-muted-foreground"
                 aria-hidden
               >
-                <span className="h-px w-12 bg-border" />
-                <Activity className="size-8" />
-                <span className="h-px w-12 bg-border" />
+                {usage ? (
+                  <Activity className="size-8" />
+                ) : (
+                  <div className="flex items-center">
+                    <Box className="size-12 rounded-xl border p-3" />
+                    <span className="h-px w-10 bg-border" />
+                    <div className="flex flex-col items-center gap-1 rounded-xl border border-foreground/60 bg-background px-5 py-3 text-foreground ring-4 ring-muted">
+                      <Route className="size-6" />
+                      <Typeset variant="label">AI 网关</Typeset>
+                    </div>
+                    <span className="h-px w-10 bg-border" />
+                    <Server className="size-12 rounded-xl border border-dashed p-3" />
+                  </div>
+                )}
               </div>
               <Typeset as="h2" className="font-medium">
                 {extra.length
@@ -431,7 +490,7 @@ export function GatewayTraffic({
             </section>
           ) : (
             <>
-              {data?.summary ? (
+              {data?.summary && (usage || !top) ? (
                 <Totals data={data.summary} usage={usage} />
               ) : null}
               {!usage && top ? (
@@ -440,7 +499,9 @@ export function GatewayTraffic({
                   item={top}
                   live={live && !error}
                   open={() => setSelected(top)}
-                />
+                >
+                  {data?.summary && <RouteMetrics summary={data.summary} />}
+                </RequestTrail>
               ) : null}
               <DataTable
                 fixed={compact}

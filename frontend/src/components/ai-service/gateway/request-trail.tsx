@@ -3,11 +3,12 @@ import { Typeset } from "@/components/ui/typeset";
 import { Button } from "@/components/ui/button";
 import {
   ChevronRight,
-  ArrowRight,
+  Box,
   Network,
   Route,
   Server,
   UserRound,
+  CheckCircle2,
 } from "lucide-react";
 import useSWR, { type SWRResponse } from "swr";
 import { inspectGateway, listGatewayTraffic } from "@/api/aiGateway";
@@ -126,11 +127,13 @@ export function RequestTrail({
   item: r,
   live,
   open,
+  children,
 }: {
   item: API.GatewayTrafficRow;
   actorID: string;
   live: boolean;
   open: () => void;
+  children?: React.ReactNode;
 }) {
   const { observations } = useEvidence(
     r,
@@ -141,7 +144,7 @@ export function RequestTrail({
   return (
     <section
       aria-label="当前请求路径"
-      className="space-y-4 rounded-xl border bg-card p-4"
+      className="@container space-y-4 rounded-xl border bg-card p-4"
     >
       <div className="flex flex-wrap items-center gap-2">
         <Typeset
@@ -149,7 +152,7 @@ export function RequestTrail({
           variant="label"
           className="mr-auto flex items-center gap-2"
         >
-          {live && <span className="size-2 rounded-full bg-primary" />}
+          {live && <span className="size-2 rounded-full bg-chart-2" />}
           {live ? "实时路由" : "请求路径"}
           {(r.attempts?.length ?? 0) > 1 && (
             <Typeset as="span" variant="caption">
@@ -163,14 +166,14 @@ export function RequestTrail({
           onClick={open}
           aria-label={"展开路由 " + short(r.id)}
         >
-          {stamp(r.updated_at, true)} · {short(r.id)} <ChevronRight />
+          {stamp(r.updated_at, true)} · {short(r.id)} 展开 <ChevronRight />
         </Button>
       </div>
-      <ol className="grid min-w-0 gap-2 lg:grid-cols-4">
+      <ol className="grid min-w-0 items-center gap-5 py-2 @3xl:grid-cols-[1fr_1.6fr_2fr_1.3fr] @3xl:gap-8">
         {[
           {
             name: "调用方",
-            icon: UserRound,
+            icon: caller(r) === "Agent" ? Box : UserRound,
             title: caller(r),
             desc: [
               r.actor_id ? "主体 " + short(r.actor_id) : "未记录主体",
@@ -200,11 +203,16 @@ export function RequestTrail({
                       ? observations?.find((o) => o.id === a.id)?.firstContentMs
                       : undefined);
                   return (
-                    <span key={a.id ?? index} className="block py-0.5">
+                    <Typeset
+                      as="span"
+                      key={a.id ?? index}
+                      className="block py-1 not-first:mt-1 not-first:border-t not-first:pt-2"
+                    >
                       {a.attempt_no ?? index + 1} ·{" "}
                       {a.channel_name ?? "未知线路"}
                       {a.credential_id && " · 账号 " + short(a.credential_id)}
-                      <span
+                      <Typeset
+                        as="span"
                         className={
                           "block text-xs font-normal " +
                           (a.failure_code || a.delivery_failed
@@ -222,8 +230,8 @@ export function RequestTrail({
                         ]
                           .filter(Boolean)
                           .join(" · ")}
-                      </span>
-                    </span>
+                      </Typeset>
+                    </Typeset>
                   );
                 })
               : "无出站记录",
@@ -231,7 +239,11 @@ export function RequestTrail({
           },
           {
             name: "结果",
-            icon: Network,
+            icon:
+              r.state === "settled" &&
+              !r.attempts?.some((a) => a.delivery_failed)
+                ? CheckCircle2
+                : Network,
             title: finalState(r),
             desc: last?.response_model
               ? "服务声明 " + last.response_model
@@ -240,33 +252,47 @@ export function RequestTrail({
                 : "—",
           },
         ].map(({ name, icon: Icon, title, desc }, i) => (
-          <li
-            key={name}
-            className="flex min-w-0 flex-col items-center gap-2 lg:flex-row"
-          >
-            <div className="w-full min-w-0 flex-1 space-y-1 rounded-lg border bg-background p-3">
-              <Typeset variant="caption" className="flex items-center gap-1">
-                <Icon aria-hidden="true" className="size-4" />
-                {name}
-              </Typeset>
-              <Typeset variant="label" className="wrap-anywhere">
-                {title}
-              </Typeset>
-              {desc && (
-                <Typeset variant="caption" className="wrap-anywhere">
-                  {desc}
-                </Typeset>
-              )}
-            </div>
-            {i < 3 ? (
-              <ArrowRight
-                aria-hidden="true"
-                className="size-4 shrink-0 rotate-90 text-muted-foreground lg:rotate-0"
+          <li key={name} className="relative min-w-0">
+            {i > 0 && (
+              <span
+                aria-hidden
+                className="absolute bottom-full left-1/2 h-5 w-px bg-border @3xl:top-1/2 @3xl:right-full @3xl:left-auto @3xl:h-px @3xl:w-8"
+              >
+                <span className="absolute bottom-0 left-1/2 size-1.5 -translate-x-1/2 rounded-full bg-muted-foreground @3xl:top-1/2 @3xl:right-0 @3xl:left-auto @3xl:translate-x-0 @3xl:-translate-y-1/2" />
+              </span>
+            )}
+            <div
+              className={
+                "flex items-center gap-3 rounded-xl border bg-background p-3 @3xl:flex-col @3xl:gap-2 @3xl:text-center " +
+                (i === 1 ? "border-foreground/60 ring-4 ring-muted" : "")
+              }
+            >
+              <Icon
+                aria-hidden
+                className={
+                  i === 1 || Icon === CheckCircle2
+                    ? "size-6 shrink-0 text-chart-2"
+                    : "size-6 shrink-0 text-muted-foreground"
+                }
               />
-            ) : null}
+              <div className="min-w-0 space-y-1">
+                <Typeset variant="caption" className={i === 1 ? "" : "sr-only"}>
+                  {name}
+                </Typeset>
+                <Typeset as="div" variant="label" className="wrap-anywhere">
+                  {title}
+                </Typeset>
+                {desc && (
+                  <Typeset variant="caption" className="wrap-anywhere">
+                    {desc}
+                  </Typeset>
+                )}
+              </div>
+            </div>
           </li>
         ))}
       </ol>
+      {children}
     </section>
   );
 }

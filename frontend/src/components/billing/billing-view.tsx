@@ -1,7 +1,12 @@
 import { Typeset } from "@/components/ui/typeset";
-import { MetricValue } from "@/components/motion";
 import Link from "next/link";
-import { ArrowRight, BadgeCheck, CreditCard, RefreshCw } from "lucide-react";
+import {
+  ArrowRight,
+  Sparkles,
+  BadgeCheck,
+  CreditCard,
+  RefreshCw,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import { ContentState } from "@/components/layout/content-state";
 import { PageHeader } from "@/components/layout/page-header";
@@ -14,10 +19,11 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Separator } from "@/components/ui/separator";
+
 import { Skeleton } from "@/components/ui/skeleton";
 import { BillingBalanceChart, balanceColors } from "./billing-balance-chart";
 import { billingSections, type BillingSection } from "./billing-sections";
+import { WalletExportButton } from "./wallet-export-button";
 import { BillingTransactions } from "./billing-transactions";
 import {
   formatCredits,
@@ -45,74 +51,117 @@ function BillingOverview({
     walletMetrics.held,
   ].map(({ key, label }) => ({ key, label, value: wallet?.[key] }));
   return (
-    <>
-      <div className="grid min-w-0 gap-(--layout-gap) lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <Card>
-          <CardHeader>
-            <CardTitle>
-              <Typeset as="h2">
+    <Card
+      className={
+        wallet?.history_available
+          ? "grid min-w-0 gap-0 py-0 lg:grid-cols-[minmax(21rem,2fr)_3fr]"
+          : "min-w-0 py-0"
+      }
+    >
+      <div className="flex min-w-0 flex-col gap-5 bg-linear-to-br from-chart-2/10 via-card to-card py-5">
+        <CardContent className="space-y-6 sm:p-3 sm:px-7 lg:space-y-8">
+          <div className="flex min-w-0 items-center justify-between gap-2">
+            <div className="min-w-0 space-y-1">
+              <Typeset
+                as="h2"
+                variant="label"
+                className="flex items-center gap-2"
+              >
+                <Sparkles aria-hidden className="size-4 text-chart-2" />
                 {member
                   ? wallet.history_available
                     ? "团队可用积分"
                     : "我可用的积分"
                   : walletMetrics.available.label}
               </Typeset>
-            </CardTitle>
-            <CardDescription role="status">
-              {wallet ? payerLabel(wallet.payer) : status}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-1 flex-col gap-4">
-            <div className="flex min-w-0 items-baseline gap-2">
               {loading ? (
                 <Skeleton className="h-10 w-24" />
               ) : (
-                <span
-                  className="text-4xl font-semibold wrap-anywhere tabular-nums"
+                <Typeset
+                  as="div"
+                  className="text-4xl font-semibold tracking-tight wrap-anywhere tabular-nums sm:text-5xl"
                   aria-label={
                     wallet?.general_credits == null
                       ? "可用积分暂不可查询"
                       : undefined
                   }
                 >
-                  <MetricValue value={formatCredits(wallet?.general_credits)} />
-                </span>
-              )}
-              {wallet?.general_credits != null && (
-                <Typeset as="span" className="text-muted-foreground">
-                  积分
+                  {formatCredits(wallet?.general_credits)}
                 </Typeset>
               )}
+              <Typeset variant="caption" role="status">
+                {wallet ? payerLabel(wallet.payer) : status}
+              </Typeset>
+              {retry}
             </div>
-            <Separator />
-            <dl className="grid grid-cols-2 gap-4">
-              {[walletMetrics.held, walletMetrics.spent].map(
-                ({ key, label }) => (
-                  <div key={key} className="flex min-w-0 flex-col gap-1">
-                    <dt className="text-muted-foreground">{label}</dt>
-                    <dd
-                      className="font-medium wrap-anywhere tabular-nums"
-                      aria-label={
-                        !loading && wallet?.[key] == null
-                          ? `${label}暂不可查询`
-                          : undefined
-                      }
-                    >
-                      {loading ? (
-                        <Skeleton className="h-5 w-12" />
-                      ) : (
-                        formatCredits(wallet?.[key])
-                      )}
-                    </dd>
-                  </div>
-                ),
-              )}
+            {!member && wallet && <BillingBalanceChart segments={segments} />}
+          </div>
+          <div className="min-w-0 border-t pt-4">
+            {!member && (
+              <Typeset as="h2" className="sr-only">
+                余额构成
+              </Typeset>
+            )}
+            <dl className="grid gap-4 lg:gap-6">
+              {[
+                ...(member ? [] : [walletMetrics.restricted]),
+                walletMetrics.held,
+                walletMetrics.spent,
+              ].map(({ key, label }) => (
+                <div
+                  key={key}
+                  className={
+                    key === "redeemed_today"
+                      ? "flex items-center justify-between gap-3 border-t pt-4"
+                      : "flex items-center justify-between gap-3"
+                  }
+                >
+                  <Typeset
+                    as="dt"
+                    variant="muted"
+                    className="flex items-center gap-2"
+                  >
+                    {!member && key !== "redeemed_today" && (
+                      <span
+                        aria-hidden
+                        className="size-2 shrink-0 rounded-full"
+                        style={{ backgroundColor: balanceColors[key] }}
+                      />
+                    )}
+                    {label}
+                  </Typeset>
+                  <Typeset
+                    as="dd"
+                    className="text-lg font-semibold wrap-anywhere tabular-nums"
+                    aria-label={
+                      !loading && wallet?.[key] == null
+                        ? label + "暂不可查询"
+                        : undefined
+                    }
+                  >
+                    {loading ? (
+                      <Skeleton className="h-6 w-12" />
+                    ) : (
+                      formatCredits(wallet?.[key])
+                    )}
+                  </Typeset>
+                </div>
+              ))}
             </dl>
-            {retry && <div>{retry}</div>}
-          </CardContent>
-        </Card>
-        {member ? (
-          <Card>
+          </div>
+        </CardContent>
+        {!member && wallet?.history_available && (
+          <div className="hidden space-y-2 px-7 lg:block">
+            <Typeset as="h2" variant="label">
+              预占会重复扣费吗？
+            </Typeset>
+            <Typeset variant="muted" className="leading-relaxed">
+              冻结的积分只是暂时预留。结算时只扣实际用量，剩余部分会解除预占。核对消费时，看流水中的「实扣」即可。
+            </Typeset>
+          </div>
+        )}
+        {member && (
+          <div className="space-y-3 border-t pt-5">
             <CardHeader>
               <CardTitle>我的团队用量</CardTitle>
               <CardDescription>
@@ -138,49 +187,18 @@ function BillingOverview({
                 ))}
               </dl>
             </CardContent>
-          </Card>
-        ) : (
-          <Card>
-            <CardHeader>
-              <CardTitle>
-                <Typeset as="h2">余额构成</Typeset>
-              </CardTitle>
-              <CardDescription>按积分用途及占用状态</CardDescription>
-            </CardHeader>
-            <CardContent className="flex flex-1 flex-wrap items-center gap-4">
-              {wallet && <BillingBalanceChart segments={segments} />}
-              <dl className="flex min-w-0 flex-1 flex-col gap-3">
-                {segments.map(({ key, label, value }) => (
-                  <div
-                    key={key}
-                    className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3"
-                  >
-                    <dt className="flex items-center gap-2 text-muted-foreground">
-                      <span
-                        className="size-2 shrink-0 rounded-full"
-                        style={{ backgroundColor: balanceColors[key] }}
-                        aria-hidden="true"
-                      />
-                      {label}
-                    </dt>
-                    <dd className="font-medium tabular-nums">
-                      {loading ? (
-                        <Skeleton className="h-4 w-10" />
-                      ) : (
-                        formatCredits(value)
-                      )}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </CardContent>
-          </Card>
+          </div>
+        )}
+        {wallet?.history_available && (
+          <div className="mt-auto px-4 sm:px-7">
+            <WalletExportButton />
+          </div>
         )}
       </div>
       {wallet?.history_available && (
         <BillingTransactions wallet={wallet} preview />
       )}
-    </>
+    </Card>
   );
 }
 

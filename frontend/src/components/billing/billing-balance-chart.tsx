@@ -37,7 +37,7 @@ export function BillingBalanceChart({
       <div
         role="img"
         aria-label="各类余额均为零"
-        className="mx-auto grid size-28 shrink-0 place-items-center"
+        className="grid size-28 shrink-0 place-items-center"
       >
         <Typeset
           as="span"
@@ -56,23 +56,34 @@ export function BillingBalanceChart({
     ]),
   );
 
+  const total = data.reduce((sum, item) => sum + item.value, 0);
+  const available = data.find((item) => item.key === "general_credits")?.value;
   return (
-    <ChartContainer
-      config={config}
-      className="mx-auto size-28 shrink-0"
-      aria-hidden="true"
-    >
-      <PieChart accessibilityLayer={false}>
-        <Pie
-          data={data}
-          dataKey="value"
-          nameKey="key"
-          innerRadius="72%"
-          outerRadius="94%"
-          stroke="none"
-          isAnimationActive={false}
-        />
-      </PieChart>
-    </ChartContainer>
+    <div className="relative size-28 shrink-0 lg:size-40">
+      {available != null && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center">
+          <Typeset as="span" className="font-semibold tabular-nums lg:text-xl">
+            {(available / total).toLocaleString("zh-CN", {
+              style: "percent",
+              maximumFractionDigits: 1,
+            })}
+          </Typeset>
+          <Typeset variant="caption">可用占比</Typeset>
+        </div>
+      )}
+      <ChartContainer config={config} className="size-full" aria-hidden="true">
+        <PieChart accessibilityLayer={false}>
+          <Pie
+            data={data}
+            dataKey="value"
+            nameKey="key"
+            innerRadius="77%"
+            outerRadius="94%"
+            stroke="none"
+            isAnimationActive={false}
+          />
+        </PieChart>
+      </ChartContainer>
+    </div>
   );
 }

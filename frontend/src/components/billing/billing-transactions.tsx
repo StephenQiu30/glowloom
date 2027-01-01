@@ -4,6 +4,10 @@ import { Typeset } from "@/components/ui/typeset";
 import Link from "next/link";
 import {
   ArrowRight,
+  LockKeyhole,
+  LockKeyholeOpen,
+  ArrowUpRight,
+  ArrowDownLeft,
   ChevronLeft,
   ChevronRight,
   ReceiptText,
@@ -37,6 +41,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Fragment, type ReactNode } from "react";
+import { WalletExportButton } from "./wallet-export-button";
 import { billingSections } from "./billing-sections";
 import {
   formatCredits,
@@ -139,16 +144,23 @@ export function BillingTransactions({
   onNext?: () => void;
   sizeControl?: ReactNode;
 }) {
-  const entries = preview ? wallet.entries?.slice(0, 5) : wallet.entries;
+  const entries = preview ? wallet.entries?.slice(0, 8) : wallet.entries;
   const title = preview ? "最近流水" : "账户变动记录";
+  const Container = preview ? "section" : Card;
   return (
-    <Card>
+    <Container
+      className={
+        preview
+          ? "flex min-w-0 flex-col gap-3 border-t py-5 sm:px-3 lg:border-t-0 lg:border-l"
+          : undefined
+      }
+    >
       <CardHeader>
         <CardTitle>
           <Typeset as="h2">{title}</Typeset>
         </CardTitle>
         <CardDescription>{payerLabel(wallet.payer)} · 北京时间</CardDescription>
-        {preview && (
+        {preview ? (
           <CardAction>
             <Button asChild size="sm" variant="ghost">
               <Link href={billingSections.transactions.href}>
@@ -156,9 +168,80 @@ export function BillingTransactions({
               </Link>
             </Button>
           </CardAction>
+        ) : (
+          <CardAction>
+            <WalletExportButton />
+          </CardAction>
         )}
       </CardHeader>
-      {entries?.length ? (
+      {preview && entries?.length ? (
+        <CardContent>
+          <ul aria-label={title} className="divide-y">
+            {entries.map((entry, i) => {
+              const movement = presentMovement(entry);
+              const pending = movement.variant === "outline";
+              const incoming = movement.amount.startsWith("+");
+              const Icon = pending
+                ? entry.kind === "release"
+                  ? LockKeyholeOpen
+                  : LockKeyhole
+                : incoming
+                  ? ArrowDownLeft
+                  : movement.amount.startsWith("−")
+                    ? ArrowUpRight
+                    : ReceiptText;
+              return (
+                <li
+                  key={entry.id ?? i}
+                  className="flex items-center gap-3 py-4 last:pb-1"
+                >
+                  <span
+                    className={
+                      pending
+                        ? "grid size-9 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground"
+                        : "grid size-9 shrink-0 place-items-center rounded-full bg-chart-2/15 text-chart-2"
+                    }
+                  >
+                    <Icon aria-hidden className="size-4" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <Typeset as="div" variant="label">
+                      {movement.label}
+                    </Typeset>
+                    <Typeset
+                      variant="caption"
+                      className="truncate"
+                      title={movement.purpose}
+                    >
+                      {movement.purpose.replace(/^[^ /]+\/(?=[^ /]+$)/, "")}
+                    </Typeset>
+                  </div>
+                  <div className="max-w-1/2 text-right tabular-nums">
+                    <Typeset
+                      as="div"
+                      className={
+                        pending
+                          ? "wrap-anywhere text-muted-foreground"
+                          : "font-semibold wrap-anywhere"
+                      }
+                    >
+                      {movement.amount}
+                    </Typeset>
+                    {movement.time && (
+                      <time
+                        className="text-xs text-muted-foreground"
+                        dateTime={entry.created_at}
+                      >
+                        {movement.time.slice(5)}
+                      </time>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </CardContent>
+      ) : entries?.length ? (
         <CardContent>
           <Table aria-label={title}>
             <TableHeader>
@@ -182,10 +265,14 @@ export function BillingTransactions({
                         <Badge variant={movement.variant}>
                           {movement.label}
                         </Badge>
-                        <span className="wrap-anywhere">
+                        <Typeset
+                          as="span"
+                          className="wrap-anywhere"
+                          title={movement.purpose}
+                        >
                           {movement.purpose}
-                        </span>
-                        {!preview && <MovementDetails entry={entry} />}
+                        </Typeset>
+                        <MovementDetails entry={entry} />
                       </div>
                       {movement.time && (
                         <time
@@ -195,8 +282,7 @@ export function BillingTransactions({
                           {movement.time}
                         </time>
                       )}
-                      {!preview &&
-                        entry.source === "promotional" &&
+                      {entry.source === "promotional" &&
                         !entry.grant_order_id &&
                         entry.id && (
                           <Typeset
@@ -214,7 +300,16 @@ export function BillingTransactions({
                         "—"
                       )}
                     </TableCell>
-                    <TableCell className="text-right font-medium whitespace-nowrap tabular-nums">
+                    <TableCell
+                      className={
+                        "text-right font-medium whitespace-nowrap tabular-nums " +
+                        (movement.variant === "outline"
+                          ? "text-muted-foreground"
+                          : movement.amount.startsWith("+")
+                            ? "text-chart-2"
+                            : "")
+                      }
+                    >
                       {movement.amount}
                     </TableCell>
                   </TableRow>
@@ -262,6 +357,6 @@ export function BillingTransactions({
           </div>
         </CardFooter>
       )}
-    </Card>
+    </Container>
   );
 }

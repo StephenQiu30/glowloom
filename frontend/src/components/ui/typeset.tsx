@@ -27,6 +27,8 @@ type TextTag =
   | "code"
   | "blockquote"
   | "pre"
+  | "dt"
+  | "dd"
   | "div";
 
 // A single UI text run keeps its parent's rhythm unless a role sets the size.

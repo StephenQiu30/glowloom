@@ -31,7 +31,7 @@ it("积分服务未开放不把原型数字或零余额作为账号事实", () =
       .getByRole("heading", { level: 1, name: "积分总览" })
       .classList.contains("sr-only"),
   ).toBe(true);
-  expect(screen.getAllByLabelText(/暂不可查询/)).toHaveLength(3);
+  expect(screen.getAllByLabelText(/暂不可查询/)).toHaveLength(4);
   expect(screen.queryByText("120")).toBeNull();
   expect(screen.queryByText("0")).toBeNull();
   expect(screen.queryByRole("img", { name: "各类余额均为零" })).toBeNull();
@@ -103,7 +103,9 @@ it("shows authorized exact balances and keeps restricted credits separate", () =
   const balance = screen
     .getByRole("heading", { name: "余额构成" })
     .closest('[data-slot="card"]') as HTMLElement;
-  expect(within(balance).getByText("12.34567")).toBeTruthy();
+  expect(screen.getAllByText("12.34567")).toHaveLength(1);
+  expect(screen.getAllByText("1.2")).toHaveLength(1);
+  expect(within(balance).getByText("0.7")).toBeTruthy();
   expect(within(balance).getByText("1.2")).toBeTruthy();
   expect(within(balance).getByText("限模型积分")).toBeTruthy();
   expect(within(balance).getByText("2.1")).toBeTruthy();

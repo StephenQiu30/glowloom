@@ -83,26 +83,41 @@ const dateFormat = new Intl.DateTimeFormat("zh-CN", {
   hourCycle: "h23",
 });
 
-function movementAmount(kind: string, credits?: string) {
-  if (!credits || !/^[+-]?\d+(\.\d+)?$/.test(credits)) return "—";
-  const unsigned = credits.replace(/^[+-]/, "");
-  if (/^0+(\.0+)?$/.test(unsigned)) return "0";
-  const value = formatCredits(unsigned);
+export function movementType(kind?: string) {
   switch (kind) {
     case "hold":
     case "freeze":
-      return "冻结 " + value;
+      return "reserved";
     case "release":
-      return "释放 " + value;
+      return "released";
     case "redeem":
     case "settle":
     case "expire":
-      return "−" + value;
+      return "debit";
     case "grant":
     case "issue":
     case "restore":
     case "compensate":
     case "correction":
+      return "credit";
+    default:
+      return "other";
+  }
+}
+
+function movementAmount(kind: string, credits?: string) {
+  if (!credits || !/^[+-]?\d+(\.\d+)?$/.test(credits)) return "—";
+  const unsigned = credits.replace(/^[+-]/, "");
+  if (/^0+(\.0+)?$/.test(unsigned)) return "0";
+  const value = formatCredits(unsigned);
+  switch (movementType(kind)) {
+    case "reserved":
+      return "冻结 " + value;
+    case "released":
+      return "释放 " + value;
+    case "debit":
+      return "−" + value;
+    case "credit":
       return "+" + value;
     default:
       return credits;

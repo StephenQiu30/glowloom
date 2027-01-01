@@ -177,6 +177,10 @@ function Shell({
                   <PageToolbarContext.Provider value={toolbarTarget}>
                     {adminSection ? (
                       <AdminWorkspace>{page}</AdminWorkspace>
+                    ) : showFooter ? (
+                      <div className="flex min-h-full shrink-0 flex-col">
+                        {page}
+                      </div>
                     ) : (
                       page
                     )}

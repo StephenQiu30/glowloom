@@ -557,6 +557,12 @@ describe("独立 AI 网关控制台", () => {
       /A.*上游限流.*B.*首内容 215 ms/,
     );
     expect(screen.getByText(/服务声明 vendor-snapshot/)).toBeTruthy();
+    const metrics = screen.getByRole("button", { name: "请求指标" });
+    expect(metrics.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(metrics);
+    expect(screen.getByLabelText("请求概览")).toBeTruthy();
+    fireEvent.click(metrics);
+    expect(screen.queryByLabelText("请求概览")).toBeNull();
     fireEvent.click(screen.getByLabelText("查看请求 " + requestID.slice(0, 8)));
     expect(await screen.findByText(/请按原单和实际回执对账/)).toBeTruthy();
     expect(screen.getByText("持有中")).toBeTruthy();
