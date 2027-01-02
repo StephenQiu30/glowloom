@@ -43,10 +43,15 @@ const design: Choice = [
   "请根据下面的人物小传或参考图，设计角色形象、服装和道具。",
   { builtinName: "short-drama-assets" },
 ];
-function projectChoices(count: number, stage: "assets" | "script"): Choice[] {
+function projectChoices(
+  count: number,
+  stage: "assets" | "script",
+  linked: number,
+  hasTask: boolean,
+): Choice[] {
   const breakdown: Choice = [
-    "核对全剧资产",
-    `查看 ${count} 集的角色、场景和道具`,
+    linked === count ? "查看资产拆解" : linked ? "继续拆解" : "解析剧本资产",
+    `从 ${count} 集中选择范围，整理角色、场景和道具`,
     "请按已确认的分集核对资产及原文依据。",
     { builtinName: "drama-scene-assets", includePrompt: true },
   ];
@@ -56,10 +61,24 @@ function projectChoices(count: number, stage: "assets" | "script"): Choice[] {
     "请对照以下各集原文，核对人物、道具和时间线的衔接。请逐项引用原文，区分矛盾和依据不足。集数为",
     { builtinName: continuitySkill, includePrompt: true },
   ];
-  if (count === 1) return [breakdown, design, scenes];
-  return stage === "assets"
-    ? [breakdown, review, design, scenes]
-    : [review, breakdown, scenes];
+  const look: Choice = [
+    "角色造型",
+    design[1],
+    design[2],
+    { ...design[3], includePrompt: true },
+  ];
+  return [
+    ...(hasTask ? [] : [breakdown]),
+    ...(count > 1 ? [review] : []),
+    stage === "assets"
+      ? look
+      : [
+          "剧本拆分镜",
+          scenes[1],
+          scenes[2],
+          { ...scenes[3], includePrompt: true },
+        ],
+  ];
 }
 const choices: Record<"script" | "assets" | "episodes" | "edit", Choice[]> = {
   script: [
@@ -136,16 +155,68 @@ const choices: Record<"script" | "assets" | "episodes" | "edit", Choice[]> = {
 export function DramaWelcome({
   stage,
   confirmedEpisodes = 0,
+  linkedEpisodes = 0,
+  currentEpisode,
+  hasBookTask = false,
   onChoose,
 }: {
   stage: keyof typeof choices;
   confirmedEpisodes?: number;
+  linkedEpisodes?: number;
+  currentEpisode?: number;
+  hasBookTask?: boolean;
   onChoose: (prompt: string, skill: PanelSkill) => void;
 }) {
-  const options =
-    confirmedEpisodes > 0 && (stage === "assets" || stage === "script")
-      ? projectChoices(confirmedEpisodes, stage)
-      : choices[stage];
+  if (confirmedEpisodes > 0 && (stage === "assets" || stage === "script")) {
+    const script = stage === "script";
+    const context =
+      script && currentEpisode
+        ? `正在阅读第 ${currentEpisode} 集`
+        : script
+          ? "剧本正文"
+          : "制作资产库";
+    return (
+      <EmptyState className="min-h-0 max-w-none flex-1 items-stretch justify-between gap-5 overflow-y-auto overscroll-contain py-2">
+        <div className="grid gap-2 px-4 py-3">
+          <EmptyStateGreeting className="animate-none text-left text-base font-semibold tracking-normal">
+            {hasBookTask
+              ? context
+              : linkedEpisodes
+                ? `${linkedEpisodes} / ${confirmedEpisodes} 集已关联资产`
+                : `${confirmedEpisodes} 集正文已导入`}
+          </EmptyStateGreeting>
+          <Typeset className="text-sm leading-6 text-muted-foreground">
+            {script
+              ? "在目录里选一集阅读，选中一段原文就能带到这里讨论。"
+              : "打开角色可以引用造型。选好要制作的资产后，再加入画布。"}
+          </Typeset>
+        </div>
+        <EmptyStateSuggestions
+          role="group"
+          aria-label="短剧助手快捷提问"
+          className="min-w-0 justify-start gap-1.5 px-1.5"
+        >
+          {projectChoices(
+            confirmedEpisodes,
+            stage,
+            linkedEpisodes,
+            hasBookTask,
+          ).map(([name, description, prompt, skill]) => (
+            <EmptyStateSuggestion
+              key={name}
+              aria-label={name + " · " + description}
+              title={description}
+              className="h-auto min-h-8 max-w-full shrink-0 animate-none rounded-lg border-0 bg-muted px-2.5 py-1.5 whitespace-normal shadow-none transition-colors hover:translate-y-0 hover:bg-accent motion-safe:active:scale-100 pointer-coarse:min-h-11"
+              onClick={() => onChoose(prompt, skill)}
+            >
+              {name}
+            </EmptyStateSuggestion>
+          ))}
+        </EmptyStateSuggestions>
+      </EmptyState>
+    );
+  }
+  const options = choices[stage];
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
       <EmptyState className="mx-auto my-auto min-h-max shrink-0 items-stretch gap-4 px-2 py-5">
@@ -164,7 +235,7 @@ export function DramaWelcome({
             <EmptyStateSuggestion
               key={name}
               index={index}
-              className="group flex h-auto min-h-14 w-full min-w-0 animate-none items-center gap-2 rounded-xl border-0 bg-transparent px-3 py-2 text-left whitespace-normal shadow-none transition-colors hover:bg-accent focus-visible:ring-ring motion-safe:hover:translate-y-0 motion-safe:active:scale-100 dark:bg-transparent dark:hover:bg-accent"
+              className="group flex h-auto min-h-14 w-full min-w-0 shrink-0 animate-none items-center gap-2 rounded-xl border-0 bg-transparent px-3 py-2 text-left whitespace-normal shadow-none transition-colors hover:bg-accent focus-visible:ring-ring motion-safe:hover:translate-y-0 motion-safe:active:scale-100 dark:bg-transparent dark:hover:bg-accent"
               onClick={() => onChoose(prompt, skill)}
             >
               <span className="flex min-w-0 flex-1 flex-col items-stretch gap-1 wrap-anywhere">

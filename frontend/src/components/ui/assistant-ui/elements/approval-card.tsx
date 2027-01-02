@@ -1,11 +1,19 @@
 "use client";
 
-import { Typeset } from "@/components/ui/typeset";
+import {
+  Card,
+  CardHeader,
+  CardTitle,
+  CardContent,
+  CardDescription,
+  CardFooter,
+} from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 import { useId, type ComponentProps, type ReactNode } from "react";
 import { CheckIcon, TerminalIcon, XIcon } from "lucide-react";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "cn";
-import { field, ghostButton, inkButton, mono, paper } from "./surfaces";
+
 import { useReceiptFocus } from "./receipt-focus";
 
 export type ApprovalState = "request" | "running" | "done" | "denied";
@@ -74,7 +82,8 @@ export function ApprovalCard({
   const { receiptRef, focusHandlers } = useReceiptFocus<HTMLDivElement>(props);
 
   return (
-    <div
+    <Card
+      size="sm"
       {...props}
       {...focusHandlers}
       role="group"
@@ -82,103 +91,65 @@ export function ApprovalCard({
       data-slot="approval-card"
       aria-labelledby={titleId}
       aria-describedby={description ? descriptionId : undefined}
-      className={cn(
-        paper,
-        "flex w-full max-w-sm flex-col gap-3.5 rounded-[20px] p-4",
-        className,
-      )}
+      className={cn("w-full min-w-0 wrap-anywhere", className)}
     >
-      <div className="flex items-center gap-3">
-        <span
-          aria-hidden
-          className={cn(
-            "flex size-9 shrink-0 items-center justify-center rounded-xl",
-            variant === "destructive"
-              ? "bg-destructive/10 text-destructive"
-              : "bg-foreground/[0.05] text-muted-foreground",
+      <CardHeader className="min-w-0">
+        <CardTitle id={titleId} className="flex min-w-0 items-center gap-2">
+          <span aria-hidden className="shrink-0">
+            {icon ?? <TerminalIcon className="size-4" />}
+          </span>
+          {title}
+        </CardTitle>
+        {subtitle && subtitle !== title && (
+          <CardDescription>{subtitle}</CardDescription>
+        )}
+        {description && (
+          <CardDescription id={descriptionId}>{description}</CardDescription>
+        )}
+      </CardHeader>
+      {(command || !!details?.length || children) && (
+        <CardContent className="flex min-w-0 flex-col gap-3">
+          {command && <code className="whitespace-pre-wrap">{command}</code>}
+          {!!details?.length && (
+            <dl className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-x-3 gap-y-1.5">
+              {details.map((detail, index) => (
+                <div key={index} className="contents">
+                  <dt className="text-muted-foreground">{detail.label}</dt>
+                  <dd>{detail.value}</dd>
+                </div>
+              ))}
+            </dl>
           )}
-        >
-          {icon ?? <TerminalIcon className="size-4" />}
-        </span>
-        <div className="flex min-w-0 flex-col wrap-anywhere">
-          <Typeset variant="label" id={titleId}>
-            {title}
-          </Typeset>
-          {subtitle && subtitle !== title && (
-            <Typeset variant="caption">{subtitle}</Typeset>
-          )}
-        </div>
-      </div>
-
-      {description ? (
-        <Typeset id={descriptionId} className="text-sm text-foreground/60">
-          {description}
-        </Typeset>
-      ) : null}
-
-      {command ? (
-        <div
-          className={cn(
-            field,
-            "rounded-xl px-3.5 py-2.5 font-mono text-xs text-foreground/70",
-          )}
-        >
-          {command}
-        </div>
-      ) : null}
-
-      {details?.length ? (
-        <dl
-          className={cn(field, "flex flex-col gap-2 rounded-xl px-3.5 py-2.5")}
-        >
-          {details.map((detail, index) => (
-            <div
-              key={`${detail.label}-${index}`}
-              className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-4 text-xs"
-            >
-              <dt className={cn(mono, "text-muted-foreground")}>
-                {detail.label}
-              </dt>
-              <dd className="break-words text-foreground/80">{detail.value}</dd>
-            </div>
-          ))}
-        </dl>
-      ) : null}
-
-      {children}
-      <div className="flex min-h-8 flex-wrap items-center justify-end gap-2">
+          {children}
+        </CardContent>
+      )}
+      <CardFooter className="flex-wrap justify-end gap-2">
         {state === "request" ? (
           <>
             {actions}
             {onDeny && (
-              <button
+              <Button
                 type="button"
+                size="sm"
+                variant="ghost"
                 data-slot="approval-card-deny"
                 disabled={denyDisabled}
                 onClick={onDeny}
-                className={cn(
-                  ghostButton,
-                  "h-8 px-3.5 text-xs font-medium whitespace-nowrap disabled:pointer-events-none disabled:opacity-50",
-                )}
               >
                 {denyLabel}
-              </button>
+              </Button>
             )}
             {onAllowOnce && (
-              <button
+              <Button
                 type="button"
+                size="sm"
+                variant={variant}
                 data-slot="approval-card-allow-once"
                 disabled={allowOnceDisabled}
                 onClick={onAllowOnce}
-                className={cn(
-                  variant === "destructive"
-                    ? "bg-destructive text-background transition-[background-color,scale] duration-150 hover:bg-destructive/90 motion-safe:active:scale-[0.96] motion-reduce:transition-none dark:hover:bg-destructive/90"
-                    : inkButton,
-                  "flex h-8 items-center rounded-full px-3.5 text-xs font-medium whitespace-nowrap disabled:pointer-events-none disabled:opacity-50",
-                )}
               >
                 {allowOnceLabel}
-              </button>
+              </Button>
             )}
           </>
         ) : (
@@ -211,7 +182,7 @@ export function ApprovalCard({
             )}
           </div>
         )}
-      </div>
-    </div>
+      </CardFooter>
+    </Card>
   );
 }

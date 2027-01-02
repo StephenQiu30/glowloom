@@ -56,11 +56,15 @@ export type ReviewScope = {
   first: number;
   last: number;
   forwardRange?: boolean;
+  /** Left episode numbers of consecutive pairs fully read in this turn. */
+  adjacent?: number[];
   complete: number[];
   partial: number[];
   passages: ReadonlyMap<string, {episode: number; text: string}>;
   requireQuotes: boolean;
   records?: {
+    /** Episodes whose final relation page was received, not human verification. */
+    paged?: number[];
     automatic: number;
     confirmed: number;
     truncated: boolean;
@@ -93,8 +97,13 @@ export function reviewSummary(scope: ReviewScope) {
   if (unread.length) lines.push(`第 ${unread.join('、')} 集未读`);
   const {records} = scope;
   if (records) {
-    if (records.truncated) lines.push('关系记录未读完');
-    else {
+    if (records.truncated) {
+      if (records.paged?.length)
+        lines.push(`已查第 ${ranges(records.paged)} 集的关系记录`);
+      lines.push(
+        records.paged?.length ? '其余关系记录未读完' : '关系记录未读完',
+      );
+    } else {
       lines.push(
         `所查关系中有人工确认 ${records.confirmed} 条，自动建议 ${records.automatic} 条`,
       );

@@ -3,7 +3,8 @@
 // assistant-ui Elements · Option List, controlled by the enclosing form.
 // A pick is editable until the creator explicitly applies the whole answer.
 import type { ComponentProps } from "react";
-import { CheckIcon } from "lucide-react";
+import { Circle, CircleDot, Square, SquareCheck } from "lucide-react";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "cn";
 import { clamp } from "../utils/range";
 
@@ -15,7 +16,7 @@ export interface OptionListOption {
 
 export interface OptionListProps extends Omit<
   ComponentProps<"div">,
-  "children" | "onChange"
+  "children" | "onChange" | "defaultValue" | "dir"
 > {
   options: readonly OptionListOption[];
   selectionMode?: "single" | "multiple";
@@ -23,9 +24,6 @@ export interface OptionListProps extends Omit<
   maxSelections?: number;
   onChange: (ids: string[]) => void;
 }
-
-const row =
-  "flex min-w-0 w-full items-start gap-2.5 rounded-xl px-2.5 py-2 text-start text-sm leading-5 wrap-anywhere transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none";
 
 export function OptionList({
   options,
@@ -42,62 +40,49 @@ export function OptionList({
   );
   const optionIds = new Set(options.map((option) => option.id));
   const selectedIds = selected.filter((id) => optionIds.has(id));
-  const toggle = (id: string) => {
-    if (!multiple) return onChange([id]);
-    if (selectedIds.includes(id))
-      onChange(selectedIds.filter((value) => value !== id));
-    else if (selectedIds.length < max) onChange([...selectedIds, id]);
-  };
-
+  // Preserve the pressed-button contract for saved choices. A single pick
+  // can be replaced but cannot be cleared by pressing it a second time.
   return (
-    <div
-      role="group"
-      data-slot="option-list"
-      className={cn("grid min-w-0 grid-cols-1 gap-1.5", className)}
+    <ToggleGroup
       {...props}
+      type="multiple"
+      value={selectedIds}
+      variant="outline"
+      data-slot="option-list"
+      className={cn("grid w-full min-w-0 grid-cols-1 items-stretch", className)}
+      onValueChange={(ids) => {
+        if (multiple) {
+          if (ids.length <= max) onChange(ids);
+        } else {
+          const added = ids.find((id) => !selectedIds.includes(id));
+          if (added !== undefined) onChange([added]);
+        }
+      }}
     >
       {options.map((option) => {
         const isSelected = selectedIds.includes(option.id);
-        const unavailable =
-          option.disabled ||
-          (multiple && !isSelected && selectedIds.length >= max);
+        const Icon = multiple
+          ? isSelected
+            ? SquareCheck
+            : Square
+          : isSelected
+            ? CircleDot
+            : Circle;
         return (
-          <button
+          <ToggleGroupItem
             key={option.id}
-            type="button"
-            aria-pressed={isSelected}
-            disabled={unavailable}
-            onClick={() => toggle(option.id)}
-            className={cn(
-              row,
-              isSelected
-                ? "bg-foreground/[0.08] text-foreground ring-1 ring-foreground/25 ring-inset"
-                : "bg-foreground/[0.035] text-foreground/90 enabled:hover:bg-foreground/[0.065]",
-              unavailable && !isSelected && "text-muted-foreground",
-            )}
+            value={option.id}
+            disabled={
+              option.disabled ||
+              (multiple && !isSelected && selectedIds.length >= max)
+            }
+            className="h-auto min-h-10 w-full min-w-0 justify-start gap-2 px-3 py-2 text-start wrap-anywhere whitespace-normal"
           >
-            <span
-              aria-hidden
-              className="flex h-5 w-3.5 shrink-0 items-center justify-center"
-            >
-              <span
-                className={cn(
-                  "flex size-3.5 items-center justify-center border transition-colors motion-reduce:transition-none",
-                  multiple ? "rounded-[4px]" : "rounded-full",
-                  isSelected
-                    ? "border-foreground bg-foreground"
-                    : "border-foreground/30",
-                )}
-              >
-                {isSelected && (
-                  <CheckIcon className="size-2.5 animate-in text-background duration-150 zoom-in-90 fade-in motion-reduce:animate-none" />
-                )}
-              </span>
-            </span>
+            <Icon aria-hidden data-icon="inline-start" />
             {option.label}
-          </button>
+          </ToggleGroupItem>
         );
       })}
-    </div>
+    </ToggleGroup>
   );
 }

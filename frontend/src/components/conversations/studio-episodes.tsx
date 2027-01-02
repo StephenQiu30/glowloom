@@ -8,15 +8,142 @@ import { EpisodeRange } from "./episode-range";
 import { RadioGroup } from "@/components/ui/radio-group";
 import { Typeset } from "@/components/ui/typeset";
 import { episodeSubtitle } from "@/lib/script-labels";
+import {
+  isSameSkillVersion,
+  isVersionedSkill,
+  selectSkillVersion,
+} from "./conversation-state";
+import type { ConversationController } from "./use-conversation";
 
 type Episode = { id: string; seq_no: number; title?: string };
 export type StudioEpisodes = {
   episodes: readonly Episode[];
   current?: string;
-  read: (id: string) => void;
+  read: (id: string, excerpt?: string) => void;
   detach?: () => void;
 };
 export const continuitySkill = "episode-continuity-review";
+
+export function hasReviewSkill(manifest: API.RunSnapshot["manifest"]) {
+  return (
+    Array.isArray(manifest?.builtin_skills) &&
+    manifest.builtin_skills.some(
+      (item: unknown) =>
+        !!item &&
+        typeof item === "object" &&
+        "name" in item &&
+        item.name === continuitySkill,
+    )
+  );
+}
+
+// Continue from the historical selection, not a model-supplied skill or
+// a same-name replacement. Older unpinned requests remain text-only.
+export function ReviewNext({
+  conversation: c,
+  selected,
+  manifest,
+  continuation,
+  gaps,
+  restore,
+  insert,
+}: {
+  conversation: ConversationController;
+  selected: API.SkillVersion[];
+  manifest: API.RunSnapshot["manifest"];
+  continuation?: { through: number; text: string };
+  restore?: string;
+  gaps: { from: number; text: string }[];
+  insert: (text: string) => void;
+}) {
+  const pinned = hasReviewSkill(manifest);
+  const skill = selected.find((s) => s.builtin_name === continuitySkill);
+  const original =
+    skill?.enabled && isVersionedSkill(skill) ? skill : undefined;
+  const pins = c.settings?.skills ?? [];
+  const active = original && pins.some((p) => isSameSkillVersion(p, original));
+  const issue = !pinned
+    ? undefined
+    : c.skillsLoading
+      ? "正在核对上轮技能…"
+      : c.skillCatalogError || !original
+        ? "上轮技能版本不可用，请重新选择审稿技能。"
+        : (restore && pins.length > 1) ||
+            (!active && (c.methodFixed || pins.length))
+          ? "当前技能不同，请先移除已选技能或另起审稿。"
+          : undefined;
+  function fill(text: string) {
+    if (issue) return;
+    if (pinned && original && !active)
+      c.changeSettings({
+        ...c.settings,
+        skills: selectSkillVersion(pins, original),
+      });
+    insert(text);
+  }
+  if (restore) {
+    return issue ? (
+      <Typeset as="span" variant="caption">
+        {issue}
+      </Typeset>
+    ) : (
+      <Button
+        type="button"
+        variant="secondary"
+        size="sm"
+        onClick={() => fill(restore)}
+      >
+        带回审稿要求
+      </Button>
+    );
+  }
+  return (
+    <div className="grid min-w-0 gap-1.5">
+      {!!gaps.length && (
+        <div
+          role="group"
+          aria-label="相邻集补审"
+          className="grid min-w-0 gap-1"
+        >
+          <Typeset as="span" variant="caption">
+            以下相邻集还缺少同时引用两集原文的判断。
+          </Typeset>
+          <div className="flex flex-wrap gap-1">
+            {gaps.map(({ from, text }) => (
+              <Button
+                key={from}
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={!!issue}
+                onClick={() => fill(text)}
+              >
+                补审第 {from}–{from + 1} 集
+              </Button>
+            ))}
+          </div>
+        </div>
+      )}
+      {continuation && (
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          className="w-fit"
+          disabled={!!issue}
+          onClick={() => fill(continuation.text)}
+        >
+          从第 {continuation.through} 集续审
+        </Button>
+      )}
+      <Typeset as="span" variant="caption">
+        {issue ??
+          (continuation ? "保留一集作衔接。" : "") +
+            "先放入草稿，发送后按用量计费。"}
+      </Typeset>
+    </div>
+  );
+}
 
 // Match the specialist's range notation. Keep the exact prompt text and
 // link only the numbers actually written, never manufacture intervening tags.
@@ -181,6 +308,9 @@ export function ReviewScope({
   const [start, setStart] = useState(episodes[first]?.seq_no);
   const [end, setEnd] = useState(episodes[first + 1]?.seq_no);
   if (!start || !end || episodes.length < 2) return null;
+  const count = episodes.filter(
+    (episode) => episode.seq_no >= start && episode.seq_no <= end,
+  ).length;
   const valid =
     start < end &&
     [start, end].every((n) => episodes.some((e) => e.seq_no === n));
@@ -225,7 +355,9 @@ export function ReviewScope({
         className="text-sm leading-6 wrap-anywhere"
         aria-live="polite"
       >
-        逐项附原文，缺少依据时标明。
+        {valid
+          ? "已选 " + count + " 集。范围较长时会分轮查阅，可从已读处续审。"
+          : "请重新选择有效的起止集。"}
       </Typeset>
       <Button
         type="button"

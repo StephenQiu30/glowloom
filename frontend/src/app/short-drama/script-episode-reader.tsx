@@ -24,6 +24,13 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { RequestError } from "@/lib/request";
+import { ReferenceEpisode, type ReferenceText } from "./script-reference";
+import { toast } from "@/components/feedback/notification";
+import {
+  findPassage,
+  locatePassage,
+  watchReadingPosition,
+} from "./script-location";
 import { ScriptReading } from "./script-reading";
 import { layoutLine } from "./script-assets";
 
@@ -36,10 +43,12 @@ export function ScriptEpisodeReader({
   book,
   startAt = 0,
   navigation = 0,
+  passage,
   onSelect,
   onSingle,
   onReview,
   onProceed,
+  onReference,
   lockedIDs = [],
   episodes,
   owner,
@@ -49,9 +58,11 @@ export function ScriptEpisodeReader({
   book?: { lines: string[] }[];
   startAt?: number;
   navigation?: number;
+  passage?: { id: string; text: string };
   onSelect?: (index: number) => void;
   onSingle?: (index: number) => void;
   onReview?: ReviewEpisode;
+  onReference?: ReferenceText;
   onProceed?: (episode: API.Episode, mode: "agent" | "board") => void;
   lockedIDs?: string[];
   episodes: ConfirmedEpisode[];
@@ -119,6 +130,31 @@ export function ScriptEpisodeReader({
     active.current = startAt;
     if (!firstRender || startAt > 0) row.scrollIntoView?.({ block: "start" });
   }, [book, navigation, startAt]);
+  useLayoutEffect(() => {
+    const container = root.current;
+    if (!book || !container) return;
+    const body =
+      passage &&
+      Array.from(
+        container.querySelectorAll<HTMLElement>("[data-reader-body]"),
+      ).find((item) => item.dataset.readerBody === passage.id);
+    const match = body && passage && findPassage(body, passage.text);
+    if (passage && !match) {
+      toast.info("已返回本集。未能唯一定位原句，请在正文中核对。");
+    }
+    const unmark = body && match && locatePassage(body, match);
+    // On direct entry the loading layer may still cover the reader. Anchor
+    // the actual requested row rather than relying on a pointer hit test.
+    const row =
+      container.querySelectorAll<HTMLElement>("[data-reader-row]")[
+        active.current
+      ];
+    const stop = watchReadingPosition(container, match ?? row);
+    return () => {
+      unmark?.();
+      stop?.();
+    };
+  }, [book, navigation, passage]);
   useEffect(() => {
     const viewport = root.current?.closest<HTMLElement>("[data-script-scroll]");
     if (!viewport || !book) return;
@@ -233,67 +269,77 @@ export function ScriptEpisodeReader({
                 </Typeset>
               </Button>
             </CollapsibleTrigger>
-            {onSingle && (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    className="ml-auto"
-                    variant="ghost"
-                    size="icon-sm"
-                    data-episode-menu=""
-                    aria-label={`第 ${episode.seq_no ?? index + 1} 集操作`}
-                  >
-                    <Ellipsis />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem onSelect={() => onSingle(index)}>
-                    单集阅读
-                  </DropdownMenuItem>
-                  {onReview && (
-                    <DropdownMenuItem
-                      onSelect={() =>
-                        onReview(episode.id, () =>
-                          restoreEpisode(index, episode.id),
-                        )
-                      }
+            <div className="ml-auto flex shrink-0 items-center">
+              {onReference && episode.seq_no && (
+                <ReferenceEpisode
+                  number={episode.seq_no}
+                  append={onReference}
+                />
+              )}
+              {onSingle && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      data-episode-menu=""
+                      aria-label={`第 ${episode.seq_no ?? index + 1} 集操作`}
                     >
-                      出场核对
+                      <Ellipsis />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem onSelect={() => onSingle(index)}>
+                      单集阅读
                     </DropdownMenuItem>
-                  )}
-                  {onProceed && (
-                    <>
+                    {onReview && (
                       <DropdownMenuItem
-                        onSelect={() => onProceed(episode, "agent")}
+                        onSelect={() =>
+                          onReview(episode.id, () =>
+                            restoreEpisode(index, episode.id),
+                          )
+                        }
                       >
-                        精读本集
+                        出场核对
                       </DropdownMenuItem>
-                      <DropdownMenuItem
-                        onSelect={() => onProceed(episode, "board")}
-                      >
-                        进入本集制作
-                      </DropdownMenuItem>
-                    </>
-                  )}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )}
-            {lockedIDs.includes(episode.id) && (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    aria-label="资产已拆解，本集剧本不可修改"
-                  >
-                    <LockKeyhole />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>资产已拆解，本集剧本不可修改</TooltipContent>
-              </Tooltip>
-            )}
+                    )}
+                    {onProceed && (
+                      <>
+                        <DropdownMenuItem
+                          onSelect={() => onProceed(episode, "agent")}
+                        >
+                          精读本集
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onSelect={() => onProceed(episode, "board")}
+                        >
+                          进入本集制作
+                        </DropdownMenuItem>
+                      </>
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
+              {lockedIDs.includes(episode.id) && (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label="资产已拆解，本集剧本不可修改"
+                    >
+                      <LockKeyhole />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>资产已拆解，本集剧本不可修改</TooltipContent>
+                </Tooltip>
+              )}
+            </div>
           </Typeset>
-          <CollapsibleContent className="px-2 pt-3 pb-4 sm:ps-8">
+          <CollapsibleContent
+            data-reader-body={book ? episode.id : undefined}
+            className="px-2 pt-3 pb-4 sm:ps-8"
+          >
             {book ? (
               <Body
                 episode={episode}

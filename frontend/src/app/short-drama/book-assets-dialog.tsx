@@ -6,6 +6,7 @@ import {
   useRef,
   useEffect,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
 import { billingSections } from "@/components/billing/billing-sections";
@@ -32,21 +33,31 @@ import {
 
 export const BookInspection = createContext<{
   host: HTMLElement | null;
-  openEpisode: (no: number) => void;
+  openEpisode: (no: number, excerpt?: string) => void;
   adoption?: { owner: string; pid: string; onAdopted: () => void };
 } | null>(null);
 
-function Inspection({ children }: { children: ReactNode }) {
+function Inspection({
+  children,
+  trigger,
+}: {
+  children: ReactNode;
+  trigger: RefObject<HTMLButtonElement | null>;
+}) {
   const target = useContext(BookInspection);
-  const trigger = useRef<HTMLButtonElement | null>(null);
   const close = useRef<HTMLButtonElement>(null);
+  const restore = useRef(false);
   useEffect(() => {
     if (!target?.host || !close.current) return;
-    const active = document.activeElement;
-    if (active instanceof HTMLButtonElement && active !== close.current)
-      trigger.current = active;
+    const button = trigger.current;
     close.current.focus({ preventScroll: true });
-  }, [target?.host]);
+    return () => {
+      // The trigger becomes visible again when the portal leaves the stage.
+      // Opening a source or switching projects must not steal focus back.
+      if (restore.current && button?.isConnected)
+        button.focus({ preventScroll: true });
+    };
+  }, [target?.host, trigger]);
   const inspection = (
     <section
       aria-label="拆解详情"
@@ -67,7 +78,9 @@ function Inspection({ children }: { children: ReactNode }) {
             variant="ghost"
             size="sm"
             ref={close}
-            onClick={() => trigger.current?.focus({ preventScroll: true })}
+            onClick={() => {
+              restore.current = true;
+            }}
           >
             <X aria-hidden />
             收起明细
@@ -166,8 +179,9 @@ function SessionLink({
 const reviewHints: Record<ReviewCard["reason"], string> = {
   设备归属: "请区分物主、操作人和接听人。使用或接听不一定代表拥有设备。",
   道具归属: "请对照原文核对物主。拿取、穿戴或使用道具不一定代表拥有。",
-  核对出场:
-    "对照场次和台词，区分出镜、发声与仅被提及。来电显示不能单独证明出场。",
+  核对出场: "对照本集的动作和台词，确认角色是出镜、发声，还是仅被提及。",
+  核对类型:
+    "这张道具卡与角色或场景同名。请核对原文和会话中的卡片类型，原有资产会保留。",
   核对场景: "对照本集场头，确认地点和场景名称是否一致。",
   区分物主:
     "全剧出现了不同人物的同类车辆。这张卡只写了通用名称，请核对本集原文后再选择已有设定或单独入库。",
@@ -178,7 +192,8 @@ const reviewHints: Record<ReviewCard["reason"], string> = {
   核对卡片: "已有原文片段，请核对卡片名称、描述与实际出场的物件是否相符。",
 };
 
-function ReviewSource({ card }: { card: ReviewCard }) {
+function ReviewSource({ card, no }: { card: ReviewCard; no?: number }) {
+  const target = useContext(BookInspection);
   const { matches, evidence, clue } = card;
   if (!matches?.length && !evidence && !clue) return null;
   return (
@@ -198,6 +213,17 @@ function ReviewSource({ card }: { card: ReviewCard }) {
           aria-label={evidence ? "本集原文" : "本集原文线索"}
         >
           {quote}
+          {no && quote && target && (
+            <Button
+              variant="link"
+              size="sm"
+              className="ml-1 h-auto px-1 py-0"
+              aria-label={`定位第 ${no} 集第 ${index + 1} 条原文`}
+              onClick={() => target.openEpisode(no, quote)}
+            >
+              定位原句
+            </Button>
+          )}
         </Typeset>
       ))}
     </>
@@ -245,12 +271,13 @@ function ReviewCards({ row }: { row: BookTask | EpisodeResult }) {
               </CollapsibleTrigger>
               <CollapsibleContent>
                 <div className="pl-6">
-                  <ReviewSource card={card} />
+                  <ReviewSource card={card} no={no} />
                 </div>
                 <Typeset variant="muted" className="pb-2 pl-6">
                   {reviewHints[reason]}
                 </Typeset>
                 {adoption &&
+                  reason !== "核对类型" &&
                   kind &&
                   isProjectID(sid) &&
                   isProjectID(rid) &&
@@ -445,6 +472,7 @@ export function TaskHistory({
   pid: string;
   tasks: BookTask[];
 }) {
+  const trigger = useRef<HTMLButtonElement>(null);
   const { visible, search, byTitle } = useTaskFilter(tasks);
   if (!tasks.length)
     return (
@@ -463,17 +491,18 @@ export function TaskHistory({
     <Collapsible className="grid min-w-0 gap-2">
       <Typeset variant="muted" role="status" className="tabular-nums">
         {written.length} 集有解析结果，共{" "}
-        {written.reduce((n, t) => n + t.cards, 0)} 张。
+        {written.reduce((n, t) => n + t.cards, 0)} 张候选卡。
         {written.filter((t) => (t.currentReferences ?? 0) > 0).length}{" "}
         集已有引用，共{" "}
         {written.reduce((n, t) => n + (t.currentReferences ?? 0), 0)}{" "}
-        次（含手动添加）。
+        次（按当前分集统计）。
         {unread ? unread + " 集卡片未核实。" : ""}
       </Typeset>
       <CollapsibleTrigger asChild>
         <Button
           variant="ghost"
           size="sm"
+          ref={trigger}
           className="h-auto justify-between text-left whitespace-normal aria-expanded:[&>svg]:rotate-90"
         >
           <Typeset as="span" className="tabular-nums">
@@ -487,7 +516,7 @@ export function TaskHistory({
       </CollapsibleTrigger>
       {tasks.some(fundsDenied) && <FundsNotice />}
       <CollapsibleContent className="min-w-0">
-        <Inspection>
+        <Inspection trigger={trigger}>
           {search}
           <ol className="grid min-h-0 min-w-0 flex-1 content-start gap-3 overflow-y-auto overscroll-contain pr-1 tabular-nums">
             {visible.map((t) => (
@@ -539,6 +568,7 @@ export function BookProgress({
   total: number;
 }) {
   const linked = rows.filter((row) => row.linked);
+  const trigger = useRef<HTMLButtonElement>(null);
   const { visible, search, byTitle } = useTaskFilter(rows);
   const resolved = visible.filter(
     (row) => row.linked && !row.review.length && !row.error,
@@ -549,7 +579,7 @@ export function BookProgress({
     (sum, row) => sum + (row.supplemental ?? 0),
     0,
   );
-  const progress = `本次已关联 ${linked.length} / ${total} 集`;
+  const progress = `已关联 ${linked.length} / ${total} 集`;
   const summary = [
     failures && `${failures} 集未完成`,
     review && `${review} 张待核对`,
@@ -567,6 +597,7 @@ export function BookProgress({
             <Button
               variant="ghost"
               size="sm"
+              ref={trigger}
               className="h-auto min-h-8 max-w-full whitespace-normal aria-expanded:[&>svg]:rotate-90"
             >
               {summary || "解析详情"}
@@ -582,7 +613,7 @@ export function BookProgress({
       />
       {rows.some(fundsDenied) && <FundsNotice />}
       <CollapsibleContent className="min-w-0">
-        <Inspection>
+        <Inspection trigger={trigger}>
           <Typeset variant="caption" className="tabular-nums">
             {prior > 0 && `继续前已有 ${prior} 集包含引用。`}
             收到 {rows.reduce((s, r) => s + r.cards, 0)} 张候选卡 · 新建{" "}

@@ -281,7 +281,121 @@ export async function prepareReview(
           : '没有找到匹配项，请补充集号或原句。',
       );
   }
+  // Consult only the same adopted script. Automatic candidates are counted
+  // separately and cannot be supplied as manually verified relations.
+  const terms = new Set(question.toLowerCase().match(/[a-z]{2,}/g) ?? []);
+  const recordGaps: string[] = [];
+  let revision: string | undefined;
+  const checkRecords =
+    /出场|关系|人工确认|已核对|自动建议|流转|持有|道具/u.test(question);
+  let automaticCount = 0;
+  let confirmedCount = 0;
+  let incomplete = false;
+  const paged: number[] = [];
+  let processed = 0;
+  async function readRecords() {
+    if (!checkRecords) return;
+    for (const [episode, episode_id] of [...ids].slice(processed)) {
+      processed++;
+      const seen = new Set<string>();
+      let cursor: string | undefined;
+      do {
+        if (remaining() < 1) {
+          recordGaps.push('第' + episode + '集出场记录未读完。');
+          break;
+        }
+        const result = await search({
+          occurrences: {
+            timeline: true,
+            episode_id,
+            limit: 8,
+            ...(cursor ? {cursor} : {}),
+          },
+        });
+        const page = result.occurrences;
+        if (
+          !page ||
+          page.script_version_id !== parent ||
+          (revision && page.revision !== revision)
+        )
+          throw new InputIssue('project', 'changed');
+        revision = page.revision;
+        const facts = page.items ?? [];
+        if (facts.some(f => f.position.episode_id !== episode_id))
+          throw new InputIssue('project', 'changed');
+        // Surface a suggestion only alongside its actual reopened quote.
+        const automatic = facts.filter(f => f.automatic);
+        automaticCount += automatic.length;
+        confirmedCount += facts.length - automatic.length;
+        incomplete ||= !page.coverage.complete;
+        const suggestions = automatic.flatMap(f => {
+          // A general question may have no Latin name. Retain direct
+          // relationships without flooding the prompt with every voice cue.
+          const named = [f.subject, f.object].some(person =>
+            person?.name
+              .toLowerCase()
+              .split(/\s+/)
+              .some(token => terms.has(token)),
+          );
+          if (!named && (terms.size || !f.object)) return [];
+          // A speaker or a pronoun's antecedent alone cannot justify the
+          // action. Reopen every required quote in its own numbered passage.
+          const citations = new Set<string>();
+          for (const proof of f.evidence) {
+            const refs = proofCitations(
+              proof,
+              f.position,
+              result,
+              opened,
+              locations,
+            );
+            if (!refs.length) return [];
+            for (const ref of refs) citations.add(ref);
+          }
+          if (!citations.size) return [];
+          const refs = [...citations];
+          return [
+            {
+              subject: f.subject.name,
+              object: f.object?.name,
+              relation: f.relation,
+              narrative: f.narrative,
+              polarity: f.polarity,
+              citation: refs[0],
+              ...(refs.length > 1 ? {citations: refs} : {}),
+            },
+          ];
+        });
+        records.push({
+          episode,
+          relationCoverageComplete: page.coverage.complete,
+          automatic: automatic.length,
+          suggestions,
+          confirmed: facts
+            .filter(f => !f.automatic)
+            .map(({subject, object, relation, narrative, polarity}) => ({
+              subject,
+              object,
+              relation,
+              narrative,
+              polarity,
+            })),
+        });
+        cursor = page.next_cursor;
+        if (cursor && seen.has(cursor))
+          throw new InputIssue('project', 'invalid');
+        if (cursor) seen.add(cursor);
+        else paged.push(episode);
+      } while (cursor);
+    }
+  }
+
   for (const no of requested) {
+    // Secure the comparison pair first. On a forward range, page the
+    // relations for those episodes before spending more calls on later
+    // text. Disjoint selections retain their original reading priority.
+    if (forwardRange && complete.length >= Math.max(2, minEpisodes))
+      await readRecords();
     if (remaining() < 3 || opened.length >= 18) {
       gaps.push('剩余集数超出本轮读取范围。');
       break;
@@ -372,107 +486,7 @@ export async function prepareReview(
     };
   }
 
-  // Consult only the same adopted script. Automatic candidates are counted
-  // separately and cannot be supplied as manually verified relations.
-  const terms = new Set(question.toLowerCase().match(/[a-z]{2,}/g) ?? []);
-  const recordGaps: string[] = [];
-  let revision: string | undefined;
-  const checkRecords =
-    /出场|关系|人工确认|已核对|自动建议|流转|持有|道具/u.test(question);
-  let automaticCount = 0;
-  let confirmedCount = 0;
-  let incomplete = false;
-  if (checkRecords) {
-    for (const [episode, episode_id] of ids) {
-      let cursor: string | undefined;
-      do {
-        if (remaining() < 1) {
-          recordGaps.push('第' + episode + '集出场记录未读完。');
-          break;
-        }
-        const result = await search({
-          occurrences: {
-            timeline: true,
-            episode_id,
-            limit: 8,
-            ...(cursor ? {cursor} : {}),
-          },
-        });
-        const page = result.occurrences;
-        if (
-          !page ||
-          page.script_version_id !== parent ||
-          (revision && page.revision !== revision)
-        )
-          throw new InputIssue('project', 'changed');
-        revision = page.revision;
-        const facts = page.items ?? [];
-        if (facts.some(f => f.position.episode_id !== episode_id))
-          throw new InputIssue('project', 'changed');
-        // Surface a suggestion only alongside its actual reopened quote.
-        const automatic = facts.filter(f => f.automatic);
-        automaticCount += automatic.length;
-        confirmedCount += facts.length - automatic.length;
-        incomplete ||= !page.coverage.complete;
-        const suggestions = automatic.flatMap(f => {
-          // A general question may have no Latin name. Retain direct
-          // relationships without flooding the prompt with every voice cue.
-          const named = [f.subject, f.object].some(person =>
-            person?.name
-              .toLowerCase()
-              .split(/\s+/)
-              .some(token => terms.has(token)),
-          );
-          if (!named && (terms.size || !f.object)) return [];
-          // A speaker or a pronoun's antecedent alone cannot justify the
-          // action. Reopen every required quote in its own numbered passage.
-          const citations = new Set<string>();
-          for (const proof of f.evidence) {
-            const refs = proofCitations(
-              proof,
-              f.position,
-              result,
-              opened,
-              locations,
-            );
-            if (!refs.length) return [];
-            for (const ref of refs) citations.add(ref);
-          }
-          if (!citations.size) return [];
-          const refs = [...citations];
-          return [
-            {
-              subject: f.subject.name,
-              object: f.object?.name,
-              relation: f.relation,
-              narrative: f.narrative,
-              polarity: f.polarity,
-              citation: refs[0],
-              ...(refs.length > 1 ? {citations: refs} : {}),
-            },
-          ];
-        });
-        records.push({
-          episode,
-          relationCoverageComplete: page.coverage.complete,
-          automatic: automatic.length,
-          suggestions,
-          confirmed: facts
-            .filter(f => !f.automatic)
-            .map(({subject, object, relation, narrative, polarity}) => ({
-              subject,
-              object,
-              relation,
-              narrative,
-              polarity,
-            })),
-        });
-        if (cursor && cursor === page.next_cursor)
-          throw new InputIssue('project', 'invalid');
-        cursor = page.next_cursor;
-      } while (cursor);
-    }
-  }
+  await readRecords();
   const passages = new Map<string, {episode: number; text: string}>();
   const citationGroups = [...ids].map(([episode, id]) => {
     const citations: string[] = [];
@@ -488,10 +502,21 @@ export async function prepareReview(
     .filter(group => group.citations.length)
     .map(group => group.episode)
     .sort((a, b) => a - b);
+  // Only an ordered read calls for checking every boundary. A request for
+  // one example within a range must not create a queue of unrelated work.
+  const ordered =
+    minEpisodes === 2 &&
+    forwardRange &&
+    /按顺序通读|逐集核对|逐组核对|逐集审稿/u.test(question);
+  const ready = complete.filter(n => !checkRecords || paged.includes(n));
+  const adjacent = ordered
+    ? ready.filter(n => ready.includes(n + 1))
+    : undefined;
   const scope: ReviewScope = {
     first,
     last,
     forwardRange,
+    ...(adjacent ? {adjacent} : {}),
     complete,
     partial: covered.filter(n => !complete.includes(n)),
     passages,
@@ -499,6 +524,7 @@ export async function prepareReview(
     ...(checkRecords
       ? {
           records: {
+            paged,
             automatic: automaticCount,
             confirmed: confirmedCount,
             incomplete,
@@ -528,7 +554,11 @@ export async function prepareReview(
       ? '用户需要原句。每条有据支持或矛盾的判断'
       : '若说两集都发生某事，或两集均有同一物件，这项判断') +
     '须在 statement 中分别写第N集「原文短句」和第M集「原文短句」。集号用阿拉伯数字，短句逐字摘自本项 citations 对应的两集各一个段落，不翻译或拼接。' +
-    'statement 面向创作者，不要展示内部字段名、布尔值、数组或进度代码。只写剧情判断，范围和人工核对统计由系统根据回执显示，不在判断中复述已读、未读范围或记录条数。先用一项比较用户最关心的共同人物或同一件道具，明确前后动作。分集仅有单侧信息时才单列证据不足。优先交付一至三项最相关的判断，无需凑齐各类。每项集中陈述一个问题，不超过150字。人物地点照抄原文拼写。contradicted 必须有第N集「原文短句」与第M集「原文短句」，另用自己的话明确说明同一事实为何不能同时成立。检查说话人和时间跳转。后续行动、不同称谓与未见交代均不能证明矛盾。证据编号只放在 citations。' +
+    'statement 面向创作者，不要展示内部字段名、布尔值、数组或进度代码。只写剧情判断，范围和人工核对统计由系统根据回执显示，不在判断中复述已读、未读范围或记录条数。先用一项比较用户最关心的共同人物或同一件道具，明确前后动作。分集仅有单侧信息时才单列证据不足。' +
+    (adjacent?.length
+      ? '按顺序检查相邻两集的衔接。adjacentPairs 列出了本轮已完整查阅的集号对。逐组优先选与问题有关的变化，把两侧动作和各自的引用放在同一判断中。有据才能比较，无法核对时说明缺口，切勿拼凑无关引用。'
+      : '优先交付一至三项最相关的判断，无需凑齐各类。') +
+    '每项集中陈述一个问题，不超过150字。人物地点照抄原文拼写。contradicted 必须有第N集「原文短句」与第M集「原文短句」，另用自己的话明确说明同一事实为何不能同时成立。检查说话人和时间跳转。后续行动、不同称谓与未见交代均不能证明矛盾。证据编号只放在 citations。' +
     reviewOutputFormat +
     '\n' +
     referenceData({
@@ -539,6 +569,9 @@ export async function prepareReview(
       recordGaps,
       focus: reviewFocus(opened, terms).map(labelEpisode),
       citationGroups,
+      ...(adjacent?.length
+        ? {adjacentPairs: adjacent.map(n => [n, n + 1])}
+        : {}),
     })
   );
 }

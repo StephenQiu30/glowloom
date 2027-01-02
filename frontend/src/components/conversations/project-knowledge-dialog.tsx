@@ -40,7 +40,7 @@ function Original({
   projectID: string;
   source: ProjectSource;
   scriptEpisodes?: StudioEpisodes;
-  onRead: (id: string) => void;
+  onRead: (id: string, excerpt?: string) => void;
   onEpisode: (s: ProjectSource) => void;
   onUnavailable?: () => void;
   onUse?: (s: ProjectSource) => void;
@@ -114,7 +114,12 @@ function Original({
             type="button"
             size="sm"
             variant="outline"
-            onClick={() => onRead(episode.id)}
+            onClick={() =>
+              onRead(
+                episode.id,
+                resolved.kind === "episode_passage" ? item.excerpt : undefined,
+              )
+            }
           >
             定位到第 {episode.seq_no} 集正文
           </Button>
@@ -193,10 +198,10 @@ function Knowledge({
           projectID={projectID}
           source={source}
           scriptEpisodes={scriptEpisodes}
-          onRead={(id) => {
+          onRead={(id, excerpt) => {
             if (!scriptEpisodes) return;
             onClose();
-            scriptEpisodes.read(id);
+            scriptEpisodes.read(id, excerpt);
           }}
           onUse={onUse}
           onUnavailable={() => {

@@ -17,12 +17,18 @@
 | Message queue                                             | 取用排队列表和撤回操作，复用 Collapsible。只展示已有排队事件，不重复展示运行中的消息。撤回确认后再移除。                                                                           |
 | Elicitation form、Option list                             | 2026-12-27 引入可编辑表单和受控选项列表。模型生成字段，GenerativeUIRender 渲染已校验的组件，条件分支与选项上限由对话模块管理。确认仅放入草稿，不自动发送或批准生图。               |
 | Artifact card                                             | 2026-12-27 引入作品卡。使用画布返回的标题与类型，定位和续写受实时版本、权限与可用动作限制。                                                                                        |
-| Run activity、Task card                                   | 步骤按服务端顺序和状态展示，折叠复用 shadcn Collapsible。对话中已派发、受限且待核对的图片任务使用 waiting，提供原单查询和费用明细。                                                |
+| Run activity、Task card                                   | 步骤按服务端顺序和状态展示，折叠使用 shadcn Trace。对话中已派发、受限且待核对的图片任务使用 waiting，提供原单查询和费用明细。                                                      |
 | Approval card                                             | 单次批准与退回。生成前核对原稿、规格与额度。提交中锁定两种决定。保留反馈、编辑计划和取消入口。                                                                                     |
 | Image gallery                                             | 使用 renderItem 将每张图的引用、下载等操作放回对应结果。打开灯箱不选中、不写入。                                                                                                   |
 | Media player                                              | 同一份项目预览授权控制来源和续期。对话内的播放器由视口管理挂载与释放。                                                                                                             |
 
 导入路径适配项目的 cn、Dialog 和 Collapsible。文案本地化，色彩采用 Neutral 语义令牌。仅保留以上使用的组合及直接依赖，未导入演示数据和独立对话运行时。上游没有项目字段的能力由业务目录组合，避免在本目录调用后端。
+
+## 消息与任务卡
+
+用户消息使用 Bubble，助手内容使用同宽的 ghost Bubble。资产任务作为独立的 MessageScrollerItem 保持挂载，展开时定位到卡片，收起后仍可查看原会话。任务卡不计入对话轮次，不写入聊天记录，也不因加载历史重新派发。
+
+Task Card、Approval Card、Elicitation Form 与 Artifact Card 复用 shadcn Card。标题与状态放在头部，正文、分集选项和结果位于内容区，确认与退回操作放在可换行的页脚。Run Activity 用 Trace 折叠公开步骤，审批与恢复入口保留在步骤之外。业务层继续管理可用动作、重复提交保护与费用校验。
 
 ## 来源核对
 

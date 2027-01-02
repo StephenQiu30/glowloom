@@ -356,3 +356,53 @@ it.each(["location", "prop"] as const)(
     expect(openCanvas).toHaveBeenCalledTimes(1);
   },
 );
+
+it("引用已确认的指定造型只带入该造型，不创建画布节点或下单", async () => {
+  const head = { ...entry.head, confirmed_version_id: "v1" };
+  read.mockResolvedValue({ head, current });
+  const reference = jest.fn<(text: string) => boolean>(() => true);
+  const close = jest.fn();
+  const produce = jest.fn();
+  render(
+    <SWRConfig value={{ provider: () => new Map() }}>
+      <AssetDetail
+        owner="actor"
+        pid="project"
+        kind="character"
+        entry={{ ...entry, head }}
+        lookID="second"
+        episodes={[{ id: "episode", seq_no: 4 }]}
+        close={close}
+        onReference={reference}
+        openCanvas={produce}
+        onSheet={produce}
+      />
+    </SWRConfig>,
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: "引用「Red jacket」造型" }),
+  );
+  expect(reference).toHaveBeenCalledWith(
+    "第 4 集 · 角色「Robin」的「Red jacket」造型（At the station.）",
+  );
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(produce).not.toHaveBeenCalled();
+});
+it("未确认、过期设定不可作为造型引用", async () => {
+  read.mockResolvedValue({ head: entry.head, current });
+  render(
+    <SWRConfig value={{ provider: () => new Map() }}>
+      <AssetDetail
+        owner="actor"
+        pid="project"
+        kind="character"
+        entry={entry}
+        episodes={[]}
+        close={() => {}}
+        onReference={() => true}
+      />
+    </SWRConfig>,
+  );
+  expect(await screen.findByText("At the station.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /引用.*造型/ })).toBeNull();
+});

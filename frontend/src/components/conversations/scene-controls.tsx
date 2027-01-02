@@ -114,23 +114,21 @@ export function SceneControls({
   const ui = scene.ui;
   if (!ui || canvas.canvasID !== scene.canvasId) return null;
   const { change, surface } = ui;
-  const ready =
-    canvas.synced &&
+  const matchesRevision =
     canvas.revision === String(change.revision) &&
     canvas.commitSeq === String(change.commit_seq);
+  const ready = canvas.synced && matchesRevision;
   const lookup = new Map(canvas.nodes.map((node) => [node.id, node]));
   const nodes = surface.items.map((item) => lookup.get(item.node_id));
   const keys = nodes.map((_, i) => "node" + i);
   // Filling an admitted image itself advances the document. This receipt
   // now serves as navigation only. It must never unlock stale actions.
   const submitted =
-    canvas.synced &&
-    submittedNodeID &&
-    nodes.some((node) => node?.id === submittedNodeID);
-  // A later turn may have added an image to this text. Never ask the
-  // creator to reattach it from an old message during an active approval.
+    submittedNodeID && nodes.some((node) => node?.id === submittedNodeID);
+  // Pointer down temporarily blocks edits even on an unchanged canvas.
+  // Keep that guard on actions without adding a row to every receipt.
   const notice =
-    ready || submitted || (historical && canvas.synced)
+    matchesRevision || submitted || historical
       ? ""
       : canvas.synced
         ? "画布已变更，请核对后重新引用"

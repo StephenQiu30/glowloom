@@ -46,7 +46,7 @@ import type {
   DirectReuse,
   DirectReferenceTarget,
 } from "./conversation-direct-composer";
-import { ConversationThread } from "./conversation-thread";
+import { ConversationThread, type PanelTask } from "./conversation-thread";
 import { useCanvasOperationReceipt } from "./canvas-approval";
 import {
   continuitySkill,
@@ -62,6 +62,12 @@ import { EmptyDescription } from "@/components/ui/empty";
 import { FieldSet, FieldDescription } from "@/components/ui/field";
 import { FeedbackNotice } from "@/components/feedback/feedback-notice";
 import { Button } from "@/components/ui/button";
+import { ChevronDown } from "lucide-react";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -234,7 +240,7 @@ export function ConversationWorkspace({
   panelEmptyMessage?: string | null;
   panelWelcome?: (choose: ChoosePrompt) => ReactNode;
   /** Keep a project task mounted when the creator switches back to the thread. */
-  panelTask?: { open: boolean; content: ReactNode; method?: API.SkillVersion };
+  panelTask?: PanelTask & { method?: API.SkillVersion };
   compactEntry?: boolean;
   initialSkillsOpen?: boolean;
   initialPreferencesOpen?: boolean;
@@ -413,6 +419,8 @@ export function ConversationWorkspace({
         })
       : [];
   if (taskMethod) recommendations.splice(1, 0, taskMethod.skill);
+  const [reviewForm, setReviewForm] = useState<string>();
+  const reviewTurn = identity + "/" + c.summaries.length;
   const reviewScope =
     !!scriptEpisodes &&
     scriptEpisodes.episodes.length > 1 &&
@@ -625,7 +633,8 @@ export function ConversationWorkspace({
     attachReference: (reference: ReferenceBinding) =>
       authorized && (composer.current?.attachReference(reference) ?? false),
     appendText: (text) => {
-      if (!authorized || !text.trim()) return false;
+      if (!canEditDraft || waiting || c.historyLoading || !text.trim())
+        return false;
       const entry = textReference?.(text);
       const content = entry
         ? c.draft.document.content.filter(
@@ -671,6 +680,7 @@ export function ConversationWorkspace({
         key={scriptEpisodes.episodes[0]?.id}
         script={scriptEpisodes}
         apply={(text) => {
+          setReviewForm(undefined);
           appendConversationDraft(c, text);
           composer.current?.focusPrompt();
         }}
@@ -782,9 +792,9 @@ export function ConversationWorkspace({
           </Button>
         </div>
       )}
-      {panelTask?.content}
       {!panelTask?.open && readable && options.studioContext && (
         <StudioProgress
+          hasManuscript={!!scriptEpisodes?.episodes.length}
           owner={options.ownerKey}
           pid={options.projectID}
           canvas={
@@ -836,19 +846,9 @@ export function ConversationWorkspace({
           </Button>
         </div>
       ) : null}
-      {panelTask?.open ? null : (options.studioContext ||
-          standalone ||
-          panel) &&
-        !hasMessages &&
-        !retryHistory &&
-        (c.phase === "submitting" || c.active) ? (
-        <div className="mx-auto flex w-full max-w-[var(--conversation-column,100%)] flex-1 items-start py-6">
-          <ConversationPending
-            label={c.phase === "submitting" ? "正在发送" : "正在读取对话"}
-          />
-        </div>
-      ) : hasMessages ? (
+      {(hasMessages || panelTask) && (
         <ConversationThread
+          panelTask={panelTask}
           actionRef={actionRef}
           drama={!!options.studioContext}
           conversation={c}
@@ -891,6 +891,17 @@ export function ConversationWorkspace({
           }
           useReplyLabel={useReplyLabel}
         />
+      )}
+      {panelTask?.open || hasMessages ? null : (options.studioContext ||
+          standalone ||
+          panel) &&
+        !retryHistory &&
+        (c.phase === "submitting" || c.active) ? (
+        <div className="mx-auto flex w-full max-w-[var(--conversation-column,100%)] flex-1 items-start py-6">
+          <ConversationPending
+            label={c.phase === "submitting" ? "正在发送" : "正在读取对话"}
+          />
+        </div>
       ) : retryHistory ? (
         <div className="flex min-h-0 flex-1 items-center justify-center">
           <ErrorState
@@ -1087,9 +1098,28 @@ export function ConversationWorkspace({
             />
           )}
         {hasMessages && reviewPicker && (
-          <div className="max-h-[32dvh] overflow-y-auto overscroll-contain">
-            {reviewPicker}
-          </div>
+          <Collapsible
+            className="min-w-0 px-3"
+            open={reviewForm === reviewTurn}
+            onOpenChange={(open) =>
+              setReviewForm(open ? reviewTurn : undefined)
+            }
+          >
+            <CollapsibleTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="text-muted-foreground aria-expanded:[&>svg]:rotate-180"
+              >
+                调整审稿范围
+                <ChevronDown aria-hidden data-icon="inline-end" />
+              </Button>
+            </CollapsibleTrigger>
+            <CollapsibleContent className="max-h-[32dvh] overflow-y-auto overscroll-contain">
+              {reviewPicker}
+            </CollapsibleContent>
+          </Collapsible>
         )}
         {!panelTask?.open &&
           options.studioContext &&
@@ -1117,6 +1147,8 @@ export function ConversationWorkspace({
                       onClick={() => {
                         if (skill === taskMethod?.skill)
                           return taskMethod.open();
+                        if (skill.builtin_name === continuitySkill)
+                          setReviewForm(reviewTurn);
                         c.changeSettings({
                           ...c.settings,
                           skills: selectSkillVersion(c.settings.skills, skill),

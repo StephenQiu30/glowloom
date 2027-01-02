@@ -269,7 +269,6 @@ export function RunInteractionCard({
   return (
     <ApprovalCard
       state="request"
-      className="max-w-xl rounded-2xl"
       title={item.title}
       subtitle={
         recheck ? "任务已暂停" : input ? undefined : requestLabels[item.kind]
@@ -319,7 +318,7 @@ export function RunInteractionCard({
           </div>
         )}
       {item.steps.length > 0 && (
-        <ol className="space-y-2 text-sm">
+        <ol className="flex flex-col gap-2 text-sm">
           {item.steps.map((step) => {
             const node = flow?.find((n) => n.id === step.step_id);
             return (

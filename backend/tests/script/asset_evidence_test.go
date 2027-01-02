@@ -250,3 +250,67 @@ func TestSilentCharacterActionCue(t *testing.T) {
 		}
 	}
 }
+
+func TestPropEvidenceRejectsPeopleAndLocations(t *testing.T) {
+	const cast = "NINA FOX (29) enters with 4-year-old KAI LEE.\n### EXT. WATER SHAFT – NIGHT\n"
+	const body = "## EPISODE 14\n### EXT. ROAD – DAY\nNina Fox carries Kai and a toy rover past the water shaft.\n" +
+		"**LUCY**\n\nStop.\n\nLucy checks Nina's watch.\n### INT. NINA'S CAR – DAY\nLucy closes the door."
+	for _, name := range []string{"Kai", "NINA FOX", "Lucy", "WATER SHAFT"} {
+		require.Empty(t, domain.ScreenplayAssetEvidence(cast+body, body, "prop", name), name)
+	}
+	for _, name := range []string{"toy rover", "Nina's watch", "NINA'S CAR"} {
+		require.NotEmpty(t, domain.ScreenplayAssetEvidence(cast+body, body, "prop", name), name)
+	}
+	require.NotEmpty(t, domain.ScreenplayAssetEvidence(cast+body, body, "location", "NINA'S CAR"))
+}
+
+func TestCarriedCast(t *testing.T) {
+	const cast = "6-year-old LEE MAY and 4-year-old JO FOX wait.\n"
+	const head = "## EPISODE 8\n### EXT. ROAD – DAY\n"
+	const action = "Nora walks, carrying purple-faced Lee in her arms, blue-lipped Jo on her back."
+	for _, name := range []string{"Lee", "JO FOX"} {
+		require.Equal(t, action, domain.ScreenplayAssetEvidence(cast+head+action, head+action, "character", name))
+	}
+	for _, line := range []string{"Nora carries Jo's wallet.", "Nora carries Jo Fox’s toy.", "Nora carries a photo of Jo on her back.", "Nora imagines carrying Jo in her arms.", "Caller ID: Jo."} {
+		require.Empty(t, domain.ScreenplayAssetEvidence(cast+head+line, head+line, "character", "Jo"), line)
+	}
+}
+
+func TestVisibleCallDeviceDoesNotIdentifyItsOwner(t *testing.T) {
+	const prefix = "## EPISODE 5\n### EXT. BRIDGE — NIGHT\n"
+	for _, tc := range []struct{ line, device string }{
+		{"Mira holds onto Sam with one hand, desperately dialing Leon on her wrist terminal.", "wrist terminal"},
+		{"Mira calls Leo Sim using her cell phone.", "cell phone"},
+		{"On her wrist terminal screen, the dispatch interface reads: “Searching for drivers...”", "wrist terminal"},
+		{"A notification flashes on his phone screen.", "phone"},
+		{"Rain lashes the bridge. On her wrist terminal screen, the dispatch interface reads: “Searching...”", "wrist terminal"},
+	} {
+		text := prefix + tc.line
+		require.Contains(t, domain.ScreenplayAssetCues(text), domain.AssetCue{Kind: "prop", Basis: "object", Name: tc.device, Quote: tc.device}, tc.line)
+		for _, owner := range []string{"Mira", "Leon", "Leo Sim", "Sam"} {
+			require.Empty(t, domain.ScreenplayAssetEvidence(text, text, "prop", owner+"'s "+tc.device), tc.line)
+		}
+	}
+	for _, line := range []string{
+		"Mira never calls Sam on her wrist terminal.",
+		"Mira pretends to be dialing Leon on her phone.",
+		"Mira calls Sam on her phone case.",
+		"On her phone screen protector, a chip glints.",
+		"Mira recalls a call on her phone screen.",
+		"**MIRA**\n\nI saw a notification on her phone screen.",
+		"Exit sign: “On her wrist terminal screen, a dot appears.”",
+	} {
+		for _, cue := range domain.ScreenplayAssetCues(prefix + line) {
+			require.NotEqual(t, "prop", cue.Kind, line)
+		}
+	}
+}
+
+func TestDisplayDoesNotTurnScreenTextIntoAssetEvidence(t *testing.T) {
+	text := "## EPISODE 4\n### INT. STUDIO — DAY\nON HER PHONE SCREEN: BEN checks his wrist terminal."
+	require.Empty(t, domain.ScreenplayAssetEvidence(text, text, "prop", "BEN's wrist terminal"))
+	require.Empty(t, domain.ScreenplayAssetEvidence(text, text, "character", "BEN"))
+	require.Equal(t, []domain.AssetCue{
+		{Kind: "prop", Basis: "object", Name: "PHONE", Quote: "PHONE"},
+	}, domain.ScreenplayAssetCues(text)[1:])
+}

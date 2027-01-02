@@ -12,10 +12,9 @@ import { projectSubjectMedia } from "@/components/canvas-editor/subject/subject-
 import type { LibraryCreation } from "@/components/canvas-editor/types/canvas-document-integration";
 import { OverflowNavigation } from "@/components/layout/overflow-navigation";
 import styles from "./project-workspace.module.css";
-import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
+import type { useLibraryView } from "./library-view";
 
 import { ListPagination } from "@/components/layout/list-pagination";
-import type { PageSize } from "@/lib/pagination";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { ContentState } from "@/components/layout/content-state";
@@ -63,7 +62,7 @@ import {
   UserRound,
   MapPin,
 } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState, useRef } from "react";
 import useSWR from "swr";
 import {
   getBibleEntry,
@@ -136,6 +135,8 @@ export function ProductionAssets({
   scopeID,
   episodes,
   onGenerate,
+  onReference,
+  view,
   onCanvas,
   active,
   projectID,
@@ -145,6 +146,7 @@ export function ProductionAssets({
 }: {
   scene: DramaStageContext;
   category: string;
+  view: ReturnType<typeof useLibraryView>;
   onCategory: (value: string) => void;
   onBoard: (board?: ProductionBoard) => void;
   assetTitle?: string;
@@ -157,6 +159,7 @@ export function ProductionAssets({
   scopeID: string;
   episodes: API.Episode[];
   onGenerate: (text: string, sheet?: SheetIntent) => void;
+  onReference?: (text: string) => boolean;
   onCanvas: (
     id?: string,
     request?: LibraryCreation,
@@ -177,12 +180,21 @@ export function ProductionAssets({
     kind: Kind;
   }>();
   const [sheet, setSheet] = useState<{ entry: API.Summary; look?: string }>();
-  const [episode, setEpisode] = useState("all");
-  const [layout, setLayout] = useState("grid");
-  const [pageSize, setPageSize] = useState<PageSize>(DEFAULT_PAGE_SIZE);
-  const [page, setPage] = useState(1);
-  const [searching, setSearching] = useState(false);
-  const [query, setQuery] = useState("");
+  const {
+    episode,
+    setEpisode,
+    layout,
+    setLayout,
+    pageSize,
+    setPageSize,
+    page,
+    setPage,
+    searching,
+    setSearching,
+    query,
+    setQuery,
+  } = view;
+  const focusSearch = useRef(false);
   const [creating, setCreating] = useState<"character" | "scene">();
   const [upload, setUpload] = useState<File>();
   const [roleUploading, setRoleUploading] = useState(false);
@@ -706,8 +718,6 @@ export function ProductionAssets({
   const resetFilters = () => {
     setEpisode("all");
     setSearching(false);
-    setQuery("");
-    setPage(1);
   };
   const emptyResults = (
     <ContentState
@@ -891,8 +901,6 @@ export function ProductionAssets({
         value={tab === "media" ? filter : tab}
         onValueChange={(value) => {
           if (write.locked) return;
-          setPage(1);
-          setQuery("");
           setSearching(false);
           if (manual && !["character", "location", "all"].includes(value))
             setEpisode("all");
@@ -959,21 +967,23 @@ export function ProductionAssets({
           {searching && (
             <InputGroup className="w-40 shrink-0">
               <InputGroupInput
-                autoFocus
+                ref={(input) => {
+                  if (input && focusSearch.current) {
+                    input.focus({ preventScroll: true });
+                    focusSearch.current = false;
+                  }
+                }}
                 type="search"
                 placeholder={`搜索${labelName}`}
                 onKeyDown={(e) => {
                   if (e.key === "Escape") {
                     setSearching(false);
-                    setQuery("");
-                    setPage(1);
                   }
                 }}
                 aria-label={`搜索${labelName}名称`}
                 value={query}
                 onChange={(event) => {
                   setQuery(event.target.value);
-                  setPage(1);
                 }}
               />
               <InputGroupAddon>
@@ -987,9 +997,8 @@ export function ProductionAssets({
             className="border border-border"
             aria-label={`搜索${labelName}`}
             onClick={() => {
+              focusSearch.current = !searching;
               setSearching(!searching);
-              setQuery("");
-              setPage(1);
             }}
           >
             <Search />
@@ -999,10 +1008,7 @@ export function ProductionAssets({
               label="出现集数"
               className="h-8 max-w-32 border-0 bg-transparent shadow-none dark:bg-transparent"
               value={episode}
-              onValueChange={(v) => {
-                setEpisode(v);
-                setPage(1);
-              }}
+              onValueChange={setEpisode}
               options={[
                 { value: "all", label: "全集" },
                 ...(all || tab === "character" || tab === "location"
@@ -1324,10 +1330,7 @@ export function ProductionAssets({
                   pageSize={pageSize}
                   hasNextPage={page * pageSize < matching.length}
                   onPageChange={setPage}
-                  onPageSizeChange={(size) => {
-                    setPageSize(size);
-                    setPage(1);
-                  }}
+                  onPageSizeChange={setPageSize}
                 />
               )}
             </>
@@ -1602,6 +1605,7 @@ export function ProductionAssets({
                 }
           }
           close={() => setInspect(undefined)}
+          onReference={writable && !write.locked ? onReference : undefined}
           generate={
             writable && !write.locked && inspect.kind !== "character"
               ? onGenerate

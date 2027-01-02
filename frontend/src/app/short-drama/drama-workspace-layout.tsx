@@ -37,7 +37,7 @@ export function DramaWorkspaceLayout({
   assistantToolbar,
   assistantID,
   assistantTrigger,
-  canvasAssistant,
+  assetView,
   stageActions,
   assistant,
   children,
@@ -55,7 +55,7 @@ export function DramaWorkspaceLayout({
   assistantToolbar: ReactNode;
   assistantID: string;
   assistantTrigger: RefObject<HTMLButtonElement | null>;
-  canvasAssistant: boolean;
+  assetView?: "list" | "canvas";
   stageActions?: ReactNode;
   assistant: ReactNode;
   children: ReactNode;
@@ -67,6 +67,7 @@ export function DramaWorkspaceLayout({
   scopeID: string;
   locked: boolean;
 }) {
+  const canvasAssistant = assetView === "canvas";
   const assistantClose = useRef<HTMLButtonElement>(null);
   const showAssistantLauncher = !open && !canvasAssistant;
   const [assistantWidth, setAssistantWidth] = useState<number>();
@@ -122,13 +123,13 @@ export function DramaWorkspaceLayout({
         <section
           className={cn(styles.stageColumn, "@container/stage")}
           aria-label="项目工作区"
-          hidden={mobile && open}
+          data-assistant-only={(mobile && open) || undefined}
         >
           <header
             ref={toolbarRef}
             className={cn(
               "flex min-h-12 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 px-2 py-1.5 @2xl/stage:min-h-16 @2xl/stage:px-4",
-              canvasAssistant && "gap-x-1 @7xl/stage:gap-x-2",
+              assetView && "gap-x-1 @7xl/stage:gap-x-2",
             )}
           >
             {projectToolbar}

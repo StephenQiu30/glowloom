@@ -20,6 +20,9 @@ const api = (() => ({
   sources: mockFn(),
   source: mockFn(),
   episodeText: mockFn(),
+  split: mockFn(),
+  confirmSplit: mockFn(),
+  adopt: mockFn(),
 }))();
 
 jest.doMock("@/api/script", () => ({
@@ -30,6 +33,9 @@ jest.doMock("@/api/script", () => ({
   listScriptSources: api.sources,
   getScriptSource: api.source,
   getScriptVersionSourceText: api.episodeText,
+  listScriptEpisodes: api.split,
+  confirmScriptEpisodeSplit: api.confirmSplit,
+  adoptScriptVersion: api.adopt,
 }));
 
 jest.doMock("@/api/media", () => ({ uploadMediaAsset: api.upload }));
@@ -38,6 +44,8 @@ const { render } =
   require("../../../feedback") as typeof import("../../../feedback");
 const { ScriptPanel } =
   require("@/app/short-drama/script-panel") as typeof import("@/app/short-drama/script-panel");
+const { ScriptAnalysisDialog } =
+  require("@/app/short-drama/script-analysis-dialog") as typeof import("@/app/short-drama/script-analysis-dialog");
 const { ScriptEpisodeReader } =
   require("@/app/short-drama/script-episode-reader") as typeof import("@/app/short-drama/script-episode-reader");
 const { RequestError } =
@@ -393,6 +401,8 @@ it("从分集大纲跳到指定正文，精读只携带选中的正式分集", a
   const a = "第1集\n外景 港口 日\n小明：船来了。\n",
     b = "第2集\n内景 车站 夜\n小云：再见。";
   const proceed = jest.fn();
+  const reference = jest.fn<(text: string) => boolean>(() => true);
+  const counts = jest.fn();
   const review = jest.fn<(id: string, restore: () => boolean) => void>();
   const episodes = [
     {
@@ -425,12 +435,55 @@ it("从分集大纲跳到指定正文，精读只携带选中的正式分集", a
         projectID={project}
         episodes={episodes}
         proceed={proceed}
+        onSceneCounts={counts}
+        onReference={reference}
         onReview={review}
       />
     </SWRConfig>,
   );
   expect(await screen.findByText(/小云：再见。/)).toBeTruthy();
   expect(screen.getByText(/小明：船来了。/)).toBeTruthy();
+  expect(counts).toHaveBeenCalledWith(
+    new Map([
+      [project, 1],
+      [resource, 1],
+    ]),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "引用第 2 集" }));
+  expect(reference).toHaveBeenLastCalledWith("第 2 集");
+  const text = screen.getByText(/小云：再见。/).firstChild!;
+  const selection = document.getSelection()!;
+  function select(start: Node, end: Node) {
+    const range = document.createRange();
+    range.setStart(
+      start,
+      start === text ? start.textContent!.indexOf("小云") : 0,
+    );
+    range.setEnd(end, end.textContent!.length);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    fireEvent(document, new Event("selectionchange"));
+  }
+  select(screen.getByText(/小明：船来了。/).firstChild!, text);
+  expect(screen.queryByRole("button", { name: "引用原文" })).toBeNull();
+  select(text, text);
+  // Progress and transcript updates scroll the neighbouring assistant.
+  const otherPanel = document.createElement("div");
+  document.body.appendChild(otherPanel);
+  fireEvent.scroll(otherPanel);
+  otherPanel.remove();
+  fireEvent(window, new Event("resize"));
+  expect(screen.getByRole("button", { name: "引用原文" })).toBeTruthy();
+  fireEvent.keyDown(document, { key: "Escape" });
+  fireEvent(window, new Event("resize"));
+  expect(screen.queryByRole("button", { name: "引用原文" })).toBeNull();
+  select(text, text);
+  fireEvent.scroll(text.parentElement!);
+  expect(screen.queryByRole("button", { name: "引用原文" })).toBeNull();
+  select(text, text);
+  fireEvent.click(await screen.findByRole("button", { name: "引用原文" }));
+  expect(reference).toHaveBeenLastCalledWith("第 2 集原文「小云：再见。」");
+  expect(selection.isCollapsed).toBe(true);
   const menu = screen.getByRole("button", { name: "第 2 集操作" });
   fireEvent.keyDown(menu, { key: "Enter" });
   fireEvent.click(await screen.findByRole("menuitem", { name: "出场核对" }));
@@ -448,6 +501,12 @@ it("从分集大纲跳到指定正文，精读只携带选中的正式分集", a
   fireEvent.click(second);
   expect(screen.getByText("小云：再见。")).toBeTruthy();
   expect(screen.queryByText("小明：船来了。")).toBeNull();
+  const only = screen.getByText("小云：再见。").firstChild!;
+  select(only, only);
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(screen.queryByRole("button", { name: "引用原文" })).toBeNull();
+  expect(reference).toHaveBeenCalledTimes(2);
+  selection.removeAllRanges();
   fireEvent.click(screen.getByRole("button", { name: "出场核对" }));
   expect(review.mock.calls.map(([id]) => id)).toEqual([resource, resource]);
   // A stale menu must not send focus to a different episode.
@@ -523,6 +582,7 @@ it("分集目录平铺全部分集，点击使用正式分集 ID", async () => {
           episodes={episodes}
           select={select}
           current={id}
+          sceneCounts={new Map([["2", 3]])}
         />
       </ul>
     </SidebarProvider>
@@ -530,6 +590,7 @@ it("分集目录平铺全部分集，点击使用正式分集 ID", async () => {
   const { rerender } = render(view("11"));
   const current = screen.getByRole("button", { name: "第 11 集" });
   expect(current.textContent).toBe("第 11 集");
+  expect(screen.getByText("3 场")).toBeTruthy();
   expect(current.title).toContain("EPISODE 11");
   expect(
     screen
@@ -647,4 +708,90 @@ it("长剧只排版读到的正文，跳到末集立即给出场头，保留原�
     container.querySelectorAll('article[aria-label="剧本阅读"]'),
   ).toHaveLength(2);
   expect(api.episodeText).not.toHaveBeenCalled();
+});
+
+function renderSplit(confirmed: boolean, refresh = jest.fn(async () => {})) {
+  const row = {
+    id: "ep",
+    project_id: project,
+    script_version_id: resource,
+    split_set_id: "split",
+    span_start: 0,
+    span_end: 4,
+  };
+  api.split.mockResolvedValue({
+    version_id: resource,
+    head: {
+      split_revision: 11,
+      confirmed_split_set_id: confirmed ? "split" : undefined,
+    },
+    episodes: [row],
+    candidate: { id: "candidate", version_id: resource, boundaries: [row] },
+  });
+  api.episodeText.mockResolvedValue({
+    script_version_id: resource,
+    span_start: 0,
+    span_end: 4,
+    text: "回到车站",
+    content_hash: "h",
+  });
+  const proceed = jest.fn(),
+    close = jest.fn();
+  render(
+    <SWRConfig value={{ provider: () => new Map(), shouldRetryOnError: false }}>
+      <ScriptAnalysisDialog
+        pid={project}
+        vid={resource}
+        owner="test-owner"
+        head={{ project_id: project, revision: 7, draft_version_id: resource }}
+        writable
+        close={close}
+        refresh={refresh}
+        proceed={proceed}
+      />
+    </SWRConfig>,
+  );
+  return { close, proceed, refresh };
+}
+it("确认分集只保存边界，仍由作者决定采用版本", async () => {
+  const { close, proceed, refresh } = renderSplit(false);
+  fireEvent.click(await screen.findByRole("button", { name: "确认分集" }));
+  await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+  expect(api.confirmSplit).toHaveBeenCalledTimes(1);
+  expect(api.adopt).not.toHaveBeenCalled();
+  expect(close).not.toHaveBeenCalled();
+  expect(proceed).not.toHaveBeenCalled();
+});
+it("采用成功并刷新后直接回正文，不替作者进入制作或发起精读", async () => {
+  const { close, proceed, refresh } = renderSplit(true);
+  const adopt = await screen.findByRole("button", { name: "采用剧本" });
+  expect(screen.getByText(/解析资产时再选择范围/)).toBeTruthy();
+  fireEvent.click(adopt);
+  await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
+  expect(api.adopt).toHaveBeenCalledWith(
+    { pid: project, vid: resource },
+    {
+      ack_invalidate: false,
+      expected_revision: 7,
+      expected_split_revision: 11,
+    },
+    expect.anything(),
+  );
+  expect(refresh).toHaveBeenCalledTimes(1);
+  expect(proceed).not.toHaveBeenCalled();
+});
+it("采用回执不确定时原地保留核对和重试，恢复后使用相同幂等键返回正文", async () => {
+  api.adopt
+    .mockRejectedValueOnce(new Error("lost response"))
+    .mockResolvedValueOnce({});
+  const { close, proceed } = renderSplit(true);
+  fireEvent.click(await screen.findByRole("button", { name: "采用剧本" }));
+  const retry = await screen.findByRole("button", { name: "重试原操作" });
+  expect(close).not.toHaveBeenCalled();
+  fireEvent.click(retry);
+  await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
+  expect(api.adopt.mock.calls[1]?.[2]?.headers).toEqual(
+    api.adopt.mock.calls[0]?.[2]?.headers,
+  );
+  expect(proceed).not.toHaveBeenCalled();
 });

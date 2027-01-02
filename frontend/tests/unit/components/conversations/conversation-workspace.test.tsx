@@ -65,12 +65,14 @@ jest.doMock("@/components/conversations/conversation-composer", () => ({
 
 jest.doMock("@/components/conversations/conversation-thread", () => ({
   ConversationThread: ({
+    panelTask,
     onReference,
   }: {
+    panelTask?: { content: ReactNode };
     onReference?: typeof takeReference;
   }) => {
     takeReference = onReference;
-    return <div>历史消息</div>;
+    return <div>历史消息{panelTask?.content}</div>;
   },
 }));
 
@@ -949,7 +951,9 @@ it("已有分集优先展示项目任务，入口容纳两行，点击审稿仅�
     <DramaWelcome stage="assets" confirmedEpisodes={60} onChoose={choose} />,
   );
   expect(screen.queryByText("从一个点子写剧本")).toBeNull();
-  const assets = screen.getByRole("button", { name: /核对全剧资产.*60 集/ });
+  expect(screen.getByText("60 集正文已导入")).toBeTruthy();
+  expect(screen.getByText(/引用造型/)).toBeTruthy();
+  const assets = screen.getByRole("button", { name: /解析剧本资产.*60 集/ });
   expect(assets.className.split(" ")).toEqual(
     expect.arrayContaining(["h-auto", "whitespace-normal"]),
   );
@@ -962,6 +966,7 @@ it("已有分集优先展示项目任务，入口容纳两行，点击审稿仅�
   view.rerender(
     <DramaWelcome stage="script" confirmedEpisodes={60} onChoose={choose} />,
   );
+  expect(screen.getByText(/选中.*原文/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: /跨集审稿/ }));
   expect(choose).toHaveBeenLastCalledWith(
     expect.stringContaining("原文"),
@@ -973,6 +978,37 @@ it("已有分集优先展示项目任务，入口容纳两行，点击审稿仅�
   view.rerender(<DramaWelcome stage="assets" onChoose={choose} />);
   expect(screen.getByText("从一个点子写剧本")).toBeTruthy();
   expect(screen.queryByText("核对全剧资产")).toBeNull();
+});
+
+it("已有分集引用时展示实际进度，任务卡收起后不再重复推荐相同操作", () => {
+  const choose = jest.fn();
+  const view = render(
+    <DramaWelcome
+      stage="script"
+      confirmedEpisodes={60}
+      linkedEpisodes={9}
+      onChoose={choose}
+    />,
+  );
+  expect(screen.getByText("9 / 60 集已关联资产")).toBeTruthy();
+  expect(screen.getByRole("button", { name: /继续拆解/ })).toBeTruthy();
+  view.rerender(
+    <DramaWelcome
+      stage="script"
+      confirmedEpisodes={60}
+      linkedEpisodes={60}
+      hasBookTask
+      currentEpisode={21}
+      onChoose={choose}
+    />,
+  );
+  expect(screen.queryByText(/集已关联资产/)).toBeNull();
+  expect(screen.getByText("正在阅读第 21 集")).toBeTruthy();
+  expect(
+    screen.queryByRole("button", { name: /拆解|解析剧本资产/ }),
+  ).toBeNull();
+  expect(screen.getByRole("button", { name: /跨集审稿/ })).toBeTruthy();
+  expect(choose).not.toHaveBeenCalled();
 });
 
 it("直接输入创作需求时收起短剧快捷入口，保持技能和画布引用为空", () => {
@@ -1199,7 +1235,7 @@ it("短剧有正式分集时从可用目录推荐技能，不选择同名的个�
     current: "one",
     read: jest.fn(),
   };
-  render(
+  const { rerender } = render(
     <ConversationWorkspace
       {...props}
       panel
@@ -1219,5 +1255,34 @@ it("短剧有正式分集时从可用目录推荐技能，不选择同名的个�
     ],
   });
   expect(c.changeDraft).not.toHaveBeenCalled();
+  expect(c.send).not.toHaveBeenCalled();
+  // The range picker opens once. Keeping a skill pinned across turns
+  // must not automatically reopen the picker after every reply.
+  const pinned = jest.mocked(c.changeSettings).mock.calls[0]![0];
+  const panel = () => (
+    <ConversationWorkspace
+      {...props}
+      panel
+      studioContext={{}}
+      scriptEpisodes={script}
+    />
+  );
+  useConversation.mockReturnValue({ ...c, settings: pinned });
+  rerender(panel());
+  expect(screen.getByRole("group", { name: "跨集审稿范围" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "带入提示词" }));
+  expect(c.send).not.toHaveBeenCalled();
+  useConversation.mockReturnValue({
+    ...c,
+    settings: pinned,
+    summaries: [
+      ...c.summaries,
+      { root_run_id: "run2" },
+    ] as ConversationController["summaries"],
+  });
+  rerender(panel());
+  expect(screen.queryByRole("group", { name: "跨集审稿范围" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "调整审稿范围" }));
+  expect(screen.getByRole("group", { name: "跨集审稿范围" })).toBeTruthy();
   expect(c.send).not.toHaveBeenCalled();
 });

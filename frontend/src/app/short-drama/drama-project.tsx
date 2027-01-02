@@ -92,9 +92,11 @@ import {
   linkedEpisodeID,
   type StudioEpisodes,
 } from "@/components/conversations/studio-episodes";
+import type { ConversationWorkspaceHandle } from "@/components/conversations/conversation-workspace";
 import { ScriptWorkflow } from "./script-workflow";
 import { ProductionStart } from "./production-start";
 import type { AssetKind } from "@/components/projects/project-definitions";
+import { useLibraryView } from "./library-view";
 import { ProductionAssets } from "./production-assets";
 import { VideoPanel } from "./video-panel";
 import {
@@ -356,9 +358,12 @@ function ProjectWorkspace(
   }>();
   const isMobile = useIsMobile(1024);
   const [bookOpen, setBookOpen] = useState(false);
+  const [bookNavigation, setBookNavigation] = useState(0);
+  const [hasBookTask, setHasBookTask] = useState(false);
   const [inspector, setInspector] = useState<HTMLDivElement | null>(null);
   const bookTrigger = useRef<HTMLButtonElement>(null);
   function openBook() {
+    setBookNavigation((n) => n + 1);
     setBookOpen(true);
     setAssistantOpen(true);
   }
@@ -447,6 +452,8 @@ function ProjectWorkspace(
   const assistantOpen = assistantOverride ?? !isMobile;
   const assistantID = useId();
   const assistantTrigger = useRef<HTMLButtonElement>(null);
+  const assistant = useRef<ConversationWorkspaceHandle>(null);
+  const [sceneCounts, setSceneCounts] = useState<Map<string, number>>();
   const [promptFocusRequest, requestPromptFocus] = useState(0);
   const [canvasSelection, setCanvasSelection] = useState<CanvasSelection>();
   const [canvasMentions, setCanvasMentions] = useState<CanvasMentionContext>();
@@ -456,7 +463,16 @@ function ProjectWorkspace(
   const [canvasBusy, setCanvasBusy] = useState(false);
   const [assetCategory, setAssetCategory] = useState(initialCategory);
   const [episodeDetail, setEpisodeDetail] = useState(!!initialEpisodeDetail);
-  const [readerNavigation, navigateReader] = useState(0);
+  const [{ readerNavigation, passage }, setReadingTarget] = useState<{
+    readerNavigation: number;
+    passage?: { id: string; text: string };
+  }>({ readerNavigation: 0 });
+  function navigateReader(id?: string, text?: string) {
+    setReadingTarget(({ readerNavigation }) => ({
+      readerNavigation: readerNavigation + 1,
+      passage: id && text ? { id, text } : undefined,
+    }));
+  }
   const [openedEpisode, setOpenedEpisode] = useState(initialEpisode);
   const [sessionID, setSessionID] = useState(initialSession);
   const [segment, setSegment] = useState<SourceSegment>();
@@ -615,6 +631,19 @@ function ProjectWorkspace(
     !outline.error && head === scriptVersion
       ? script.data?.adopted_version_id
       : undefined;
+  const linkedIDs = new Set(outline.data?.locked_episode_ids);
+  const linkedEpisodes = episodes.filter((episode) =>
+    linkedIDs.has(episode.id),
+  ).length;
+  const library = useLibraryView(
+    [
+      owner,
+      projectID,
+      mainCanvasID,
+      bookVersion,
+      episodes[0]?.split_set_id,
+    ].join("/"),
+  );
   // Explicit session links always win. Batch episodes remain available in
   // history without taking over the project's creative conversation.
   const resumeConversation =
@@ -772,7 +801,7 @@ function ProjectWorkspace(
           !linkedEpisodeID(promptText, referenceEpisodes)
             ? () => updateDraft(({ draft }) => ({ draft }))
             : undefined,
-        read(id) {
+        read(id, quote) {
           if (locked) {
             toast.info("请等当前操作结束，再跳转剧本。");
             return;
@@ -781,13 +810,37 @@ function ProjectWorkspace(
           setBookOpen(false);
           openScript();
           setOpenedEpisode(id);
-          navigateReader((n) => n + 1);
+          navigateReader(id, quote);
           const url = new URL(tabURL("script"), window.location.origin);
           url.searchParams.set("episode", id);
           openStage("script", url.pathname + url.search);
         },
       }
     : undefined;
+  const referenceText =
+    canWrite &&
+    !locked &&
+    !method &&
+    !segment &&
+    !excerpt &&
+    !episodeTask &&
+    !sheet &&
+    !commerce &&
+    !referenceState &&
+    !resolvingBook &&
+    !existingSession.isLoading &&
+    !existingSession.error
+      ? (text: string) => {
+          if (!assistant.current?.appendText(text)) {
+            toast.info("请等当前对话准备好后再引用。");
+            return false;
+          }
+          setBookOpen(false);
+          setAssistantOpen(true);
+          requestPromptFocus((n) => n + 1);
+          return true;
+        }
+      : undefined;
   function proceedEpisode(ep: API.Episode, mode: "agent" | "board") {
     if (
       !ep.id ||
@@ -968,6 +1021,7 @@ function ProjectWorkspace(
     );
   }
   function openAssetList(kind: AssetKind) {
+    library.reset();
     setBookOpen(false);
     setAssetView("list");
     setAssetCategory(kind);
@@ -1058,8 +1112,9 @@ function ProjectWorkspace(
   const showPreview = preview?.canvas === mainCanvasID && preview?.visible;
   const renderStage = (scene: DramaStageContext) =>
     canvasMode === "library" ? (
-      <div className={styles.libraryPage}>
+      <div ref={library.restore} className={styles.libraryPage}>
         <ProductionAssets
+          view={library}
           scene={scene}
           onBoard={openBoard}
           onTimeline={(id) => openTimeline(scene, id)}
@@ -1068,6 +1123,7 @@ function ProjectWorkspace(
           canvasID={mainCanvasID ?? undefined}
           episodes={episodes}
           onCanvas={(id, request, targetCanvasID) => {
+            library.remember(content.current);
             if (targetCanvasID && targetCanvasID !== mainCanvasID) {
               pickCanvas(targetCanvasID);
               setTimelineID(undefined);
@@ -1090,6 +1146,7 @@ function ProjectWorkspace(
             else url.searchParams.delete("node");
             window.history.replaceState(null, "", url);
           }}
+          onReference={referenceText}
           onGenerate={(prompt, intent) => {
             if (locked) {
               toast.info("请等当前操作结束，再准备新的制作任务。");
@@ -1244,6 +1301,7 @@ function ProjectWorkspace(
                 selectTab("script");
               }}
               onOpenAssets={() => {
+                library.reset();
                 setAssetView("list");
                 setAssetCategory("character");
                 const url = new URL(tabURL("assets"), window.location.origin);
@@ -1295,7 +1353,9 @@ function ProjectWorkspace(
     <DramaWorkspaceLayout
       assistantID={assistantID}
       assistantTrigger={assistantTrigger}
-      canvasAssistant={canvasMode === "canvas" && !!mainCanvasID}
+      assetView={
+        stage === "assets" ? (mainCanvasID ? assetView : "list") : undefined
+      }
       open={assistantOpen}
       onOpenChange={setAssistantOpen}
       mobile={isMobile}
@@ -1405,6 +1465,7 @@ function ProjectWorkspace(
                   if (value === "list" || value === "canvas") {
                     setBookOpen(false);
                     if (value === assetView) return;
+                    if (value === "canvas") library.remember(content.current);
                     pendingCreation.current = undefined;
                     setNodeID(undefined);
                     setAutoFocusCanvasNodeID(undefined);
@@ -1658,6 +1719,7 @@ function ProjectWorkspace(
                 </div>
               )}
               <ConversationWorkspace
+                ref={assistant}
                 characterSheet={sheet?.target}
                 promptFocusRequest={
                   assistantOpen ? promptFocusRequest : undefined
@@ -1710,6 +1772,7 @@ function ProjectWorkspace(
                   canWrite
                     ? {
                         open: bookOpen,
+                        navigation: bookNavigation,
                         method: assetMethod,
                         content: (
                           <BookAssetsTask
@@ -1720,14 +1783,17 @@ function ProjectWorkspace(
                               episodes[0]?.split_set_id,
                             ].join("/")}
                             open={bookOpen && assistantOpen}
+                            navigation={bookNavigation}
+                            onTaskChange={setHasBookTask}
                             onOpenChange={(next) => {
                               setBookOpen(next);
-                              if (!next && !isMobile)
+                              if (next) setAssistantOpen(true);
+                              else if (!isMobile)
                                 bookTrigger.current?.focus({
                                   preventScroll: true,
                                 });
                             }}
-                            inspector={isMobile ? null : inspector}
+                            inspector={inspector}
                             owner={owner}
                             pid={projectID}
                             canvas={project.data.canvas_id ?? undefined}
@@ -1741,7 +1807,7 @@ function ProjectWorkspace(
                               setBookOpen(false);
                               openCanvas(undefined, target);
                             }}
-                            onScript={(id) => {
+                            onScript={(id, quote) => {
                               setBookOpen(false);
                               openScript();
                               const url = new URL(
@@ -1750,7 +1816,7 @@ function ProjectWorkspace(
                               );
                               if (id) {
                                 setOpenedEpisode(id);
-                                navigateReader((n) => n + 1);
+                                navigateReader(id, quote);
                                 url.searchParams.set("episode", id);
                               }
                               openStage("script", url.pathname + url.search);
@@ -1777,6 +1843,13 @@ function ProjectWorkspace(
                           confirmedEpisodes={
                             canWrite && bookVersion ? episodes.length : 0
                           }
+                          linkedEpisodes={linkedEpisodes}
+                          currentEpisode={
+                            referenceEpisodes.find(
+                              (e) => e.id === scriptEpisodes?.current,
+                            )?.seq_no
+                          }
+                          hasBookTask={hasBookTask}
                           onChoose={(prompt, skill) => {
                             if (canWrite && skill.builtinName === assetSkill)
                               openBook();
@@ -1969,7 +2042,7 @@ function ProjectWorkspace(
                     );
                     if (id) {
                       setOpenedEpisode(id);
-                      navigateReader((n) => n + 1);
+                      navigateReader();
                       url.searchParams.set("episode", id);
                     }
                     openStage("script", url.pathname + url.search);
@@ -2228,10 +2301,11 @@ function ProjectWorkspace(
                   readerNavigation={readerNavigation}
                   episodeDirectory={{
                     episodes,
+                    sceneCounts,
                     current: openedEpisode ?? episodes[0]?.id,
                     select: (id) => {
                       readEpisode(id);
-                      navigateReader((n) => n + 1);
+                      navigateReader();
                     },
                   }}
                   episodeReader={
@@ -2239,6 +2313,10 @@ function ProjectWorkspace(
                       ? (onReview) => (
                           <ScriptWorkflow
                             initialID={openedEpisode}
+                            onReference={
+                              bookVersion ? referenceText : undefined
+                            }
+                            onSceneCounts={setSceneCounts}
                             onReview={
                               scriptVersion ===
                                 script.data?.adopted_version_id && !locked
@@ -2257,6 +2335,7 @@ function ProjectWorkspace(
                               scriptVersion + ":" + episodes[0]?.split_set_id
                             }
                             navigation={readerNavigation}
+                            passage={passage}
                             episodes={episodes}
                             owner={owner}
                             projectID={projectID}
@@ -2277,9 +2356,11 @@ function ProjectWorkspace(
                         aria-expanded={bookOpen && assistantOpen}
                         aria-controls={assistantID}
                       >
-                        {outline.data?.locked_episode_ids?.length
+                        {linkedEpisodes === episodes.length || hasBookTask
                           ? "查看资产拆解"
-                          : "解析剧本资产"}
+                          : linkedEpisodes
+                            ? "继续资产拆解"
+                            : "解析剧本资产"}
                         <ArrowRight data-icon="inline-end" />
                       </Button>
                     ) : null

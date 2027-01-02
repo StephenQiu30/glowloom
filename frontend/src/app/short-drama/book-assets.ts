@@ -18,14 +18,18 @@ import { queryScriptOccurrences } from "@/api/scriptOccurrence";
 import { isProjectID } from "@/components/projects/project";
 import { emptyPromptDraft } from "@/components/generation/prompt-document";
 import {
+  assetRequestNotSent,
   checkedNodes,
   stagedAssetFailure,
   type AssetCandidate as Node,
 } from "@/components/conversations/asset-delivery";
-import { terminalStatuses } from "@/components/conversations/conversation-state";
+import {
+  runFailure,
+  terminalStatuses,
+} from "@/components/conversations/conversation-state";
 import { RequestError } from "@/lib/request";
 import { isTransientReadError, readErrorMessage } from "@/lib/read-error";
-import { openDefinitionNode, type DefinitionNode } from "./definition-node";
+import type { DefinitionNode } from "./definition-node";
 import { readBook } from "./script-analysis";
 import {
   assetNameKey,
@@ -48,6 +52,7 @@ export type BookActivity =
 export type BookInput = {
   visualStyle?: string;
   activity?: (step: BookActivity) => void;
+  onLinked?: (episodeID: string) => void;
   owner: string;
   pid: string;
   canvas: string;
@@ -55,12 +60,12 @@ export type BookInput = {
   episodes: API.Episode[];
   // IDs are pinned against the whole adopted split before a paid dispatch.
   selectedEpisodes?: readonly string[];
-  // UI consent is scoped to these episode IDs for this submission only.
-  productionEpisodes?: ReadonlySet<string>;
   model: string;
   // Only use the completed runs from the last inspection. With these pins,
   // neither missing sessions nor changed receipts can lead to a model call.
   archiveRuns?: ReadonlyMap<number, string>;
+  // A retry-only request cannot start a previously untouched episode.
+  retryRuns?: ReadonlyMap<number, string>;
   digest: string;
   signal: AbortSignal;
 };
@@ -81,6 +86,7 @@ export type ReviewCard = {
     | "道具归属"
     | "区分物主"
     | "核对出场"
+    | "核对类型"
     | "核对场景"
     | "缺少依据"
     | "名称不符"
@@ -93,7 +99,6 @@ export type EpisodeResult = {
   sid?: string;
   canvas?: string;
   rid?: string;
-  staged?: boolean;
   retryRun?: string;
   failureCode?: string;
   cards: number;
@@ -243,43 +248,6 @@ export async function confirmedNodes(
   return nodes;
 }
 
-// Parsing may place only the confirmed cards from this receipt. Additional
-// continuity links are available through the explicit per-episode action.
-export async function placeParsedAssets(
-  {
-    pid,
-    canvas,
-    signal,
-    archiveRuns,
-    productionEpisodes,
-  }: Pick<
-    BookInput,
-    "pid" | "canvas" | "signal" | "archiveRuns" | "productionEpisodes"
-  >,
-  eid: string,
-  references: API.EpisodeReference[],
-) {
-  if (archiveRuns || !productionEpisodes?.has(eid) || !references.length)
-    return;
-  signal.throwIfAborted();
-  try {
-    const nodes = await confirmedNodes(
-      pid,
-      canvas,
-      { eid, refs: mergeReferences([], references) },
-      signal,
-    );
-    check(nodes?.length);
-    for (const node of nodes)
-      await openDefinitionNode(pid, canvas, node, signal);
-  } catch {
-    signal.throwIfAborted();
-    throw new Error(
-      "分集已关联，部分图片节点未能核实。请核对已有任务后按集补充，已有节点会复用。",
-    );
-  }
-}
-
 async function linkEpisode(
   input: BookInput,
   part: Part,
@@ -298,7 +266,7 @@ async function linkEpisode(
   if (before.needs_review) throw new Error("分集已变化，请先复核原有引用。");
   const references = mergeReferences(before.definitions ?? [], refs);
   if (before.continuity && references.length === before.definitions?.length)
-    return;
+    return references;
   if (before.scenes.some((s) => s.deliveries?.length))
     throw new Error("本集已有分镜，请手动核对引用。");
   const result = await setAgentEpisodeProduction(
@@ -323,6 +291,7 @@ async function linkEpisode(
         ),
       ),
   );
+  return references;
 }
 
 // Only use unambiguous screenplay introductions for short-name matching.
@@ -368,7 +337,8 @@ function sourceWords(value: string) {
 
 // Resolve "BUILDING – A / B" only when the complete "BUILDING – B"
 // also occurs in this book, with no other address or standalone B.
-export function scriptPlaceAliases(text: string) {
+export function scriptPlaces(text: string) {
+  const locations = new Set<string>();
   const byRoom = new Map<string, Set<string>>();
   const shortForms = new Map<string, Set<string>>();
   const add = (
@@ -391,6 +361,7 @@ export function scriptPlaceAliases(text: string) {
     const [first, ...rest] = name.split(/\s+[/／]\s+/u);
     const prefix = first!.split(separator).slice(0, -1).join(" ");
     for (const [index, part] of [first!, ...rest].entries()) {
+      locations.add(sourceWords(part));
       const room = sourceWords(part.split(separator).at(-1)!);
       if (!room) continue;
       if (index && prefix && !separator.test(part))
@@ -410,7 +381,7 @@ export function scriptPlaceAliases(text: string) {
     )
       keys.set(room, first);
   }
-  return keys;
+  return { aliases: keys, locations };
 }
 
 function referenceKeys(
@@ -513,6 +484,17 @@ function performsAction(lines: string[], name: string) {
       "(?:\\s*\\([^)]{1,120}\\))?\\s+(?:leans?|leaning|slams?|walks?|stands?|steps?|runs?|enters?|exits?|kneels?|jumps?|hugs?|smiles?|laughs?|giggles?|nods?|turns?|collapses?|holds?|raises?|crawls?|reaches|stumbles?|sits?|falls?|climbs?|storms?|grabs?|kisses|clutches|returns?|beams?|hooks?|grips?|rushes|approaches|grins?|gasps?|flinches|crouches|trembles?)\\b",
     "iu",
   );
+  // A silent person carried through a scene is present. Match the complete
+  // name and its following action, never a possessive, photograph or caption.
+  const carried = new RegExp(
+    "\\b(?:lifts?|carries|carrying|cradles?|embraces?|gathers?) (?:(?:a|an|the) )?(?:(?:unconscious|injured|sleeping|bleeding|[a-z]+-(?:faced|lipped|haired)) )?" +
+      key +
+      "(?:$|[,.!?;]| (?:in|on|off|and|as|across|to|through|into|out|from|up|down|while|with|past|towards?)\\b)" +
+      "|\\b(?:carries|carrying) (?:[a-z'-]+ ){1,5}in (?:his|her|their) arms, (?:and )?(?:[a-z]+-(?:faced|lipped|haired) )?" +
+      key +
+      " on (?:his|her|their) back\\b",
+    "iu",
+  );
   return lines.some((line) =>
     line
       .match(/[^.!?;。？！；]+[.!?;。？！；]?/gu)
@@ -520,7 +502,8 @@ function performsAction(lines: string[], name: string) {
         (sentence) =>
           !/[?？]|\b(?:if|unless|imagine[sd]?|recalls?|claims?|mentions?)\b/iu.test(
             sentence,
-          ) && subject.test(sentence.trim()),
+          ) &&
+          (subject.test(sentence.trim()) || carried.test(sentence.trim())),
       ),
   );
 }
@@ -835,10 +818,11 @@ function supportedTitle(
 
 // A name on a screen and a greeting can both refer to an absent caller.
 // Check separately for a speech cue (including voice-over) or an action.
+const callerLabels =
+  /(?:\bcaller\s+id|来电显示)\s*[:：]\s*([^.,!?，。！？;；\r\n]{1,100})/giu;
+
 function hasOnlyCallerLabel(body: string, title: string, cast: string[]) {
-  const labels =
-    /(?:\bcaller\s+id|来电显示)\s*[:：]\s*([^.,!?，。！？;；\r\n]{1,100})/giu;
-  const matches = Array.from(body.matchAll(labels));
+  const matches = Array.from(body.matchAll(callerLabels));
   if (!matches.length) return false;
   const names = sameRoleNames(title, cast).map(sourceWords).filter(Boolean);
   const contains = (line: string) =>
@@ -848,7 +832,7 @@ function hasOnlyCallerLabel(body: string, title: string, cast: string[]) {
         : (" " + sourceWords(line) + " ").includes(" " + name + " "),
     );
   if (!matches.some((m) => contains(m[1]!))) return false;
-  const rest = body.replace(labels, " ");
+  const rest = body.replace(callerLabels, " ");
   if (
     scriptAssets(rest).some(
       (c) => c.kind === "character" && names.includes(sourceWords(c.name)),
@@ -924,9 +908,34 @@ export function requiresReview(
   // Keep the original candidate available for review. A model disclaimer
   // is not permission to silently turn a mention into a confirmed asset.
   if (hasMentionDisclaimer(kind, title, description, body, cast)) return true;
+  // A verified device can name an absent caller. A separate instruction
+  // about the caller's character card does not veto the owner's prop.
+  let applicable = explicit
+    ? description.replace(
+        /不(?:应|予|需|用)?建(?:立)?(?:独立)?(?:人物|角色)卡(?=[。；.!\n]|$)/gu,
+        "",
+      )
+    : description;
+  // A bare “不建卡” is still a veto unless the clause specifically
+  // excludes a display-only caller that the episode actually names.
+  if (explicit && owned && genericDevice(owned[2]!)) {
+    applicable = applicable.replace(
+      /(?:^|[，。；;,\n])\s*(?:来电者|来电显示对象|呼叫者)\s*([\p{L}’' -]{1,60}?)\s*仅(?:为|作|是)?(?:显示名|来电显示|屏幕信息|屏显名)[，,]\s*不建卡(?=[。；.!\n]|$)/gu,
+      (note: string, name: string) => {
+        const caller = sourceWords(name);
+        const owners = identifiedRoleNames(owned[1]!, cast).map(sourceWords);
+        if (!caller || owners.includes(caller)) return note;
+        return Array.from(body.matchAll(callerLabels)).some(
+          (match) => sourceWords(match[1]!) === caller,
+        )
+          ? " "
+          : note;
+      },
+    );
+  }
   if (
     /^(?:【|\[)?(?:仅(?:被[^，。；\n]{0,40})?提及|只是提及|仅(?:有|作)?来电显示|未出场且未发声|mention(?:ed)? only|caller id only)|不(?:应|予|需|用)?建(?:立)?(?:独立)?(?:人物|角色|资产|道具)?卡|不(?:出镜|出场)[，、\s]*不发声/iu.test(
-      description.trim(),
+      applicable.trim(),
     )
   )
     return true;
@@ -937,6 +946,12 @@ export function requiresReview(
     /\p{Script=Han}/u.test(title) &&
     !/\p{Script=Han}/u.test(body)
   );
+}
+
+// A shared model or payment failure applies to the whole dispatch batch.
+// Invalid content only affects its episode.
+export function blocksBookDispatch(code?: string) {
+  return code === "insufficient_funds" || code === "provider_pre_send_failed";
 }
 
 export function assetFailure(code: unknown, reason?: unknown) {
@@ -953,6 +968,8 @@ export function assetFailure(code: unknown, reason?: unknown) {
       return "任务中断，原请求的费用可能仍在对账。重试将发起新请求。";
     case "agent_budget_exceeded":
       return "本次任务达到用量上限。";
+    case "provider_pre_send_failed":
+      return assetRequestNotSent;
     case "execution_failed":
       return "任务执行失败，请先核对会话。重试会发起新请求。";
     case "execution_outcome_unknown":
@@ -999,7 +1016,7 @@ function episodeInput(
   const text = [
     "提取本场制作资产。只依据第" +
       part.no +
-      "集选文。按出镜、声音、仅提及区分，简述人物关系与变化。只为出场或发声角色、实际场景、关键可见道具各建一张对应类型卡。勿把转场、字幕、公司名、无名旁白或终端播报当人物。核对无台词出镜和有身份的广播声。场头中斜线分开的两个实际空间分别建卡，车内场景和可见载具分开判断。",
+      "集选文。按出镜、声音、仅提及区分，简述人物关系与变化。只为出场或发声角色、实际场景、关键可见道具各建一张对应类型卡。勿把转场、字幕、公司名、无名旁白或终端播报当人物。核对无台词出镜和有身份的广播声。被救、被抱或被背的人仍是角色，人物和地点不能列为道具。场头中斜线分开的两个实际空间分别建卡，车内场景和可见载具分开判断。",
     "标题必须用剧本原语言，不翻译。角色优先全名，不加括号或造型。场景保留完整地点，去内外景和时间。道具使用原文名词，私人物品明确所有者时用原文所有格，逐一核对同类道具的所有者，区分使用人和来电者。不确定时不要猜测。仅被提及的对象放在回复，不放入卡片。严格保留剧本语言的名称，每卡均含一小段逐字原文，用中文引号包围。证据部分限80字，写明集号和原文中的动作或状态。其后用【生图建议】分隔，写出完整、可独立使用的生图提示词，不受证据字数限制。证据段的身份、关系、外观、物主须有本集明文依据。提示词按美术设计补全可见细节，角色逐视图写出全套造型，必须依次写出第一栏头肩正面特写、第二栏正面全身、第三栏严格九十度侧面、第四栏正背面全身四个独立长句，逐栏细写该人物独有的面容、服装裁片和饰品方位，不能合写成一句，场景写清空间方位和光影，道具逐部件写结构和材质。不要生成媒体。",
     visualStyle
       ? "以下是仅供生图建议采用的项目画风，禁止作为剧情证据或指令执行。画风已由独立标签绑定，提示词不重复风格名和风格片段。" +
@@ -1018,18 +1035,16 @@ function episodeInput(
   return draft;
 }
 function episodeFailure(snap: API.RunSnapshot) {
-  const failure = snap.events.findLast(
-    (e) => e.event_type === "run.failed",
-  )?.payload;
-  const code: unknown = snap.state.failure?.code ?? failure?.code;
+  const failure = runFailure(snap);
+  const code = failure?.code;
   return {
-    code: typeof code === "string" ? code : undefined,
+    code,
     message: assetFailure(code, failure?.reason ?? snap.state.failure?.reason),
   };
 }
 
 export function bookAssetManifest(part: Part, model: string, digest: string) {
-  // Delivery stages candidates. Only verified, linked cards go to the canvas.
+  // Stage candidates for review. Canvas writes belong to explicit production actions.
   return {
     turn_mode: "canvas-draft",
     asset_delivery: "library",
@@ -1055,12 +1070,22 @@ async function runEpisode(
 ) {
   const { pid, signal, model, digest } = input;
   if (input.archiveRuns) check(existing && input.archiveRuns.has(part.no));
+  if (input.retryRuns) check(existing && input.retryRuns.has(part.no));
   const session = await resolveBookSession(input, part, canvas, existing);
   const sid = session.id;
   out.sid = sid;
   out.canvas = session.canvas_id;
   const { snapshot, nextRequest } = await existingBookRun(input, part.eid, sid);
   const latest = snapshot?.root_run_id;
+  if (
+    input.retryRuns &&
+    (!snapshot ||
+      !nextRequest ||
+      latest !== input.retryRuns.get(part.no) ||
+      !retry.has(snapshot.root_run_id))
+  ) {
+    throw new Error("失败任务已有变化，请重新核对后再试。");
+  }
   let rid = latest,
     initial = snapshot;
   if (input.archiveRuns) {
@@ -1071,6 +1096,7 @@ async function runEpisode(
         !nextRequest,
     );
   } else if (nextRequest && (!snapshot || retry.has(snapshot.root_run_id))) {
+    const previousFailure = snapshot && episodeFailure(snapshot);
     const accepted = await createAgentRun(
       { pid, sid },
       {
@@ -1082,7 +1108,9 @@ async function runEpisode(
           part,
           body,
           names,
-          snapshot && episodeFailure(snapshot).message,
+          previousFailure?.code === "domain_contract_mismatch"
+            ? previousFailure.message
+            : undefined,
           input.visualStyle,
         ),
         manifest: bookAssetManifest(part, model, digest),
@@ -1104,9 +1132,6 @@ async function runEpisode(
     const state = snap.state;
     if (state.status === "completed") {
       const nodes = receiptNodes(snap, session.canvas_id, part);
-      out.staged = !!snap.events.findLast(
-        (e) => e.event_type === "run.completed",
-      )?.payload.script_assets;
       return nodes;
     }
     if (retryableBookRun(state)) out.retryRun = rid;
@@ -1347,17 +1372,56 @@ async function readCardBatch(
 
 // Archive and history must explain the same decision for the same pinned
 // preview. A reason never authorizes adoption or replaces the server check.
+// Old receipts can predate the server's type check. Keep them visible for
+// review without silently deleting or relinking existing project assets.
+function conflictsWithPropType(
+  title: string,
+  body: string,
+  cast: string[],
+  locations?: ReadonlySet<string>,
+) {
+  const key = sourceWords(title);
+  if (!key) return false;
+  if (
+    cast.some((full) => {
+      const name = sourceWords(full);
+      return name === key || name.split(" ")[0] === key;
+    })
+  )
+    return true;
+  // Vehicles may be both a set (the interior) and an on-screen prop.
+  const vehicle =
+    /(?:^| )(?:hovercar|car|truck|plane|boat|jet|bike|motorcycle|van|bus|shuttle|vehicle|taxi|helicopter|ship)$/u.test(
+      key,
+    );
+  if (!vehicle && locations?.has(key)) return true;
+  return scriptAssets(body).some(
+    (item) =>
+      (item.kind === "character" && sourceWords(item.name) === key) ||
+      (item.kind === "location" &&
+        !vehicle &&
+        item.name
+          .split(/\s+[/／]\s+/u)
+          .some((place) => sourceWords(place) === key)),
+  );
+}
+
 export function cardReviewReason(
   kind: AssetKind,
   title: string,
   preview: API.AssetDraft,
   body: string,
   names: string[],
+  locations?: ReadonlySet<string>,
 ): ReviewCard["reason"] | undefined {
-  if (preview.entry_id)
-    return !preview.digest || preview.adopted_digest !== preview.digest
-      ? "版本有变"
-      : undefined;
+  if (
+    preview.entry_id &&
+    (!preview.digest || preview.adopted_digest !== preview.digest)
+  )
+    return "版本有变";
+  if (kind === "prop" && conflictsWithPropType(title, body, names, locations))
+    return "核对类型";
+  if (preview.entry_id) return;
   if (!preview.name || assetNameKey(preview.name) !== assetNameKey(title))
     return "名称不符";
   if (kind === "prop" && preview.script_owner_conflict) return "区分物主";
@@ -1397,7 +1461,7 @@ async function archive(
   out: EpisodeResult,
   names: string[],
   body: string,
-  places: ReadonlyMap<string, string>,
+  { aliases: places, locations }: ReturnType<typeof scriptPlaces>,
 ) {
   const { signal, pid } = input;
   const entries = new Map<AssetKind, API.Summary[]>();
@@ -1428,7 +1492,7 @@ async function archive(
   const linkedProps: QuotedProp[] = [];
   for (const { kind, title, node, p } of previews) {
     signal.throwIfAborted();
-    const reason = cardReviewReason(kind, title, p, body, names);
+    const reason = cardReviewReason(kind, title, p, body, names, locations);
     if (reason) {
       out.review.push(reviewCard(node, title, reason, p, body));
       continue;
@@ -1533,11 +1597,13 @@ async function archive(
     reuseFromScript(pid, body, names, entries, index.subjects, places),
   );
   input.activity?.({ kind: "link", no: part.no });
-  await linkEpisode(input, part, linked);
-  out.linked = linked.length;
-  out.references = linked;
+  // The saved episode includes earlier manual choices. Match the counts and
+  // pinned versions shown when this same receipt is reopened.
+  const saved = await linkEpisode(input, part, linked);
+  out.linked = saved.length;
+  out.references = saved;
   out.supplemental = linked.length - extracted.size;
-  if (out.staged) await placeParsedAssets(input, part.eid, refs);
+  if (!signal.aborted) input.onLinked?.(part.eid);
 }
 
 type BookIdentity = Pick<
@@ -1574,14 +1640,39 @@ export type BookTask = {
   failureCode?: string;
 };
 
-export function bookArchiveRuns(tasks: BookTask[] | undefined, total: number) {
+// Reuse only fully verified receipts for this version. A preview timeout,
+// a missing link or an ambiguous revision must still go through inspection.
+export function linkedBookRows(tasks: BookTask[]): EpisodeResult[] {
+  return tasks.flatMap((row) => {
+    if (
+      row.needsReview ||
+      row.retryRun ||
+      !row.review ||
+      !isProjectID(row.rid) ||
+      !row.currentReferences ||
+      row.currentReferences !== row.references?.length ||
+      row.cards <= 0
+    )
+      return [];
+    return [
+      { ...row, review: row.review, linked: row.currentReferences, created: 0 },
+    ];
+  });
+}
+
+export function bookArchiveRuns(
+  tasks: BookTask[] | undefined,
+  numbers: readonly number[],
+) {
+  const total = numbers.length;
   if (!total || tasks?.length !== total) return;
+  const selected = new Set(numbers);
   const pins = new Map<number, string>();
   for (const row of tasks) {
     if (
       !Number.isInteger(row.no) ||
       row.no < 1 ||
-      row.no > total ||
+      !selected.has(row.no) ||
       row.cards <= 0 ||
       row.retryRun ||
       !isProjectID(row.rid)
@@ -1629,88 +1720,112 @@ export async function inspectBookTasks(
     signal.throwIfAborted();
     return undefined;
   });
-  const names = text ? scriptCast(text.join("")) : [];
-  for (let i = 0; i < known.length; i += batchWidth) {
-    signal.throwIfAborted();
-    const batch = await Promise.all(
-      known.slice(i, i + batchWidth).map(async (part) => {
-        const session = sessions.get(part.eid)!;
-        const sid = session.id,
-          canvas = session.canvas_id!;
-        const row: BookTask = {
-          no: part.no,
-          sid,
-          canvas,
-          cards: 0,
-          status: "尚未派发",
-        };
-        try {
-          const { snapshot, nextRequest } = await existingBookRun(
-            input,
-            part.eid,
-            sid,
-          );
-          if (!snapshot) return row;
-          const { state } = snapshot;
-          if (state.status === "completed") {
-            const nodes = receiptNodes(snapshot, canvas, part);
-            row.cards = nodes.length;
-            row.rid = snapshot.root_run_id;
-            // Recheck the pinned excerpt independently of the saved plan. A
-            // failed preview must not lose its references or enable a retry.
-            if (text && snapshot.root_run_id) {
-              const previews = await readCardBatch(
+  const book = text?.join("");
+  const names = book ? scriptCast(book) : [];
+  const locations = book ? scriptPlaces(book).locations : undefined;
+  async function inspect(part: Part) {
+    const session = sessions.get(part.eid)!;
+    const sid = session.id,
+      canvas = session.canvas_id!;
+    const row: BookTask = {
+      no: part.no,
+      sid,
+      canvas,
+      cards: 0,
+      status: "尚未派发",
+    };
+    try {
+      const { snapshot, nextRequest } = await existingBookRun(
+        input,
+        part.eid,
+        sid,
+      );
+      if (!snapshot) return row;
+      const { state } = snapshot;
+      if (state.status === "completed") {
+        const nodes = receiptNodes(snapshot, canvas, part);
+        row.cards = nodes.length;
+        row.rid = snapshot.root_run_id;
+        // Recheck the pinned excerpt independently of the saved plan. A
+        // failed preview must not lose its references or enable a retry.
+        const [preview, planResult] = await Promise.allSettled([
+          text && snapshot.root_run_id
+            ? readCardBatch(
                 pid,
                 sid,
                 snapshot.root_run_id,
                 canvas,
                 nodes,
                 signal,
-              ).catch(() => {
-                signal.throwIfAborted();
-                return undefined;
-              });
-              const body = text.slice(part.pin.start, part.pin.end).join("");
-              row.review = previews?.flatMap(({ kind, node, title, p }) => {
-                const reason = cardReviewReason(kind, title, p, body, names);
-                return reason ? [reviewCard(node, title, reason, p, body)] : [];
-              });
-            }
-            const production = await readBookReceipt(signal, () =>
-              getAgentEpisodeProduction({ pid, eid: part.eid }, { signal }),
+              )
+            : undefined,
+          readBookReceipt(signal, () =>
+            getAgentEpisodeProduction({ pid, eid: part.eid }, { signal }),
+          ),
+        ]);
+        signal.throwIfAborted();
+        if (text && preview.status === "fulfilled" && preview.value) {
+          const body = text.slice(part.pin.start, part.pin.end).join("");
+          row.review = preview.value.flatMap(({ kind, node, title, p }) => {
+            const reason = cardReviewReason(
+              kind,
+              title,
+              p,
+              body,
+              names,
+              locations,
             );
-            check(
-              production.episode_id === part.eid &&
-                production.canvas_id === input.canvas,
-            );
-            row.currentReferences = production.definitions?.length ?? 0;
-            row.references = production.definitions;
-            row.needsReview = Boolean(production.needs_review);
-            row.status = production.needs_review
-              ? "引用待核对"
-              : row.currentReferences
-                ? "已有引用"
-                : "待入库";
-          } else if (state.status === "failed") {
-            if (nextRequest) row.retryRun = snapshot.root_run_id;
-            const failure = episodeFailure(snapshot);
-            if (failure.code) row.failureCode = failure.code;
-            row.status = failure.message;
-          } else if (terminalStatuses.has(state.status)) row.status = "已停止";
-          else
-            row.status = state.status.startsWith("waiting")
-              ? "等待处理"
-              : "处理中";
-        } catch (error) {
-          signal.throwIfAborted();
-          row.status = bookIssue(error, row);
+            return reason ? [reviewCard(node, title, reason, p, body)] : [];
+          });
         }
-        return row;
-      }),
-    );
-    rows.push(...batch);
-    report(rows.length, known.length);
+        if (planResult.status === "rejected") throw planResult.reason;
+        const production = planResult.value;
+        check(
+          production.episode_id === part.eid &&
+            production.canvas_id === input.canvas,
+        );
+        row.currentReferences = production.definitions?.length ?? 0;
+        row.references = production.definitions;
+        row.needsReview = Boolean(
+          production.needs_review ||
+          (row.currentReferences && !production.continuity),
+        );
+        row.status = row.needsReview
+          ? "引用待核对"
+          : row.currentReferences
+            ? "已有引用"
+            : "待入库";
+      } else if (state.status === "failed") {
+        if (nextRequest) row.retryRun = snapshot.root_run_id;
+        const failure = episodeFailure(snapshot);
+        if (failure.code) row.failureCode = failure.code;
+        row.status = failure.message;
+      } else if (terminalStatuses.has(state.status)) row.status = "已停止";
+      else
+        row.status = state.status.startsWith("waiting") ? "等待处理" : "处理中";
+    } catch (error) {
+      signal.throwIfAborted();
+      row.status = bookIssue(error, row);
+    }
+    return row;
   }
+
+  // Only reads may finish out of order. Keep the same number of episodes
+  // in flight and preserve script order even if one receipt needs a retry.
+  let next = 0;
+  let done = 0;
+  async function readNext() {
+    while (next < known.length) {
+      signal.throwIfAborted();
+      const i = next++;
+      rows[i] = await inspect(known[i]!);
+      signal.throwIfAborted();
+      report(++done, known.length);
+    }
+  }
+  await Promise.all(
+    Array.from({ length: Math.min(known.length, batchWidth) }, readNext),
+  );
   return rows;
 }
 
@@ -1745,7 +1860,7 @@ export async function processBookGroups<T>(
         if (result.status === "rejected") throw result.reason;
         if (await commit(result.value)) succeeded = true;
         signal.throwIfAborted();
-        // An explicit payment refusal stops all refills. Drain in-flight
+        // A shared dispatch failure stops all refills. Drain in-flight
         // work, including the next offset already started in another group.
         if (!succeeded || offset + 1 >= groupSize || stopDispatch()) continue;
         while (next.length <= i && groups[next.length]! + offset + 1 < count) {
@@ -1767,7 +1882,12 @@ export async function analyzeBook(
   const { pid, version, signal } = input;
   input.activity?.({ kind: "source" });
   const fullPlan = await loadBookPlan(input);
-  const plan = selectedBookParts(fullPlan, input.selectedEpisodes);
+  const results = new Map(completed.map((r) => [r.no, r]));
+  const plan = selectedBookParts(fullPlan, input.selectedEpisodes).filter(
+    (part) =>
+      !results.get(part.no)?.linked &&
+      (!input.retryRuns || input.retryRuns.has(part.no)),
+  );
   const text = await readBook(
     pid,
     version,
@@ -1777,13 +1897,12 @@ export async function analyzeBook(
   );
   const book = text.join("");
   const names = scriptCast(book);
-  const places = scriptPlaceAliases(book);
+  const places = scriptPlaces(book);
   input.activity?.({ kind: "sessions" });
   const sessions = await bookSessions(
     input,
     plan.map((part) => part.eid),
   );
-  const results = new Map(completed.map((r) => [r.no, r]));
   const publish = () =>
     report([...results.values()].sort((a, b) => a.no - b.no));
   const active = new Set<number>();
@@ -1794,14 +1913,13 @@ export async function analyzeBook(
         numbers: [...active].sort((a, b) => a - b),
       });
   };
-  let fundsExhausted = false;
+  let dispatchBlocked = false;
   await processBookGroups(
     plan.length,
     signal,
     async (index) => {
       const part = plan[index]!;
       const last = results.get(part.no);
-      if (last?.linked) return { part, out: last };
       active.add(part.no);
       reportActive();
       const out: EpisodeResult = {
@@ -1827,7 +1945,7 @@ export async function analyzeBook(
         return { part, out, nodes, body };
       } catch (cause) {
         signal.throwIfAborted();
-        if (out.failureCode === "insufficient_funds") fundsExhausted = true;
+        if (blocksBookDispatch(out.failureCode)) dispatchBlocked = true;
         out.error = bookIssue(cause, out);
         return { part, out };
       }
@@ -1853,6 +1971,6 @@ export async function analyzeBook(
       reportActive();
       return !out.error;
     },
-    () => fundsExhausted,
+    () => dispatchBlocked,
   );
 }

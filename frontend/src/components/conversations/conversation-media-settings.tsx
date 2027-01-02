@@ -59,7 +59,7 @@ export function ConversationMediaSettings({
   ...props
 }: Props & { chatModel?: ReactNode }) {
   return (
-    <Tabs defaultValue="video" className="gap-0">
+    <Tabs defaultValue={chatModel ? "chat" : "video"} className="gap-0">
       <TabsList
         variant="line"
         aria-label={chatModel ? "模型与偏好" : "媒体创作设置"}

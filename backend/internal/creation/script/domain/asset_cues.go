@@ -67,6 +67,19 @@ func physicalDirection(line string) string {
 
 const toyModel = `(?:[a-z]+-)?(?:car|train|plane|truck|boat|robot|rocket|bus|ship)`
 
+// Keep an unnamed communication device as an object for review. A recipient
+// named after "dialing" and a pronoun before a screen do not identify its owner.
+const callDevice = `(?i:(?:(?:smart|mobile|cell|wrist|holographic|positioning) ){0,2}(?:phone|smartphone|terminal|wristband))`
+
+// An "ON ... SCREEN:" direction identifies the display only. Its
+// contents must not introduce people or additional props.
+var deviceScreen = regexp.MustCompile(`(?i)((?:^|[.!?;]\s+)on (?:his|her|their) (` + callDevice + `) screen)(?:[,:：—][^.!?;]*|$)`)
+
+func unquotedAction(action string) string {
+	unquoted := quotedSpeech.ReplaceAllString(action, " ")
+	return deviceScreen.ReplaceAllString(unquoted, "$1")
+}
+
 // A visible action can establish a prop without establishing ownership.
 var (
 	handledToy    = regexp.MustCompile(`(?i)\b(?:plays with|playing with|rolls|rolling|clutches|clutching|holds|holding) (?:his|her|their|the|an?) ((?:toy (?:` + toyModel + `|doll)|` + toyModel + ` toy))(?:[,.!]|$| (?:back and forth|around|across|along|down|on|in|while|and)\b)`)
@@ -78,6 +91,8 @@ var (
 // Require the complete action and a noun boundary to exclude a cue case,
 // a picture of the item, or two people merely standing beside it.
 var visibleUse = []*regexp.Regexp{
+	regexp.MustCompile(`\b(?i:(?:re)?dial(?:s|ing)|call(?:s|ing)) [A-Z][A-Za-z'-]+(?: [A-Z][A-Za-z'-]+)? (?i:(?:on|using|with) (?:his|her|their)) (` + callDevice + `)(?:[.,!]|$)`),
+	regexp.MustCompile(`(?i)\b(?:flashes|appears|pops up|shows up|blinks|scrolls) on (?:his|her|their) (` + callDevice + `) screen(?:[.,!:—]|$)`),
 	regexp.MustCompile(`(?i)\b(?:a|the) ((?:billiard|pool|cue) (?:stick|cue)) (?:strikes|hits|rolls|falls|breaks)\b`),
 	regexp.MustCompile(`(?i)\b(?:drying|dries|wipes|wiping) (?:them|it|(?:(?:her|his|their|the) )?(?:hands|face|hair|legs)) with (?:a|the) ((?:[a-z-]+ )?towel)(?:[.,!]|$)`),
 	regexp.MustCompile(`(?i)\b(?:swirling|swirls|sips|sipping) (?:a|his|her|their|the) ((?:[a-z-]+ )?(?:drink|cocktail))(?:[.,!]|$)`),
@@ -206,7 +221,7 @@ var (
 // Keep a sentence boundary in place of a discarded claim so later
 // pronouns can never pick up an actor from before it.
 func propActions(action string) string {
-	unquoted := quotedSpeech.ReplaceAllString(action, " ")
+	unquoted := unquotedAction(action)
 	return actionSentence.ReplaceAllStringFunc(unquoted, func(sentence string) string {
 		if cut := dependentAction.FindStringIndex(sentence); cut != nil && !strings.HasSuffix(sentence, "?") {
 			sentence = sentence[:cut[0]] + "."
@@ -396,11 +411,16 @@ func ScreenplayAssetCues(body string) []AssetCue {
 			if name := visualObject(visible); name != "" {
 				add("prop", "object", name, name)
 			}
+			if !direction.MatchString(visible) {
+				for _, view := range deviceScreen.FindAllStringSubmatch(quotedSpeech.ReplaceAllString(visible, " "), -1) {
+					add("prop", "object", view[2], view[2])
+				}
+			}
 			visible = physicalDirection(visible)
 			if visible == "" {
 				continue
 			}
-			for _, sentence := range actionSentence.FindAllString(quotedSpeech.ReplaceAllString(visible, " "), -1) {
+			for _, sentence := range actionSentence.FindAllString(unquotedAction(visible), -1) {
 				sentence = strings.TrimSpace(sentence)
 				name := actionName.FindString(sentence)
 				if name != "" && !nonOwner.MatchString(name) && !nonActor.MatchString(name) &&

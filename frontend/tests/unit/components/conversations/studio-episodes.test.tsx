@@ -51,6 +51,7 @@ it("审稿范围在最后一集仍能选择相邻两集，用户操作前不写�
   expect([start.value, end.value]).toEqual(["59", "60"]);
   fireEvent.change(start, { target: { value: "9" } });
   fireEvent.change(end, { target: { value: "19" } });
+  expect(screen.getByText(/已选 11 集.*分轮/)).toBeTruthy();
   expect(apply).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "带入提示词" }));
   expect(apply).toHaveBeenCalledWith(

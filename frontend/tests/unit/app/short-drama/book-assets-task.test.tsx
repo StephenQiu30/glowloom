@@ -9,7 +9,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { SWRConfig } from "swr";
+import useSWR, { SWRConfig, unstable_serialize } from "swr";
 import { mockFn } from "../../../test-mocks";
 import type {
   BookInput,
@@ -57,6 +57,9 @@ jest.doMock("@/components/generation/model-picker", () => ({
     </button>
   ),
 }));
+jest.doMock("@/app/short-drama/drama-account-toolbar", () => ({
+  DramaAccountToolbar: () => null,
+}));
 jest.doMock("@/app/short-drama/book-assets", () => ({
   ...jest.requireActual<typeof import("@/app/short-drama/book-assets")>(
     "@/app/short-drama/book-assets",
@@ -77,6 +80,7 @@ const data = {
   onScript: script,
   onLibrary: library,
   onProduced: focusCanvas,
+  onTaskChange: jest.fn(),
 };
 const result: BookTask = {
   no: 1,
@@ -164,7 +168,7 @@ it("只读恢复，检查通过后仍需明确选模型；收起、展开都不�
       }),
   );
   mount();
-  const start = await screen.findByRole("button", { name: "解析并开始制作" });
+  const start = await screen.findByRole("button", { name: "解析并入库" });
   expect(inspect).toHaveBeenCalledTimes(1);
   expect(analyze).not.toHaveBeenCalled();
   expect((start as HTMLButtonElement).disabled).toBe(true);
@@ -176,18 +180,25 @@ it("只读恢复，检查通过后仍需明确选模型；收起、展开都不�
   expect(analyze).toHaveBeenCalledTimes(1);
   const input = analyze.mock.calls[0]![0] as BookInput;
   expect(input.model).toBe("planner");
-  expect(input.productionEpisodes).toEqual(new Set([data.episodes[0]!.id]));
+  expect(input).not.toHaveProperty("productionEpisodes");
   fireEvent.click(button("收起任务，返回对话"));
   expect(input.signal.aborted).toBe(false);
+  expect(button("全剧拆解 · 已关联 0/1 集")).toBeTruthy();
+  expect(data.onTaskChange).toHaveBeenLastCalledWith(true);
   fireEvent.click(button(/全剧拆解 ·/));
   expect(button("暂停派发")).toBeTruthy();
   expect(screen.getByText(/核对第 1 集的 2 项候选/)).toBeTruthy();
   expect(screen.queryByRole("group", { name: "已关联资产" })).toBeNull();
   await act(async () => finish());
   expect(button("角色 1")).toBeTruthy();
+  expect(button("开始制作")).toBeTruthy();
+  expect(insert).not.toHaveBeenCalled();
+  expect(focusCanvas).not.toHaveBeenCalled();
   expect(inspect).toHaveBeenCalledTimes(1);
   expect(analyze).toHaveBeenCalledTimes(1);
   expect(input.signal.aborted).toBe(false);
+  fireEvent.click(button("收起任务，返回对话"));
+  expect(button(/全剧拆解 · 1.*1 集已关联 · 1 张待核对/)).toBeTruthy();
 });
 it("恢复回执只提供不调用模型的补充关联，按要求展开详情和查看原文", async () => {
   const host = document.createElement("div");
@@ -196,6 +207,15 @@ it("恢复回执只提供不调用模型的补充关联，按要求展开详情�
     inspect.mockResolvedValue([result]);
     mount(host);
     const trigger = await screen.findByRole("button", { name: /任务明细/ });
+    expect(screen.getByText(/2 张候选卡。1 集已有引用，共 1 次/)).toBeTruthy();
+    const card = trigger.closest('[data-slot="task-card"]');
+    expect(card?.getAttribute("data-state")).toBe("waiting");
+    expect(card?.querySelector('[data-slot="card-header"]')).toBeTruthy();
+    expect(
+      card
+        ?.querySelector('[data-slot="card-footer"]')
+        ?.contains(button("补充入库与关联")),
+    ).toBe(true);
     expect(screen.queryByText("腕表")).toBeNull();
     expect(screen.queryByText("选择解析模型")).toBeNull();
     expect(catalog).not.toHaveBeenCalled();
@@ -229,10 +249,10 @@ it("读取不完整时阻止新解析，并允许重读", async () => {
   mount();
   const retry = await screen.findByRole("button", { name: "核对已有任务" });
   expect(screen.queryByText(/provider text/)).toBeNull();
-  expect(screen.queryByText("解析并开始制作")).toBeNull();
+  expect(screen.queryByText("解析并入库")).toBeNull();
   fireEvent.click(retry);
   expect(
-    await screen.findByRole("button", { name: "解析并开始制作" }),
+    await screen.findByRole("button", { name: "解析并入库" }),
   ).toBeTruthy();
   expect(inspect).toHaveBeenCalledTimes(2);
   expect(analyze).not.toHaveBeenCalled();
@@ -293,12 +313,8 @@ it("范围切换只改待确认内容，发送使用原稿完整边界及选中�
       .getByRole("radio", { name: "全部 60 集" })
       .getAttribute("aria-checked"),
   ).toBe("true");
-  const choose = () => screen.getByRole("checkbox", { name: "解析后开始制作" });
-  expect(choose().getAttribute("aria-checked")).toBe("true");
-  fireEvent.click(choose());
-  expect(choose().getAttribute("aria-checked")).toBe("false");
+  expect(screen.queryByRole("checkbox", { name: "解析后开始制作" })).toBeNull();
   fireEvent.click(screen.getByRole("radio", { name: "仅第 1 集" }));
-  expect(choose().getAttribute("aria-checked")).toBe("false");
   expect((button("解析第 1 集并入库") as HTMLButtonElement).disabled).toBe(
     true,
   );
@@ -315,18 +331,72 @@ it("范围切换只改待确认内容，发送使用原稿完整边界及选中�
   );
   fireEvent.click(button("选择解析模型"));
   expect(analyze).not.toHaveBeenCalled();
-  fireEvent.click(choose());
-  fireEvent.click(button("解析第 9–19 集并开始制作"));
+  fireEvent.click(button("解析第 9–19 集并入库"));
   await waitFor(() => expect(analyze).toHaveBeenCalledTimes(1));
   const scope = analyze.mock.calls[0]![0] as BookInput;
   expect(scope.episodes).toEqual(episodes);
   expect(scope.selectedEpisodes).toEqual(
     episodes.slice(8, 19).map((e) => e.id),
   );
-  expect(scope.productionEpisodes).toEqual(new Set(scope.selectedEpisodes));
+  expect(scope).not.toHaveProperty("productionEpisodes");
   expect(scope.model).toBe("planner");
 });
 
+it("失败与未派发并存时，单独重试固定到对应的失败回执", async () => {
+  const episodes = Array.from({ length: 6 }, (_, i) => ({
+    id: id(),
+    seq_no: i + 1,
+  }));
+  const failed = id();
+  inspect.mockResolvedValue([
+    result,
+    {
+      no: 3,
+      canvas: data.canvas,
+      sid: id(),
+      cards: 0,
+      status: "失败",
+      retryRun: failed,
+    },
+  ]);
+  catalog.mockResolvedValue([
+    {
+      key: "planner",
+      current_version: { id: id(), modes: ["text_to_text"] },
+      current_price: { id: id() },
+      capability: "text.generate",
+      available: true,
+      mode_availability: [{ mode: "text_to_text", available: true }],
+    },
+  ]);
+  analyze.mockResolvedValue(undefined);
+  render(
+    <SWRConfig value={{ provider: () => new Map() }}>
+      <BookAssetsTask
+        {...data}
+        episodes={episodes}
+        inspector={null}
+        open
+        onOpenChange={() => {}}
+      />
+    </SWRConfig>,
+  );
+  const retry = await screen.findByRole("button", {
+    name: "只重试失败的 1 集",
+  });
+  expect(button("解析剩余 5 集并入库（含 1 集重试）")).toBeTruthy();
+  await waitFor(() =>
+    expect((button("选择解析模型") as HTMLButtonElement).disabled).toBe(false),
+  );
+  fireEvent.click(button("选择解析模型"));
+  fireEvent.click(retry);
+  await waitFor(() => expect(analyze).toHaveBeenCalledTimes(1));
+  expect(analyze.mock.calls[0]![0]).toMatchObject({
+    retryRuns: new Map([[3, failed]]),
+  });
+  expect(analyze.mock.calls[0]![3]).toEqual(new Set([failed]));
+  expect(insert).not.toHaveBeenCalled();
+});
 function prepareProduction() {
   const ref = result.references![0]!;
   const prop = { kind: "prop", entry_id: id(), version_id: id() };
@@ -356,42 +426,164 @@ function prepareProduction() {
   }));
   return { ref, prop, linked, entries };
 }
-it("只有明确开始制作的分集可在关联后加入画布。未选、越界与补关联均不写入", async () => {
-  const { ref, prop, linked } = prepareProduction();
-  const { placeParsedAssets } =
-    require("@/app/short-drama/book-assets") as typeof import("@/app/short-drama/book-assets");
-  const input = {
-    pid: data.pid,
-    canvas: data.canvas,
-    signal: new AbortController().signal,
-    productionEpisodes: new Set([linked.episode_id]),
+it("单集入库同步当前分集锁定，不等待全剧完成或覆盖其他分集与版本", async () => {
+  const split = id();
+  const episodes = [1, 2, 3].map((seq_no) => ({
+    id: id(),
+    seq_no,
+    split_set_id: split,
+    script_version_id: data.version,
+    project_id: data.pid,
+  }));
+  const key = [data.owner, data.pid, data.version, "episode-split"];
+  const other = ["someone-else", ...key.slice(1)];
+  const seed = {
+    data: {
+      version_id: data.version,
+      head: { confirmed_split_set_id: split },
+      locked_episode_ids: [episodes[0]!.id],
+      episodes,
+    },
   };
-  await placeParsedAssets(
-    { ...input, productionEpisodes: undefined },
-    linked.episode_id,
-    [ref],
+  const cache = new Map([
+    [unstable_serialize(key), seed],
+    [unstable_serialize(other), seed],
+  ]);
+  function Reader() {
+    const { data: current } = useSWR<API.EpisodeView>(key, null);
+    return (
+      <output aria-label="已关联">
+        {current?.locked_episode_ids?.join(",")}
+      </output>
+    );
+  }
+  let finish!: () => void;
+  analyze.mockImplementation(
+    () =>
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
   );
-  await placeParsedAssets(input, id(), [ref]);
-  await placeParsedAssets(
-    { ...input, archiveRuns: new Map([[1, id()]]) },
-    linked.episode_id,
-    [ref],
+  inspect.mockResolvedValue(
+    episodes.map((e) => ({
+      ...result,
+      no: e.seq_no,
+      rid: id(),
+      sid: id(),
+      currentReferences: e.seq_no === 1 ? 1 : 0,
+      references: e.seq_no === 1 ? result.references : [],
+    })),
   );
-  expect(plan).not.toHaveBeenCalled();
-  expect(insert).not.toHaveBeenCalled();
-  insert.mockResolvedValueOnce({
-    ...ref,
-    revision: 3,
-    canvas_ids: [data.canvas],
+  render(
+    <SWRConfig value={{ provider: () => cache }}>
+      <Reader />
+      <BookAssetsTask
+        {...data}
+        episodes={episodes}
+        inspector={null}
+        open
+        onOpenChange={() => {}}
+      />
+    </SWRConfig>,
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: "补充入库与关联" }),
+  );
+  await waitFor(() => expect(analyze).toHaveBeenCalledTimes(1));
+  const input = analyze.mock.calls[0]![0] as BookInput;
+  expect(screen.getByLabelText("已关联").textContent).toBe(episodes[0]!.id);
+  await act(async () => {
+    input.onLinked?.(episodes[1]!.id);
+    input.onLinked?.(episodes[1]!.id);
+    input.onLinked?.(id());
   });
-  await placeParsedAssets(input, linked.episode_id, [ref, ref]);
-  expect(insert).toHaveBeenCalledTimes(1);
-  expect(insert.mock.calls[0]?.[0]).toMatchObject({ id: ref.entry_id });
-  plan.mockResolvedValueOnce({ ...linked, definitions: [ref] });
-  await expect(
-    placeParsedAssets(input, linked.episode_id, [ref, prop]),
-  ).rejects.toThrow("分集已关联");
-  expect(insert).toHaveBeenCalledTimes(1);
+  expect(screen.getByLabelText("已关联").textContent).toBe(
+    [episodes[0]!.id, episodes[1]!.id].join(","),
+  );
+  expect(cache.get(unstable_serialize(other))?.data.locked_episode_ids).toEqual(
+    [episodes[0]!.id],
+  );
+  await act(async () => finish());
+});
+
+it("同版已有前 9 集时提示剩余 51 集，首个待解析分集是第 10 集", async () => {
+  const episodes = Array.from({ length: 60 }, (_, i) => ({
+    id: id(),
+    seq_no: i + 1,
+  }));
+  const previous = episodes
+    .slice(0, 9)
+    .map((ep) => ({ ...result, no: ep.seq_no, rid: id(), sid: id() }));
+  inspect.mockResolvedValue(previous);
+  catalog.mockResolvedValue([
+    {
+      key: "planner",
+      current_version: { id: id(), modes: ["text_to_text"] },
+      current_price: { id: id() },
+      capability: "text.generate",
+      available: true,
+      mode_availability: [{ mode: "text_to_text", available: true }],
+    },
+  ]);
+  analyze.mockResolvedValue(undefined);
+  render(
+    <SWRConfig value={{ provider: () => new Map() }}>
+      <BookAssetsTask
+        {...data}
+        episodes={episodes}
+        inspector={null}
+        open
+        onOpenChange={() => {}}
+      />
+    </SWRConfig>,
+  );
+  const rest = await screen.findByRole("radio", { name: "剩余 51 集" });
+  expect(rest.getAttribute("aria-checked")).toBe("true");
+  expect(screen.getByRole("radio", { name: "仅第 10 集" })).toBeTruthy();
+  await waitFor(() =>
+    expect((button("选择解析模型") as HTMLButtonElement).disabled).toBe(false),
+  );
+  fireEvent.click(button("选择解析模型"));
+  fireEvent.click(button("解析剩余 51 集并入库"));
+  await waitFor(() => expect(analyze).toHaveBeenCalledTimes(1));
+  const previousRows = analyze.mock.calls[0]![1] as EpisodeResult[];
+  expect(previousRows.map((r) => r.no)).toEqual(previous.map((r) => r.no));
+  expect(previousRows.every((r) => r.created === 0 && r.linked === 1)).toBe(
+    true,
+  );
+  expect(insert).not.toHaveBeenCalled();
+});
+
+it("选择从第 2 集开始的已完成分集也只提供不收费的关联操作", async () => {
+  const episodes = [
+    { id: id(), seq_no: 1 },
+    { id: id(), seq_no: 2 },
+  ];
+  inspect.mockResolvedValue([{ ...result, no: 2 }]);
+  render(
+    <SWRConfig value={{ provider: () => new Map() }}>
+      <BookAssetsTask
+        {...data}
+        episodes={episodes}
+        inspector={null}
+        open
+        onOpenChange={() => {}}
+      />
+    </SWRConfig>,
+  );
+  fireEvent.click(await screen.findByRole("radio", { name: "指定范围" }));
+  fireEvent.change(screen.getByLabelText("解析起始集"), {
+    target: { value: "2" },
+  });
+  expect(screen.queryByText("选择解析模型")).toBeNull();
+  fireEvent.click(button("补充入库与关联"));
+  await waitFor(() => expect(analyze).toHaveBeenCalledTimes(1));
+  expect(analyze.mock.calls[0]![0]).toMatchObject({
+    model: "",
+    archiveRuns: new Map([[2, result.rid]]),
+    selectedEpisodes: [episodes[1]!.id],
+  });
+  expect(insert).not.toHaveBeenCalled();
 });
 it("核对不自动写入，按集制作只将已关联的版本去重加入画布", async () => {
   const { ref, prop } = prepareProduction();
@@ -459,5 +651,81 @@ it("读取剧本和分集期间、暂时不可用时都不能提示用户重新�
   expect(retry).toHaveBeenCalledTimes(1);
   expect(inspect).not.toHaveBeenCalled();
   expect(catalog).not.toHaveBeenCalled();
+  expect(analyze).not.toHaveBeenCalled();
+});
+
+it("核对时点击指定原句只打开对应的分集与选段", async () => {
+  const quote = "She taps Jace’s wristband.";
+  inspect.mockResolvedValue([
+    {
+      ...result,
+      review: [
+        { ...result.review![0], matches: ["He checks his terminal.", quote] },
+      ],
+    },
+  ]);
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: /任务明细/ }));
+  fireEvent.click(button(/腕表.*道具归属/));
+  fireEvent.click(button("定位第 1 集第 2 条原文"));
+  expect(script).toHaveBeenCalledWith(data.episodes[0]!.id, quote);
+  expect(analyze).not.toHaveBeenCalled();
+  expect(insert).not.toHaveBeenCalled();
+});
+
+it("桌面与窄屏切换时保留明细里的检索、展开原文与键盘焦点", async () => {
+  const { DramaWorkspaceLayout } =
+    await import("@/app/short-drama/drama-workspace-layout");
+  inspect.mockResolvedValue([
+    {
+      ...result,
+      review: [{ ...result.review![0], clue: "Jace holds the watch." }],
+    },
+    { ...result, no: 2, review: [] },
+  ]);
+  function Workspace({ mobile }: { mobile: boolean }) {
+    const [host, setHost] = useState<HTMLDivElement | null>(null);
+    return (
+      <DramaWorkspaceLayout
+        open
+        mobile={mobile}
+        assistantID="assistant"
+        scopeID="scope"
+        onOpenChange={jest.fn()}
+        inspectorRef={setHost}
+        assistantTrigger={{ current: null }}
+        stageRef={null}
+        navigation={null}
+        projectToolbar={null}
+        assistantToolbar={null}
+        locked={false}
+        assistant={<Panel host={host} />}
+      >
+        剧本
+      </DramaWorkspaceLayout>
+    );
+  }
+  const view = (mobile: boolean) => <Workspace mobile={mobile} />;
+  const { rerender } = render(view(false));
+  const trigger = await screen.findByRole("button", { name: /任务明细/ });
+  trigger.focus();
+  fireEvent.click(trigger);
+  const search = screen.getByRole("searchbox");
+  fireEvent.change(search, { target: { value: "腕表" } });
+  const toggle = button(/腕表.*道具归属/);
+  toggle.focus();
+  fireEvent.click(toggle);
+  const evidence = button("定位第 1 集第 1 条原文");
+  for (const mobile of [true, false, true]) {
+    rerender(view(mobile));
+    expect(screen.getByRole("searchbox")).toBe(search);
+    expect(screen.getByDisplayValue("腕表")).toBe(search);
+    expect(button("定位第 1 集第 1 条原文")).toBe(evidence);
+    expect(document.activeElement).toBe(toggle);
+  }
+  fireEvent.keyDown(toggle, { key: "Escape" });
+  expect(document.activeElement).toBe(trigger);
+  expect(screen.queryByRole("region", { name: "拆解详情" })).toBeNull();
+  expect(inspect).toHaveBeenCalledTimes(1);
   expect(analyze).not.toHaveBeenCalled();
 });

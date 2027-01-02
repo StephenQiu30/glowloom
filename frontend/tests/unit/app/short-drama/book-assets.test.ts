@@ -1,12 +1,13 @@
 import { expect, it, jest } from "@jest/globals";
 import {
   scriptCast,
-  scriptPlaceAliases,
+  scriptPlaces,
   requiresReview,
   evidenceForEpisode,
   sourceClue,
   reviewSource,
   assetFailure,
+  blocksBookDispatch,
   bookIssue,
   bookRetries,
   bookArchiveRuns,
@@ -195,6 +196,9 @@ it("卡片格式错误和交付失败提示区分，隐藏内部异常", () => {
   expect(assetFailure("domain_dependency_unavailable")).toContain("回执");
   expect(assetFailure("lease_expired_recovered")).toContain("对账");
   expect(assetFailure("lease_expired_recovered")).toContain("新请求");
+  expect(
+    assetFailure("provider_pre_send_failed", "private route details"),
+  ).toContain("切换解析模型");
   expect(assetFailure("secret_detail")).not.toContain("secret_detail");
 });
 it("只有本集原文能支撑的名称才允许自动采纳，整段无关外语不能混入", () => {
@@ -363,6 +367,9 @@ it("无台词的同一人物可以凭原文中的明确动作复用，引用、�
   for (const line of [
     "Jill Stone beams, slipping her fingers into his.",
     "Jill hooks a finger into Lee’s collar.",
+    "Nora walks, carrying purple-faced Jill in her arms, blue-lipped Kai on her back.",
+    "Nora walks, carrying Kai in her arms, blue-lipped Jill on her back.",
+    "Nora lifts an unconscious Jill Stone off the ground.",
     "At the door, Jill grips the handle.",
     "Suddenly, Jill rushes out and disappears.",
   ]) {
@@ -376,6 +383,9 @@ it("无台词的同一人物可以凭原文中的明确动作复用，引用、�
     "The screen reads “Jill hooks the rope.”",
     "**LEE**\n\nJill Stone beams, right?",
     "He asks if Jill rushes out.",
+    "Nora carries Jill Stone’s doll in her arms.",
+    "Nora carries a photo of Jill on her back.",
+    "Nora imagines carrying Jill in her arms.",
     "Jill Stone's voice filters through.",
     "Jill beams?",
     "If I'm gone, Jill rushes out.",
@@ -463,7 +473,7 @@ it("多人共用同类物品时逐句核对所有者，不能以触碰、来电�
 it("同前缀复合场头简写只在全剧唯一且没有独立同名地点时复用", () => {
   const text =
     "### INT. HOUSE – HALL / LIFT – NIGHT\n### EXT. HOUSE – LIFT – DAY";
-  const aliases = scriptPlaceAliases(text);
+  const { aliases } = scriptPlaces(text);
   const entries = new Map<"character" | "prop" | "location", API.Summary[]>([
     [
       "location",
@@ -486,13 +496,13 @@ it("同前缀复合场头简写只在全剧唯一且没有独立同名地点时�
   ).toEqual([{ entry_id: id(9), kind: "location", version_id: id(7) }]);
   for (const conflict of ["TOWER – LIFT", "LIFT"]) {
     expect(
-      scriptPlaceAliases(text + "\n### INT. " + conflict + " – DAY").size,
+      scriptPlaces(text + "\n### INT. " + conflict + " – DAY").aliases.size,
     ).toBe(0);
   }
   expect(
-    scriptPlaceAliases(
+    scriptPlaces(
       "### I/E. RIVER ROAD / CAB – DAY\n### EXT. GARAGE – CAB – NIGHT",
-    ).size,
+    ).aliases.size,
   ).toBe(0);
 });
 
@@ -1133,27 +1143,31 @@ it("重开时原文证据与自动入库共用判定，保留未核实的卡片�
   ).toBe(true);
 });
 
-it("明确余额不足时停止补位，仍按顺序归档已派发的任务", async () => {
-  const started: number[] = [];
-  const archived: number[] = [];
-  let stop = false;
-  await processBookGroups(
-    60,
-    new AbortController().signal,
-    async (index) => {
-      started.push(index);
-      return index;
-    },
-    async (index) => {
-      archived.push(index);
-      if (index === 10) stop = true;
-      return index !== 10;
-    },
-    () => stop,
-  );
-  expect(started).toEqual([0, 10, 20, 1]);
-  expect(archived).toEqual(started);
-});
+it.each(["insufficient_funds", "provider_pre_send_failed"])(
+  "明确 %s 时停止补位，仍按顺序归档已派发的任务",
+  async (code) => {
+    expect(blocksBookDispatch("domain_contract_mismatch")).toBe(false);
+    const started: number[] = [];
+    const archived: number[] = [];
+    let stop = false;
+    await processBookGroups(
+      60,
+      new AbortController().signal,
+      async (index) => {
+        started.push(index);
+        return index;
+      },
+      async (index) => {
+        archived.push(index);
+        if (index === 10) stop = blocksBookDispatch(code);
+        return index !== 10;
+      },
+      () => stop,
+    );
+    expect(started).toEqual([0, 10, 20, 1]);
+    expect(archived).toEqual(started);
+  },
+);
 it("分集回执只展示允许的余额和原稿校验提示", () => {
   const reason =
     "整批资产卡都无法与所选剧本中的名称或原句对应，未写入画布。请核对选文后重试。";
@@ -1223,7 +1237,7 @@ it("只对完整的一轮已写卡任务开放免模型补关联，校验集号�
     status: "已写卡",
   };
   const last = { ...first, no: 2, sid: id(2), rid: id(6) };
-  expect(bookArchiveRuns([first, last], 2)).toEqual(
+  expect(bookArchiveRuns([first, last], [1, 2])).toEqual(
     new Map([
       [1, id(5)],
       [2, id(6)],
@@ -1237,9 +1251,9 @@ it("只对完整的一轮已写卡任务开放免模型补关联，校验集号�
     { ...last, no: 3 },
     { ...last, rid: id(5) },
   ])
-    expect(bookArchiveRuns([first, task], 2)).toBeUndefined();
-  expect(bookArchiveRuns([first], 2)).toBeUndefined();
-  expect(bookArchiveRuns([], 0)).toBeUndefined();
+    expect(bookArchiveRuns([first, task], [1, 2])).toBeUndefined();
+  expect(bookArchiveRuns([first], [1, 2])).toBeUndefined();
+  expect(bookArchiveRuns([], [])).toBeUndefined();
 });
 
 it("优先采用同版服务端已验证的物主和特写或括号动作，拒绝串卡与仅提及", () => {
@@ -1437,6 +1451,38 @@ it("按当前卡片回执解释待核对原因，不把拿取终端或配件视�
   ).toBe("缺少依据");
 });
 
+it("被救的角色和场头地点不按道具自动入库，已有同版回执也要提示核对", () => {
+  const body =
+    "### EXT. OCEAN SHAFT – NIGHT\nNora carries Kai in her arms, Jill on her back.\n### INT. NORA'S CAR – DAY";
+  const reason = (name: string, adopted = false) =>
+    cardReviewReason(
+      "prop",
+      name,
+      {
+        kind: "prop",
+        name,
+        digest: "c".repeat(64),
+        ...(adopted && { entry_id: id(4), adopted_digest: "c".repeat(64) }),
+      },
+      body,
+      ["KAI FOX", "JILL STONE"],
+      scriptPlaces(
+        "### I/E. HOTEL – LOBBY / CENTRAL STAIRWELL – DAY\n### INT. NORA'S CAR – DAY",
+      ).locations,
+    );
+  for (const title of [
+    "Kai",
+    "JILL STONE",
+    "OCEAN SHAFT",
+    "Central stairwell",
+  ]) {
+    expect(reason(title)).toBe("核对类型");
+    expect(reason(title, true)).toBe("核对类型");
+  }
+  expect(reason("Nora’s car", true)).toBeUndefined();
+  expect(reason("Jill’s doll", true)).toBeUndefined();
+});
+
 it("名称中的地标所有格不自动归为个人物品，普通物件和通讯设备分开提示", () => {
   const reason = (name: string) =>
     cardReviewReason("prop", name, { name, kind: "prop" }, "", ["Mira Lee"]);
@@ -1626,4 +1672,53 @@ it("同名人物的场头可以指明地点，不能用来给车辆指认物主"
   expect(
     cardReviewReason("prop", title, p, body, ["MIRA LEE"]),
   ).toBeUndefined();
+});
+
+it("来电者不建人物卡不影响明确写了物主的设备，道具自身的否定仍阻止入库", () => {
+  const excerpt = "Tristan’s wrist terminal BUZZES. Caller ID: Valerie.";
+  const cast = ["TRISTAN VANCE", "VALERIE KROEGER"];
+  const info =
+    "以所有格明示归属 TRISTAN VANCE。来电显示对象 Valerie 仅作屏幕信息，不建人物卡。";
+  const review = (title: string, description: string) =>
+    requiresReview("prop", title, description, excerpt, cast, excerpt);
+  expect(review("Tristan’s wrist terminal", info)).toBe(false);
+  expect(
+    review("Tristan’s wrist terminal", info.replace("人物卡", "独立角色卡")),
+  ).toBe(false);
+  expect(review("Tristan’s wrist terminal", info + "不建道具卡。")).toBe(true);
+  expect(review("Tristan’s wrist terminal", "不建人物卡、道具卡。")).toBe(true);
+  expect(
+    requiresReview("prop", "Tristan’s wrist terminal", info, excerpt, cast),
+  ).toBe(true);
+  expect(review("Tristan’s wrist terminal", "来电显示，不建卡。")).toBe(true);
+  const note =
+    "归特里斯坦所有；来电者 Valerie 仅为显示名，不建卡。待核对项：界面与造型。";
+  expect(review("Tristan’s wrist terminal", note)).toBe(false);
+  expect(review("Tristan’s wrist terminal", note + "不建道具卡。")).toBe(true);
+  expect(
+    review("Tristan’s wrist terminal", note.replace("Valerie", "Mira")),
+  ).toBe(true);
+  expect(
+    review("Tristan’s wrist terminal", note.replace("不建卡", "不建道具卡")),
+  ).toBe(true);
+  expect(review("wrist terminal", note)).toBe(true);
+  expect(review("Valerie’s wrist terminal", note)).toBe(true);
+  expect(
+    requiresReview("prop", "Tristan’s wrist terminal", note, excerpt, cast),
+  ).toBe(true);
+  expect(
+    requiresReview(
+      "prop",
+      "Tristan’s wrist terminal",
+      note,
+      "Tristan’s wrist terminal BUZZES.",
+      cast,
+      "Tristan’s wrist terminal",
+    ),
+  ).toBe(true);
+  expect(review("Valerie’s wrist terminal", info)).toBe(true);
+  expect(review("wrist terminal", info)).toBe(true);
+  expect(
+    requiresReview("character", "Valerie", info, excerpt, cast, excerpt),
+  ).toBe(true);
 });

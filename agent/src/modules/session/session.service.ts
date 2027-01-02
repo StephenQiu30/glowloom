@@ -1,4 +1,7 @@
-import {isInsufficientFunds} from '@/modules/gateway/gateway-failure.helper.js';
+import {
+  isInsufficientFunds,
+  isModelPreSendFailure,
+} from '@/modules/gateway/gateway-failure.helper.js';
 import {
   readOperationReceipt,
   type OperationCheckpoint,
@@ -1050,7 +1053,9 @@ export class SessionService implements AgentApplication {
                 ? 'insufficient_funds'
                 : failedPlan
                   ? 'plan_incomplete'
-                  : 'execution_failed';
+                  : isModelPreSendFailure(error)
+                    ? 'provider_pre_send_failed'
+                    : 'execution_failed';
       if (controller.signal.aborted) {
         return;
       }

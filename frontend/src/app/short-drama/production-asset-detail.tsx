@@ -1,4 +1,5 @@
 "use client";
+import { AtSign } from "lucide-react";
 import { useState } from "react";
 import useSWR from "swr";
 import { getBibleEntry } from "@/api/bible";
@@ -53,6 +54,13 @@ function ReferencePreview({
   );
 }
 
+function lookDescription(look: API.LookContent) {
+  // Older imports saved a transient status as part of the wardrobe quote.
+  return look.description?.startsWith("原文造型线索 “")
+    ? look.description.replace(/”。待核对参考图。$/u, "”。")
+    : look.description;
+}
+
 function LookImages({ look, pid }: { look: API.LookContent; pid: string }) {
   const pictures = new Map<
     string,
@@ -70,10 +78,7 @@ function LookImages({ look, pid }: { look: API.LookContent; pid: string }) {
     if (ref.role) image.roles.add(referenceLabels[ref.role]);
     pictures.set(key, image);
   }
-  // Older imports saved a transient status as part of the wardrobe quote.
-  const description = look.description?.startsWith("原文造型线索 “")
-    ? look.description.replace(/”。待核对参考图。$/u, "”。")
-    : look.description;
+  const description = lookDescription(look);
   return (
     <>
       {description && (
@@ -275,6 +280,7 @@ export function AssetDetail({
   lookID,
   openCanvas,
   onSheet,
+  onReference,
   library,
 }: {
   library?: ReferenceLibrary;
@@ -284,6 +290,7 @@ export function AssetDetail({
   lookID?: string;
   openCanvas?: () => void;
   onSheet?: (lookID?: string) => void;
+  onReference?: (text: string) => boolean;
   pid: string;
   kind: Kind;
   close: () => void;
@@ -320,6 +327,36 @@ export function AssetDetail({
     (l) => !lookID || l.id === lookID,
   );
   const valid = !!current && (!lookID || looks?.length === 1);
+  const canReference = !!(
+    valid &&
+    onReference &&
+    assetName &&
+    current?.id &&
+    data?.head?.confirmed_version_id === current.id &&
+    entry.head?.confirmed_version_id === current.id
+  );
+  const numbers = new Map(
+    episodes.filter((e) => !e.is_delete && e.id).map((e) => [e.id, e.seq_no]),
+  );
+  const scopeLabel = (look: API.LookContent) =>
+    [...new Set(look.applies_to?.map((s) => numbers.get(s.episode_id)))]
+      .map((n) => (n ? "第 " + n + " 集" : "分集待核对"))
+      .join("、");
+  function reference(look?: API.LookContent) {
+    if (!canReference || !onReference || !current) return;
+    const label =
+      assetLabels[kind] +
+      "「" +
+      assetName +
+      "」" +
+      (look ? "的「" + look.name + "」造型" : "");
+    const detail = (
+      look ? lookDescription(look) : current[kind]?.description
+    )?.trim();
+    const scope = look && scopeLabel(look);
+    const quote = label + (detail ? "（" + detail + "）" : "");
+    if (onReference(scope ? scope + " · " + quote : quote)) close();
+  }
   const prompt =
     kind === "character"
       ? current?.character?.definition?.multi_view_prompt
@@ -331,9 +368,6 @@ export function AssetDetail({
     openCanvas &&
     current?.[kind]?.description?.trim() &&
     prompt?.trim()
-  );
-  const numbers = new Map(
-    episodes.filter((e) => !e.is_delete && e.id).map((e) => [e.id, e.seq_no]),
   );
   function accept(action: () => void) {
     if (!valid) return;
@@ -385,27 +419,33 @@ export function AssetDetail({
                 <Typeset as="h3" className="min-w-0 font-medium wrap-anywhere">
                   {look.name}
                 </Typeset>
-                {!lookID && look.id && onSheet && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    aria-label={"为「" + look.name + "」准备三视图"}
-                    onClick={() => accept(() => onSheet(look.id))}
-                  >
-                    准备三视图
-                  </Button>
-                )}
+                <div className="flex flex-wrap gap-2">
+                  {canReference && look.id && look.name?.trim() && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-label={"引用「" + look.name + "」造型"}
+                      onClick={() => reference(look)}
+                    >
+                      <AtSign data-icon="inline-start" />
+                      引用造型
+                    </Button>
+                  )}
+                  {!lookID && look.id && onSheet && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      aria-label={"为「" + look.name + "」准备三视图"}
+                      onClick={() => accept(() => onSheet(look.id))}
+                    >
+                      准备三视图
+                    </Button>
+                  )}
+                </div>
               </div>
               {!!look.applies_to?.length && (
                 <Typeset variant="caption">
-                  适用范围 ·{" "}
-                  {[
-                    ...new Set(
-                      look.applies_to.map((s) => numbers.get(s.episode_id)),
-                    ),
-                  ]
-                    .map((n) => (n ? "第 " + n + " 集" : "分集待核对"))
-                    .join("、")}
+                  适用范围 · {scopeLabel(look)}
                 </Typeset>
               )}
               <LookImages look={look} pid={pid} />
@@ -419,8 +459,15 @@ export function AssetDetail({
         {valid &&
           ((generate && assetName) ||
             (onSheet && (lookID || !looks?.length)) ||
+            (canReference && !lookID) ||
             openCanvas) && (
-            <DialogFooter>
+            <DialogFooter className="flex-wrap">
+              {canReference && !lookID && (
+                <Button variant="ghost" onClick={() => reference()}>
+                  <AtSign data-icon="inline-start" />
+                  引用{assetLabels[kind]}
+                </Button>
+              )}
               {openCanvas && (
                 <Button
                   variant={inCanvas ? "default" : "outline"}

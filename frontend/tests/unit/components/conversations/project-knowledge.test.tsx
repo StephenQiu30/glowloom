@@ -81,7 +81,7 @@ it("通过查验的分集证据可定位正文，保留当前对话且不替用�
   fireEvent.click(
     await screen.findByRole("button", { name: "定位到第 2 集正文" }),
   );
-  expect(read).toHaveBeenCalledWith(source.id);
+  expect(read).toHaveBeenCalledWith(source.id, item.excerpt);
   expect(close).toHaveBeenCalledTimes(1);
   expect(use).not.toHaveBeenCalled();
 });

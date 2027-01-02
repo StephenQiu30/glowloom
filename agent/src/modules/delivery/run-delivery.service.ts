@@ -735,10 +735,9 @@ export async function deliverReply(
       assistantText = citationCheck.text;
     }
   }
-  const continuation =
-    output?.type === 'evidence-review' && !missing.length
-      ? evidence.reviewContinuation()
-      : undefined;
+  const reviewed = output?.type === 'evidence-review' && !missing.length;
+  const continuation = reviewed ? evidence.reviewContinuation() : undefined;
+  const pairs = reviewed ? evidence.reviewPairs : undefined;
   return {
     assistantText,
     fabricatedCitationCount,
@@ -746,8 +745,9 @@ export async function deliverReply(
       ? {canvas_draft: delivery}
       : missing.length
         ? {missing_tools: missing}
-        : continuation
-          ? {review_continuation: continuation}
-          : {},
+        : {
+            ...(continuation ? {review_continuation: continuation} : {}),
+            ...(pairs ? {review_pairs: pairs} : {}),
+          },
   };
 }

@@ -1,17 +1,18 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { ChevronRightIcon, CircleAlert, Sparkles } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { CircleAlert, Sparkles } from "lucide-react";
+
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "cn";
 import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
-import { collapsePanel, ShimmerLabel } from "./surfaces";
-
+  Trace,
+  TraceLine,
+  TraceCollapsible,
+  TraceCollapsibleContent,
+  TraceCollapsibleTrigger,
+} from "@/components/ui/trace";
+import { ShimmerLabel } from "./surfaces";
 export type RunActivityStatus =
   | "running"
   | "thinking"
@@ -59,7 +60,7 @@ export function RunActivity({
   // The visible label is also the only live region. Keep the disclosure and
   // its contents out of it, so opening a step never reads the entire list.
   const summary = (
-    <span className="inline-flex min-w-0 items-center gap-2">
+    <TraceLine status={status === "error" || warning ? "error" : undefined}>
       {warning || status === "error" ? (
         <CircleAlert aria-hidden className="size-4 shrink-0 text-destructive" />
       ) : thinking ? (
@@ -79,7 +80,7 @@ export function RunActivity({
       >
         {statusLabel}
       </ShimmerLabel>
-    </span>
+    </TraceLine>
   );
 
   return (
@@ -88,46 +89,47 @@ export function RunActivity({
       data-status={status}
       className={cn("min-w-0 text-sm text-muted-foreground", className)}
     >
-      {entries.length ? (
-        <Collapsible open={open} onOpenChange={onOpenChange}>
-          <CollapsibleTrigger asChild>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
+      <Trace>
+        {entries.length ? (
+          <TraceCollapsible
+            {...(open !== undefined && onOpenChange
+              ? { open, onOpenChange }
+              : { defaultOpen: open, onOpenChange })}
+          >
+            <TraceCollapsibleTrigger
               aria-label={statusLabel}
-              className="group/activity h-auto min-h-8 max-w-full justify-start gap-1 px-1.5 py-1 text-sm font-normal pointer-coarse:min-h-11"
+              className="min-h-8 pointer-coarse:min-h-11"
             >
               {summary}
-              <ChevronRightIcon
-                aria-hidden
-                className="size-3.5 shrink-0 transition-transform duration-150 group-aria-expanded/activity:rotate-90 motion-reduce:transition-none"
-              />
-            </Button>
-          </CollapsibleTrigger>
-          <CollapsibleContent className={collapsePanel}>
-            <ol className="ms-3.5 mt-1.5 mb-2 flex min-w-0 flex-col leading-relaxed wrap-anywhere">
-              {entries.map((entry) => (
-                <li
-                  key={entry.id}
-                  data-activity-kind={entry.kind}
-                  className={cn(
-                    "relative min-w-0 ps-4 pb-2 last:pb-0",
-                    "before:absolute before:inset-y-0 before:start-0 before:border-s before:border-border first:before:top-2.5 last:before:bottom-auto last:before:h-2.5 only:before:hidden",
-                    "after:absolute after:start-0 after:top-2.5 after:size-1.5 after:-translate-x-1/2 after:-translate-y-1/2 after:rounded-full after:bg-muted-foreground/70 rtl:after:translate-x-1/2",
-                    entry.kind === "commentary" &&
-                      "whitespace-pre-wrap text-foreground/85",
-                  )}
-                >
-                  {entry.content}
-                </li>
-              ))}
-            </ol>
-          </CollapsibleContent>
-        </Collapsible>
-      ) : (
-        <div className="flex min-h-7 items-center">{summary}</div>
-      )}
+            </TraceCollapsibleTrigger>
+            <TraceCollapsibleContent>
+              <ol className="flex min-w-0 flex-col gap-2 wrap-anywhere">
+                {entries.map((entry) => (
+                  <li
+                    key={entry.id}
+                    data-activity-kind={entry.kind}
+                    className="min-w-0"
+                  >
+                    {typeof entry.content === "string" ? (
+                      <TraceLine
+                        className={cn(
+                          entry.kind === "commentary" && "whitespace-pre-wrap",
+                        )}
+                      >
+                        {entry.content}
+                      </TraceLine>
+                    ) : (
+                      entry.content
+                    )}
+                  </li>
+                ))}
+              </ol>
+            </TraceCollapsibleContent>
+          </TraceCollapsible>
+        ) : (
+          summary
+        )}
+      </Trace>
       {attention}
       {children}
     </div>

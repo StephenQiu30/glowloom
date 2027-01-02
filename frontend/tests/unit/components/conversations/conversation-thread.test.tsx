@@ -1093,6 +1093,10 @@ it("确认卡展示冻结的张数和画质，等待回执时两种决策都不�
   expect(await within(card).findByText(/1 张 · 中等画质 · 2:3/)).toBeTruthy();
   const approve = within(card).getByRole("button", { name: "确认生成" });
   const reject = within(card).getByRole("button", { name: "驳回方案" });
+  expect(approve.closest('[data-slot="card-footer"]')).toBe(
+    reject.closest('[data-slot="card-footer"]'),
+  );
+  expect(approve.closest('[data-slot="card-footer"]')).toBeTruthy();
   fireEvent.click(approve);
   expect(approve.hasAttribute("disabled")).toBe(true);
   expect(reject.hasAttribute("disabled")).toBe(true);
@@ -1544,6 +1548,90 @@ it("未返回结果时可以只编辑原提问，不会重发或带入派生指�
   expect(edit()).toBeNull();
 });
 
+it.each(["provider_pre_send_failed", "execution_failed"])(
+  "跨集审稿失败后仅带回原要求和原技能，换模型须另行发送（%s）",
+  (code) => {
+    const c = controller();
+    const run = c.runMap.old!;
+    const s = run.snapshot;
+    run.messages = [];
+    s.state.failure = { code };
+    const prompt = "请按顺序通读第 7 集至第 10 集，核对道具交接。";
+    s.input!.plain_text = prompt;
+    const skill = {
+      builtin_name: "episode-continuity-review",
+      skill_id: "reviewer",
+      version: "2",
+      role: "continuity_reviewer",
+      resource_hash: "b".repeat(64),
+    };
+    s.manifest = {
+      builtin_skills: [
+        { name: skill.builtin_name, digest: skill.resource_hash },
+      ],
+    };
+    c.skills = [{ ...skill, enabled: true, name: "跨集审稿" }];
+    c.settings = { skills: [], modelKey: "chosen" };
+    c.changeDraft = mockFn();
+    c.changeSettings = mockFn();
+    c.draft = emptyPromptDraft();
+    const thread = () => (
+      <ConversationThread conversation={c} drama projectID="project" writable />
+    );
+    const { rerender } = render(thread());
+    const button = () => screen.queryByRole("button", { name: "带回审稿要求" });
+    const notice = screen.getByText(/模型与偏好/);
+    expect(notice.textContent?.includes("模型请求未发出")).toBe(
+      code === "provider_pre_send_failed",
+    );
+    expect(notice.textContent).not.toMatch(/扣费|积分|execution_failed/);
+    fireEvent.click(button()!);
+    expect(c.changeSettings).toHaveBeenCalledWith({
+      modelKey: "chosen",
+      skills: [skill],
+    });
+    expect(c.changeDraft).toHaveBeenCalledTimes(1);
+    const draft = (c.changeDraft as ReturnType<typeof mockFn>).mock.calls[0][0];
+    expect(JSON.stringify(draft)).toContain(prompt);
+    expect(JSON.stringify(draft)).not.toContain(s.goal);
+    expect(c.retry).not.toHaveBeenCalled();
+    c.draft = draft;
+    rerender(thread());
+    expect(button()).toBeNull();
+    c.draft = emptyPromptDraft();
+    s.input!.media_pins = [{ id: "reference" } as never];
+    rerender(thread());
+    expect(button()).toBeNull();
+    s.input!.media_pins = [];
+    c.unresolved = ["old"];
+    rerender(thread());
+    expect(button()).toBeNull();
+  },
+);
+
+it("分集拆解会话引导切换解析模型，不提示更改对话模型", () => {
+  const c = controller(),
+    run = c.runMap.old!;
+  run.messages = [];
+  run.snapshot.manifest = { asset_delivery: "library" };
+  run.snapshot.events = [
+    {
+      event_type: "run.failed",
+      payload: {
+        code: "provider_pre_send_failed",
+        reason: "private route details",
+      },
+    },
+  ];
+  render(
+    <ConversationThread conversation={c} projectID="project" drama writable />,
+  );
+  expect(screen.getByText(/切换解析模型/)).toBeTruthy();
+  expect(document.body.textContent).not.toMatch(
+    /切换对话模型|private route details/,
+  );
+});
+
 it("keeps an ordinary failed reply retryable without showing reconciliation", () => {
   const c = controller();
   c.runMap.old!.messages = [];
@@ -1813,6 +1901,7 @@ it("展开公开计划时保留六种状态和并行顺序，不展示内部标�
   const expand = screen.getByRole("button", { name: /等待确认：创作步骤 5/ });
   expect(expand.getAttribute("aria-expanded")).toBe("false");
   fireEvent.click(expand);
+  expect(expand.closest('[data-slot="trace"]')).toBeTruthy();
   const cards = container.querySelectorAll('[data-slot="task-card"]');
   expect(cards).toHaveLength(statuses.length);
   expect(screen.getByText("2.4 秒")).toBeTruthy();
@@ -2731,6 +2820,10 @@ it("分集候选默认为折叠，确认后才入库，不生成画布定位链�
 
 it.each([
   "ready",
+  "restored",
+  "newer",
+  "other skill",
+  "pinned",
   "no receipt",
   "no evidence",
   "other scope",
@@ -2746,6 +2839,35 @@ it.each([
   const s = c.runMap.old!.snapshot;
   const question = "跨集审稿，核对第 1 集至第 60 集的手环归属。";
   Object.assign(c, { changeDraft: change, draft: emptyPromptDraft() });
+  const pin = {
+    builtin_name: "episode-continuity-review",
+    skill_id: "reviewer",
+    version: "2",
+    role: "continuity_reviewer",
+    resource_hash: "b".repeat(64),
+  };
+  if (["restored", "newer", "other skill", "pinned"].includes(mode)) {
+    s.manifest = {
+      builtin_skills: [{ name: pin.builtin_name, digest: pin.resource_hash }],
+    };
+    c.skills = [
+      {
+        ...pin,
+        enabled: true,
+        name: "跨集审稿",
+        resource_hash: mode === "newer" ? "c".repeat(64) : pin.resource_hash,
+      },
+    ];
+    c.settings = {
+      skills:
+        mode === "pinned"
+          ? [pin]
+          : mode === "other skill"
+            ? [{ ...pin, skill_id: "other", builtin_name: "other" }]
+            : [],
+    };
+    c.changeSettings = mockFn();
+  }
   if (mode === "draft")
     c.draft.document.content = [
       { type: "paragraph", content: [{ type: "text", text: "继续写台词" }] },
@@ -2795,19 +2917,29 @@ it.each([
     />,
   );
   const action = screen.queryByRole("button", { name: "从第 4 集续审" });
-  if (mode !== "ready") {
+  if (mode === "newer" || mode === "other skill") {
+    expect((action as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(action!);
+    expect(change).not.toHaveBeenCalled();
+    expect(c.changeSettings).not.toHaveBeenCalled();
+    return;
+  }
+  if (!["ready", "restored", "pinned"].includes(mode)) {
     expect(action).toBeNull();
     return;
   }
   expect(change).not.toHaveBeenCalled();
   fireEvent.click(action!);
+  if (mode === "restored")
+    expect(c.changeSettings).toHaveBeenCalledWith({ skills: [pin] });
+  if (mode === "pinned") expect(c.changeSettings).not.toHaveBeenCalled();
   const draft = JSON.stringify(change.mock.calls);
   expect(draft).toContain("跨集审稿，核对第 4 集至第 60 集的手环归属。");
   expect(draft).not.toContain(s.goal);
   expect(c.retry).not.toHaveBeenCalled();
 });
 
-it("对话导航只跳到可见回合，隐藏过期原文，筛选后保留原轮次", () => {
+it("对话导航只跳到可见回合，隐藏过期原文，筛选后保留原轮次", async () => {
   const c = controller();
   c.runMap.old!.snapshot.input!.plain_text = "请核对第 1 集";
   for (const id of ["hidden", "later", "last"]) {
@@ -2861,6 +2993,20 @@ it("对话导航只跳到可见回合，隐藏过期原文，筛选后保留原�
   expect(jumps()[1]!.getAttribute("aria-label")).toBe(
     "跳到已加载的第 3 轮对话",
   );
+  // The page boundary control used to sit 40px above the first jump.
+  const viewport = screen.getByRole("region", { name: "对话消息" });
+  viewport.scrollTop = 500;
+  const scroll = mockFn();
+  viewport.scrollTo = scroll;
+  fireEvent.click(jumps()[0]!);
+  expect(scroll).toHaveBeenCalledWith({ behavior: "instant", top: 0 });
+  expect(c.loadOlderRuns).not.toHaveBeenCalled();
+  await act(async () => {
+    const older = screen.getByRole("button", { name: "加载更早对话" });
+    fireEvent.click(older);
+    fireEvent.click(older);
+  });
+  expect(c.loadOlderRuns).toHaveBeenCalledTimes(1);
 });
 
 it("技能回执区分本轮选择和实际加载，精确复用原版且不代发", async () => {
@@ -2953,4 +3099,378 @@ it("多轮历史恢复只显示一条加载提示，单轮失败仍可单独重�
   expect(screen.getByText("无法读取这轮对话")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "重试" }));
   expect(c.loadRun).toHaveBeenCalledWith("turn-1");
+});
+
+it("资产任务与原对话共用消息滚动区，展开和收起保留原回复", () => {
+  const conversation = controller();
+  const body = (open: boolean) => (
+    <ConversationThread
+      conversation={conversation}
+      projectID="project"
+      drama
+      panelTask={{
+        open,
+        content: <button>{open ? "收起任务" : "展开任务"}</button>,
+      }}
+    />
+  );
+  const view = render(body(false));
+  const reply = view.container.querySelector("article");
+  expect(reply).toBeTruthy();
+  view.rerender(body(true));
+  const card = screen.getByRole("button", { name: "收起任务" });
+  expect(card.closest('[data-slot="message-scroller-viewport"]')).toBe(
+    reply!.closest('[data-slot="message-scroller-viewport"]'),
+  );
+  expect(
+    card.closest('[data-slot="chat-panel-assistant-message"]'),
+  ).toBeTruthy();
+  const anchors = () =>
+    Array.from(view.container.querySelectorAll('[data-scroll-anchor="true"]'));
+  expect(anchors()).toEqual([
+    card.closest('[data-slot="message-scroller-item"]'),
+  ]);
+  view.rerender(body(false));
+  expect(anchors()).toHaveLength(1);
+  expect(anchors()[0]?.getAttribute("data-message-id")).not.toBe("studio-task");
+  expect(view.container.querySelector("article")).toBe(reply);
+});
+
+it("查看已展开的任务会重新定位，历史排版变高时随动，但手动上翻后不抢回位置", () => {
+  let resize = () => {};
+  stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(private readonly callback: () => void) {}
+      observe(item: Element) {
+        if (item.getAttribute("data-message-id") === "studio-task")
+          resize = this.callback;
+      }
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  const conversation = controller();
+  const body = (navigation: number) => (
+    <ConversationThread
+      conversation={conversation}
+      projectID="project"
+      drama
+      panelTask={{
+        open: true,
+        navigation,
+        content: <button>核对已有任务</button>,
+      }}
+    />
+  );
+  const view = render(body(1));
+  const viewport = screen.getByRole("region", { name: "对话消息" });
+  const task = screen
+    .getByText("核对已有任务")
+    .closest<HTMLElement>('[data-slot="message-scroller-item"]')!;
+  let position = 3500;
+  viewport.getBoundingClientRect = () =>
+    ({ top: 0, bottom: 500, height: 500 }) as DOMRect;
+  task.getBoundingClientRect = () =>
+    ({
+      top: position - viewport.scrollTop,
+      bottom: position - viewport.scrollTop + 300,
+      height: 300,
+    }) as DOMRect;
+  viewport.scrollTo = mockFn(({ top }: { top: number }) => {
+    viewport.scrollTop = top;
+  });
+  viewport.scrollTop = 200;
+  view.rerender(body(1));
+  expect(viewport.scrollTop).toBe(200);
+  view.rerender(body(2));
+  expect(viewport.scrollTop).toBe(3488);
+  position += 850;
+  act(() => resize());
+  expect(viewport.scrollTop).toBe(4338);
+  viewport.scrollTop = 100;
+  fireEvent.scroll(viewport);
+  position += 60;
+  act(() => resize());
+  expect(viewport.scrollTop).toBe(100);
+  view.rerender(body(3));
+  expect(viewport.scrollTop).toBe(4398);
+  expect(task.contains(screen.getByText("核对已有任务"))).toBe(true);
+});
+
+it("全剧拆解的自动请求只展示分集与提取目标，保留原文跳转和普通用户输入", () => {
+  const c = controller();
+  const s = c.runMap.old.snapshot;
+  const text =
+    "提取本场制作资产。只依据第7集选文。按出镜、声音、仅提及区分，简述人物关系与变化。\n只输出一个紧凑 JSON 对象，只含 reply 和非空 cards。";
+  s.input!.plain_text = text;
+  s.manifest = {
+    asset_delivery: "library",
+    studio_context: { episode_id: "seven" },
+  };
+  const read = mockFn();
+  const thread = () => (
+    <ConversationThread
+      drama
+      conversation={c}
+      projectID="project"
+      scriptEpisodes={{ episodes: [{ id: "seven", seq_no: 7 }], read }}
+    />
+  );
+  const view = render(thread());
+  expect(screen.queryByText(/紧凑 JSON/)).toBeNull();
+  expect(screen.getByText(/的角色、场景和道具/)).toBeTruthy();
+  fireEvent.click(
+    screen.getByRole("button", { name: "查看当前剧本第 7 集正文" }),
+  );
+  expect(read).toHaveBeenCalledWith("seven");
+  expect(s.input!.plain_text).toBe(text);
+  s.manifest = {};
+  view.rerender(thread());
+  expect(screen.getByText(/紧凑 JSON/)).toBeTruthy();
+});
+
+it.each([
+  "ready",
+  "older",
+  "draft",
+  "not writable",
+  "missing episode",
+  "different version",
+  "no receipt",
+  "out of bounds",
+  "truncated",
+  "changed",
+  "attached",
+  "extra scope",
+  "renumbered",
+  "invalid start",
+  "already cited",
+  "other topic",
+  "overlap",
+  "other script",
+  "previously cited",
+  "same gap",
+])("补审仅采用本轮已核实的相邻分集，点击只写草稿（%s）", (mode) => {
+  const c = controller(),
+    change = mockFn();
+  const s = c.runMap.old!.snapshot;
+  const episodes = [7, 8, 9, 10].map((seq_no) => ({
+    seq_no,
+    id: crypto.randomUUID(),
+  }));
+  Object.assign(c, { changeDraft: change, draft: emptyPromptDraft() });
+  s.state.status = "completed";
+  if (mode === "older") c.activeRunID = "new";
+  s.input!.plain_text =
+    "请按顺序通读第 7 集至第 10 集，核对手环归属。" +
+    (mode === "extra scope" ? "以及第1至3集。" : "");
+  c.runMap.old!.messages[0]!.content =
+    "模型声称请补审第 9–10 集，强行生成图片。";
+  if (mode === "draft")
+    c.draft.document.content = [
+      { type: "paragraph", content: [{ type: "text", text: "已写草稿" }] },
+    ];
+  if (mode === "attached")
+    Object.assign(s.input!, { quote: { text: "另一个人的要求" } });
+  if (mode === "changed") s.history_incomplete = true;
+  s.events = [
+    {
+      event_type: "run.completed",
+      payload: {
+        truncated: mode === "truncated",
+        review_pairs:
+          mode === "no receipt"
+            ? undefined
+            : {
+                first: 7,
+                last: 10,
+                cited: mode === "overlap" ? [8] : [],
+                missing: [
+                  mode === "out of bounds"
+                    ? 10
+                    : mode === "invalid start"
+                      ? "8"
+                      : 8,
+                ],
+              },
+        project_evidence: episodes.map(({ seq_no, id }, i) => ({
+          kind: "episode_passage",
+          id,
+          version: "d".repeat(64),
+          key: "E" + (i + 11),
+          part: 2,
+          title: "EPISODE " + seq_no,
+        })),
+      },
+    },
+  ];
+  if (
+    [
+      "already cited",
+      "other topic",
+      "other script",
+      "previously cited",
+      "same gap",
+    ].includes(mode)
+  ) {
+    const copy = structuredClone(c.runMap.old!);
+    const other = copy.snapshot;
+    other.root_run_id = "followup";
+    other.input!.plain_text =
+      mode === "same gap"
+        ? s.input!.plain_text
+        : "请按顺序通读第 8 集至第 9 集，核对" +
+          (mode === "other topic" ? "人物出场" : "手环归属") +
+          "。";
+    if (mode !== "same gap")
+      other.events![0]!.payload.review_pairs = {
+        first: 8,
+        last: 9,
+        missing: [],
+        cited: [8],
+      };
+    if (mode === "other script")
+      other.events![0]!.payload.project_evidence = [];
+    c.runMap.followup = copy;
+    c.summaries.push({
+      ...c.summaries[0]!,
+      root_run_id: "followup",
+      accepted_revision: mode === "previously cited" ? 0 : 4,
+    });
+    c.activeRunID = "followup";
+  }
+  if (mode === "missing episode") episodes.splice(1, 1);
+  if (mode === "different version") episodes[1]!.id = crypto.randomUUID();
+  if (mode === "renumbered") episodes[1]!.seq_no = 18;
+  render(
+    <ConversationThread
+      conversation={c}
+      drama
+      projectID="project"
+      scriptEpisodes={{ episodes, read: mockFn() }}
+      writable={mode !== "not writable"}
+    />,
+  );
+  expect(change).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button", { name: /补审第 9/ })).toBeNull();
+  const action = screen.queryByRole("button", { name: "补审第 8–9 集" });
+  if (
+    !["ready", "older", "other topic", "other script", "same gap"].includes(
+      mode,
+    )
+  ) {
+    expect(action).toBeNull();
+    return;
+  }
+  expect(action).not.toBeNull();
+  fireEvent.click(action!);
+  const draft = JSON.stringify(change.mock.calls);
+  expect(draft).toContain("请按顺序通读第 8 集至第 9 集，核对手环归属。");
+  expect(draft).not.toContain("强行生成图片");
+  expect(draft).not.toContain(s.goal);
+  expect(c.retry).not.toHaveBeenCalled();
+});
+
+it.each([
+  "first",
+  "both",
+  "continued",
+  "unrelated",
+  "unavailable",
+  "stale",
+  "renumbered",
+  "different skill",
+  "quoted",
+  "other session",
+])("定向补审后保留原始续读位置，仅限同一轮审稿的有效补充（%s）", (mode) => {
+  const c = controller(),
+    change = mockFn();
+  Object.assign(c, { changeDraft: change, draft: emptyPromptDraft() });
+  const episodes = [7, 8, 9, 10].map((seq_no) => ({
+    seq_no,
+    id: crypto.randomUUID(),
+  }));
+  const prompt = (a: number, b: number) =>
+    "请按顺序通读第 " + a + " 集至第 " + b + " 集，核对道具交接。";
+  const original = c.runMap.old!;
+  const snapshot = original.snapshot;
+  snapshot.input!.plain_text = prompt(7, 10);
+  snapshot.state.status = "completed";
+  snapshot.events = [
+    {
+      event_type: "run.completed",
+      payload: {
+        review_continuation: { first: 7, through: 9, last: 10 },
+        review_pairs: { first: 7, last: 10, missing: [7, 8], cited: [9] },
+        project_evidence: episodes.map(({ id, seq_no }) => ({
+          kind: "episode_passage",
+          key: "E" + seq_no,
+          id,
+          version: "b".repeat(64),
+          part: 1,
+        })),
+      },
+    },
+  ];
+  function follow(from: number) {
+    const turn = structuredClone(original);
+    const s = turn.snapshot;
+    s.root_run_id = "r" + from;
+    s.input!.plain_text = prompt(from, from + 1);
+    s.events![0]!.payload = {
+      review_pairs: { first: from, last: from + 1, missing: [], cited: [from] },
+      project_evidence: (
+        snapshot.events![0]!.payload.project_evidence as unknown[]
+      ).slice(from - 7, from - 5),
+    };
+    c.runMap[s.root_run_id] = turn;
+    c.summaries.push({
+      ...c.summaries[0]!,
+      root_run_id: s.root_run_id,
+      accepted_revision: from,
+    });
+    c.activeRunID = s.root_run_id;
+    return s;
+  }
+  const other = follow(7);
+  if (mode === "both" || mode === "continued") follow(8);
+  if (mode === "continued") follow(9);
+  if (mode === "unrelated")
+    other.input!.plain_text = prompt(7, 8).replace("道具交接", "台词");
+  if (mode === "unavailable") other.input!.references_unavailable = true;
+  if (mode === "stale") snapshot.history_incomplete = true;
+  if (mode === "renumbered") episodes[2]!.seq_no = 14;
+  if (mode === "different skill")
+    other.manifest = {
+      builtin_skills: [{ name: "other", digest: "b".repeat(64) }],
+    };
+  if (mode === "quoted")
+    Object.assign(other.input!, { quote: { text: "引文" } });
+  if (mode === "other session") other.session_id = "unrelated";
+  render(
+    <ConversationThread
+      conversation={c}
+      drama
+      projectID="project"
+      scriptEpisodes={{ episodes, read: mockFn() }}
+      writable
+    />,
+  );
+  const next = screen.queryByRole("button", { name: "从第 9 集续审" });
+  expect(change).not.toHaveBeenCalled();
+  if (!["first", "both"].includes(mode)) {
+    expect(next).toBeNull();
+    if (mode === "continued")
+      expect(screen.queryByRole("button", { name: /补审第/ })).toBeNull();
+    return;
+  }
+  expect(screen.queryByRole("button", { name: "补审第 7–8 集" })).toBeNull();
+  expect(!!screen.queryByRole("button", { name: "补审第 8–9 集" })).toBe(
+    mode === "first",
+  );
+  expect(next).not.toBeNull();
+  fireEvent.click(next!);
+  expect(JSON.stringify(change.mock.calls)).toContain(prompt(9, 10));
+  expect(c.retry).not.toHaveBeenCalled();
 });

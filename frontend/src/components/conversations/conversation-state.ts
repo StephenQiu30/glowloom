@@ -384,6 +384,22 @@ export const terminalStatuses = new Set([
   "cancelled",
   "rejected",
 ]);
+// Live streams can publish the failure before the next state snapshot.
+// Stored state is authoritative when both copies are present.
+export function runFailure({ state, events }: API.RunSnapshot) {
+  if (state.status !== "failed") return;
+  const event = events?.findLast((e) => e.event_type === "run.failed")?.payload;
+  const code =
+    state.failure?.code ??
+    ("error_code" in state ? state.error_code : undefined) ??
+    event?.code;
+  return {
+    code: typeof code === "string" ? code : undefined,
+    reason: event?.reason,
+    input_issue: event?.input_issue,
+  };
+}
+
 export function canRegenerateConversationRun(run: API.RunSnapshot) {
   const { state } = run;
   // A completed flow can be reused only with a fresh, explicit Canvas pin.

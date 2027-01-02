@@ -18,7 +18,10 @@ var (
 		`(?:lean|slam|walk|stand|step|run|enter|exit|kneel|jump|hug|smile|laugh|giggle|nod|turn|collapse|hold|raise|crawl|reach|stumble|sit|fall|climb|storm|grab|kiss|clutch|return|wait|come|arrive|rush|appear|look|follow|approach|wear|take|lie|open|push|pull|get|move|glance|check|stare|cross|press|adjust|tap|lift|hook|grip|flinch|wrap|roll|play|cling|dangle|catch|slip|freeze|grin|gasp|shout|beam|stop|watch|carry|writhe|sob|scowl|snatch|smirk|scream|fling|gaze|spring|stride|tremble|crouch|guide|crowd|struggle|scramble|search|flank)(?:s|es|ing)?)\b)`)
 	hanAction    = regexp.MustCompile(`^(?:[，,]\s*)?(?:身穿|穿着|换上|身着|披着|戴着|走|跑|站|坐|看|拿|举|转|笑|哭|点头|伸|踢|打|开|抓|进|出|推|躺|起身|冲|跳|弯腰|抱|摇头|挥手|跌|摔)`)
 	actionStart  = regexp.MustCompile(`(?i)(?:(?:^|[.!?,;:]\s+)(?:(?:then|as|with|while|meanwhile|suddenly|behind them|beside them|nearby|the) )?|(?:^|\s)and )$`)
-	carriedActor = regexp.MustCompile(`(?i)\b(?:lifts?|carries|carrying|cradles?|embraces?|gathers?) (?:(?:a|an|the) )?(?:(?:unconscious|injured|sleeping|bleeding) )?$`)
+	carriedActor = regexp.MustCompile(`(?i)\b(?:lifts?|carries|carrying|cradles?|embraces?|gathers?) (?:(?:a|an|the) )?(?:(?:unconscious|injured|sleeping|bleeding|[a-z]+-(?:faced|lipped|haired)) )?$`)
+	carriedAlong = regexp.MustCompile(`(?i)\b(?:carries|carrying) (?:[a-z'-]+ ){1,5}in (?:his|her|their) arms, (?:and )?(?:[a-z]+-(?:faced|lipped|haired) )?$`)
+	onBack       = regexp.MustCompile(`(?i)^ on (?:his|her|their) back\b`)
+	carriedTail  = regexp.MustCompile(`(?i)^(?:$|[,.!?;]| (?:in|on|off|and|as|across|to|through|into|out|from|up|down|while|with|past|towards?)\b)`)
 	hanStart     = regexp.MustCompile(`(?:^|[，。；：、\s])$`)
 	// A bare pronoun is not a reusable project identity. Keep that card
 	// available for review, even when the words occur in an action line.
@@ -54,7 +57,7 @@ func ScreenplayAssetEvidence(book, body, kind, name string) string {
 		}
 	case "prop":
 		object = evidenceKey(name)
-		if unboundProp.MatchString(object) {
+		if unboundProp.MatchString(object) || conflictsWithCastOrSet(book, object, lines) {
 			return ""
 		}
 		if left, right, ok := strings.Cut(object, "'s "); ok {
@@ -122,7 +125,7 @@ func ScreenplayAssetEvidence(book, body, kind, name string) string {
 			if skip || continuation || direction.MatchString(visible) {
 				continue
 			}
-			action := quotedSpeech.ReplaceAllString(visible, " ")
+			action := unquotedAction(visible)
 			if kind == "character" && actorOnStage(action, forms) {
 				return raw
 			}
@@ -132,6 +135,46 @@ func ScreenplayAssetEvidence(book, body, kind, name string) string {
 		}
 	}
 	return speech
+}
+
+// An action may name someone being carried or the set in the background.
+// A literal occurrence of that name cannot prove a prop of the same name.
+// Keep possessive item names and vehicle interiors eligible for separate checks.
+func conflictsWithCastOrSet(book, key string, lines []SourceLine) bool {
+	if key == "" {
+		return true
+	}
+	for _, line := range lines {
+		switch line.Suggested {
+		case "dialogue", "inner", "voiceover":
+			if speaker, _ := speakingName(line.Text); speaker != "" && evidenceKey(speaker) == key {
+				return true
+			}
+		}
+	}
+	if !strings.Contains(key, "'s ") {
+		for _, match := range actorIntroduction.FindAllStringSubmatch(book, -1) {
+			full := evidenceKey(match[1] + match[2])
+			first, _, _ := strings.Cut(full, " ")
+			if key == full || key == first {
+				return true
+			}
+		}
+	}
+	if vehicleSuffix.MatchString(key) || strings.HasSuffix(key, "hovercar") {
+		return false
+	}
+	for raw := range strings.SplitSeq(book, "\n") {
+		if !placePrefix.MatchString(strings.TrimLeft(strings.TrimSpace(raw), "#*_ \t")) {
+			continue
+		}
+		for _, place := range headingPlaces(raw) {
+			if evidenceKey(place) == key {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func evidenceKey(value string) string {
@@ -172,7 +215,8 @@ func actorInAction(line string, forms []string) bool {
 			if actionStart.MatchString(prefix) && actorAction.MatchString(tail) {
 				return true
 			}
-			if carriedActor.MatchString(prefix) && (tail == "" || strings.HasPrefix(tail, " ") || strings.HasPrefix(tail, ".")) {
+			if carriedActor.MatchString(prefix) && carriedTail.MatchString(tail) ||
+				carriedAlong.MatchString(prefix) && onBack.MatchString(tail) {
 				return true
 			}
 		}

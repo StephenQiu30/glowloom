@@ -16,8 +16,8 @@ import { useConversationContext } from "@/components/conversations/conversation-
 import { planningModelAvailable } from "@/components/conversations/conversation-state";
 import { useRefreshDefinitions } from "@/components/projects/use-refresh-definitions";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Label } from "@/components/ui/label";
+import { TaskCard } from "@/components/ui/assistant-ui/elements/task-card";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { EpisodeChoice } from "@/components/conversations/episode-choice";
 import { RadioGroup } from "@/components/ui/radio-group";
 import { EpisodeRange } from "@/components/conversations/episode-range";
@@ -30,7 +30,6 @@ import {
 } from "@/components/ui/field";
 import { ModelPicker } from "@/components/generation/model-picker";
 import { GenerativeUIRender } from "@assistant-ui/react";
-import { Spinner } from "@/components/ui/spinner";
 import { EpisodeProductionAction } from "./book-production";
 import { ProductionLinks } from "./production-start";
 import { type AssetKind } from "@/components/projects/project-definitions";
@@ -47,6 +46,7 @@ import {
   analyzeBook,
   bookRetries,
   bookArchiveRuns,
+  linkedBookRows,
   inspectBookTasks,
   type BookTask,
   type BookActivity,
@@ -55,7 +55,9 @@ import {
 
 type Props = {
   open: boolean;
+  navigation?: number;
   onOpenChange: (open: boolean) => void;
+  onTaskChange?: (present: boolean) => void;
   owner: string;
   pid: string;
   styleID?: string;
@@ -65,7 +67,7 @@ type Props = {
   digest?: string;
   inspector: HTMLElement | null;
   onLibrary: (kind: AssetKind) => void;
-  onScript: (episode?: string) => void;
+  onScript: (episode?: string, excerpt?: string) => void;
   onProduced: (target: string) => void;
   sourceRead?: "loading" | (() => void);
 };
@@ -115,6 +117,7 @@ function AssetLinks({
   return (
     <>
       <ProductionLinks
+        stretch
         label="已关联资产"
         counts={{
           character: groups.character.size,
@@ -133,24 +136,32 @@ type ScopeMode = "all" | "first" | "range";
 type ScopeChoice = { mode: ScopeMode; start: number; end: number };
 function Scope({
   numbers,
+  remaining,
   value,
   update,
 }: {
   numbers: number[];
+  remaining: number[];
   value: ScopeChoice;
   update: (next: ScopeChoice) => void;
 }) {
-  const first = numbers[0]!;
+  const first = remaining[0] ?? numbers[0]!;
+  const resume = remaining.length > 0 && remaining.length < numbers.length;
   const choices = {
-    all: [
-      `全部 ${numbers.length} 集`,
-      "一次解析全剧，提取各集的角色、场景和道具。",
-    ],
+    all: resume
+      ? [
+          `剩余 ${remaining.length} 集`,
+          `已关联 ${numbers.length - remaining.length} 集，沿用已有结果。`,
+        ]
+      : [
+          `全部 ${numbers.length} 集`,
+          "一次解析全剧，提取各集的角色、场景和道具。",
+        ],
     first: [`仅第 ${first} 集`, "先看这一集的设定，再决定是否继续解析。"],
     range: ["指定范围", "选择起始集和结束集，只解析这个范围内的分集。"],
   };
   return (
-    <FieldSet className="min-w-0 rounded-xl bg-background/30 p-4">
+    <FieldSet className="min-w-0 gap-2">
       <FieldLegend variant="label">解析范围</FieldLegend>
       <RadioGroup
         aria-label="解析范围"
@@ -158,7 +169,11 @@ function Scope({
         className="grid min-w-0 gap-2"
         onValueChange={(mode) => {
           if (mode === "all" || mode === "first" || mode === "range")
-            update({ ...value, mode });
+            update(
+              mode === "first"
+                ? { mode, start: first, end: first }
+                : { ...value, mode },
+            );
         }}
       >
         {Object.entries(choices).map(([mode, [title, description]]) => (
@@ -224,7 +239,7 @@ function Planner({
     </>
   );
 }
-type Intent = "stop" | "read" | "inspect" | "start";
+type Intent = "stop" | "read" | "inspect" | "start" | "retry";
 const Commands = createContext<((intent: Intent) => void) | null>(null);
 
 function Command({
@@ -241,7 +256,8 @@ function Command({
   const dispatch = useContext(Commands);
   return (
     <Button
-      variant={primary ? "default" : "outline"}
+      size="sm"
+      variant={primary ? "default" : "ghost"}
       className="h-auto min-h-9 whitespace-normal"
       disabled={disabled}
       onClick={() => dispatch?.(intent)}
@@ -263,7 +279,9 @@ const controls = {
 
 export function BookAssetsTask({
   open,
+  navigation,
   onOpenChange,
+  onTaskChange,
   owner,
   pid,
   styleID,
@@ -300,25 +318,25 @@ export function BookAssetsTask({
     start: numbers[0] ?? 1,
     end: numbers[0] ?? 1,
   });
-  const [startProduction, setStartProduction] = useState(true);
   const scopeEnabled =
     episodes.length > 1 &&
     episodes.every(
       (e, i) => e.id && e.seq_no && (i === 0 || numbers[i - 1]! < e.seq_no),
     );
+  const previous = linkedBookRows(inspected ?? []);
+  const linked = new Set(previous.map((r) => r.no));
+  const remaining = numbers.filter((no) => !linked.has(no));
   const range =
     scope.mode === "all"
       ? numbers
-      : scope.mode === "first"
-        ? numbers.slice(0, 1)
-        : numbers.filter((n) => n >= scope.start && n <= scope.end);
+      : numbers.filter((n) => n >= scope.start && n <= scope.end);
   const partial = scope.mode !== "all";
   const validScope =
     !partial ||
     (scopeEnabled &&
       range.length > 0 &&
-      (scope.mode === "first" ||
-        (range[0] === scope.start && range.at(-1) === scope.end)));
+      range[0] === scope.start &&
+      range.at(-1) === scope.end);
   const selectedEpisodes = partial
     ? episodes
         .filter((_, index) => range.includes(numbers[index]!))
@@ -337,6 +355,11 @@ export function BookAssetsTask({
   const running = phase === "parse" || phase === "archive";
   const restored = Boolean(history?.length);
   const records = restored ? history! : rows;
+  const hasTask = Boolean(records.length || busy || warning);
+  useEffect(() => {
+    onTaskChange?.(hasTask);
+  }, [hasTask, onTaskChange]);
+  useEffect(() => () => onTaskChange?.(false), [onTaskChange]);
   const pending = records.reduce(
     (sum, row) => sum + (row.review?.length ?? 0),
     0,
@@ -345,7 +368,10 @@ export function BookAssetsTask({
     history?.filter((t) => !t.needsReview && (t.currentReferences ?? 0) > 0)
       .length ?? 0;
   const needsScript = Boolean(sourceRead) || !version || !episodes.length;
-  const archiveRuns = bookArchiveRuns(history, total);
+  const archiveRuns = bookArchiveRuns(history, range);
+  const reusable = archiveRuns
+    ? []
+    : previous.filter((r) => range.includes(r.no));
   const models = useSWR(
     open &&
       !needsScript &&
@@ -379,6 +405,13 @@ export function BookAssetsTask({
     version &&
     (archiveRuns || (model?.key && !models.error));
   const allowedRetries = bookRetries(rows, history);
+  const retryRuns = new Map(
+    records.flatMap((row) =>
+      row.retryRun ? [[row.no, row.retryRun] as const] : [],
+    ),
+  );
+  const outstanding =
+    total - (history ? reusable.length : rows.filter((r) => r.linked).length);
   async function inspect() {
     if (!canvas || !version || task.current) return;
     const controller = new AbortController();
@@ -411,13 +444,14 @@ export function BookAssetsTask({
       setPhase(undefined);
     }
   }
-  async function start() {
+  async function start(retryOnly: boolean) {
     if (
       !ready ||
       !canvas ||
       !version ||
       !digest ||
       (!model?.key && !archiveRuns) ||
+      (retryOnly && (archiveRuns || !retryRuns.size)) ||
       task.current
     )
       return;
@@ -431,6 +465,7 @@ export function BookAssetsTask({
       if (history)
         setPrior(history.filter((t) => (t.currentReferences ?? 0) > 0).length);
       setHistory(undefined);
+      if (reusable.length) setRows(reusable);
       await analyzeBook(
         {
           owner,
@@ -439,13 +474,6 @@ export function BookAssetsTask({
           version,
           episodes,
           ...(selectedEpisodes ? { selectedEpisodes } : {}),
-          ...(startProduction && !archiveRuns
-            ? {
-                productionEpisodes: new Set(
-                  selectedEpisodes ?? episodes.map((ep) => ep.id!),
-                ),
-              }
-            : {}),
           digest,
           visualStyle:
             styleID && !archiveRuns
@@ -453,10 +481,44 @@ export function BookAssetsTask({
               : undefined,
           model: archiveRuns ? "" : (model?.key ?? ""),
           activity: setActivity,
+          onLinked: (episodeID) => {
+            // Reflect the verified receipt in the reader while the rest of the
+            // batch is running. Reconcile the whole outline on completion.
+            const split = episodes[0]?.split_set_id;
+            if (!split || signal.aborted) return;
+            void mutate<API.EpisodeView>(
+              [owner, pid, version, "episode-split"],
+              (current) => {
+                if (
+                  current?.version_id !== version ||
+                  current.head?.confirmed_split_set_id !== split ||
+                  current.locked_episode_ids?.includes(episodeID) ||
+                  !current.episodes?.some(
+                    (e) =>
+                      e.id === episodeID &&
+                      e.project_id === pid &&
+                      e.script_version_id === version &&
+                      e.split_set_id === split &&
+                      !e.is_delete,
+                  )
+                )
+                  return current;
+                return {
+                  ...current,
+                  locked_episode_ids: [
+                    ...(current.locked_episode_ids ?? []),
+                    episodeID,
+                  ],
+                };
+              },
+              { revalidate: false },
+            );
+          },
           ...(archiveRuns ? { archiveRuns } : {}),
+          ...(retryOnly ? { retryRuns } : {}),
           signal,
         },
-        rows,
+        reusable.length ? reusable : rows,
         setRows,
         allowedRetries,
       );
@@ -483,7 +545,8 @@ export function BookAssetsTask({
           Array.isArray(key) &&
           key[0] === owner &&
           key[1] === pid &&
-          (key[2] === "drama-canvases" ||
+          ((key[2] === version && key[3] === "episode-split") ||
+            key[2] === "drama-canvases" ||
             key[2] === "library-definitions" ||
             key[3] === "library-episode" ||
             key[3] === "episode-production" ||
@@ -507,10 +570,10 @@ export function BookAssetsTask({
       active = false;
     };
   }, [open, canvas, version, episodes.length, needsScript]);
-  const title = useRef<HTMLHeadingElement>(null);
+  const title = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (open) title.current?.focus({ preventScroll: true });
-  }, [open]);
+  }, [open, navigation]);
 
   const verified = history?.every((t) => t.review !== undefined);
   const done =
@@ -543,54 +606,68 @@ export function BookAssetsTask({
                 : "继续全剧拆解"
               : "全剧资产拆解";
   if (!open) {
-    if (!records.length && !busy && !warning) return null;
+    if (!hasTask) return null;
+    const linked = restored ? covered : rows.filter((row) => row.linked).length;
+    const summary = warning
+      ? "需要核对"
+      : running
+        ? `已关联 ${linked}/${total} 集`
+        : inspecting
+          ? status
+          : [
+              `${linked}/${total} 集已关联`,
+              retryRuns.size ? `${retryRuns.size} 集失败` : "",
+              pending ? `${pending} 张待核对` : "",
+            ]
+              .filter(Boolean)
+              .join(" · ");
     return (
       <Button
         variant="ghost"
         size="sm"
-        className="mx-1 h-auto min-h-8 min-w-0 shrink-0 justify-start gap-1.5"
+        className="h-auto min-h-8 max-w-full min-w-0 shrink-0 justify-start gap-1.5 text-left whitespace-normal"
         onClick={() => onOpenChange(true)}
       >
         <BookOpen aria-hidden />
-        <span className="truncate">
-          {partial ? rangeName + "拆解" : "全剧拆解"} ·{" "}
-          {running ? `已处理 ${rows.length}/${total} 集` : status}
+        <span className="min-w-0 leading-5 wrap-anywhere tabular-nums">
+          {partial ? rangeName + "拆解" : "全剧拆解"} · {summary}
         </span>
       </Button>
     );
   }
+  const collapse = (
+    <Button
+      variant="ghost"
+      size="sm"
+      aria-label="收起任务，返回对话"
+      onClick={() => onOpenChange(false)}
+    >
+      收起
+      <ChevronDown data-icon="inline-end" aria-hidden />
+    </Button>
+  );
   if (sourceRead && !busy)
     return (
-      <section
-        aria-label="全剧资产拆解"
-        className="grid min-w-0 gap-3 px-3 py-3"
-      >
-        <div className="flex items-center justify-between gap-2">
-          <Typeset as="h2" variant="section">
-            全剧资产拆解
-          </Typeset>
-          <Button
-            size="sm"
-            variant="ghost"
-            aria-label="收起任务，返回对话"
-            onClick={() => onOpenChange(false)}
-          >
-            收起
-            <ChevronDown aria-hidden />
-          </Button>
-        </div>
-        {sourceRead === "loading" ? (
-          <Typeset role="status">正在读取剧本与分集…</Typeset>
-        ) : (
-          <>
-            <Typeset role="alert">
-              暂时无法核对剧本版本和分集。请重新读取后继续。
-            </Typeset>
-            <Button variant="outline" size="sm" onClick={sourceRead}>
-              重新读取剧本与分集
-            </Button>
-          </>
-        )}
+      <section aria-label="全剧资产拆解">
+        <TaskCard
+          state={sourceRead === "loading" ? "working" : "failed"}
+          label="全剧资产拆解"
+          headingRef={title}
+          headerAction={collapse}
+          meta={
+            sourceRead === "loading"
+              ? "正在读取剧本与分集…"
+              : "暂时无法核对剧本版本和分集。请重新读取后继续。"
+          }
+          role={sourceRead === "loading" ? "status" : "alert"}
+          actions={
+            sourceRead !== "loading" && (
+              <Button variant="outline" size="sm" onClick={sourceRead}>
+                重新读取剧本与分集
+              </Button>
+            )
+          }
+        />
       </section>
     );
   const root = [];
@@ -618,7 +695,7 @@ export function BookAssetsTask({
       root.push({
         component: "Scope",
         key: "scope",
-        props: { numbers, value: scope, update: setScope },
+        props: { numbers, remaining, value: scope, update: setScope },
       });
     if (restored)
       root.push({
@@ -693,192 +770,171 @@ export function BookAssetsTask({
       );
     if (!warning && archiveRuns && ready)
       commands.push(command("补充入库与关联", "start", !done));
-    else if (askModel)
-      commands.push(
-        command(
-          partial
-            ? allowedRetries.size
-              ? `重试所选范围内的 ${allowedRetries.size} 集并继续`
-              : startProduction
-                ? `解析${rangeName}并开始制作`
-                : `解析${rangeName}并入库`
-            : allowedRetries.size
-              ? `重试失败的 ${allowedRetries.size} 集并继续`
-              : startProduction
-                ? "解析并开始制作"
-                : records.length
-                  ? "继续解析并入库"
-                  : "解析并入库",
-          "start",
-          true,
-          !ready,
-        ),
-      );
+    else if (askModel) {
+      if (retryRuns.size)
+        commands.push(
+          command(`只重试失败的 ${retryRuns.size} 集`, "retry", true, !ready),
+        );
+      if (outstanding > retryRuns.size) {
+        const label = partial
+          ? `解析${rangeName}并入库`
+          : records.length
+            ? `解析剩余 ${outstanding} 集并入库`
+            : "解析并入库";
+        commands.push(
+          command(
+            retryRuns.size ? `${label}（含 ${retryRuns.size} 集重试）` : label,
+            "start",
+            !retryRuns.size,
+            !ready,
+          ),
+        );
+      }
+    }
   }
 
   return (
     <section
       aria-label="全剧资产拆解"
       data-slot="book-task"
-      className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-3 py-3 wrap-anywhere"
+      className="min-w-0 py-1"
     >
-      <div className="flex min-w-0 shrink-0 items-start justify-between gap-2">
-        <div className="min-w-0">
-          <Typeset
-            as="h2"
-            ref={title}
-            tabIndex={-1}
-            variant="section"
-            className="outline-none"
-          >
-            {status}
-          </Typeset>
-          <Typeset variant="caption" className="mt-1">
-            {needsScript
-              ? "请先采用剧本并确认分集。"
-              : partial && validScope
-                ? `${rangeName} · 共 ${total} 集，其他分集不变`
-                : episodes.length + " 集 · 角色、场景和道具"}
-          </Typeset>
-        </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          aria-label="收起任务，返回对话"
-          onClick={() => onOpenChange(false)}
-        >
-          收起
-          <ChevronDown aria-hidden />
-        </Button>
-      </div>
-      {inspecting && (
-        <div
-          role="status"
-          className="flex items-center gap-2 text-sm text-muted-foreground tabular-nums"
-        >
-          <Spinner aria-hidden />
-          {checking || "正在核对已有记录…"}
-        </div>
-      )}
-      {running && activity && (
-        <div className="flex items-start gap-2 text-sm" role="status">
-          <Spinner className="mt-0.5 shrink-0" aria-hidden />
-          <span className="min-w-0 tabular-nums">
-            {activityLabel(activity, phase === "archive")}
-          </span>
-        </div>
-      )}
-      {showTask && !records.length && !running && !warning && (
-        <Typeset variant="muted">
-          已确认的资产自动入库，存疑项留待核对。可在「开始制作」按集补充。
-        </Typeset>
-      )}
-      <BookInspection.Provider
-        value={{
-          host: inspector,
-          adoption:
-            !busy && !warning && !placing
-              ? { owner, pid, onAdopted: () => setChanged(true) }
-              : undefined,
-          openEpisode: (no) => {
-            const ep = episodes.find((e) => e.seq_no === no);
-            if (ep?.id) onScript(ep.id);
-          },
-        }}
-      >
-        <GenerativeUIRender spec={{ root }} components={controls} />
-      </BookInspection.Provider>
-      {showTask && (!canvas || !digest) && (
-        <Typeset role="alert">
-          当前无法开始拆解，请检查项目画布和资产提取技能。
-        </Typeset>
-      )}
-      {!validScope && (
-        <Typeset role="alert">分集已变化，请重新选择解析范围。</Typeset>
-      )}
-      {changed && (
-        <Typeset role="status" variant="muted">
-          资产已更新。请核对已有任务，再补充分集引用。
-        </Typeset>
-      )}
-      {showTask && !changed && pending > 0 && (
-        <Typeset variant="caption">
-          待核对的候选未自动采用。展开明细可查看原文和判断依据。
-        </Typeset>
-      )}
-      {warning && (
-        <Typeset role="alert" variant="muted">
-          {warning}
-        </Typeset>
-      )}
-      {running && (
-        <Typeset variant="caption">
-          {phase === "archive"
-            ? "使用已有结果，不调用模型。"
-            : "已完成的分集会陆续保存。"}
-          可以收起任务，请保持此页打开。
-        </Typeset>
-      )}
-      {askModel && validScope && (
-        <div className="grid min-w-0 gap-1">
-          <Label className="min-h-8 cursor-pointer whitespace-normal">
-            <Checkbox
-              checked={startProduction}
-              onCheckedChange={(v) => setStartProduction(v === true)}
-            />
-            解析后开始制作
-          </Label>
-          {startProduction && (
-            <Typeset variant="caption">
-              {rangeName}本次核实的资产会加入画布，复用已有节点，不生成图片。
-            </Typeset>
-          )}
-        </div>
-      )}
-      {askModel && (
-        <Typeset variant="caption">
-          {records.length
-            ? "沿用已完成的结果，仅对重试和新解析按实际用量计费。"
-            : "按模型实际用量计费，不生成图片或视频。"}
-        </Typeset>
-      )}
-      {showTask && !busy && archiveRuns && !warning && (
-        <Typeset variant="caption">补充关联只用已有结果，不调用模型。</Typeset>
-      )}
-      {commands.length > 0 && (
-        <div
-          role="group"
-          aria-label="任务操作"
-          className="flex min-w-0 shrink-0 flex-wrap items-center gap-2"
-        >
-          <Commands.Provider
-            value={(intent) => {
-              switch (intent) {
-                case "stop":
-                  task.current?.abort();
-                  break;
-                case "inspect":
-                  if (partial && rows.length)
-                    setScope({ ...scope, mode: "all" });
-                  void inspect();
-                  break;
-                case "read":
-                  onOpenChange(false);
-                  onScript();
-                  break;
-                case "start":
-                  if (ready && !busy && !inspecting && !warning) void start();
-                  break;
-              }
-            }}
-          >
-            <GenerativeUIRender
-              spec={{ root: commands }}
-              components={controls}
-            />
-          </Commands.Provider>
-        </div>
-      )}
+      <TaskCard
+        state={
+          busy || inspecting
+            ? "working"
+            : warning || (showTask && (!canvas || !digest))
+              ? "failed"
+              : done && !pending && !changed
+                ? "done"
+                : "waiting"
+        }
+        headingRef={title}
+        label={warning ? "任务需要核对" : status}
+        meta={
+          needsScript
+            ? "请先采用剧本并确认分集。"
+            : partial && validScope
+              ? `${rangeName} · 共 ${total} 集，其他分集不变`
+              : episodes.length + " 集 · 角色、场景和道具"
+        }
+        headerAction={collapse}
+        result={
+          <>
+            {inspecting && (
+              <Typeset role="status" variant="muted">
+                {checking || "正在核对已有记录…"}
+              </Typeset>
+            )}
+            {running && activity && (
+              <Typeset role="status" variant="muted">
+                {activityLabel(activity, phase === "archive")}
+              </Typeset>
+            )}
+            {showTask && !records.length && !running && !warning && (
+              <Typeset variant="muted">
+                可靠的设定会自动入库，归属不明的道具等留待核对。解析不会改动画布。
+              </Typeset>
+            )}
+            <BookInspection.Provider
+              value={{
+                host: inspector,
+                adoption:
+                  !busy && !warning && !placing
+                    ? { owner, pid, onAdopted: () => setChanged(true) }
+                    : undefined,
+                openEpisode: (no, excerpt) => {
+                  const ep = episodes.find((e) => e.seq_no === no);
+                  if (ep?.id) onScript(ep.id, excerpt);
+                },
+              }}
+            >
+              <GenerativeUIRender spec={{ root }} components={controls} />
+            </BookInspection.Provider>
+            {showTask && (!canvas || !digest) && (
+              <Typeset role="alert">
+                当前无法开始拆解，请检查项目画布和资产提取技能。
+              </Typeset>
+            )}
+            {!validScope && (
+              <Typeset role="alert">分集已变化，请重新选择解析范围。</Typeset>
+            )}
+            {changed && (
+              <Typeset role="status" variant="muted">
+                资产已更新。请核对已有任务，再补充分集引用。
+              </Typeset>
+            )}
+            {showTask && !changed && pending > 0 && (
+              <Typeset variant="caption">
+                待核对的候选未自动采用。展开明细可查看原文和判断依据。
+              </Typeset>
+            )}
+            {warning && (
+              <Alert variant="destructive">
+                <AlertDescription>{warning}</AlertDescription>
+              </Alert>
+            )}
+            {running && (
+              <Typeset variant="caption">
+                {phase === "archive"
+                  ? "使用已有结果，不调用模型。"
+                  : "已完成的分集会陆续保存。"}
+                可以收起任务，请保持此页打开。
+              </Typeset>
+            )}
+            {askModel && (
+              <Typeset variant="caption">
+                {records.length
+                  ? "沿用已完成的结果，仅对重试和新解析按实际用量计费。"
+                  : "按模型实际用量计费，不生成图片或视频。"}
+              </Typeset>
+            )}
+            {showTask && !busy && archiveRuns && !warning && (
+              <Typeset variant="caption">
+                补充关联只用已有结果，不调用模型。
+              </Typeset>
+            )}
+          </>
+        }
+        actions={
+          commands.length > 0 && (
+            <div
+              role="group"
+              aria-label="任务操作"
+              className="flex w-full min-w-0 flex-wrap items-center justify-end gap-2"
+            >
+              <Commands.Provider
+                value={(intent) => {
+                  switch (intent) {
+                    case "stop":
+                      task.current?.abort();
+                      break;
+                    case "inspect":
+                      if (partial && rows.length)
+                        setScope({ ...scope, mode: "all" });
+                      void inspect();
+                      break;
+                    case "read":
+                      onOpenChange(false);
+                      onScript();
+                      break;
+                    case "retry":
+                    case "start":
+                      if (ready && !busy && !inspecting && !warning)
+                        void start(intent === "retry");
+                      break;
+                  }
+                }}
+              >
+                <GenerativeUIRender
+                  spec={{ root: commands }}
+                  components={controls}
+                />
+              </Commands.Provider>
+            </div>
+          )
+        }
+      />
     </section>
   );
 }

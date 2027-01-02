@@ -4,8 +4,24 @@ import { Typeset } from "@/components/ui/typeset";
 import { Children, type ComponentProps, type ReactNode, useState } from "react";
 import { ChevronRightIcon } from "lucide-react";
 import { cn } from "cn";
-import { TaskStatusMark } from "@/components/motion/task-status-mark";
-import { mono, paper } from "./surfaces";
+import {
+  CircleCheck,
+  CircleAlert,
+  CircleDashed,
+  CircleMinus,
+} from "lucide-react";
+import { Spinner } from "@/components/ui/spinner";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardHeader,
+  CardTitle,
+  CardAction,
+  CardContent,
+  CardFooter,
+  CardDescription,
+} from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 
 export type TaskCardState =
   "working" | "waiting" | "done" | "failed" | "cancelled";
@@ -14,11 +30,11 @@ const isRenderable = (node: ReactNode) =>
   node !== undefined && node !== null && node !== false && node !== true;
 
 const STATUS_MAP = {
-  working: "running",
-  waiting: "pending",
-  done: "done",
-  failed: "failed",
-  cancelled: "cancelled",
+  working: Spinner,
+  waiting: CircleDashed,
+  done: CircleCheck,
+  failed: CircleAlert,
+  cancelled: CircleMinus,
 } as const;
 
 export function TaskStateIcon({
@@ -28,17 +44,23 @@ export function TaskStateIcon({
   state: TaskCardState;
   className?: string;
 }) {
+  const Icon = STATUS_MAP[state];
   return (
-    <TaskStatusMark
-      status={STATUS_MAP[state]}
-      size={15}
-      className={className}
+    <Icon
+      aria-hidden
+      className={cn(
+        "size-4 shrink-0",
+        state === "failed" && "text-destructive",
+        className,
+      )}
     />
   );
 }
 
 export function TaskCard({
   compact,
+  headerAction,
+  headingRef,
   label,
   meta,
   state,
@@ -55,6 +77,8 @@ export function TaskCard({
   "children" | "label" | "state" | "result" | "open" | "onOpenChange"
 > & {
   compact?: boolean;
+  headerAction?: ReactNode;
+  headingRef?: React.Ref<HTMLDivElement>;
   label: string;
   meta?: string | undefined;
   state: TaskCardState;
@@ -75,6 +99,15 @@ export function TaskCard({
     onOpenChange?.(next);
   };
 
+  const status =
+    meta ??
+    {
+      working: "处理中",
+      waiting: "待处理",
+      done: "已完成",
+      failed: "失败",
+      cancelled: "已取消",
+    }[state];
   if (compact && !hasTranscript && !actions) {
     return (
       <div
@@ -91,9 +124,9 @@ export function TaskCard({
           <Typeset as="span" className="text-foreground">
             {label}
           </Typeset>
-          <Typeset as="span" variant="caption">
-            {meta ?? state}
-          </Typeset>
+          <Badge variant={state === "failed" ? "destructive" : "secondary"}>
+            {status}
+          </Badge>
           {elapsed && (
             <Typeset as="span" className="text-xs tabular-nums">
               {elapsed}
@@ -113,80 +146,69 @@ export function TaskCard({
   }
 
   return (
-    <div
+    <Card
+      size="sm"
       data-slot="task-card"
       data-state={state}
-      className={cn(
-        paper,
-        "flex w-full max-w-sm flex-col overflow-hidden rounded-2xl",
-        className,
-      )}
+      className={cn("w-full min-w-0 wrap-anywhere", className)}
       {...props}
     >
-      <button
-        type="button"
-        aria-expanded={hasTranscript ? isOpen : undefined}
-        disabled={!hasTranscript || inert}
-        onClick={toggle}
-        className="flex items-center gap-2.5 px-3.5 py-2.5 text-start transition-colors hover:enabled:bg-foreground/[0.03] disabled:cursor-default"
-      >
-        <TaskStateIcon state={state} />
-        {!meta && <span className="sr-only">{state}</span>}
-        <Typeset as="span" className="min-w-0 flex-1 truncate text-sm">
-          {label}
-        </Typeset>
-        {meta !== undefined && (
-          <span
-            className={cn(
-              mono,
-              "max-w-24 shrink-0 truncate text-muted-foreground",
-            )}
-          >
-            {meta}
-          </span>
-        )}
-        {elapsed !== undefined && (
-          <span
-            className={cn(mono, "shrink-0 text-muted-foreground tabular-nums")}
-          >
-            {elapsed}
-          </span>
-        )}
-        {hasTranscript && (
-          <ChevronRightIcon
-            aria-hidden
-            className={cn(
-              "size-3 shrink-0 text-muted-foreground transition-transform duration-200 motion-reduce:transition-none",
-              isOpen && "rotate-90",
-            )}
-          />
-        )}
-      </button>
-      {isRenderable(actions) && (
-        <div
-          data-slot="task-card-actions"
-          className="border-t border-border/60 px-3.5 py-2.5"
+      <CardHeader className="min-w-0">
+        <CardTitle
+          ref={headingRef}
+          role="heading"
+          aria-level={2}
+          tabIndex={headingRef ? -1 : undefined}
+          className="flex min-w-0 items-center gap-2 outline-none"
         >
-          {actions}
-        </div>
-      )}
+          <TaskStateIcon state={state} className="shrink-0" />
+          <span className="min-w-0">{label}</span>
+        </CardTitle>
+        <CardDescription className="min-w-0 tabular-nums">
+          {status}
+          {elapsed && <> · {elapsed}</>}
+        </CardDescription>
+        {(headerAction || hasTranscript) && (
+          <CardAction className="flex items-center gap-1">
+            {headerAction}
+            {hasTranscript && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                aria-expanded={isOpen}
+                disabled={inert}
+                onClick={toggle}
+              >
+                {isOpen ? "收起过程" : "查看过程"}
+                <ChevronRightIcon
+                  data-icon="inline-end"
+                  className={cn(isOpen && "rotate-90")}
+                />
+              </Button>
+            )}
+          </CardAction>
+        )}
+      </CardHeader>
       {hasTranscript && isOpen && (
-        <div
+        <CardContent
           data-slot="task-card-transcript"
-          className="flex flex-col gap-2 border-t border-border/60 px-3.5 py-2.5"
+          className="flex min-w-0 flex-col gap-2"
         >
           {children}
-        </div>
+        </CardContent>
       )}
       {isRenderable(result) && (
-        <Typeset
-          as="div"
+        <CardContent
           data-slot="task-card-result"
-          className="border-t border-border/60 px-3.5 py-2 text-xs leading-relaxed text-foreground/70"
+          className="flex min-w-0 flex-col gap-3"
         >
           {result}
-        </Typeset>
+        </CardContent>
       )}
-    </div>
+      {isRenderable(actions) && (
+        <CardFooter className="flex-wrap gap-2">{actions}</CardFooter>
+      )}
+    </Card>
   );
 }

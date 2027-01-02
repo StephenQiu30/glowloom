@@ -93,6 +93,53 @@ it("dispatches the current layout's action even after an unsynced first frame or
   expect(first).not.toHaveBeenCalled();
 });
 
+it.each([
+  {
+    kind: "当前",
+    revision: "3",
+    historical: false,
+    submittedNodeID: undefined,
+  },
+  { kind: "历史", revision: "4", historical: true, submittedNodeID: undefined },
+  { kind: "已提交", revision: "4", historical: false, submittedNodeID: "b" },
+])(
+  "按下再松开画布时，$kind 回执不插入同步提示行",
+  ({ revision, historical, submittedNodeID }) => {
+    const receipt = (synced: boolean) => (
+      <SceneControls
+        scene={scene}
+        canvas={{ ...canvas, revision, synced }}
+        historical={historical}
+        submittedNodeID={submittedNodeID}
+        focus={jest.fn()}
+        resume={jest.fn()}
+      />
+    );
+    const { rerender } = render(receipt(true));
+    rerender(receipt(false));
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByRole("button", { name: "定位 回信" })).toBeTruthy();
+    expect(screen.queryByText("续写")).toBeNull();
+    rerender(receipt(true));
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(!!screen.queryByText("续写")).toBe(revision === "3");
+  },
+);
+
+it("版本尚未对齐时提示同步，确认版本冲突后提示重新引用", () => {
+  const { rerender } = render(
+    <SceneControls
+      scene={scene}
+      canvas={{ ...canvas, revision: "2", synced: false }}
+    />,
+  );
+  expect(screen.getByRole("status").textContent).toContain("正在同步画布");
+  rerender(
+    <SceneControls scene={scene} canvas={{ ...canvas, revision: "4" }} />,
+  );
+  expect(screen.getByRole("status").textContent).toContain("画布已变更");
+});
+
 it("画布中的图片沿用素材目录的类型与图标，不提供文字续写", () => {
   render(
     <SceneControls

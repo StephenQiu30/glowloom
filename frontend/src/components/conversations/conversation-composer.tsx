@@ -83,6 +83,7 @@ import {
   draftText,
   isSameSkillVersion,
   isVersionedSkill,
+  runFailure,
   selectSkillVersion,
 } from "./conversation-state";
 
@@ -480,13 +481,27 @@ export function ConversationComposer({
       })}
     </span>
   );
+  const latest = (c.activeRunID ? c.runMap?.[c.activeRunID] : c.runs?.at(-1))
+    ?.snapshot;
+  const unsentModel =
+    drama &&
+    latest &&
+    !latest.history_incomplete &&
+    runFailure(latest)?.code === "provider_pre_send_failed" &&
+    latest.manifest?.asset_delivery !== "library"
+      ? latest.manifest?.model_key
+      : undefined;
   const modelPicker = (
     <ModelPicker
       compact
       compactRows
       inline={drama}
       label="对话模型"
-      describe={planningCapability}
+      describe={(model) =>
+        unsentModel && model.key === unsentModel
+          ? "上次请求未发出 · " + planningCapability(model)
+          : planningCapability(model)
+      }
       triggerClassName={compactEntry ? "conversation-model-trigger" : undefined}
       unavailableLabel={
         c.modelCatalogLoading
@@ -647,8 +662,6 @@ export function ConversationComposer({
       <AtSign aria-hidden="true" />
     </ComposerToolbarButton>
   );
-  const latest = (c.activeRunID ? c.runMap?.[c.activeRunID] : c.runs?.at(-1))
-    ?.snapshot;
   const usage = (
     <ContextRing
       run={latest}

@@ -211,6 +211,130 @@ function fixture(
   };
   return {ledger, read, calls};
 }
+it.each([10, 14, 15])(
+  'pages the records of the comparison pair before extending a range (%i calls)',
+  async limit => {
+    const ledger = new RunEvidence();
+    const eps = [episode(1), episode(2), episode(3)];
+    const pages: number[] = [];
+    let calls = 0;
+    const read = async (name: string, args: Record<string, unknown>) => {
+      expect(++calls).toBeLessThanOrEqual(limit);
+      const q = args.occurrences as
+        {episode_id: string; cursor?: string} | undefined;
+      const ep = eps.find(
+        e =>
+          e.id === (q?.episode_id ?? args.id ?? args.episode_id) ||
+          args.query === '第' + requestedEpisodes(e.title)[0] + '集',
+      )!;
+      if (q) pages.push(eps.indexOf(ep) + 1);
+      const result = q
+        ? {
+            status: 'ok',
+            items: [],
+            occurrences: {
+              script_version_id: version,
+              revision: 'a',
+              coverage: {complete: false},
+              ...(q.cursor ? {} : {next_cursor: 'next'}),
+              items: [],
+            },
+          }
+        : {
+            status: 'ok',
+            items: [
+              args.id
+                ? {...pass(ep), excerpt: 'A light flickers.'}
+                : args.episode_id
+                  ? pass(ep)
+                  : ep,
+            ],
+          };
+      return ledger.observe(name, {
+        content: [
+          {type: 'text', text: JSON.stringify({status: 'completed', result})},
+        ],
+      });
+    };
+    const prompt = await prepareReview(
+      '请按顺序通读第1集至第3集，核对道具归属。',
+      read,
+      () => limit - calls,
+      ledger,
+      2,
+    );
+    expect(typeof prompt).toBe('string');
+    expect(pages).toEqual([
+      1,
+      1,
+      2,
+      2,
+      ...[3, 3].slice(0, Math.max(0, limit - 13)),
+    ]);
+    expect(ledger.reviewContinuation()).toEqual(
+      limit === 15 ? undefined : {first: 1, through: 2, last: 3},
+    );
+    const summary = ledger.review(
+      JSON.stringify({
+        findings: [
+          {
+            judgment: 'insufficient',
+            statement: '缺少交接依据。',
+            citations: ['E1'],
+          },
+        ],
+      }),
+      2,
+    );
+    expect(summary).toContain(
+      limit === 15 ? '所查关系中有人工确认 0 条' : '已查第 1 至 2 集的关系记录',
+    );
+    if (limit === 14) expect(summary).toContain('已读第 1 至 3 集正文');
+    expect(ledger.reviewPairs).toEqual({
+      first: 1,
+      last: 3,
+      missing: limit === 15 ? [1, 2] : [1],
+      cited: [],
+    });
+    if (limit === 15) {
+      expect(prompt).toContain('相邻');
+      expect(prompt).not.toContain('优先交付一至三项');
+    }
+  },
+);
+
+it.each(['revision', 'cursor'])(
+  'rejects a %s change or loop while paging the same episode',
+  async fault => {
+    const {read, ledger} = fixture();
+    let pages = 0;
+    const unreliable = async (name: string, args: Record<string, unknown>) => {
+      const receipt = await read(name, args);
+      if (args.occurrences) {
+        const block = (receipt as {content: {text: string}[]}).content[0]!;
+        const data = JSON.parse(block.text);
+        const record = data.result.occurrences;
+        pages++;
+        record.next_cursor = pages % 2 ? 'A' : 'B';
+        if (fault === 'revision' && pages > 1) record.revision = 'b';
+        block.text = JSON.stringify(data);
+      }
+      return receipt;
+    };
+    await expect(
+      prepareReview(
+        '核对第1、9集道具归属',
+        unreliable,
+        () => 12 - pages,
+        ledger,
+        2,
+      ),
+    ).rejects.toThrow();
+    expect(pages).toBe(fault === 'revision' ? 2 : 3);
+    expect(ledger.reviewContinuation()).toBeUndefined();
+  },
+);
+
 it('anchors short names, possessives and automatic relations to verified actions without mixing record and passage coverage', async () => {
   const first =
     'MIRA VALE and JON VALE enter.\nMira plays with her kite. Jon watches.';
@@ -671,4 +795,89 @@ it('requires two located quotes and a single incompatible fact before calling a 
     expect(answer).toContain('第 2 项已略过');
     expect(answer).toContain(compare.statement);
   }
+});
+
+it('keeps separate findings and withheld claims out of the adjacent episode count', async () => {
+  const ledger = new RunEvidence();
+  const eps = [7, 8, 9, 10].map(episode);
+  const read = async (name: string, args: Record<string, unknown>) => {
+    const ep = eps.find(
+      e =>
+        e.id === (args.id ?? args.episode_id) ||
+        args.query === '第' + requestedEpisodes(e.title)[0] + '集',
+    )!;
+    const result = {
+      status: 'ok',
+      items: [args.id || args.episode_id ? pass(ep) : ep],
+    };
+    return ledger.observe(name, {
+      content: [
+        {type: 'text', text: JSON.stringify({status: 'completed', result})},
+      ],
+    });
+  };
+  await prepareReview(
+    '请按顺序通读第 7 至 10 集，核对时间线。',
+    read,
+    () => 32,
+    ledger,
+    2,
+  );
+  expect(ledger.reviewPairs).toBeUndefined();
+  const entry = (
+    citations: string[],
+    judgment = 'insufficient',
+    statement = '时间未明。',
+  ) => ({judgment, statement, citations});
+  const assess = (...findings: ReturnType<typeof entry>[]) =>
+    ledger.review(JSON.stringify({findings}), 2);
+  assess(
+    entry(['E4', 'E3']),
+    entry(['E1', 'E2'], 'supported', '时间一致。'),
+    entry(['E2', 'E3'], 'supported', 'Nora 仍然在场。'),
+  );
+  // Ep. 8 and 9 each appear, but never together in a delivered finding.
+  expect(ledger.reviewPairs).toEqual({
+    first: 7,
+    last: 10,
+    missing: [8],
+    cited: [7, 9],
+  });
+  assess(entry(['E3', 'E2', 'E4']), entry(['E2', 'E1']));
+  expect(ledger.reviewPairs).toEqual({
+    first: 7,
+    last: 10,
+    missing: [],
+    cited: [7, 8, 9],
+  });
+  assess(entry(['E1', 'E4']));
+  expect(ledger.reviewPairs?.missing).toEqual([7, 8, 9]);
+  expect(() => assess(entry(['E19']))).toThrow('未打开');
+  expect(ledger.reviewPairs).toBeUndefined();
+  await prepareReview(
+    '请按顺序通读第 8 集至第 9 集，核对时间线。',
+    read,
+    () => 32,
+    ledger,
+    2,
+  );
+  assess(entry(['E2']));
+  expect(ledger.reviewPairs).toBeUndefined();
+  assess(entry(['E2', 'E3']));
+  expect(ledger.reviewPairs).toEqual({
+    first: 8,
+    last: 9,
+    missing: [],
+    cited: [8],
+  });
+  const ordinary = await prepareReview(
+    '第 7 至 10 集中的一个反转是什么？',
+    read,
+    () => 32,
+    ledger,
+    2,
+  );
+  expect(ordinary).toContain('优先交付一至三项');
+  assess(entry(['E1', 'E4']));
+  expect(ledger.reviewPairs).toBeUndefined();
 });

@@ -18,6 +18,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/evidence"
 	evidencepg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/evidence/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
+	"github.com/StephenQiu30/glowloom-server/backend/tests/agentfixture"
 )
 
 // Measure the expensive relation, not wall-clock time on a shared CI worker.
@@ -27,7 +28,7 @@ type evidenceQueries struct {
 }
 
 func (q *evidenceQueries) Trace(_ context.Context, _ time.Time, statement func() (string, int64), _ error) {
-	if sql, _ := statement(); strings.Contains(sql, "workspace.current_project_evidence") {
+	if sql, _ := statement(); strings.Contains(strings.ReplaceAll(sql, `"`, ""), "workspace.current_project_evidence") {
 		q.views++
 	}
 }
@@ -44,7 +45,8 @@ func TestRunContextChecksFreshReceiptsOnEveryFrame(t *testing.T) {
 	tx := conn.DB.WithContext(t.Context()).Session(&gorm.Session{Logger: queries}).Begin()
 	require.NoError(t, tx.Error)
 	defer func() { require.NoError(t, tx.Rollback().Error) }()
-	s := domain.Scope{ActorID: uuid.New(), OrgID: uuid.New(), ScopeID: uuid.New(), ProjectID: uuid.New()}
+	actor, project := agentfixture.CreationProject(t, tx)
+	s := domain.Scope{ActorID: actor.ID, OrgID: actor.OrgID, ScopeID: actor.ScopeID, ProjectID: project}
 	scope, err := json.Marshal(s)
 	require.NoError(t, err)
 	session, first, next, submission := uuid.New(), uuid.New(), uuid.New(), uuid.New()
@@ -73,4 +75,26 @@ func TestRunContextChecksFreshReceiptsOnEveryFrame(t *testing.T) {
 	check(next, false)
 	check(uuid.Nil, false)
 	require.Equal(t, 2, queries.views)
+	setResult := func(result string) {
+		t.Helper()
+		require.NoError(t, tx.Exec("UPDATE agent_business.call_receipt SET result = ?::jsonb WHERE root_run_id = ?", result, next).Error)
+	}
+	for _, malformed := range []string{`{}`, `{"items":null}`, `{"items":{}}`, `{"items":[null]}`, `{"items":[],"occurrence_revision":"gone"}`} {
+		setResult(malformed)
+		check(next, false)
+	}
+	setResult(`{"items":[]}`)
+	check(next, true)
+	var item string
+	require.NoError(t, tx.Raw(`SELECT jsonb_build_object('kind',kind,'id',id,'part',part,'version',version)::text
+		FROM workspace.current_project_evidence WHERE project_id = ? AND kind='brief' AND part=1`, project).Scan(&item).Error)
+	require.NotEmpty(t, item)
+	setResult(`{"items":[` + item + `,` + item + `]}`)
+	check(next, true)
+	setResult(`{"items":[` + item + `,null]}`)
+	check(next, false)
+	setResult(`{"items":[` + item + `]}`)
+	require.NoError(t, tx.Exec("UPDATE workspace.project SET description = 'withdrawn source',revision=revision+1 WHERE id=?", project).Error)
+	check(next, false)
+	check(first, true)
 }

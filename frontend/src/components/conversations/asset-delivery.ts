@@ -104,6 +104,9 @@ export function stagedDelivery(
   }
 }
 
+export const assetRequestNotSent =
+  "本次模型请求未发出。可切换解析模型后重试未完成的分集。";
+
 // Old card receipts mention a canvas write. An episode breakdown only stages
 // candidates. Keep messages identical in the conversation and the checklist
 // without displaying arbitrary upstream text.

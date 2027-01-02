@@ -89,6 +89,13 @@
 .inspector:empty {
   display: none;
 }
+/* Keep the same inspection tree, including unsaved edits, across breakpoints.
+   On narrow screens either the assistant or its full-height detail is visible. */
+.stageColumn[data-assistant-only]:not(:has(.inspector:not(:empty))),
+.stageColumn[data-assistant-only] > :is(header, footer),
+.stageColumn[data-assistant-only]:has(.inspector:not(:empty)) + .assistantDock {
+  display: none;
+}
 .stageViewport:has(> .inspector:not(:empty)) > .content {
   visibility: hidden;
 }
@@ -196,7 +203,6 @@
     [data-slot="sidebar-content"],
     [data-slot="message-scroller-viewport"],
     [data-slot="conversation-prompt"],
-    [data-slot="book-task"],
     [data-canvas-asset-library] [data-slot="card-content"]
   ) {
   scrollbar-gutter: auto;
@@ -766,4 +772,16 @@
 }
 .screenplay > :first-child {
   margin-block-start: 0;
+}
+
+/* The reader preserves its own visible line while nearby chapters reflow. */
+.scriptViewport:has([data-reader-row]) {
+  overflow-anchor: none;
+}
+.scriptViewport ::highlight(studio-source) {
+  color: var(--foreground);
+  background-color: color-mix(in srgb, var(--primary) 20%, transparent);
+}
+.scriptViewport [data-reader-source] {
+  background-color: color-mix(in srgb, var(--primary) 12%, transparent);
 }

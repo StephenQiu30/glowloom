@@ -76,6 +76,7 @@ async function readCoverage(pid: string) {
     throw new Error("invalid_receipt");
   return {
     version: page.script_version_id,
+    emptyStructure: !c.scenes && !c.failed && !c.unassigned,
     text: [
       c.scenes > 0 && `全剧已核对 ${c.verified}/${c.scenes} 场`,
       c.missing_structures?.length &&
@@ -93,11 +94,13 @@ export function StudioProgress({
   pid,
   canvas,
   active,
+  hasManuscript,
 }: {
   owner: string;
   pid: string;
   canvas?: string;
   active: boolean;
+  hasManuscript?: boolean;
 }) {
   const tasks = useSWR(
     [owner, pid, canvas, "studio-tasks"],
@@ -154,7 +157,11 @@ export function StudioProgress({
       stream?.parsed &&
       stream.parsed.version === book.data?.version &&
       stream.parsed.text,
-    book.error ? "剧本进度暂不可用" : book.data?.text,
+    book.error
+      ? "剧本进度暂不可用"
+      : hasManuscript && book.data?.emptyStructure
+        ? null
+        : book.data?.text,
     tasks.error
       ? "制作进度暂不可用"
       : statuses && `${canvas ? "本画布" : "项目"}最近 12 笔内 · ${statuses}`,

@@ -1,5 +1,6 @@
 "use client";
 
+import { cn } from "cn";
 import { useState } from "react";
 import { Boxes, MapPin, UserRound, X } from "lucide-react";
 import {
@@ -22,8 +23,10 @@ const icons = { character: UserRound, location: MapPin, prop: Boxes };
 export function ProductionLinks({
   counts,
   label,
+  stretch,
   onLibrary,
 }: {
+  stretch?: boolean;
   counts: Record<AssetKind, number>;
   label: string;
   onLibrary: (kind: AssetKind) => void;
@@ -45,10 +48,10 @@ export function ProductionLinks({
             key={kind}
             size="sm"
             variant="secondary"
-            className="min-h-8 gap-1.5 tabular-nums"
+            className={cn("min-h-8 gap-1.5 tabular-nums", stretch && "flex-1")}
             onClick={() => onLibrary(kind)}
           >
-            <Icon aria-hidden />
+            <Icon aria-hidden data-icon="inline-start" />
             {assetLabels[kind]} {counts[kind]}
           </Button>
         );

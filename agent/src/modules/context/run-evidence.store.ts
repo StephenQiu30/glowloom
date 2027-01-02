@@ -105,8 +105,12 @@ export class RunEvidence {
   readonly sources: Source[] = [];
   private lookedUp = false;
   private scope?: ReviewScope;
+  reviewPairs:
+    | {first: number; last: number; missing: number[]; cited: number[]}
+    | undefined;
 
   recordReviewScope(scope: ReviewScope) {
+    this.reviewPairs = undefined;
     this.scope = scope;
   }
   // Resume an explicitly ordered range at its last fully read episode, so
@@ -114,11 +118,16 @@ export class RunEvidence {
   reviewContinuation() {
     if (!this.scope?.forwardRange) return;
     const {first, last, complete, partial, passages} = this.scope;
-    const through = first + complete.length - 1;
+    const textEnd = first + complete.length - 1;
+    const paged = this.scope.records?.paged;
+    // An episode can have a complete text receipt but an unread relation
+    // page. Keep the preceding comparison anchor in that case as well.
+    const gap = paged && complete.find(n => !paged.includes(n));
+    const through = gap === undefined ? textEnd : gap - 1;
     if (
-      complete.length < 2 ||
+      through <= first ||
       through >= last ||
-      partial.some(n => n !== through + 1)
+      partial.some(n => n !== textEnd + 1)
     )
       return;
     const seen = new Set([...passages.values()].map(p => p.episode));
@@ -197,6 +206,7 @@ export class RunEvidence {
   }
 
   review(text: string, minEpisodes = 0): string {
+    this.reviewPairs = undefined;
     if (!this.lookedUp) throw new Error('尚未取得项目检索回执。');
     let value: unknown;
     try {
@@ -211,6 +221,7 @@ export class RunEvidence {
     let comparisons = 0;
     let invalidVerdict = '';
     const scope = minEpisodes >= 2 ? this.scope : undefined;
+    const compared = new Set<number>();
     let withheld = '';
     let delivered = 0;
     const lines = parsed.data.findings.map(
@@ -257,6 +268,16 @@ export class RunEvidence {
           }
           comparisons++;
         }
+        // A gap concerns co-citation, not the verdict. Even an insufficient
+        // finding can have both passages. Never join two separate findings.
+        if (scope?.adjacent) {
+          const cited = new Set(
+            keys.map(key => scope.passages.get(key)?.episode),
+          );
+          for (const from of cited) {
+            if (from && cited.has(from + 1)) compared.add(from);
+          }
+        }
         delivered++;
         return [
           labels[judgment] + ' · ' + statement,
@@ -272,6 +293,16 @@ export class RunEvidence {
     if (withheld && !delivered) throw new Error(withheld + '。');
     if (scope) {
       if (!delivered) lines.push('证据不足 · 本轮未形成可核对的剧情判断。');
+      if (scope.adjacent) {
+        const {first, last} = scope;
+        // Only suggest pairs whose text and relation pages were completed.
+        // An adjoining turn may already cite a partial page of this pair.
+        const missing =
+          last > first + 1 ? scope.adjacent.filter(n => !compared.has(n)) : [];
+        const cited = [...compared].sort((a, b) => a - b);
+        if (missing.length || cited.length)
+          this.reviewPairs = {first, last, missing, cited};
+      }
       lines.unshift(reviewSummary(scope));
     }
     return lines.filter(Boolean).join('\n\n');

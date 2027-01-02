@@ -1,4 +1,5 @@
 import { expect, it, jest, beforeEach } from "@jest/globals";
+import { waitFor } from "@testing-library/react";
 import { webcrypto } from "node:crypto";
 import { RequestError } from "@/lib/request";
 jest.doMock("@/api/agent", () => ({
@@ -6,6 +7,8 @@ jest.doMock("@/api/agent", () => ({
   createAgentRun: jest.fn(),
   adoptAgentAssetDraft: jest.fn(),
   getAgentRun: jest.fn(),
+  getAgentEpisodeProduction: jest.fn(),
+  previewAgentAssetDraftBatch: jest.fn(),
   getAgentSubmission: jest.fn(),
   listAgentSessions: jest.fn(),
 }));
@@ -18,13 +21,15 @@ jest.doMock("@/api/script", () => ({
 jest.doMock("@/app/short-drama/script-analysis", () => ({
   readBook: async () => Array.from("## 01"),
 }));
-const { analyzeBook } =
+const { analyzeBook, inspectBookTasks } =
   require("@/app/short-drama/book-assets") as typeof import("@/app/short-drama/book-assets");
 const {
   createAgentRun,
   adoptAgentAssetDraft,
   createAgentSession,
   getAgentRun,
+  getAgentEpisodeProduction,
+  previewAgentAssetDraftBatch,
   getAgentSubmission,
   listAgentSessions,
 } = require("@/api/agent") as typeof import("@/api/agent");
@@ -315,4 +320,221 @@ it("已受理任务的状态跨过短暂服务重启，停止后清理补读且�
   } finally {
     jest.useRealTimers();
   }
+});
+
+it.each([
+  "missing",
+  "replacement",
+  "same",
+  "provider_pre_send_failed",
+  "insufficient_funds",
+])(
+  "只重试时 %s 必须仅匹配失败集与原运行，不能为新集创建会话",
+  async (variant) => {
+    const target = id(3);
+    const existing = {
+      id: sid,
+      project_id: input.pid,
+      canvas_id: id(7),
+      request_id: await requestKey(scope),
+      execution_revision: 2,
+    } as API.ProjectSession;
+    jest
+      .mocked(listAgentSessions)
+      .mockResolvedValue({ items: variant === "missing" ? [] : [existing] });
+    const prior = variant === "replacement" ? 12 : 11;
+    jest
+      .mocked(getAgentSubmission)
+      .mockResolvedValueOnce(submission(prior))
+      .mockRejectedValue(new RequestError("not_found", 404));
+    jest
+      .mocked(getAgentRun)
+      .mockResolvedValueOnce(
+        snapshot(
+          prior,
+          "failed",
+          variant === "same" ? "domain_contract_mismatch" : variant,
+        ),
+      )
+      .mockResolvedValue(snapshot(21, "failed"));
+    jest
+      .mocked(createAgentRun)
+      .mockResolvedValue(submission(21) as API.AcceptedRun);
+    const report = jest.fn();
+    await analyzeBook(
+      {
+        ...input,
+        canvas: id(7),
+        retryRuns: new Map([[2, id(11)]]),
+        model: "planner",
+        digest: "a".repeat(64),
+        episodes: [id(30), target, id(31)].map((eid, i) => ({
+          id: eid,
+          project_id: input.pid,
+          script_version_id: id(2),
+          split_set_id: id(9),
+          seq_no: i + 1,
+          span_start: [0, 1, 4][i],
+          span_end: [1, 4, 5][i],
+        })),
+      },
+      [],
+      report,
+      new Set([id(11)]),
+    );
+    expect(createAgentSession).not.toHaveBeenCalled();
+    const retry = !["missing", "replacement"].includes(variant);
+    expect(createAgentRun).toHaveBeenCalledTimes(retry ? 1 : 0);
+    if (retry) {
+      const payload = jest.mocked(createAgentRun).mock.calls[0]![1];
+      expect(payload.manifest?.model_key).toBe("planner");
+      const text = JSON.stringify(payload.input);
+      expect(text.includes("上一次交付未通过校验")).toBe(variant === "same");
+      expect(text).not.toMatch(
+        /切换解析模型|可用积分不足|provider_pre_send_failed/,
+      );
+    }
+    expect(report).toHaveBeenLastCalledWith([
+      expect.objectContaining({ no: 2, error: expect.any(String) }),
+    ]);
+    expect(adoptAgentAssetDraft).not.toHaveBeenCalled();
+  },
+);
+
+async function inspection(count: number) {
+  const canvas = id(7);
+  const episodes = Array.from({ length: count }, (_, i) => ({
+    id: id(30 + i),
+    project_id: input.pid,
+    script_version_id: input.version,
+    split_set_id: id(9),
+    seq_no: i + 1,
+    span_start: i,
+    span_end: i === count - 1 ? 5 : i + 1,
+  }));
+  const items = await Promise.all(
+    episodes.map(
+      async (e, i) =>
+        ({
+          project_id: input.pid,
+          id: i === 0 ? sid : id(50 + i),
+          canvas_id: canvas,
+          request_id: await requestKey(bookScope(input, e.id)),
+        }) as API.ProjectSession,
+    ),
+  );
+  jest.mocked(listAgentSessions).mockResolvedValue({ items });
+  return { ...input, canvas, episodes };
+}
+
+it("已有任务只读核对不被慢集阻塞，按实际完成数更新，最终仍按集号排序", async () => {
+  const project = await inspection(5);
+  const slow = Promise.withResolvers<void>();
+  const missing = new RequestError("not_found", 404);
+  jest
+    .mocked(getAgentSubmission)
+    .mockImplementation(async ({ sid: current }) => {
+      if (current === sid) await slow.promise;
+      throw missing;
+    });
+  const report = jest.fn();
+  const result = inspectBookTasks(project, report);
+  try {
+    await waitFor(() => expect(report).toHaveBeenCalledWith(4, 5));
+  } finally {
+    slow.resolve();
+  }
+  expect((await result).map((r) => r.no)).toEqual([1, 2, 3, 4, 5]);
+  expect(report.mock.calls.map(([done]) => done)).toEqual([0, 1, 2, 3, 4, 5]);
+  expect(getAgentSubmission).toHaveBeenCalledTimes(5);
+  expect(createAgentRun).not.toHaveBeenCalled();
+});
+
+it("已验明回执才并行查预览和分集引用，预览失败保留引用且不授权重跑", async () => {
+  const project = await inspection(1);
+  const eid = project.episodes[0]!.id;
+  const saved = snapshot(11, "completed") as API.RunSnapshot;
+  saved.events = [
+    {
+      event_type: "run.completed",
+      payload: {
+        script_assets: {
+          status: "staged",
+          episode_id: eid,
+          canvas_id: project.canvas,
+          source: {
+            version_id: input.version,
+            source_id: id(6),
+            lineage_id: id(4),
+            start: 0,
+            end: 5,
+          },
+          candidates: [
+            {
+              candidate_id: id(13),
+              title: "Luna",
+              kind: "character",
+              position: 0,
+            },
+          ],
+        },
+      },
+    } as API.RunSnapshot["events"][number],
+  ];
+  jest.mocked(getAgentSubmission).mockResolvedValue(submission(11));
+  jest.mocked(getAgentRun).mockResolvedValue(saved);
+  const preview = Promise.withResolvers<API.AssetDraft[]>();
+  jest.mocked(previewAgentAssetDraftBatch).mockReturnValue(preview.promise);
+  jest.mocked(getAgentEpisodeProduction).mockResolvedValue({
+    episode_id: eid,
+    canvas_id: project.canvas,
+    continuity: "current",
+    definitions: [{ kind: "character", entry_id: id(12), version_id: id(17) }],
+  });
+  const result = inspectBookTasks(project, jest.fn());
+  try {
+    await waitFor(() =>
+      expect(getAgentEpisodeProduction).toHaveBeenCalledTimes(1),
+    );
+    expect(previewAgentAssetDraftBatch).toHaveBeenCalledTimes(1);
+  } finally {
+    preview.reject(new RequestError("invalid_receipt"));
+  }
+  const [row] = await result;
+  expect(row).toMatchObject({
+    no: 1,
+    sid,
+    cards: 1,
+    currentReferences: 1,
+    rid: id(11),
+  });
+  expect(row?.review).toBeUndefined();
+  expect(row?.retryRun).toBeUndefined();
+  expect(adoptAgentAssetDraft).not.toHaveBeenCalled();
+  expect(createAgentRun).not.toHaveBeenCalled();
+});
+
+it("切换项目后停止领取余集，也不把旧请求的迟到回执报给新项目", async () => {
+  const project = await inspection(5);
+  const cancel = new AbortController();
+  const reads = Promise.withResolvers<void>();
+  jest.mocked(getAgentSubmission).mockImplementation(async () => {
+    await reads.promise;
+    throw new RequestError("not_found", 404);
+  });
+  const progress = jest.fn();
+  const result = inspectBookTasks(
+    { ...project, signal: cancel.signal },
+    progress,
+  );
+  try {
+    await waitFor(() => expect(getAgentSubmission).toHaveBeenCalledTimes(3));
+    cancel.abort();
+  } finally {
+    reads.resolve();
+  }
+  await expect(result).rejects.toMatchObject({ name: "AbortError" });
+  expect(getAgentSubmission).toHaveBeenCalledTimes(3);
+  expect(progress.mock.calls).toEqual([[0, 5]]);
+  expect(createAgentRun).not.toHaveBeenCalled();
 });

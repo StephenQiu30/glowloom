@@ -88,3 +88,26 @@ it("未确认全剧结构时不把空统计显示为本集制作进度", async (
   await screen.findByText(/2 集待确认分场/);
   expect(screen.queryByText(/0\/0/)).toBeNull();
 });
+
+it("正文已就绪时不以空分场统计阻挡阅读，保留真实的制作失败", async () => {
+  head.mockResolvedValue({
+    state: { project_id: "manuscript", adopted_version_id: "v" },
+  });
+  book.mockResolvedValue({
+    script_version_id: "v",
+    coverage: { scenes: 0, verified: 0, missing_structures: ["one", "two"] },
+  });
+  tasks.mockResolvedValue({
+    items: [{ status: "failed", project_id: "manuscript" }],
+  });
+  render(
+    <StudioProgress
+      pid="manuscript"
+      active={false}
+      owner="user"
+      hasManuscript
+    />,
+  );
+  await screen.findByText(/1 失败/);
+  expect(screen.queryByText(/待确认分场/)).toBeNull();
+});

@@ -5,7 +5,7 @@ import { Typeset } from "@/components/ui/typeset";
 import type { ComponentProps, ReactNode } from "react";
 import { FileTextIcon } from "lucide-react";
 import { cn } from "cn";
-import { paper } from "./surfaces";
+import { Card, CardContent } from "@/components/ui/card";
 
 export function ArtifactCard({
   title,
@@ -20,33 +20,28 @@ export function ArtifactCard({
   icon?: ReactNode;
 }) {
   return (
-    <div
+    <Card
+      size="sm"
       data-slot="artifact-card"
-      className={cn(
-        paper,
-        "@container/artifact flex w-full min-w-0 items-center gap-2.5 rounded-2xl p-3",
-        className,
-      )}
+      className={cn("@container/artifact w-full min-w-0", className)}
       {...props}
     >
-      <Typeset
-        as="span"
-        aria-hidden
-        className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-foreground/[0.05] text-muted-foreground @max-[14rem]/artifact:hidden"
-      >
-        {icon}
-      </Typeset>
-      <div className="min-w-0 flex-1">
-        <Typeset title={title} variant="label" className="truncate">
-          {title}
-        </Typeset>
-        {meta && (
-          <Typeset variant="caption" className="truncate">
-            {meta}
+      <CardContent className="flex min-w-0 items-center gap-2.5">
+        <span aria-hidden className="shrink-0 @max-[14rem]/artifact:hidden">
+          {icon}
+        </span>
+        <div className="min-w-0 flex-1">
+          <Typeset title={title} variant="label" className="truncate">
+            {title}
           </Typeset>
-        )}
-      </div>
-      {children}
-    </div>
+          {meta && (
+            <Typeset variant="caption" className="truncate">
+              {meta}
+            </Typeset>
+          )}
+        </div>
+        {children}
+      </CardContent>
+    </Card>
   );
 }

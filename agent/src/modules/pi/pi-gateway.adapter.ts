@@ -1,3 +1,4 @@
+import {AgentError} from '@/common/errors/agent.errors.js';
 import type {ScriptResponseProfile} from '@/common/script-output.contracts.js';
 import {randomUUID} from 'node:crypto';
 import type {StreamFn} from '@/modules/pi/pi-runtime.types.js';
@@ -223,10 +224,13 @@ export function createOrchestratorStreamFn(
               eventStream.push(event);
             },
           })) {
-            if (frame.frameType === 'error')
+            if (frame.frameType === 'error') {
+              if (frame.errorCode === 'provider_pre_send_failed')
+                throw new AgentError(frame.errorCode, 'Model request not sent');
               throw new Error(
                 frame.errorMessage || frame.errorCode || 'Gateway stream error',
               );
+            }
             if (frame.frameType === 'finish') {
               finish = frame.finishReason;
               receipt = frame.usage;

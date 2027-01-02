@@ -17,6 +17,7 @@ import { episodeSubtitle } from "@/lib/script-labels";
 
 export type EpisodeDirectoryProps = {
   episodes: (API.Episode & { id: string })[];
+  sceneCounts?: ReadonlyMap<string, number>;
   current?: string;
   disabled?: boolean;
   select: (id: string) => void;
@@ -25,6 +26,7 @@ export function ScriptEpisodeDirectory({
   episodes,
   current,
   disabled,
+  sceneCounts,
   select,
 }: EpisodeDirectoryProps) {
   const [expanded, setExpanded] = useState(true);
@@ -46,6 +48,7 @@ export function ScriptEpisodeDirectory({
         const label = "第 " + (ep.seq_no ?? i + 1) + " 集";
         const title = episodeSubtitle(ep.title ?? "", ep.seq_no ?? i + 1);
         const picked = ep.id === current;
+        const count = sceneCounts?.get(ep.id);
         return (
           <SidebarMenuSubItem key={ep.id} className="min-w-0">
             <SidebarMenuButton
@@ -65,6 +68,16 @@ export function ScriptEpisodeDirectory({
               {title && (
                 <Typeset as="span" className="min-w-0 truncate">
                   {title}
+                </Typeset>
+              )}
+              {count != null && count > 0 && (
+                <Typeset
+                  as="span"
+                  variant="caption"
+                  className="ml-auto shrink-0 pl-1 tabular-nums"
+                  title="按正文场标统计"
+                >
+                  {count} 场
                 </Typeset>
               )}
             </SidebarMenuButton>

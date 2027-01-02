@@ -1139,7 +1139,9 @@ function CanvasWorkspace({
     pendingConnectionCreate,
   ]);
 
-  useEffect(() => {
+  // Mounting the canvas from the library must use the measured viewport on
+  // its first paint, before any restored camera or selection becomes visible.
+  useLayoutEffect(() => {
     const el = containerRef.current;
     if (!el) return;
 
@@ -1155,7 +1157,11 @@ function CanvasWorkspace({
         focusAnimRef.current = null;
       }
       last = rect;
-      setSize({ width: rect.width, height: rect.height });
+      setSize((previous) =>
+        previous.width === rect.width && previous.height === rect.height
+          ? previous
+          : { width: rect.width, height: rect.height },
+      );
       if (host?.clientWidth) setAssetLimit(assetPanelLimit(host.clientWidth));
     };
 

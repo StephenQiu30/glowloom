@@ -5,13 +5,14 @@ import {
   NativeSelectOption,
 } from "@/components/ui/native-select";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import useSWR from "swr";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { inspectBook, readBook } from "./script-analysis";
 import { assetNameKey, layoutLine } from "./script-assets";
 import { episodeSubtitle } from "@/lib/script-labels";
+import { ReferencePassage, ReferenceEpisode } from "./script-reference";
 import { ScriptReading } from "./script-reading";
 import { ScriptTabs } from "./script-tabs";
 import { ScriptEpisodeReader } from "./script-episode-reader";
@@ -19,12 +20,14 @@ import type { ComponentProps } from "react";
 
 type Props = ComponentProps<typeof ScriptEpisodeReader> & {
   initialID?: string;
+  onSceneCounts?: (counts: Map<string, number>) => void;
   onRead?: (id: string) => void;
   proceed?: (ep: API.Episode, mode: "agent" | "board") => void;
 };
 export function ScriptWorkflow({
   proceed,
   initialID,
+  onSceneCounts,
   navigation = 0,
   onRead,
   ...props
@@ -63,6 +66,14 @@ export function ScriptWorkflow({
     },
     { revalidateOnFocus: false },
   );
+  useEffect(() => {
+    if (!onSceneCounts || !book.data) return;
+    const counts = new Map<string, number>();
+    for (const { row, scenes } of book.data) {
+      if (row.id && scenes.length) counts.set(row.id, scenes.length);
+    }
+    onSceneCounts(counts);
+  }, [book.data, onSceneCounts]);
   const row = book.data?.[index];
   function open(i: number) {
     toggle(false);
@@ -284,6 +295,13 @@ export function ScriptWorkflow({
             </ol>
           </TabsContent>
           <TabsContent value="剧本正文">
+            {props.onReference && (
+              <ReferencePassage
+                root={anchor}
+                episodes={episodes}
+                append={props.onReference}
+              />
+            )}
             {!all && (
               <div className="mb-5 flex flex-wrap items-center gap-2">
                 <div className="flex items-center gap-1">
@@ -310,6 +328,12 @@ export function ScriptWorkflow({
                 <Button size="sm" variant="ghost" onClick={() => toggle(!all)}>
                   {all ? "单集阅读" : "连续阅读"}
                 </Button>
+                {props.onReference && row?.row.seq_no && (
+                  <ReferenceEpisode
+                    number={row.row.seq_no}
+                    append={props.onReference}
+                  />
+                )}
                 {!all && props.lockedIDs?.includes(episodes[index]!.id) && (
                   <Typeset as="span" variant="caption">
                     资产已拆解，本集已锁定
@@ -361,10 +385,15 @@ export function ScriptWorkflow({
                 onProceed={proceed}
               />
             ) : row && row.lines.some((line) => /^#{1,6}\s/.test(line)) ? (
-              <ScriptReading text={row.lines.join("\n")} />
+              <div data-reader-body={row.row.id}>
+                <ScriptReading text={row.lines.join("\n")} />
+              </div>
             ) : (
               row && (
-                <article className="space-y-3 text-section leading-7 wrap-anywhere">
+                <article
+                  data-reader-body={row.row.id}
+                  className="space-y-3 text-section leading-7 wrap-anywhere select-text"
+                >
                   {row.lines.map((line, j) =>
                     !line.trim() ? null : row.scenes.includes(j) || j === 0 ? (
                       <Typeset

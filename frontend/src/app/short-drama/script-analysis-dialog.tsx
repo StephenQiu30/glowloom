@@ -183,6 +183,9 @@ export function ScriptAnalysisDialog({
           options,
         );
       await Promise.all([refresh(), split.mutate()]);
+      // Opening an adopted version later is still a read-only inspection.
+      // Dismiss only after this adoption and its refresh both succeeded.
+      if (confirmed && !signal.aborted) close();
     });
   }
   return (
@@ -202,7 +205,9 @@ export function ScriptAnalysisDialog({
         showCloseButton={!write.pending}
       >
         <DialogHeader className="flex-row flex-wrap items-center gap-x-3 pr-8">
-          <DialogTitle>剧本解析</DialogTitle>
+          <DialogTitle>
+            {live ? "分集预览" : confirmed ? "采用剧本" : "核对分集"}
+          </DialogTitle>
           <DialogDescription aria-live="polite">
             {error
               ? "读取失败"
@@ -347,7 +352,7 @@ export function ScriptAnalysisDialog({
                 ) : replaces ? (
                   "已有采用版本，请在出场核对中审阅替换影响"
                 ) : confirmed ? (
-                  "采用后启动逐集分析，保留原稿"
+                  "保留原稿并识别各集场次。解析资产时再选择范围。"
                 ) : (
                   "只确认分集边界，不生成媒体"
                 )}
@@ -388,7 +393,7 @@ export function ScriptAnalysisDialog({
                   {write.pending
                     ? "保存中…"
                     : confirmed
-                      ? "采用并分析"
+                      ? "采用剧本"
                       : "确认分集"}
                 </Button>
               ) : null}

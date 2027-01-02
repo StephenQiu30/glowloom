@@ -26,9 +26,9 @@ export function ChatPanelUserMessage({
         {...props}
         align="end"
         variant="muted"
-        className={cn("max-w-[90%] md:max-w-[80%]", className)}
+        className={cn("max-w-[85%]", className)}
       >
-        <BubbleContent className="wrap-anywhere">
+        <BubbleContent className="px-3.5 py-2.5 wrap-anywhere">
           {children}
           <Typeset
             className={cn("whitespace-pre-wrap", pending && "line-clamp-6")}
@@ -49,11 +49,15 @@ export function ChatPanelAssistantMessage({
 }: ComponentProps<"article">) {
   return (
     <Message>
-      <article
-        data-slot="chat-panel-assistant-message"
-        className={cn("w-full min-w-0 wrap-anywhere", className)}
-        {...props}
-      />
+      <Bubble variant="ghost" className="w-full">
+        <BubbleContent asChild className="w-full overflow-visible">
+          <article
+            data-slot="chat-panel-assistant-message"
+            className={cn("w-full min-w-0 wrap-anywhere", className)}
+            {...props}
+          />
+        </BubbleContent>
+      </Bubble>
     </Message>
   );
 }

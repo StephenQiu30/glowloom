@@ -18,9 +18,15 @@ import { cn } from "cn";
 
 type Turn = { id: string; label: string; preview: string };
 
-export function ConversationNavigation({ turns }: { turns: Turn[] }) {
+export function ConversationNavigation({
+  turns,
+  showEarlier,
+}: {
+  turns: Turn[];
+  showEarlier: boolean;
+}) {
   const list = useRef<HTMLElement>(null);
-  const { scrollToMessage } = useMessageScroller();
+  const { scrollToMessage, scrollToStart } = useMessageScroller();
   const { visibleMessageIds } = useMessageScrollerVisibility();
   const { end } = useMessageScrollerScrollable();
   // Both the question and the answer belong to the same turn.
@@ -77,13 +83,19 @@ export function ConversationNavigation({ turns }: { turns: Turn[] }) {
                     Math.max(0, Math.min(target, turns.length - 1))
                   ]?.focus();
                 }}
-                onClick={() =>
+                onClick={() => {
+                  // Reveal the page boundary with the first question. Loading
+                  // more history still requires an explicit request.
+                  if (i === 0 && showEarlier) {
+                    scrollToStart({ behavior: "instant" });
+                    return;
+                  }
                   scrollToMessage(turn.id, {
                     align: "start",
                     behavior: "instant",
                     scrollMargin: 8,
-                  })
-                }
+                  });
+                }}
               >
                 <span
                   aria-hidden

@@ -20,7 +20,11 @@ import {ContextCompactorService} from '@/modules/context/context-compactor.servi
 import {TokenBudgetService} from '@/modules/context/token-budget.service.js';
 import type {GatewayOrchestratorService} from '@/modules/gateway/gateway-orchestrator.service.js';
 import {BusinessHttpError} from '@/infrastructure/go-business/business-http.client.js';
-import {isInsufficientFunds} from '@/modules/gateway/gateway-failure.helper.js';
+import {AgentError} from '@/common/errors/agent.errors.js';
+import {
+  isInsufficientFunds,
+  isModelPreSendFailure,
+} from '@/modules/gateway/gateway-failure.helper.js';
 import {
   assistantMessage,
   createOrchestratorStreamFn,
@@ -545,10 +549,18 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
     expect(final.errorMessage).toContain('upstream gateway 502');
   });
 
-  it.each([false, true])(
-    'preserves insufficient funds through the Pi reply boundary, streaming=%s',
-    async streaming => {
+  it.each([
+    [false, 'insufficient_funds'],
+    [true, 'insufficient_funds'],
+    [false, 'provider_pre_send_failed'],
+    [true, 'provider_pre_send_failed'],
+    [true, 'provider_outcome_unknown'],
+  ] as const)(
+    'preserves the cause through the Pi reply boundary, streaming=%s, %s',
+    async (streaming, code) => {
       const fail = async (): Promise<never> => {
+        if (code === 'provider_pre_send_failed')
+          throw new AgentError(code, 'private route details');
         throw new BusinessHttpError(
           402,
           'insufficient_funds',
@@ -558,7 +570,15 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
       const orchestrator = {
         generateText: fail,
         streamText: async function* () {
-          await fail();
+          if (code === 'insufficient_funds') await fail();
+          yield {
+            frameType: 'error',
+            errorCode: code,
+            errorMessage:
+              code === 'provider_outcome_unknown'
+                ? 'gateway:provider_pre_send_failed'
+                : 'private route details',
+          };
         },
       } as unknown as GatewayOrchestratorService;
       const producer = createScopedPiProducer({
@@ -593,7 +613,12 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
       } catch (error) {
         failure = error;
       }
-      expect(isInsufficientFunds(failure)).toBe(true);
+      expect(failure).toBeInstanceOf(Error);
+      expect(isInsufficientFunds(failure)).toBe(code === 'insufficient_funds');
+      expect(isModelPreSendFailure(failure)).toBe(
+        code === 'provider_pre_send_failed',
+      );
+      expect(String(failure)).not.toContain('private route details');
       expect(isInsufficientFunds(new Error('some other failure'))).toBe(false);
     },
   );

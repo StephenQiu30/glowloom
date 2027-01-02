@@ -6,7 +6,9 @@ import { Typeset } from "@/components/ui/typeset";
 import { type ComponentProps } from "react";
 import { CheckIcon, CornerDownLeftIcon } from "lucide-react";
 import { cn } from "cn";
-import { inkButton, paper, ShimmerLabel } from "./surfaces";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardFooter } from "@/components/ui/card";
+import { ShimmerLabel } from "./surfaces";
 
 export function ElicitationForm({
   state,
@@ -24,24 +26,23 @@ export function ElicitationForm({
 }) {
   const accepted = state === "accepted";
   return (
-    <div
+    <Card
+      size="sm"
       data-slot="elicitation-form"
       data-state={state}
       aria-busy={state === "loading"}
-      className={cn(
-        paper,
-        "@container flex w-full min-w-0 flex-col gap-3.5 rounded-2xl p-3.5 text-sm wrap-anywhere",
-        className,
-      )}
+      className={cn("@container w-full min-w-0 wrap-anywhere", className)}
       {...props}
     >
-      {children}
+      <CardContent className="flex min-w-0 flex-col gap-3">
+        {children}
+      </CardContent>
       {state === "loading" ? (
-        <ShimmerLabel role="status" className="text-xs text-muted-foreground">
-          正在生成…
-        </ShimmerLabel>
+        <CardFooter>
+          <ShimmerLabel role="status">正在生成…</ShimmerLabel>
+        </CardFooter>
       ) : onAccept ? (
-        <div className="flex min-h-8 items-center justify-end gap-3">
+        <CardFooter className="flex-wrap justify-end gap-3">
           {progress && progress.total > 1 && (
             <Typeset
               as="span"
@@ -52,25 +53,22 @@ export function ElicitationForm({
               已填 {progress.answered} / {progress.total}
             </Typeset>
           )}
-          <button
+          <Button
+            size="sm"
             type="button"
             onClick={onAccept}
             disabled={missingRequired || accepted}
-            className={cn(
-              inkButton,
-              "flex min-h-8 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-40",
-              accepted && "bg-muted text-foreground disabled:opacity-100",
-            )}
+            variant={accepted ? "secondary" : "default"}
           >
             {accepted ? (
-              <CheckIcon aria-hidden className="size-3.5" />
+              <CheckIcon aria-hidden data-icon="inline-start" />
             ) : (
-              <CornerDownLeftIcon aria-hidden className="size-3.5" />
+              <CornerDownLeftIcon aria-hidden data-icon="inline-start" />
             )}
             {accepted ? "已放入草稿" : "放入草稿"}
-          </button>
-        </div>
+          </Button>
+        </CardFooter>
       ) : null}
-    </div>
+    </Card>
   );
 }
