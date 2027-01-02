@@ -1,7 +1,8 @@
 "use client";
 
-import { useId, useSyncExternalStore } from "react";
+import { type ReactNode, useId, useSyncExternalStore } from "react";
 import useSWR from "swr";
+import { OverflowNavigation } from "@/components/layout/overflow-navigation";
 import { Button } from "@/components/ui/button";
 import {
   Field,
@@ -23,6 +24,7 @@ import {
   generationQualityLabel,
   RatioShape,
 } from "@/components/generation/generation-parameters";
+import { imageDimensions } from "@/components/generation/image-dimensions";
 import { ProviderLogo } from "@/components/providers/provider-logo";
 import { cn } from "cn";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -53,20 +55,37 @@ const kinds = Object.keys(mediaKinds) as MediaKind[];
 export function ConversationMediaSettings({
   value,
   onChange,
+  chatModel,
   ...props
-}: Props) {
+}: Props & { chatModel?: ReactNode }) {
   return (
-    <Tabs defaultValue="video">
-      <TabsList variant="line" aria-label="媒体创作设置">
-        {kinds.map((kind) => (
-          <TabsTrigger key={kind} value={kind}>
-            {mediaKinds[kind]}
+    <Tabs defaultValue="video" className="gap-0">
+      <TabsList
+        variant="line"
+        aria-label={chatModel ? "模型与偏好" : "媒体创作设置"}
+        className="gap-5 px-2 aria-[orientation=horizontal]:h-10"
+      >
+        {[...kinds, ...(chatModel ? ["chat" as const] : [])].map((kind) => (
+          <TabsTrigger
+            key={kind}
+            value={kind}
+            className="group-data-[variant=line]/tabs-list:px-0 after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 group-data-[variant=line]/tabs-list:data-active:bg-transparent data-active:after:bg-foreground dark:group-data-[variant=line]/tabs-list:data-active:bg-transparent"
+          >
+            {kind === "chat" ? "对话" : mediaKinds[kind]}
           </TabsTrigger>
         ))}
       </TabsList>
       <Separator />
+      {chatModel && (
+        <TabsContent
+          value="chat"
+          className="min-h-72 pt-2 [&_[data-slot=model-selector-list]]:max-h-58"
+        >
+          {chatModel}
+        </TabsContent>
+      )}
       {kinds.map((kind) => (
-        <TabsContent key={kind} value={kind}>
+        <TabsContent key={kind} value={kind} className="pt-2 @md:min-h-72">
           <MediaSettingsFields
             kind={kind}
             preference={value[kind] ?? {}}
@@ -97,7 +116,6 @@ function MediaSettingsFields({
   preference: MediaPreference;
   onChange: (next: MediaPreference) => void;
 }) {
-  const id = useId();
   const context = useSyncExternalStore(
     subscribeContextChange,
     getRequestContext,
@@ -193,6 +211,7 @@ function MediaSettingsFields({
           adapterKey={model.providerAdapterKey}
           logoAssetID={model.providerLogoAssetID}
           logoUrl={model.providerLogoUrl}
+          className="size-(--ui-icon-size)"
           iconOnly
         />
       ),
@@ -201,9 +220,15 @@ function MediaSettingsFields({
   const label = mediaKinds[kind] + "模型";
   return (
     <FieldGroup
-      className={cn("gap-3", fields.length > 0 && "grid @md:grid-cols-2")}
+      className={cn(
+        "gap-3",
+        fields.length > 0 && "grid @md:grid-cols-[1fr_auto_1fr]",
+      )}
     >
-      <FieldSet className="min-w-0" disabled={disabled}>
+      <FieldSet
+        className="min-w-0 [&_[data-slot=model-selector-list]]:h-36 @md:[&_[data-slot=model-selector-list]]:h-56"
+        disabled={disabled}
+      >
         <FieldLegend className="sr-only">{label}</FieldLegend>
         <ModelSelectorList
           label={label}
@@ -219,63 +244,149 @@ function MediaSettingsFields({
         )}
       </FieldSet>
       {fields.length > 0 && (
-        <FieldGroup className="min-w-0">
-          {fields.map(({ group, key, selected, choices }) => {
-            const fieldID = id + group.keys[0];
-            const ratio = group.keys[0] === "aspect_ratio";
-            const stale =
-              selected && key && choices.get(selected)?.[key] !== selected;
-            return (
-              <Field key={fieldID} data-disabled={disabled || undefined}>
-                <FieldTitle id={fieldID}>{group.label}</FieldTitle>
-                <ToggleGroup
-                  type="single"
-                  spacing={1}
-                  size="sm"
-                  aria-labelledby={fieldID}
-                  className="max-w-full flex-wrap bg-foreground/5 p-1 *:data-[state=on]:bg-foreground/15 *:data-[state=on]:shadow-xs *:data-[state=on]:ring-1 *:data-[state=on]:ring-foreground/20"
-                  disabled={disabled}
-                  value={selected ? "value:" + selected : "smart"}
-                  onValueChange={(choice) => {
-                    if (!choice) return;
-                    const remaining = { ...params };
-                    for (const key of group.keys) delete remaining[key];
-                    const bound =
-                      choices.get(choice.slice("value:".length)) ?? remaining;
-                    const updated = { ...preference };
-                    if (Object.keys(bound).length) updated.params = bound;
-                    else delete updated.params;
-                    onChange(updated);
-                  }}
-                >
-                  <ToggleGroupItem value="smart">
-                    {ratio && <Scaling aria-hidden="true" />}智能
-                  </ToggleGroupItem>
-                  {stale && (
-                    <ToggleGroupItem disabled value={"value:" + selected}>
-                      {selected} · 当前不可用
-                    </ToggleGroupItem>
-                  )}
-                  {[...choices.keys()]
-                    .filter((value) => !stale || value !== selected)
-                    .map((value) => (
-                      <ToggleGroupItem key={value} value={"value:" + value}>
-                        {ratio && <RatioShape value={value} />}
-                        <span>
-                          {ratio
-                            ? generationAspectRatioLabel(value)
-                            : group.keys[0] === "quality"
-                              ? generationQualityLabel(value)
-                              : generationImageSizeLabel(value)}
-                        </span>
-                      </ToggleGroupItem>
-                    ))}
-                </ToggleGroup>
-              </Field>
-            );
-          })}
-        </FieldGroup>
+        <>
+          <Separator orientation="vertical" className="hidden @md:block" />
+          <FieldGroup className="min-w-0 px-1 py-2">
+            {fields.map(({ group, key, selected, choices }) => (
+              <ParameterOptions
+                key={group.label}
+                group={group}
+                disabled={disabled}
+                selected={selected}
+                stale={
+                  !!selected &&
+                  !!key &&
+                  choices.get(selected)?.[key] !== selected
+                }
+                values={[...choices.keys()]}
+                onSelect={(value) => {
+                  const next = { ...preference };
+                  const remaining = { ...params };
+                  for (const key of group.keys) delete remaining[key];
+                  const updated = value ? choices.get(value) : remaining;
+                  if (!updated) return;
+                  if (Object.keys(updated).length) next.params = updated;
+                  else delete next.params;
+                  onChange(next);
+                }}
+              />
+            ))}
+          </FieldGroup>
+        </>
       )}
     </FieldGroup>
+  );
+}
+
+function aspect(value: string) {
+  const [width, height] = value.split(":").map(Number);
+  return width > 0 && height > 0 ? width / height : 0;
+}
+
+function ParameterOptions({
+  group,
+  selected,
+  stale,
+  values,
+  disabled,
+  onSelect,
+}: {
+  group: (typeof mediaParameters)[number];
+  selected?: string;
+  stale: boolean;
+  values: string[];
+  disabled?: boolean;
+  onSelect: (value?: string) => void;
+}) {
+  const id = useId();
+  const kind = group.keys[0];
+  const ratio = kind === "aspect_ratio";
+  const resolution = kind === "resolution";
+  const options = ratio
+    ? values.toSorted((a, b) => aspect(b) - aspect(a))
+    : values;
+  const pixelSizes = kind === "size" && values.some(imageDimensions);
+  function optionLabel(value?: string) {
+    if (!value) return "智能";
+    if (ratio) return generationAspectRatioLabel(value);
+    if (resolution) return value.toUpperCase();
+    if (kind === "quality") return generationQualityLabel(value);
+    return generationImageSizeLabel(value);
+  }
+  const control = (
+    <ToggleGroup
+      type="single"
+      spacing={1}
+      size="sm"
+      aria-labelledby={id}
+      className={cn(
+        "w-full gap-0.5 bg-foreground/5 p-0.5 *:data-[state=on]:bg-foreground/10 *:data-[state=on]:text-foreground",
+        ratio
+          ? "grid grid-cols-[repeat(auto-fit,minmax(3rem,1fr))]"
+          : pixelSizes
+            ? "grid grid-cols-[repeat(auto-fit,minmax(5.375rem,1fr))]"
+            : !resolution && "flex-wrap",
+      )}
+      disabled={disabled}
+      value={selected ? "value:" + selected : "smart"}
+      onValueChange={(choice) => {
+        if (choice)
+          onSelect(
+            choice === "smart" ? undefined : choice.slice("value:".length),
+          );
+      }}
+    >
+      {[undefined, ...options]
+        .filter((value) => !stale || value !== selected)
+        .map((value) => (
+          <ToggleGroupItem
+            key={value ? "value:" + value : "smart"}
+            value={value ? "value:" + value : "smart"}
+            className={cn(
+              "text-xs text-muted-foreground focus-visible:ring-inset",
+              ratio
+                ? "h-14 flex-col gap-1 px-1"
+                : "h-8 flex-auto px-2 pointer-coarse:min-h-11",
+              pixelSizes &&
+                "h-auto min-h-8 px-1 wrap-anywhere whitespace-normal",
+            )}
+          >
+            {ratio && (
+              <span className="flex h-5 items-center justify-center">
+                {value ? (
+                  <RatioShape
+                    value={value}
+                    fallback={<Scaling aria-hidden />}
+                  />
+                ) : (
+                  <Scaling aria-hidden />
+                )}
+              </span>
+            )}
+            {optionLabel(value)}
+          </ToggleGroupItem>
+        ))}
+      {stale && (
+        <ToggleGroupItem
+          disabled
+          className="col-span-full h-auto wrap-anywhere whitespace-normal"
+          value={"value:" + selected}
+        >
+          {selected} · 当前不可用
+        </ToggleGroupItem>
+      )}
+    </ToggleGroup>
+  );
+  return (
+    <Field className="min-w-0 gap-1.5" data-disabled={disabled || undefined}>
+      <FieldTitle id={id} className="text-xs text-muted-foreground">
+        {group.label}
+      </FieldTitle>
+      {resolution ? (
+        <OverflowNavigation label={group.label}>{control}</OverflowNavigation>
+      ) : (
+        control
+      )}
+    </Field>
   );
 }

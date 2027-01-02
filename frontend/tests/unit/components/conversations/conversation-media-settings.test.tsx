@@ -115,7 +115,7 @@ it("pins the public release and exact enum keys, keeps media kinds independent a
   expect(screen.queryByLabelText("画面比例")).toBeNull();
   fireEvent.click(
     within(screen.getByLabelText("清晰度")).getByRole("radio", {
-      name: "1080p",
+      name: "1080P",
     }),
   );
   expect(JSON.parse(document.querySelector("output")!.value)).toEqual({
@@ -209,4 +209,33 @@ it("keeps image size and quality as independent published parameters", async () 
     JSON.parse(document.querySelector("output")!.value).image.params,
   ).toBeUndefined();
   expect(screen.queryByLabelText("画质")).toBeNull();
+});
+
+it("画幅按宽到窄排列，切换模型后仅显示声明的比例和清晰度", async () => {
+  readCatalog.mockResolvedValue([
+    model(
+      "横屏",
+      "image.generate",
+      ["text2image"],
+      [field("ratio", ["1:1", "16:9", "21:9"]), field("resolution", ["4k"])],
+    ),
+    model(
+      "竖屏",
+      "image.generate",
+      ["text2image"],
+      [field("aspect_ratio", ["9:16"]), field("resolution", ["720p"])],
+    ),
+  ]);
+  show();
+  await screen.findByRole("option", { name: "横屏" });
+  const ratios = () =>
+    within(screen.getByLabelText("画面比例"))
+      .getAllByRole("radio")
+      .map((el) => el.textContent);
+  expect(ratios()).toEqual(["智能", "21:9", "16:9", "1:1", "9:16"]);
+  fireEvent.click(screen.getByRole("radio", { name: "4K" }));
+  fireEvent.click(screen.getByRole("option", { name: "竖屏" }));
+  expect(ratios()).toEqual(["智能", "9:16"]);
+  expect(screen.queryByRole("radio", { name: "4K" })).toBeNull();
+  expect(screen.getByRole("radio", { name: "720P" })).toBeTruthy();
 });

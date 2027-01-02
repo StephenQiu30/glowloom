@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
   ModelSelector,
+  ModelSelectorList,
   ModelSelectorValue,
   type ModelOption,
 } from "@/components/ui/assistant-ui/elements/model-selector";
@@ -238,6 +239,7 @@ export function ModelPicker({
   onChooseProject,
   compact,
   compactRows = false,
+  inline = false,
   describe,
   autoMode,
   textTrigger = !!autoMode,
@@ -257,10 +259,25 @@ export function ModelPicker({
   onChooseProject?: () => void;
   compact?: boolean;
   compactRows?: boolean;
+  inline?: boolean;
   describe?: (model: API.ModelResponse) => string;
   autoMode?: { active: boolean; onSelect: () => void };
   textTrigger?: boolean;
 }) {
+  if (onChooseProject && inline) {
+    return (
+      <PopoverClose asChild>
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={disabled}
+          onClick={onChooseProject}
+        >
+          选择项目
+        </Button>
+      </PopoverClose>
+    );
+  }
   if (onChooseProject) {
     return (
       <ComposerHoverPopover
@@ -353,24 +370,28 @@ export function ModelPicker({
       icon: <Box aria-hidden />,
     });
 
+  const selector = {
+    label,
+    models: options,
+    empty: unavailableLabel,
+    value: automatic ? automaticOption : current?.id,
+    disabled: disabled || (!choices.size && !onOpen),
+    onValueChange(next: string) {
+      if (autoMode && next === automaticOption && choices.size) {
+        autoMode.onSelect();
+        return;
+      }
+      const model = choices.get(next);
+      if (model) onSelect(model);
+    },
+  };
+  if (inline) return <ModelSelectorList {...selector} />;
   return (
     <ModelSelector
-      label={label}
-      models={options}
-      empty={unavailableLabel}
-      value={automatic ? automaticOption : current?.id}
-      disabled={disabled || (!choices.size && !onOpen)}
+      {...selector}
       align={compact ? "end" : "start"}
       className={compactRows ? "w-72" : "w-88"}
       onOpen={onOpen}
-      onValueChange={(next) => {
-        if (autoMode && next === automaticOption && choices.size) {
-          autoMode.onSelect();
-          return;
-        }
-        const model = choices.get(next);
-        if (model) onSelect(model);
-      }}
       trigger={
         <ComposerToolbarButton
           aria-label={label}

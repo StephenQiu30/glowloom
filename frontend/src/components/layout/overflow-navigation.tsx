@@ -46,7 +46,7 @@ export function OverflowNavigation({
     };
     const revealSelection = () => {
       const selected = inner.querySelector(
-        '[role="tab"][aria-selected="true"]',
+        '[role="tab"][aria-selected="true"], [role="radio"][aria-checked="true"]',
       );
       if (selected) revealHorizontalItem(view, selected);
     };
@@ -64,7 +64,7 @@ export function OverflowNavigation({
     const selection = new MutationObserver(revealSelection);
     selection.observe(inner, {
       subtree: true,
-      attributeFilter: ["aria-selected"],
+      attributeFilter: ["aria-selected", "aria-checked"],
     });
     view.addEventListener("scroll", measure, { passive: true });
     onResize();

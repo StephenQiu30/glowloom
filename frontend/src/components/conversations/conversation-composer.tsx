@@ -3,7 +3,6 @@
 import { Typeset } from "@/components/ui/typeset";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { QuoteReply } from "@/components/ui/assistant-ui/elements/quote-reply";
-import { FieldTitle } from "@/components/ui/field";
 import { Badge } from "@/components/ui/badge";
 import {
   ComposerBar,
@@ -485,6 +484,7 @@ export function ConversationComposer({
     <ModelPicker
       compact
       compactRows
+      inline={drama}
       label="对话模型"
       describe={planningCapability}
       triggerClassName={compactEntry ? "conversation-model-trigger" : undefined}
@@ -557,22 +557,15 @@ export function ConversationComposer({
         data-canvas-no-zoom=""
         data-canvas-shortcuts-ignore=""
         className={cn(
-          "@container max-h-(--radix-popover-content-available-height) max-w-(--radix-popover-content-available-width) overflow-y-auto overscroll-contain rounded-2xl",
+          "@container max-h-(--radix-popover-content-available-height) max-w-(--radix-popover-content-available-width) scrollbar-thin overflow-y-auto overscroll-contain rounded-2xl",
           panel === "canvas"
             ? "w-[min(38rem,var(--radix-popover-trigger-width))]"
             : "w-[38rem]",
         )}
       >
-        <PopoverTitle className={cn(!drama && "sr-only")}>
-          {preferencesLabel}
-        </PopoverTitle>
-        {drama && (
-          <div className="flex items-center justify-between gap-2">
-            <FieldTitle>对话模型</FieldTitle>
-            {modelPicker}
-          </div>
-        )}
+        <PopoverTitle className="sr-only">{preferencesLabel}</PopoverTitle>
         <ConversationMediaSettings
+          chatModel={drama ? modelPicker : undefined}
           projectID={projectID}
           authorized={authorized && !c.denied}
           disabled={c.phase !== "idle"}

@@ -18,8 +18,8 @@ jest.doMock("@/components/generation/prompt-editor", () => ({
   ),
 }));
 
-jest.doMock("@/components/generation/model-picker", () => ({
-  ModelPicker: () => null,
+jest.doMock("@/lib/project-model-catalog", () => ({
+  readProjectModelCatalog: async () => [],
 }));
 
 const { emptyPromptDraft } =
@@ -547,4 +547,45 @@ it("distinguishes a failed skill catalog from empty results and retries in place
   fireEvent.click(screen.getByRole("button", { name: "重试" }));
   expect(value.refreshSkillCatalog).toHaveBeenCalled();
   expect(value.send).not.toHaveBeenCalled();
+});
+
+it("短剧模型面板直接搜索和选择对话模型，保留媒体偏好，不发送消息", () => {
+  const value = controller();
+  value.models = ["Alpha", "Beta"].map(
+    (name) =>
+      ({
+        key: name,
+        display_name: name,
+        available: true,
+        current_version: { id: name + "-version" },
+      }) as API.ModelResponse,
+  );
+  value.model = value.models[0];
+  value.settings.mediaPreferences = { image: { params: { ratio: "3:4" } } };
+  render(
+    <ConversationComposer
+      conversation={value}
+      contextKey="studio"
+      panel
+      drama
+      projectID="project"
+      authorized
+      onChooseProject={() => {}}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "模型与偏好" }));
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "对话" }), { button: 0 });
+  const search = screen.getByRole("combobox", { name: "搜索对话模型" });
+  expect(
+    screen.getByRole("option", { name: /Alpha/ }).getAttribute("aria-current"),
+  ).toBe("true");
+  fireEvent.change(search, { target: { value: "Beta" } });
+  expect(screen.queryByRole("option", { name: /Alpha/ })).toBeNull();
+  fireEvent.keyDown(search, { key: "Enter" });
+  expect(value.changeSettings).toHaveBeenCalledWith({
+    ...value.settings,
+    modelKey: "Beta",
+  });
+  expect(value.send).not.toHaveBeenCalled();
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
 });
